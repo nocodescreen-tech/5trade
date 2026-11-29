@@ -19,3 +19,9 @@ test('frontend briefing is escaped React text and Telegram values are escaped',(
  const {escapeHtml}=require('../routes/alerts');
  assert.equal(escapeHtml('<b>test & "x"</b>'),'&lt;b&gt;test &amp; &quot;x&quot;&lt;/b&gt;');
 });
+
+test('production does not trust a claimed origin from Host alone; proxied same-origin is supported',()=>{
+ assert.equal(allowed(r('POST',{Origin:origin,'Sec-Fetch-Site':'cross-site'}),origin,env),false);
+ assert.equal(allowed(r('POST',{Origin:'https://terminal.example'}),'https://other.example',env),false);
+ assert.equal(allowed(r('POST',{Origin:'https://terminal.example','Sec-Fetch-Site':'same-origin'}),'https://other.example',env),true);
+});

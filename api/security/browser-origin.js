@@ -9,9 +9,15 @@ function configuredOrigin(origin,configured=process.env.APP_ORIGIN,env=process.e
 function allowed(req,configured=process.env.APP_ORIGIN,env=process.env){
  if(['GET','HEAD','OPTIONS'].includes(req.method))return true;
  const origin=req.get('Origin'),site=req.get('Sec-Fetch-Site');
+ if(site==='cross-site')return false;
  if(origin){
   if(configuredOrigin(origin,configured,env))return true;
-  try{return origin===new URL(req.protocol+'://'+req.get('Host')).origin&&origin!=='null';}catch{return false;}
+  try{
+   const u=new URL(origin);
+   if(u.origin!==origin||!['http:','https:'].includes(u.protocol))return false;
+   if(env.NODE_ENV==='production')return site==='same-origin'&&u.protocol==='https:'&&u.host===req.get('Host');
+   return origin===new URL(req.protocol+'://'+req.get('Host')).origin;
+  }catch{return false;}
  }
  return site!=='cross-site'&&site!=='same-site';
 }

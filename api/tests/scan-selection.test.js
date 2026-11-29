@@ -28,3 +28,11 @@ test('selected profile is passed intact to DecisionEngine, without generic fallb
   assert.equal(seen.strategieStricte,true);
   assert.equal(r.signaux,0);
 });
+
+test('scanner does not run strategies outside their declared timeframe or regime',async()=>{
+ const market={listSymbols:()=>[{symbol:'EURUSD',provider:'forex'}],getCandles:async()=>({provider:'forex',candles:makeCandles()})};
+ for(const profil of [{id:'tf',regles:['R1'],marches:['forex'],timeframes:['1h']},{id:'regime',regles:['R1'],marches:['forex'],regimes:['impossible']}]){
+  let called=false;const r=await Scan.scanComplet({market,signals:{decider:()=>{called=true;return {decision:'NO_TRADE'};}},mode:modes.SURVEILLANCE,symbolesAutorises:['EURUSD'],strategies:[profil]});
+  assert.equal(called,false);assert.equal(r.signaux,0);assert.ok(r.erreurs.some(x=>/unité non déclarée|régime incompatible/.test(x)));
+ }
+});

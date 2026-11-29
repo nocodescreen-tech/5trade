@@ -6,6 +6,8 @@ const Qualite = require('../data-engine/quality');
 const Moteurs = require('../moteurs');
 // SIGNAL NORMALIZER : une ligne de scan est rendue aussi dans la forme commune.
 const Contrat = require('../engine/contrat');
+const Regime = require('../market-intelligence/regime-detector');
+const Frais = require('../core/frais');
 
 /**
  * Deux niveaux de lecture du marché — à ne pas confondre.
@@ -67,7 +69,7 @@ function unitesPour(symbole, tf, tfsPour, TF_MS) {
   return [...new Set([tf, ...sup])];
 }
 
-async function scanComplet({ market, signals, tf = '15m', intervalleMin = INTERVALLE_MIN, strategies = null, tfsPour = null, mode = MODES_SCAN.EXPLORATION, symbolesAutorises = null } = {}) {
+async function scanComplet({ market, signals, tf = '15m', intervalleMin = INTERVALLE_MIN, strategies = null, tfsPour = null, mode = MODES_SCAN.EXPLORATION, symbolesAutorises = null, observer = null } = {}) {
   if (!market || !signals) throw new Error('scan complet : market et signals sont requis');
   const debut = Date.now();
   let symboles = market.listSymbols() || [];
@@ -100,7 +102,7 @@ async function scanComplet({ market, signals, tf = '15m', intervalleMin = INTERV
   if (demandees.length > MAX_STRATEGIES) {
     erreurs.push(`${demandees.length} stratégies demandées : ${MAX_STRATEGIES} évaluées au maximum`);
   }
-  const profils = demandees.slice(0, MAX_STRATEGIES).filter(p=>p && p.executable !== false && !p.partiel && !p.reglesEcartees?.length && !p.filtresEcartes?.length && Array.isArray(p.regles) && p.regles.length);
+  const profils = demandees.slice(0, MAX_STRATEGIES).filter(p=>p && p.executable !== false && !p.partiel && !p.reglesEcartees?.length && !p.filtresEcartes?.length && !p.timeframesRefusees?.length && Array.isArray(p.regles) && p.regles.length);
   if (demandees.length && !profils.length) erreurs.push('Aucun profil demandé exécutable');
   const optionsDe = p => (p ? {
     profils: [p], strategieStricte: true, strict: true,
@@ -173,7 +175,17 @@ async function scanComplet({ market, signals, tf = '15m', intervalleMin = INTERV
         // Pour CHAQUE profil : ses règles, ses conditions obligatoires et ses
         // seuils — sinon le scan annoncerait des signaux que la stratégie refuse.
         // Les bougies, elles, ont été chargées une seule fois.
+        const regime = Regime.detecter(closes, { classe }).regime;
         for (const passe of passes) {
+          const profil = passe.profil;
+          if (profil?.regimes?.length && (!regime || regime === 'UNKNOWN' || !profil.regimes.some(x => String(x).toLowerCase() === String(regime).toLowerCase()))) {
+            erreurs.push(symbole+' '+unite+' : régime incompatible ou inconnu ('+regime+')');
+            continue;
+          }
+          if (profil?.timeframes?.length && !profil.timeframes.includes(unite)) {
+            erreurs.push(symbole+' '+unite+' : unité non déclarée par la stratégie');
+            continue;
+          }
           if (passe.profil?.marches?.length && !passe.profil.marches.includes(classe) && !passe.profil.marches.includes('*')) { erreurs.push(symbole+' '+unite+' : stratégie incompatible avec '+classe); continue; }
           let v = null;
           let refusMoteur = null;
@@ -186,7 +198,7 @@ async function scanComplet({ market, signals, tf = '15m', intervalleMin = INTERV
                 const objs = (sig && Array.isArray(sig.objectifs)) ? sig.objectifs : [];
                 v = {
                   direction: dec.decision === 'ACHAT' ? 'BUY' : (dec.decision === 'VENTE' ? 'SELL' : 'NEUTRAL'),
-                  status: sig ? (sig.status || 'confirme') : (dec.decision === 'ACHAT' || dec.decision === 'VENTE' ? 'confirme' : 'surveiller'),
+                  status: sig ? (sig.status || 'surveiller') : 'surveiller',
                   force: sig && typeof sig.force === 'number' ? sig.force : 0,
                   trend: sig ? sig.trend : null,
                   confirmations: (dec.confirmation && dec.confirmation.details) ? dec.confirmation.details.length : 1,
@@ -224,8 +236,10 @@ async function scanComplet({ market, signals, tf = '15m', intervalleMin = INTERV
           const ligne = {
             symbole,
             autorisationExecution:false, // scanner informatif, aucun ordre ni validation du compte
-            provider: provider || null,
+            provider: r.provider || provider || null,
             tf: unite,
+            decision: v.decision || null,
+            regime,
             direction: v.direction,
             status: v.status || null,
             force: typeof v.force === 'number' ? v.force : (v.strength || 0),
@@ -253,6 +267,12 @@ async function scanComplet({ market, signals, tf = '15m', intervalleMin = INTERV
           };
           ligne.contrat = Contrat.normaliser(ligne, { source: 'scan' });
           signaux.push(ligne);
+          // Observation statistique uniquement; aucun ordre ni validation du compte.
+          if (mode === MODES_SCAN.SURVEILLANCE && observer && profil && ligne.provider && (!provider || ligne.provider === provider)) {
+            try {
+              await observer(ligne, profil, closes, Frais.fraisPour(symbole, ligne.contrat.entree), market.TF_MS?.[unite]);
+            } catch (e) { erreurs.push(symbole+' '+unite+' : observation non enregistrée — '+e.message); }
+          }
         }
       } catch (e) {
         erreurs.push(`${symbole} ${unite} : ${e.message}`);
