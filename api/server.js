@@ -120,6 +120,7 @@ const { DATA_DIR, KNOWLEDGE_BASE_DIR, DOCUMENTS_DIR, UPLOADS_DIR } = require('./
 // les origines connues passent, et l'ouverture totale se DEMANDE explicitement
 // (CORS_LIBRE=1), pour une session de travail assumée.
 const BrowserSecurity = require('./security/browser-origin');
+app.disable('x-powered-by');
 app.use('/api', BrowserSecurity.guard);
 app.use(cors({
   credentials: true,
@@ -196,7 +197,8 @@ app.get('/healthz', async (req, res) => {
 // sans lancer une analyse complète. Fermée par défaut : sans le drapeau,
 // la route n'existe pas (404).
 if (process.env.IA_SELFTEST === '1') {
-  app.get('/api/ia-selftest', async (req, res) => {
+  app.get('/api/ia-selftest', requireAuth, limiteAnalyse, async (req, res) => {
+    if (['cross-site','same-site'].includes(req.get('Sec-Fetch-Site'))) return res.status(403).json({error:'Origine de requête non autorisée'});
     const messages = [{
       role: 'user',
       content: 'Reponds uniquement un JSON: {"ok":true,"modele":"ton nom de modele"}'
@@ -3983,7 +3985,8 @@ async function profilsSurveillance() {
     // Une fiche non exécutable est ignorée ici : la surveillance la refuse aussi.
     if (doc.actif !== false && p.executable !== false && !p.partiel && !p.reglesEcartees?.length && !p.filtresEcartes?.length) profils.push({...p,marches:doc.supportedMarkets || doc.marches || doc.structured?.supportedMarkets || []});
   }
-  return profils;
+  // Une sélection explicite invalide ne doit pas redevenir un scan générique.
+  return profils.length ? profils : [{id:'selection-invalide',executable:false}];
 }
 
 /**
@@ -5270,7 +5273,12 @@ async function start() {
   // actifs que l'écran, le scan manuel et les alertes (XAUUSD par défaut).
   // Si aucun instrument n'est actif, zéro nouveau scan n'est exécuté.
   const InstrumentsActifs = require('./core/instruments-actifs');
+  const PaperMonitor = require('./delivery/paper-monitor');
+  const paperMonitor = PaperMonitor.create({ market: Market, sql: DB.client() });
+  await paperMonitor.init();
+  paperMonitor.start();
   Scan.start({
+    observer: paperMonitor.observe,
     market: Market,
     signals: Signals,
     tf: '15m',
