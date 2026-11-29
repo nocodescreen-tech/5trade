@@ -5053,11 +5053,11 @@ app.post('/api/risk/exposition', requireAuth, async (req, res) => {
       ...ouvertes.map(o => o && o.symbole)
     ].filter(Boolean))].slice(0, 6);
 
-    const series = {};
+    const series = Object.create(null);
     for (const s of symboles) {
       try {
         const r = await Market.getCandles(s, '15m', 200);
-        series[s] = (r.candles || []).filter(c => c.closed !== false).map(c => c.c);
+        if (!r.offline && r.source !== 'cache') series[s] = (r.candles || []).filter(c => c.closed !== false).map(c => ({t:c.t,c:c.c}));
       } catch { /* série indisponible : la corrélation sera simplement ignorée */ }
     }
 
@@ -5065,7 +5065,8 @@ app.post('/api/risk/exposition', requireAuth, async (req, res) => {
     let trades = [];
     try {
       trades = JournalSignaux.lister({ limite: 200 })
-        .filter(x => Number.isFinite(Number(x.r)))
+        .filter(x => !x.excluHeritage && x.resultat !== 'ouvert' && x.r != null && Number.isFinite(Number(x.r)) && Number.isFinite(x.leveLe))
+        .sort((a,b)=>a.leveLe-b.leveLe)
         .map(x => ({ r: Number(x.r) }));
     } catch { trades = []; }
 
