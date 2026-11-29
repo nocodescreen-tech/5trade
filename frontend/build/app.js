@@ -16,7 +16,7 @@ const API_BASE = window.location.port === '5173' || window.location.protocol ===
 
 // Version de l'interface (affichée en en-tête) : permet de voir d'un coup d'œil
 // si la page ouverte est bien la dernière, ou une version restée en cache.
-const UI_VERSION = 'r2026-11-28-knowledge';
+const UI_VERSION = 'r2026-11-29-workstation';
 const api = (path, opts = {}) => fetch(`${API_BASE}${path}`, {
   credentials: 'include',
   ...opts
@@ -8069,7 +8069,7 @@ function LiveMarket({
       }
     } : s;
   })();
-  return /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement(AgentBriefingCard, null), /*#__PURE__*/React.createElement(MarketScreenerBar, {
+  return /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement(WorkstationMetrics,{activeCount:actifs.length,price:prix,live,offline,tickRate,decision,symbol}), /*#__PURE__*/React.createElement(MarketScreenerBar, {
     actifs: actifs,
     currentSymbol: symbol,
     onSelect: (sym, prov, timeframe) => {
@@ -8897,7 +8897,7 @@ function LiveMarket({
       flex: 1,
       color: 'var(--muted)'
     }
-  }, t.valeur || t.lecture))))), result && /*#__PURE__*/React.createElement(Result, {
+  }, t.valeur || t.lecture))))), React.createElement(AgentBriefingCard,null), result && /*#__PURE__*/React.createElement(Result, {
     result: result
   }));
 }
@@ -15077,11 +15077,50 @@ function Pilote() {
     }
   }, /*#__PURE__*/React.createElement("span", null, "Entr\xE9e pour envoyer \xB7 Maj+Entr\xE9e pour un retour \xE0 la ligne"), /*#__PURE__*/React.createElement("span", null, messages.length, " message", messages.length > 1 ? 's' : ''))));
 }
+// Shared workstation chrome: only real routes and measured terminal state.
+function WorkstationNav({ items, current, onNavigate, compact, onToggle }) {
+  const [query, setQuery] = useState('');
+  const h = React.createElement;
+  const norm = s => String(s).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+  const groups = [
+    ['MARCHÉS',['live','analyze','news']],
+    ['RECHERCHE',['strategies','add','history','termes']],
+    ['PILOTAGE',['pilote','journal','alerts','outils','systeme']]
+  ];
+  const filtered = items.filter(n => !query.trim() || norm(n.label).includes(norm(query.trim())));
+  const navButton = n => h('button',{key:n.id,type:'button',title:n.label,'aria-label':n.label,className:'workspace-nav-link'+(current===n.id?' is-active':''),'aria-current':current===n.id?'page':undefined,onClick:()=>{onNavigate(n.id);setQuery('');}},h('i',{className:'fas '+n.icon,'aria-hidden':true}),h('span',null,n.label));
+  return h('aside', {className:'workspace-sidebar', 'aria-label':'Navigation du terminal'},
+    h('div',{className:'workspace-brand-row'},
+      h('button',{className:'workspace-brand',type:'button','aria-label':'5TRADE — Terminal',onClick:()=>onNavigate('live')},h('span',null,'5'), h('span',{className:'workspace-brand-word'},'TRADE')),
+      h('button',{className:'workspace-collapse',type:'button','aria-label':compact?'Déployer la navigation':'Réduire la navigation','aria-expanded':!compact,onClick:()=>{setQuery('');onToggle();}},h('i',{className:'fas '+(compact?'fa-chevron-right':'fa-chevron-left'),'aria-hidden':true}))),
+    h('label',{className:'workspace-search'},h('i',{className:'fas fa-search','aria-hidden':true}),h('input',{type:'search',value:query,onChange:e=>setQuery(e.target.value),placeholder:'Rechercher une page','aria-label':'Rechercher une page'})),
+    h('nav',{className:'workspace-nav-list'},groups.map(([label,ids])=>{
+      const members=ids.map(id=>filtered.find(n=>n.id===id)).filter(Boolean);
+      return members.length?h('div',{key:label,className:'workspace-nav-group'},h('div',{className:'workspace-nav-heading'},label),members.map(navButton)):null;
+    }),!filtered.length&&h('p',{className:'workspace-nav-empty'},'Aucune page trouvée')),
+    h('div',{className:'workspace-sidebar-footer'},h('span',{className:'workspace-lock'},h('i',{className:'fas fa-shield-halved','aria-hidden':true}),h('span',null,'Observation & recherche')),h('small',null,'Ordres Deriv suspendus'))
+  );
+}
+function WorkstationMetrics({activeCount, price, live, offline, tickRate, decision, symbol}) {
+  const h=React.createElement;
+  const entries=[
+    ['fa-layer-group','Marchés actifs',String(activeCount),'Sélection du terminal'],
+    ['fa-chart-line','Instrument',symbol==='frxXAUUSD'?'XAUUSD':symbol,'Marché sélectionné'],
+    ['fa-coins','Dernier prix',Number.isFinite(price)?ttFmt(price):'—','Dernière cotation reçue'],
+    ['fa-satellite-dish','Flux',offline?'Cache':live?'Connecté':'En attente',offline?'Données hors ligne':'Connexion du flux'],
+    ['fa-wave-square','Ticks / seconde',live&&!offline&&Number.isFinite(tickRate)?String(tickRate):'—','Mesure locale du flux'],
+    ['fa-shield-halved','Décision',decision?.decision||'—','Analyse, pas un ordre']
+  ];
+  return h('section',{className:'workspace-metrics','aria-label':'Indicateurs du terminal'},entries.map(([icon,label,value,description])=>h('div',{className:'workspace-metric',key:label},h('div',{className:'workspace-metric-label'},h('i',{className:'fas '+icon,'aria-hidden':true}),label),h('strong',null,value),h('small',null,description))));
+}
+
 function Dashboard({
   user,
   onLogout
 }) {
   const [tab, setTab] = useState('live');
+  const [workspaceCompact,setWorkspaceCompact] = useState(()=>{try{return localStorage.getItem('5trade_sidebar_compact')==='1';}catch{return false;}});
+  const toggleWorkspace = ()=>setWorkspaceCompact(v=>{try{localStorage.setItem('5trade_sidebar_compact',v?'0':'1');}catch{}return !v;});
   // Sur mobile, la barre du bas ne garde que l'essentiel ; le reste s'ouvre ici.
   const [plusOuvert, setPlusOuvert] = useState(false);
   const [result, setResult] = useState(null);
@@ -15168,7 +15207,7 @@ function Dashboard({
   const NAV_SECONDAIRE = ['pilote', 'add', 'history', 'news', 'termes', 'alerts', 'outils', 'systeme'];
   const NAV = [{
     id: 'live',
-    label: 'Direct',
+    label: 'Terminal',
     icon: 'fa-satellite-dish'
   }, {
     id: 'analyze',
@@ -15230,7 +15269,7 @@ function Dashboard({
     style: {
       minHeight: '100vh'
     },
-    className: "pad-mobile"
+    className: `pad-mobile${workspaceCompact?" workspace-compact":""}`
   }, /*#__PURE__*/React.createElement("header", {
     style: {
       position: 'sticky',
@@ -15258,11 +15297,7 @@ function Dashboard({
       alignItems: 'center',
       gap: 14
     }
-  }, /*#__PURE__*/React.createElement("a", {
-    className: "logo-5trade",
-    href: "/",
-    title: "5trade \u2014 Accueil"
-  }, /*#__PURE__*/React.createElement("span", null, "5trade")), /*#__PURE__*/React.createElement("span", {
+  }, /*#__PURE__*/React.createElement("div",{className:"workspace-page-title"},React.createElement("span",{className:"workspace-mobile-brand"},"5TRADE"),React.createElement("h1",null,tab==='live'?'Centre de trading':NAV.find(n=>n.id===tab)?.label),React.createElement("p",null,"Analyse de marché · Recherche · Gestion du risque")), /*#__PURE__*/React.createElement("span", {
     className: "badge",
     style: {
       background: 'rgba(16,185,129,.12)',
@@ -15355,19 +15390,7 @@ function Dashboard({
     className: "fas fa-right-from-bracket"
   }), "D\xE9connexion")))), /*#__PURE__*/React.createElement("main", {
     className: "wrap"
-  }, /*#__PURE__*/React.createElement("div", {
-    className: "nav",
-    style: {
-      marginBottom: 20
-    }
-  }, NAV.map(n => /*#__PURE__*/React.createElement("button", {
-    key: n.id,
-    "aria-current": tab===n.id ? "page" : undefined,
-    className: `nav-item ${tab === n.id ? 'on' : ''}`,
-    onClick: () => setTab(n.id)
-  }, /*#__PURE__*/React.createElement("i", {
-    className: `fas ${n.icon}`
-  }), n.label))), loading ? /*#__PURE__*/React.createElement("div", {
+  }, /*#__PURE__*/React.createElement(WorkstationNav,{items:NAV,current:tab,onNavigate:setTab,compact:workspaceCompact,onToggle:toggleWorkspace}), loading ? /*#__PURE__*/React.createElement("div", {
     style: {
       display: 'grid',
       gap: 14
