@@ -31,6 +31,12 @@ const nombre = v => {
 function dimensionner(p, options = {}) {
   const o = { ...DEFAUT, ...options };
   const avertissements = [];
+  for (const k of ['lotMin','lotStep','lotMax','risqueMaxPct']) {
+    o[k] = nombre(o[k]);
+    if (o[k] === null || o[k] <= 0) return {ok:false,raison:'limite de dimensionnement invalide : '+k,avertissements};
+  }
+  if(o.lotMax<o.lotMin||o.lotStep>o.lotMax||o.risqueMaxPct>100||o.lotStep<1e-8)
+    return {ok:false,raison:'limites de dimensionnement incohérentes',avertissements};
   const capital = nombre(p && p.capital);
   const risquePct = nombre(p && p.risquePct);
   const entree = nombre(p && p.entree);
@@ -59,12 +65,14 @@ function dimensionner(p, options = {}) {
     return { ok: false, raison: `risque ${risquePct}% au-delà du plafond de sécurité (${o.risqueMaxPct}%)`, avertissements };
   }
   if (entree === null || stop === null) return { ok: false, raison: 'entrée ou stop manquant', avertissements };
+  if (entree <= 0 || stop <= 0) return {ok:false,raison:'prix non positifs',avertissements};
 
   const distance = Math.abs(entree - stop);
   if (distance <= 0) return { ok: false, raison: 'stop confondu avec l\'entrée', avertissements };
 
   // Stop plus court que le spread : on paierait le coût avant d'avoir commencé.
   const spread = nombre(inst.spread);
+  if(spread !== null && spread < 0) return {ok:false,raison:'spread négatif',avertissements};
   if (spread !== null && spread > 0 && distance <= spread) {
     return { ok: false, avertissements,
       raison: `stop (${distance}) plus court que le spread (${spread}) : trade perdant par construction` };
@@ -80,20 +88,18 @@ function dimensionner(p, options = {}) {
   let lots = risqueMontant / perteParLot;
 
   // Arrondi vers le BAS : dépasser le risque voulu n'est jamais acceptable.
-  const pas = o.lotStep > 0 ? o.lotStep : 0.01;
-  lots = Math.floor(lots / pas) * pas;
-  lots = Math.round(lots * 1e8) / 1e8;
+  const pas = o.lotStep;
+  if(!Number.isFinite(lots))return {ok:false,raison:'taille non calculable',avertissements};
+  const borne = Math.min(lots,o.lotMax);
+  if (lots > o.lotMax) avertissements.push('taille plafonnée par le maximum du contrat');
+  lots = Math.round(Math.floor(borne/pas + 1e-10)*pas*1e8)/1e8;
+  if(lots>borne+1e-10||lots>o.lotMax+1e-10) return {ok:false,raison:'taille hors des limites',avertissements};
 
   if (lots < o.lotMin) {
     return { ok: false, avertissements,
       raison: `taille calculée ${lots} sous le lot minimum ${o.lotMin} : ` +
         'le risque demandé n\'est pas atteignable avec ce stop' };
   }
-  if (lots > o.lotMax) {
-    avertissements.push(`taille plafonnée à ${o.lotMax} lot(s) (calcul : ${lots})`);
-    lots = o.lotMax;
-  }
-
   const perteReelle = lots * perteParLot;
   if (perteReelle > risqueMontant * 1.0001) {
     return { ok: false, raison: 'incohérence interne : perte calculée supérieure au risque autorisé', avertissements };
@@ -124,8 +130,11 @@ function rentableApresFrais(p) {
   const gain = Math.abs(objectif - entree);
   if (risque <= 0) return { ok: false, raison: 'risque nul' };
 
-  const coutEffectif = cout !== null ? cout : 0;
-  const rrMinEffectif = rrMin !== null ? rrMin : 0;
+  if ((objectif-entree)*(stop-entree)>=0) return {ok:false,raison:'objectif et stop du même côté de l’entrée'};
+  if (cout===null||cout<0) return {ok:false,raison:'coût inconnu ou invalide'};
+  if (rrMin===null||rrMin<0) return {ok:false,raison:'ratio minimal inconnu ou invalide'};
+  const coutEffectif = cout;
+  const rrMinEffectif = rrMin;
   // Le coût est payé à l'entrée et à la sortie : il rogne le gain et gonfle le
   // risque effectif.
   const gainNet = gain - coutEffectif;
