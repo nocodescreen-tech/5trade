@@ -21,7 +21,7 @@ Mis à jour : 29 novembre 2026. Ce registre décrit les preuves disponibles, pas
 | 06 | Données live | Partiel : rejet des données hors ligne pour observations #17 | Fraîcheur, exactitude fournisseur, qualité, reprise, aucun proxy trompeur |
 | 07 | Macro | À valider | Calendrier, annonce réelle, alertes et impact, fuseau Kinshasa |
 | 08 | Order flow | À qualifier | Distinguer vraies données transactionnelles et estimations |
-| 09 | Risque | PR #19 proposée | Tests, contraintes de compte, coût et marge, plafonds |
+| 09 | Risque | PR #19 intégrée : CI réussie avant fusion | Validation réelle des contraintes de compte, coût, marge et plafonds |
 | 10 | Positions | À valider | TP/SL, cycle de vie, journal, cohérence avec courtier démo |
 | 11 | Courtiers | Exécution Deriv suspendue | Contrats, autorisations, démo, réconciliation et protection |
 | 12 | Agent IA | Partiel : diagnostic protégé #17 | Outils, permissions, budget, vérification et refus d'invention |
