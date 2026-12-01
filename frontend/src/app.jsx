@@ -998,9 +998,29 @@ function AddKnowledge({ refresh }) {
     try {
       const r = await api('/strategies/decrire', {
         method:'POST', headers:{ 'Content-Type':'application/json' },
-        body: JSON.stringify({ texte: decrire })
+        body: JSON.stringify({ texte: decrire, asynchrone: true })
       });
-      const d = await lireJsonApi(r, 'Analyse de strategie');
+      let d = await lireJsonApi(r, 'Analyse de strategie');
+      if (d.jobId) {
+        const id = d.jobId;
+        let erreursReseau = 0;
+        for (;;) {
+          await new Promise(resolve => setTimeout(resolve, 2500));
+          let response;
+          try {
+            response = await api('/strategies/decrire/jobs/' + encodeURIComponent(id), { cache: 'no-store' });
+            if (response.status >= 500) throw new Error('Serveur temporairement indisponible');
+            erreursReseau = 0;
+          } catch (e) {
+            if (++erreursReseau >= 24) throw new Error('Connexion interrompue. L’analyse peut continuer sur le serveur ; vérifie la bibliothèque avant de réessayer.');
+            continue;
+          }
+          const etat = await lireJsonApi(response, 'Suivi de l’analyse');
+          if (etat.status === 'failed') throw new Error(etat.erreur || 'Analyse non terminée.');
+          if (etat.status === 'completed') { d = etat.resultat; break; }
+          if (etat.status !== 'running') throw new Error('État d’analyse inattendu.');
+        }
+      }
       if (!d.strategy || !d.moteur) throw new Error('Analyse reçue sans fiche complète. Vérifie la bibliothèque avant de réessayer.');
       setFiche(d);
       refresh();

@@ -882,18 +882,22 @@ async function analyserIA(messages, { maxTokens = 2000, json = false, route = 'i
   const strictJson = typeof valider === 'function';
   const verifier = contenu => strictJson ? valider(contenu) : contenu;
 
-  // 1. Essai de la chaîne NVIDIA NIM (budget de 10s max par essai pour réactivité)
+  // Les tâches de connaissance privilégient la qualité, indépendamment du chat.
+  const budgetConnaissance = Math.min(600000, Math.max(60000, Number(process.env.NVIDIA_KNOWLEDGE_BUDGET_MS) || 300000));
+  const essaiConnaissance = Math.min(180000, Math.max(15000, Number(process.env.NVIDIA_KNOWLEDGE_ATTEMPT_MS) || 75000));
+  const budgetTotal = knowledgeRoute ? budgetConnaissance : NVIDIA_BUDGET_TOTAL_MS;
+  const modeles = knowledgeRoute && reste() > 60000 ? [...NVIDIA_MODELS, ...NVIDIA_MODELS] : NVIDIA_MODELS;
   if (process.env.NVIDIA_API_KEY) {
-    for (const modele of NVIDIA_MODELS) {
+    for (const modele of modeles) {
       const reserveGemini = deadline != null && geminiAutorise ? 7000 : 0;
-      const restant = Math.min(10000, NVIDIA_BUDGET_TOTAL_MS - (Date.now() - debut), reste() - reserveGemini);
+      const restant = Math.min(knowledgeRoute ? essaiConnaissance : 10000, budgetTotal - (Date.now() - debut), reste() - reserveGemini);
       if (restant <= 2000) {
         raisons.push(`${modele}: non essayé (délai dépassé)`);
         break;
       }
       try {
         const r = await appelNvidia(modele, messages, { maxTokens, json, timeoutMs: restant, strictJson,
-          signal: deadline == null ? undefined : AbortSignal.timeout(Math.floor(restant)) });
+          signal: deadline == null && !knowledgeRoute ? undefined : AbortSignal.timeout(Math.floor(restant)) });
         const contenuValide = verifier(r.contenu);
         try {
           Couts.enregistrer({
@@ -3743,7 +3747,7 @@ Le JSON ci-dessus est un EXEMPLE de format, pas de valeurs à recopier. Le style
   let fiche;
   try {
     const out = await analyserIA([{ role: 'user', content: consigne }], {
-      maxTokens: 2000, json: true, route: 'description-strategie', deadline,
+      maxTokens: 4000, json: true, route: 'description-strategie', deadline,
       valider: validerFicheDescription
     });
     fiche = JSON.parse(out);
@@ -3819,6 +3823,64 @@ Le JSON ci-dessus est un EXEMPLE de format, pas de valeurs à recopier. Le style
   } catch (e) { throw e; }
 }
 
+const travauxDescription = new Map();
+function nettoyerTravauxDescription() {
+  for (const [id, t] of travauxDescription) {
+    if (t.status !== 'running' && Date.now() - t.finishedAt > 3600000) travauxDescription.delete(id);
+  }
+}
+async function traiterDescription(texte, enregistrer, progression = () => {}) {
+    // Un document long est découpé : chaque section devient SA propre fiche.
+    // Un cours entier mélange plusieurs stratégies ; en tirer un seul profil
+    // donnerait un moteur qui ne correspond à aucune d'elles.
+    const sections = texte.length > 25000 ? decouperEnSections(texte) : [texte];
+    const liste = sections.length ? sections : [texte];
+
+    const resultats = [];
+    const echecs = [];
+    const budget = Math.min(600000, Math.max(60000, Number(process.env.NVIDIA_KNOWLEDGE_BUDGET_MS) || 300000));
+    for (const section of liste) {
+      try {
+        progression(resultats.length + echecs.length, liste.length);
+        resultats.push(await structurerTexte(section, Date.now() + budget));
+      } catch (e) {
+        // Une section en échec ne doit pas faire perdre les autres.
+        console.warn('[Knowledge] Analyse section échouée :', e.message);
+        echecs.push({ extrait: section.slice(0, 70) + '…', erreur: 'Analyse IA indisponible ou fiche incomplète.' });
+      }
+    }
+    if (!resultats.length) {
+      const e = new Error(process.env.NVIDIA_API_KEY
+        ? 'Les modèles NVIDIA n’ont fourni aucune fiche valide après plusieurs essais. Le texte reste disponible pour réessayer.'
+        : 'NVIDIA_API_KEY non configurée sur le serveur. Aucune fiche enregistrée.');
+      e.status = 503;
+      throw e;
+    }
+
+    // Sauvegarde : ce que le trader a expliqué devient utilisable tout de suite.
+    progression(liste.length, liste.length);
+    if (enregistrer) for (const r of resultats) await saveStrategy(r.strategy);
+
+    const premier = resultats[0];
+    return {
+      success: true,
+      enregistree: enregistrer,
+      // Document long : on annonce combien de fiches en sont sorties, et pourquoi.
+      nombre: resultats.length,
+      decoupe: resultats.length > 1,
+      echecs,
+      // La première fiche reste exposée à la racine : l'écran n'en affiche qu'une.
+      strategy: premier.strategy,
+      moteur: premier.moteur,
+      profil: premier.profil,
+      fiche: premier.fiche,
+      lecture: premier.lecture,
+      fiches: resultats.map(r => ({
+        strategy: r.strategy, moteur: r.moteur, profil: r.profil, fiche: r.fiche, lecture: r.lecture
+      }))
+    };
+}
+
 app.post('/api/strategies/decrire', requireAuth, async (req, res) => {
   try {
     const texte = String((req.body && req.body.texte) || '').trim();
@@ -3836,59 +3898,39 @@ app.post('/api/strategies/decrire', requireAuth, async (req, res) => {
     }
 
 
-    // Un document long est découpé : chaque section devient SA propre fiche.
-    // Un cours entier mélange plusieurs stratégies ; en tirer un seul profil
-    // donnerait un moteur qui ne correspond à aucune d'elles.
-    const sections = texte.length > 25000 ? decouperEnSections(texte) : [texte];
-    const liste = sections.length ? sections : [texte];
-
-    const resultats = [];
-    const echecs = [];
-    // Budget partagé : ne pas empiler les délais des fournisseurs et sections.
-    const deadline = Date.now() + 20000;
-    for (const section of liste) {
-      try {
-        if (Date.now() >= deadline) throw new Error('Budget de temps épuisé');
-        resultats.push(await structurerTexte(section, deadline));
-      } catch (e) {
-        // Une section en échec ne doit pas faire perdre les autres.
-        console.warn('[Knowledge] Analyse section échouée :', e.message);
-        echecs.push({ extrait: section.slice(0, 70) + '…', erreur: 'Analyse IA indisponible ou fiche incomplète.' });
-      }
-    }
-    if (!resultats.length) {
-      return res.status(503).json({
-        success: false, code: 'STRATEGY_ANALYSIS_UNAVAILABLE',
-        error: process.env.NVIDIA_API_KEY
-          ? 'Les modèles NVIDIA du chat n’ont pas produit une fiche valide dans le délai imparti. Aucune fiche enregistrée. Réessaie ou utilise le mode Manuel.'
-          : 'NVIDIA_API_KEY non configurée sur le serveur. Aucune fiche enregistrée.'
-      });
-    }
-
-    // Sauvegarde : ce que le trader a expliqué devient utilisable tout de suite.
     const enregistrer = req.body.enregistrer !== false;
-    if (enregistrer) for (const r of resultats) await saveStrategy(r.strategy);
-
-    const premier = resultats[0];
-    res.json({
-      success: true,
-      enregistree: enregistrer,
-      // Document long : on annonce combien de fiches en sont sorties, et pourquoi.
-      nombre: resultats.length,
-      decoupe: resultats.length > 1,
-      echecs,
-      // La première fiche reste exposée à la racine : l'écran n'en affiche qu'une.
-      strategy: premier.strategy,
-      moteur: premier.moteur,
-      profil: premier.profil,
-      fiche: premier.fiche,
-      lecture: premier.lecture,
-      fiches: resultats.map(r => ({
-        strategy: r.strategy, moteur: r.moteur, profil: r.profil, fiche: r.fiche, lecture: r.lecture
-      }))
-    });
-
-  } catch (e) { res.status(500).json({ error: e.message }); }
+    if (!req.body.asynchrone) return res.json(await traiterDescription(texte, enregistrer));
+    nettoyerTravauxDescription();
+    const owner = req.session.username;
+    const empreinte = crypto.createHash('sha256').update(JSON.stringify([texte, enregistrer])).digest('hex');
+    const existant = [...travauxDescription.values()].find(t => t.owner === owner && t.empreinte === empreinte &&
+      (t.status === 'running' || (t.status === 'completed' && Date.now() - t.finishedAt < 600000)));
+    if (existant) return res.status(202).json({ success: true, jobId: existant.id, status: existant.status });
+    const actifs = [...travauxDescription.values()].filter(t => t.status === 'running');
+    if (actifs.some(t => t.owner === owner) || actifs.length >= 4 || travauxDescription.size >= 100) {
+      return res.status(429).json({ error: 'Une analyse est déjà en cours ou le serveur est occupé. Réessaie après sa fin.' });
+    }
+    const id = crypto.randomUUID();
+    const travail = { id, owner, empreinte, status: 'running', done: 0, total: 1 };
+    travauxDescription.set(id, travail);
+    res.status(202).json({ success: true, jobId: id, status: travail.status });
+    void traiterDescription(texte, enregistrer, (done, total) => {
+      travail.done = done; travail.total = total;
+    }).then(resultat => {
+      travail.resultat = resultat; travail.status = 'completed';
+    }).catch(e => {
+      travail.error = e.status === 503 ? e.message : 'Impossible de terminer ou sauvegarder cette analyse. Vérifie la bibliothèque avant de réessayer.';
+      travail.status = 'failed';
+      console.warn('[Knowledge] Travail échoué :', e.message);
+    }).finally(() => { travail.finishedAt = Date.now(); });
+  } catch (e) { res.status(e.status || 500).json({ success: false, error: e.message }); }
+});
+app.get('/api/strategies/decrire/jobs/:id', requireAuth, (req, res) => {
+  nettoyerTravauxDescription();
+  const t = travauxDescription.get(req.params.id);
+  if (!t || t.owner !== req.session.username) return res.status(404).json({ error: 'Analyse introuvable ou serveur redémarré. Vérifie la bibliothèque avant de réessayer.' });
+  res.set('Cache-Control', 'no-store');
+  res.json({ success: true, status: t.status, done: t.done, total: t.total, resultat: t.resultat, erreur: t.error });
 });
 
 /**

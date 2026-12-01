@@ -54,3 +54,16 @@ test('knowledge has full NVIDIA budget even if Gemini key is configured',async()
   assert.deepEqual(JSON.parse(await run([],{route:'description-strategie',json:true,valider:validerFicheDescription,deadline:Date.now()+6000})),valid);
   assert.deepEqual(calls,['a']);
 });
+
+test('knowledge gives slow reasoning a separate budget instead of the chat 10s cap',async()=>{
+  const calls=[];
+  const run=cascade({nvidia:async(m,_,opts)=>{calls.push(opts.timeoutMs);return {contenu:raw,modele:m,usage:{}}},gemini:async()=>{throw Error('unexpected Gemini')}});
+  await run([],{route:'description-strategie',json:true,valider:validerFicheDescription,deadline:Date.now()+300000});
+  assert.ok(calls[0]>=70000);
+});
+test('knowledge can retry the same NVIDIA chain when a long deadline remains',async()=>{
+  let calls=0;
+  const run=cascade({nvidia:async(m)=>{if(++calls<=2)throw Error('temporary');return {contenu:raw,modele:m,usage:{}}},gemini:async()=>{throw Error('unexpected Gemini')}});
+  await run([],{route:'description-strategie',json:true,valider:validerFicheDescription,deadline:Date.now()+300000});
+  assert.equal(calls,3);
+});
