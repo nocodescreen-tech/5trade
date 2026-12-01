@@ -88,11 +88,13 @@ async function uploadToS3(buffer, key, contentType) {
   const res = await fetch(url, {
     method: 'PUT',
     headers: { ...headers, 'Content-Type': contentType || 'application/octet-stream' },
-    body: buffer
+    body: buffer,
+    redirect:'error',
+    signal:AbortSignal.timeout(60000)
   });
   if (!res.ok) {
-    const detail = await res.text().catch(() => '');
-    throw new Error(`R2 PUT ${res.status} ${detail.slice(0, 200)}`);
+    await res.body?.cancel().catch(()=>{});
+    throw new Error(`R2 PUT ${res.status}`);
   }
   return s3Url(key);
 }
