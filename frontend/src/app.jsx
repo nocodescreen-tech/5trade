@@ -7,7 +7,7 @@ const API_BASE = (window.location.port === '5173' || window.location.protocol ==
 
 // Version de l'interface (affichée en en-tête) : permet de voir d'un coup d'œil
 // si la page ouverte est bien la dernière, ou une version restée en cache.
-const UI_VERSION = 'r2026-12-02-pro-terminal';
+const UI_VERSION = 'r2026-12-02-pro-research';
 const api = (path, opts = {}) =>
   fetch(`${API_BASE}${path}`, { credentials: 'include', ...opts });
 async function lireJsonApi(response, contexte = 'Requête API') {
@@ -1277,6 +1277,9 @@ function Strategies({ strategies, onDelete, onSaved }) {
   const [q, setQ] = useState('');
   const [remote, setRemote] = useState(null);   // résultats du moteur plein-texte
   const [searching, setSearching] = useState(false);
+  const [searchError,setSearchError]=useState('');
+  const [sortMode,setSortMode]=useState('relevance');
+  const [page,setPage]=useState(1);
   // Édition en place : on modifie une stratégie sans quitter la liste.
   const [editing, setEditing] = useState(null);
   const [form, setForm] = useState({ title:'', content:'', type:'strategy' });
@@ -1363,6 +1366,8 @@ function Strategies({ strategies, onDelete, onSaved }) {
   // En dessous de 2 caractères on affiche la liste complète.
   useEffect(() => {
     const query = q.trim();
+    setSearchError('');
+    setRemote(null);
     if (query.length < 2) { setRemote(null); setSearching(false); return; }
     let alive = true;
     setSearching(true);
@@ -1370,21 +1375,27 @@ function Strategies({ strategies, onDelete, onSaved }) {
       try {
         const r = await api('/search?q=' + encodeURIComponent(query));
         const d = await r.json();
-        if (alive) setRemote(r.ok ? d.results : []);
-      } catch { if (alive) setRemote([]); }
+        if (!r.ok || !Array.isArray(d.results)) throw Error('Recherche indisponible');
+        if (alive) setRemote(d.results);
+      } catch { if (alive) {setRemote(null);setSearchError('Recherche serveur indisponible. Filtrage local sur les titres et les tags.');} }
       finally { if (alive) setSearching(false); }
     }, 250);
     return () => { alive = false; clearTimeout(timer); };
   }, [q]);
 
   const listeRecherche = useMemo(() => {
-    if (!remote) return strategies;
+    if (!remote) {const terms=q.trim().toLowerCase().split(/\s+/).filter(Boolean);return strategies.filter(s=>terms.every(t=>[s.title,...(Array.isArray(s.tags)?s.tags:[])].join(' ').toLowerCase().includes(t)));}
     const byId = new Map(strategies.map(s => [s.id, s]));
     return remote
       .map(r => { const s = byId.get(r.id); return s ? { ...s, _excerpt: r.excerpt, _score: r.score } : null; })
       .filter(Boolean);
-  }, [strategies, remote]);
-  const list=listeRecherche.filter(s=>etatFiltre==='all' || readiness(s)===etatFiltre);
+  }, [strategies, remote,q]);
+  const list=listeRecherche.filter(s=>etatFiltre==='all' || readiness(s)===etatFiltre).slice();
+  if(sortMode==='title')list.sort((a,b)=>String(a.title||'').localeCompare(String(b.title||''),'fr'));
+  if(sortMode==='recent')list.sort((a,b)=>(Date.parse(b.createdAt)||0)-(Date.parse(a.createdAt)||0));
+  const pageSize=18, pages=Math.max(1,Math.ceil(list.length/pageSize)), currentPage=Math.min(page,pages);
+  const visible=list.slice((currentPage-1)*pageSize,currentPage*pageSize);
+  useEffect(()=>setPage(1),[q,etatFiltre,sortMode]);
 
   return (
     <div>
@@ -1413,17 +1424,17 @@ function Strategies({ strategies, onDelete, onSaved }) {
       </Reveal>
 
       {readinessToolbar()}
+      {searchError && <div className="workspace-notice" role="status">{searchError}</div>}
+      <div className="pro-library-toolbar"><span>{list.length} résultat(s) · {strategies.length} documents</span><label>Tri <select className="fld" value={sortMode} onChange={e=>setSortMode(e.target.value)}><option value="relevance">Pertinence</option><option value="recent">Plus récents</option><option value="title">Titre A–Z</option></select></label></div>
       {list.length === 0 && (
         <div className="panel" style={{ padding:34, textAlign:'center', color:'var(--muted)', fontSize:13.5 }}>
           <i className="fas fa-inbox" style={{ fontSize:26, color:'var(--dim)', display:'block', marginBottom:10 }}></i>
-          {remote
-            ? <>Aucune stratégie ne correspond à « {q.trim()} » — tous les termes doivent être présents.</>
-            : <>Aucune stratégie pour l'instant — utilisez l'onglet « Ajouter ».</>}
+          {q.trim() || etatFiltre!=='all' ? <>Aucune stratégie ne correspond aux filtres actuels.</> : <>Aucune stratégie pour l'instant — utilisez l'onglet « Ajouter ».</>}
         </div>
       )}
 
       <div className="grid-auto">
-        {list.map((s, i) => (
+        {visible.map((s, i) => (
           <Reveal key={s.id} delay={Math.min(i*45, 360)}>
             <div className="panel strategy-library-card">
               <div style={{ padding:17, height:'100%', display:'flex', flexDirection:'column' }}>
@@ -1563,7 +1574,7 @@ function Strategies({ strategies, onDelete, onSaved }) {
                     {new Date(s.createdAt).toLocaleDateString('fr-FR')}
                   </span>
                   <div style={{ display:'flex', gap:8 }}>
-                    {s.sourceUrl && (
+                    {typeof s.sourceUrl==='string' && /^https?:\/\//i.test(s.sourceUrl) && (
                       <a href={s.sourceUrl} target="_blank" rel="noreferrer"
                         style={{ color:'#60a5fa', fontSize:12.5 }}>
                         <i className="fas fa-external-link-alt"></i></a>
@@ -1585,7 +1596,7 @@ function Strategies({ strategies, onDelete, onSaved }) {
                         <i className="fas fa-pen"></i>
                       </button>
                     )}
-                    <button onClick={()=>onDelete(s.id)}
+                    <button aria-label={'Supprimer '+(s.title||'la stratégie')} onClick={()=>{if(window.confirm('Supprimer cette stratégie de la base de connaissance ?'))onDelete(s.id);}}
                       style={{ background:'none', border:'none', color:'#f87171', cursor:'pointer', fontSize:12.5 }}>
                       <i className="fas fa-trash"></i>
                     </button>
@@ -1596,6 +1607,7 @@ function Strategies({ strategies, onDelete, onSaved }) {
           </Reveal>
         ))}
       </div>
+      {pages>1&&<div className="pro-pagination"><button className="btn ghost sm" disabled={currentPage<=1} onClick={()=>setPage(currentPage-1)}>Précédent</button><span>Page {currentPage} / {pages}</span><button className="btn ghost sm" disabled={currentPage>=pages} onClick={()=>setPage(currentPage+1)}>Suivant</button></div>}
     </div>
   );
 }
@@ -5698,10 +5710,21 @@ function ResearchWorkbench() {
       h('p',{className:'research-muted'},result.limite||'Simulation historique sans preuve de rentabilité. Aucun ordre exécuté.')));
 }
 
+function EquityCurve({values}) {
+  const width=760,height=200,pad=24;
+  const min=Math.min(0,...values),max=Math.max(0,...values);
+  const span=max-min||1;
+  const x=i=>pad+i/(values.length-1)*(width-2*pad),y=v=>height-pad-(v-min)/span*(height-2*pad);
+  const line=values.map((v,i)=>[x(i),y(v)].join(',')).join(' ');
+  const peak=values.reduce((a,v)=>Math.max(a,v),0);
+  let high=0,drawdown=0;for(const v of values){high=Math.max(high,v);drawdown=Math.max(drawdown,high-v);}
+  return <figure className="pro-equity"><figcaption><div><strong>Performance cumulée</strong><small>Simulation historique · unité R, pas un solde réel</small></div><b>{values[values.length-1].toFixed(2)} R</b></figcaption><svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label="Courbe des résultats cumulés du backtest">{[0,.25,.5,.75,1].map(v=><line key={v} x1={pad} x2={width-pad} y1={pad+v*(height-2*pad)} y2={pad+v*(height-2*pad)} stroke="var(--border)" strokeWidth="1"/>)}<line x1={pad} x2={width-pad} y1={y(0)} y2={y(0)} stroke="var(--muted)" strokeDasharray="5 5" strokeWidth="1"/><polyline points={line} stroke="var(--accent)" strokeWidth="2.5" fill="none" strokeLinejoin="round" vectorEffect="non-scaling-stroke"/></svg><div className="pro-equity-footer"><span>Minimum {min.toFixed(2)} R</span><span>Pic {peak.toFixed(2)} R</span><span>Repli max. {drawdown.toFixed(2)} R</span></div></figure>;
+}
+
 function BacktestPanel() {
   const [marches, setMarches] = useState([]);
   const [tf, setTf] = useState('5m');
-  const [cles, setCles] = useState({ symbol: 'BTCUSDT', provider: 'binance' });
+  const [cles, setCles] = useState({ symbol: 'frxXAUUSD', provider: 'deriv' });
   const [pas, setPas] = useState(2);
   const [res, setRes] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -5716,17 +5739,19 @@ function BacktestPanel() {
         if (!d.success) return;
         const s = d.symbols || [];
         setMarches(s);
-        const crypto = s.find(x => x.provider === 'binance') || s[0];
-        if (crypto) setCles({ symbol: crypto.symbol, provider: crypto.provider });
-      } catch (e) {}
+        const gold = s.find(x => x.provider === 'deriv' && /^frxXAUUSD$/i.test(x.symbol));
+        if (gold) setCles({ symbol: gold.symbol, provider: gold.provider });
+        else setCles({symbol:'',provider:''});
+      } catch (e) {setErr('Catalogue des marchés indisponible');}
     })();
   }, []);
 
   const lancer = async () => {
-    setBusy(true); setErr('');
+    if (busy || !marches.some(m=>m.provider===cles.provider&&m.symbol===cles.symbol)) return;
+    setBusy(true); setErr(''); setRes(null);
     try {
       const q = `symbol=${encodeURIComponent(cles.symbol)}&tf=${tf}&provider=${encodeURIComponent(cles.provider)}&pas=${pas}&bougies=800&mode=auto`;
-      const d = await (await api('/backtest?' + q)).json();
+      const d = await lireJsonApi(await api('/backtest?' + q), 'Backtest');
       if (!d.success) throw new Error(d.error || 'backtest impossible');
       setRes(d);
     } catch (e) { setErr(e.message); }
@@ -5777,27 +5802,28 @@ function BacktestPanel() {
       <div style={{ display:'flex', gap:9, alignItems:'center', flexWrap:'wrap' }}>
         <select className="fld" aria-label="Marché du backtest"
           style={{ width:'auto', maxWidth:'100%', fontSize:12 }}
-          value={`${cles.provider}|${cles.symbol}`}
+          value={`${cles.provider}|${cles.symbol}`} disabled={busy}
           onChange={e => {
             const [provider, symbol] = e.target.value.split('|');
-            setCles({ provider, symbol });
+            setCles({ provider, symbol });setRes(null);setErr('');
           }}>
-          {(marches.length ? marches : [{ symbol:'BTCUSDT', provider:'binance', label:'BTC / USD', providerLabel:'Binance' }])
+          <option value="|">Choisir un marché</option>
+          {marches
             .map(m => (
               <option key={`${m.provider}|${m.symbol}`} value={`${m.provider}|${m.symbol}`}>
                 {m.providerLabel ? `${m.providerLabel} · ` : ''}{m.label || m.symbol}
               </option>
             ))}
         </select>
-        <select className="fld" aria-label="Unité de temps du backtest" style={{ width:90, fontSize:12 }} value={tf} onChange={e => setTf(e.target.value)}>
+        <select className="fld" aria-label="Unité de temps du backtest" style={{ width:90, fontSize:12 }} value={tf} disabled={busy} onChange={e => {setTf(e.target.value);setRes(null);}}>
           {['1m','5m','15m','30m','1h','4h','1d'].map(t => <option key={t} value={t}>{t}</option>)}
         </select>
-        <select className="fld" aria-label="Pas d'évaluation" style={{ width:150, fontSize:12 }} value={pas} onChange={e => setPas(Number(e.target.value))}>
+        <select className="fld" aria-label="Pas d'évaluation" style={{ width:150, fontSize:12 }} value={pas} disabled={busy} onChange={e => {setPas(Number(e.target.value));setRes(null);}}>
           <option value={1}>pas 1 (précis, lent)</option>
           <option value={2}>pas 2 (recommandé)</option>
           <option value={3}>pas 3 (rapide)</option>
         </select>
-        <button className="btn sm" onClick={lancer} disabled={busy}>
+        <button className="btn sm" onClick={lancer} disabled={busy||!marches.some(m=>m.provider===cles.provider&&m.symbol===cles.symbol)}>
           {busy ? <Spinner /> : <i className="fas fa-play"></i>} Lancer le backtest
         </button>
         {res && (
@@ -5911,30 +5937,7 @@ function BacktestPanel() {
             </div>
           )}
 
-          {res.courbeR && res.courbeR.length > 1 && (() => {
-            const max = Math.max(...res.courbeR.map(Math.abs), 1);
-            const pts = res.courbeR;
-            const pasE = Math.max(1, Math.floor(pts.length / 60));
-            return (
-              <div style={{ marginTop:12 }}>
-                <div style={{ fontSize:12, color:'var(--muted)', marginBottom:5 }}>Capital cumulé en R</div>
-                <div style={{ display:'flex', alignItems:'flex-end', gap:1, height:44,
-                  padding:'0 2px', background:'rgba(148,163,184,.05)', borderRadius:6 }}>
-                  {pts.filter((_, i) => i % pasE === 0 || i === pts.length - 1).map((v, i) => (
-                    <span key={i} title={`${v} R`} style={{
-                      flex:'1 1 auto', minWidth:1,
-                      height: `${Math.max(2, (Math.abs(v) / max) * 100)}%`,
-                      background: v >= 0 ? 'rgba(52,211,153,.75)' : 'rgba(248,113,113,.75)',
-                      alignSelf: v >= 0 ? 'flex-end' : 'flex-start'
-                    }}></span>
-                  ))}
-                </div>
-                <div style={{ display:'flex', justifyContent:'space-between', fontSize:10.5, color:'var(--dim)', marginTop:3 }}>
-                  <span>début</span><span>{r2(res.courbeR[res.courbeR.length - 1])} R</span><span>fin</span>
-                </div>
-              </div>
-            );
-          })()}
+          {Array.isArray(res.courbeR) && res.courbeR.length>1 && res.courbeR.every(Number.isFinite) && <EquityCurve values={res.courbeR}/>}
 
           {bloc('Par source', res.parSource)}
           {bloc('Par stratégie / concept', res.parStrategie)}
@@ -6287,7 +6290,7 @@ function Journal({ prefill, onPrefillUsed, strategies = [] }) {
     try {
       const r = await api('/trades');
       const d = await r.json();
-      if (!r.ok) throw new Error(d.error || 'Chargement impossible');
+      if (!r.ok || d.success===false || !Array.isArray(d.trades)) throw new Error(d.error || 'Chargement impossible');
       setTrades(d.trades || []); setStats(d.stats || null); setErr('');
     } catch (e) { setErr(e.message); }
     finally { setLoading(false); }
@@ -6306,7 +6309,7 @@ function Journal({ prefill, onPrefillUsed, strategies = [] }) {
           signalStrength: market.signalStrength })
       });
       const d = await r.json();
-      if (!r.ok) throw new Error(d.error || 'Création refusée');
+      if (!r.ok || d.success!==true) throw new Error(d.error || 'Création refusée');
       setForm({ pair:'', direction:'BUY', entry:'', sl:'', tp:'', size:'', notes:'' });
       setPicked([]); setOriginId(null);
       setMarket({ timeframe:'', provider:'', providerLabel:'', signalStatus:'', signalStrength:null });
@@ -6326,22 +6329,23 @@ function Journal({ prefill, onPrefillUsed, strategies = [] }) {
         method:'PATCH', headers:{ 'Content-Type':'application/json' }, body: JSON.stringify(payload)
       });
       const d = await r.json();
-      if (!r.ok) throw new Error(d.error || 'Clôture refusée');
+      if (!r.ok || d.success!==true) throw new Error(d.error || 'Clôture refusée');
       setClosing(s => { const n = { ...s }; delete n[id]; return n; });
       await load();
     } catch (e) { setErr(e.message); }
     finally { setBusy(false); }
   };
 
-  const del = async (id) => { await api(`/trades/${id}`, { method:'DELETE' }); load(); };
+  const del = async (id) => { if(busy||!window.confirm('Supprimer cette entrée du journal ?'))return; setBusy(true);setErr('');try{await lireJsonApi(await api('/trades/'+encodeURIComponent(id),{method:'DELETE'}),'Suppression');await load();}catch(e){setErr(e.message);}finally{setBusy(false);}};
 
-  const n2 = v => (v === null || v === undefined ? '—' : Number(v).toFixed(2));
-  const n6 = v => (v === null || v === undefined ? '—' : Number(v).toFixed(v % 1 === 0 ? 0 : 4));
+  const validNum=v=>v!==null&&v!==undefined&&v!==''&&typeof v!=='boolean'&&Number.isFinite(Number(v));
+  const n2 = v => validNum(v)?Number(v).toFixed(2):'—';
+  const n6 = v => validNum(v)?Number(v).toFixed(Number(v)%1===0?0:4):'—';
 
   // Filtre local : recherche par paire/notes + résultat
   const matches = t => {
     const q = filter.q.trim().toLowerCase();
-    if (q && !`${t.pair} ${t.notes || ''}`.toLowerCase().includes(q)) return false;
+    if (q && !`${t.pair} ${t.notes || ''} ${t.provider||''} ${t.timeframe||''} ${(t.strategyIds||[]).join(' ')}`.toLowerCase().includes(q)) return false;
     if (filter.result === 'all') return true;
     if (filter.result === 'open') return t.status === 'open';
     return t.status === 'closed' && t.result === filter.result;
@@ -6362,7 +6366,7 @@ function Journal({ prefill, onPrefillUsed, strategies = [] }) {
       {navigationJournal()}
 
       <div className="stat-grid" style={{ marginBottom:18 }}>
-        <StatTile icon="fa-receipt" label="Trades enregistrés" value={stats?.total || 0} color="#60a5fa" delay={0} />
+        <StatTile icon="fa-receipt" label="Trades enregistrés" value={stats?.total ?? '—'} color="#60a5fa" delay={0} />
         <StatTile icon="fa-bullseye" label="Taux de réussite" value={stats?.winRate ?? '—'} decimals={1} suffix=" %" color="#34d399" delay={70} />
         <StatTile icon="fa-scale-balanced" label="PnL déclaré" value={stats?.pnlTotal ?? '—'} decimals={2} color="#f59e0b" delay={140} />
         <StatTile icon="fa-wave-square" label="RR moyen" value={stats?.rrAvg ?? '—'} decimals={2} color="var(--accent2)" delay={210} />
