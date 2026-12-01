@@ -1245,7 +1245,7 @@ function tinyPng(W = 64, H = 40) {
     const {splitComplete} = require('./core/knowledge-queue');
     const doc = 'Règle de trading\n'.repeat(2000)+'Dernière règle : ne pas trader.';
     ok('découpage sans perte du texte', splitComplete(doc).join('') === doc);
-    ok('chaque section bénéficie de son propre délai', /structurerTexte\(section, Date\.now\(\) \+ budgetDescription\(\)\)/.test(srv2));
+    ok('chaque section bénéficie de son propre délai', /structurerTexte\(section, Date\.now\(\) \+ budgetDescription\(\)(?:, tentative)?\)/.test(srv2));
     ok('la file conserve les sections validées et reprend les échecs', /section\.attempts\+\+/.test(queueSrc) && /findIndex\(s=>!s\.result\)/.test(queueSrc));
     ok('la structure du texte est indépendante de req/res', !/req\./.test(srv2.slice(srv2.indexOf('async function structurerTexte'),srv2.indexOf('const { createKnowledgeQueue'))));
     ok('la réponse annonce toutes les fiches', /nombre:resultats\.length/.test(queueSrc) && /fiches:resultats/.test(queueSrc));

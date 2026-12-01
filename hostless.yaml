@@ -16,7 +16,8 @@ build:
   min_memory: 256
   max_memory: 512
 
-start_command: "node api/server.js"
+# Le proxy Hostless doit pouvoir joindre le port injecté par la plateforme.
+start_command: "env HOST=0.0.0.0 NODE_ENV=production node api/server.js"
 
 # /healthz touche réellement PostgreSQL : un 503 signale une vraie panne.
 health_check:
