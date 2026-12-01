@@ -67,6 +67,7 @@ function dimensionner(p, options = {}) {
   if (entree === null || stop === null) return { ok: false, raison: 'entrée ou stop manquant', avertissements };
   if (entree <= 0 || stop <= 0) return {ok:false,raison:'prix non positifs',avertissements};
 
+  if (p.direction != null && (!['BUY','SELL'].includes(p.direction) || (p.direction==='BUY' ? stop>=entree : stop<=entree))) return {ok:false,raison:'stop incompatible avec la direction',avertissements};
   const distance = Math.abs(entree - stop);
   if (distance <= 0) return { ok: false, raison: 'stop confondu avec l\'entrée', avertissements };
 
@@ -126,6 +127,7 @@ function rentableApresFrais(p) {
   const rrMin = nombre(p && p.rrMin);
   if (entree === null || stop === null || objectif === null) return { ok: false, raison: 'niveaux incomplets' };
 
+  if (entree<=0||stop<=0||objectif<=0) return {ok:false,raison:'prix non positifs'};
   const risque = Math.abs(entree - stop);
   const gain = Math.abs(objectif - entree);
   if (risque <= 0) return { ok: false, raison: 'risque nul' };
