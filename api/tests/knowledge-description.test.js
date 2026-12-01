@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const { validerFicheDescription } = require('../core/knowledge-description');
-const valid = {titre:'Sweep Deriv',resume:'Balayage puis retour',regles:['R1'],filtres:['volatilite'],style:'scalping',timeframes:['1m','5m'],seuilAlignes:2,seuilForce:0.5,entree:'Clôture de reprise',invalidation:'Derrière la mèche',objectif:'POC puis borne opposée',contexte:null,concepts:['Sweep'],motsCles:['Deriv']};
+const valid = {titre:'Sweep Deriv',resume:'Balayage puis retour',regles:['R1'],filtres:['volatilite'],style:'scalping',timeframes:['1m','5m'],seuilAlignes:1,seuilForce:0.5,entree:'Clôture de reprise',invalidation:'Derrière la mèche',objectif:'POC puis borne opposée',contexte:null,concepts:['Sweep'],motsCles:['Deriv']};
 const raw = JSON.stringify(valid);
 test('accepts complete strategy, including fenced JSON', () => {
   assert.deepEqual(JSON.parse(validerFicheDescription(raw)), valid);
@@ -70,7 +70,7 @@ test('knowledge can retry the same NVIDIA chain when a long deadline remains',as
 
 test('deep analysis requires source evidence and preserves unsupported conditions',()=>{
   const source='Balayage puis retour. TP au POC.';
-  const deep={...valid,regles:[],obligatoires:[],marches:['Deriv'],objectifs:['POC'],risques:[],conditionsNonImplementees:['POC'],incertitudes:[],preuves:[{extrait:'TP au POC.',condition:'Objectif POC'}]};
+  const deep={...valid,seuilAlignes:null,regles:[],obligatoires:[],marches:['Deriv'],objectifs:['POC'],risques:[],conditionsNonImplementees:['POC'],incertitudes:[],preuves:[{extrait:'TP au POC.',condition:'Objectif POC'}]};
   assert.deepEqual(JSON.parse(validerFicheDescription(JSON.stringify(deep),source)),deep);
   assert.throws(()=>validerFicheDescription(JSON.stringify({...deep,preuves:[{extrait:'TP fictif',condition:'fake'}]}),source));
   assert.throws(()=>validerFicheDescription(raw,source));
