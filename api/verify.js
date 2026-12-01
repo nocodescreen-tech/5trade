@@ -652,7 +652,7 @@ function tinyPng(W = 64, H = 40) {
         return {
           decision: 'ACHAT', raison: 'test', at: dernier.t, price: dernier.c,
           signal: { sens: 'long', force: 0.8, id: 'test',
-            levels: { entry: dernier.c, stop: dernier.c - 2, objectifs: [dernier.c + 2, dernier.c + 4] } },
+            levels: { entry: dernier.c, stop: dernier.c - 2, objectifs: [dernier.c + 4, dernier.c + 6] } },
           signauxRetenus: [{ id: 'test', statut: 'confirme', executable: true }],
           risque: { ok: true, motif: 'test ok' },
           confluence: null
@@ -674,9 +674,9 @@ function tinyPng(W = 64, H = 40) {
     // Symbole RÉEL dans la fixture : les indices synthétiques sont désormais
     // refusés par la surveillance (RNG sans avantage possible), et le test doit
     // prouver l'envoi d'un signal, pas la tolérance aux synthétiques.
-    Al.update({ actif: false, email: 'a@b.co', marches: [{ symbol: 'frxXAUUSD', tf: '15m', provider: 'test' }] });
+    Al.update({ actif: false, email: 'a@b.co', strategies: [], rrMin: 1.5, marches: [{ symbol: 'frxXAUUSD', tf: '15m', provider: 'test' }] });
     Al.start({ market: faux, signals: Sig, sendMail: async m => envois.push(m), labelOf: () => 'test',
-      DecisionEngine: fauxDE });
+      DecisionEngine: fauxDE, actifs:()=>[{symbol:'frxXAUUSD',provider:'test'}] });
     let rr = await Al.verifier(false);
     ok('alertes : désactivées → aucun contrôle', rr.controle === false && envois.length === 0);
 
@@ -6024,7 +6024,7 @@ function tinyPng(W = 64, H = 40) {
     const srvR = fs.readFileSync(path.join(__dirname, 'server.js'), 'utf8');
     ok('le registre est synchronisé au démarrage', /Registry\.synchroniser\(await loadAllStrategies\(\)\)/.test(srvR));
     ok('la surveillance reçoit la version enregistrée',
-      /carteVersions\(\)/.test(srvR) && /p\.version = enr\.version/.test(srvR));
+      /Registry\.derniere\(p\.id\)/.test(srvR) && /Registry\.empreinte\(validated\.fiche\)===enr\.hash/.test(srvR) && /p\.version = enr\.version/.test(srvR));
     ok('le registre est consultable par une route protégée',
       /app\.get\('\/api\/strategies\/registre', requireAuth/.test(srvR));
   }
@@ -6425,9 +6425,9 @@ function tinyPng(W = 64, H = 40) {
       listSymbols: () => [{ provider: 'test', providerLabel: 'test' }]
     };
     Al.load();
-    Al.update({ actif: true, email: 'cycle@test.local',
+    Al.update({ actif: true, email: 'cycle@test.local', strategies: [],
       marches: [{ symbol: 'frxXAUUSD', tf: '15m', provider: 'test' }] });
-    Al.start({ market: lent, signals: Sig, sendMail: async () => {}, labelOf: () => 'test' });
+    Al.start({ market: lent, signals: Sig, sendMail: async () => {}, labelOf: () => 'test', actifs:()=>[{symbol:'frxXAUUSD',provider:'test'}] });
 
     const [premier, second] = await Promise.all([Al.verifier(true), Al.verifier(true)]);
     ok('deux tours simultanés : le second est refusé, pas exécuté en parallèle',

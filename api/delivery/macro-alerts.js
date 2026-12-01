@@ -37,15 +37,20 @@ async function notifier(config, deps = {}) {
   if (!flux.sourceDisponible) return {envoyes:0,verifie:false};
   const actifs = (deps.actifs || require('../core/instruments-actifs').obtenirActifs)();
   const tracker = deps.tracker || require('./notification-tracker');
-  let envoyes = 0;
+  let envoyes = 0, planifies=0;
   for (const item of planifier(flux.events,actifs,deps.now ?? Date.now()).slice(0,12)) {
     if (tracker.estDejaEnvoye(item.key)) continue;
+    if(typeof deps.enqueue==='function'){
+      const expiry=item.phase==='avant'?item.at:item.at+15*60000;
+      if(await deps.enqueue(item.key,item.texte,expiry))planifies++;
+      continue;
+    }
     const result = await tracker.envoyerTelegramSecurise(config.telegramToken,config.telegramChat,item.texte);
     if (result.ok) {
       tracker.marquerEnvoye(item.key,{type:'macro',phase:item.phase,eventAt:item.at,messageId:result.messageId});
       envoyes++;
     }
   }
-  return {envoyes,verifie:true};
+  return {envoyes,planifies,verifie:true};
 }
 module.exports = {planifier,notifier};

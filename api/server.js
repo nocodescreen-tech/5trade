@@ -3973,21 +3973,30 @@ async function alignementMtf(symbol, tfBase, provider, options = {}) {
  * chaque cycle : la configuration peut changer sans redémarrer le serveur.
  */
 async function profilsSurveillance() {
-  let ids = [];
-  try { ids = (Alerts.get().strategies || []); } catch { ids = []; }
+  const ids = Alerts.get().strategies || [];
   if (!ids.length) return [];
-  const docs = await loadAllStrategies();
-  const parId = new Map((docs || []).map(d => [d.id, d]));
-  const profils = [];
-  for (const id of ids) {
-    const doc = parId.get(id);
-    if (!doc) continue;
-    const p = Signals.profilDepuisStrategie(doc);
-    // Une fiche non exécutable est ignorée ici : la surveillance la refuse aussi.
-    if (doc.actif !== false && p.executable !== false && !p.partiel && !p.reglesEcartees?.length && !p.filtresEcartes?.length) profils.push({...p,marches:doc.supportedMarkets || doc.marches || doc.structured?.supportedMarkets || []});
+  const Monitoring = require('./strategy-engine/monitoring-profile');
+  // Une indisponibilité de la base est un refus, jamais une analyse générique.
+  const docs=await loadAllStrategies();
+  const profils=Monitoring.selectedProfiles(ids,docs,Signals.profilDepuisStrategie);
+  // Only attach a registry version if its published contract actually matches
+  // the current document AND the rules used by this runtime profile.
+  for(const p of profils){
+    if(!Monitoring.executable(p))continue;
+    const doc=docs.find(d=>d.id===p.id);
+    const enr=await Registry.derniere(p.id);
+    if(!enr)continue;
+    if(enr.etat==='retiree'){p.executable=false;p.motif='version retirée';continue;}
+    const declared=Registry.ficheDepuisDocument(doc,{version:enr.version});
+    const validated=require('./strategy-engine/strategy-contract').valider(declared);
+    const allRules=[...(enr.fiche?.requiredConditions||[]),...(enr.fiche?.optionalConditions||[])];
+    const sameRules=allRules.length>0&&allRules.every(r=>p.regles.includes(r))&&p.regles.every(r=>allRules.includes(r));
+    if(validated.ok&&Registry.empreinte(validated.fiche)===enr.hash&&sameRules){
+      p.version = enr.version;
+      p.versionEtat=enr.etat;
+    }
   }
-  // Une sélection explicite invalide ne doit pas redevenir un scan générique.
-  return profils.length ? profils : [{id:'selection-invalide',executable:false}];
+  return profils;
 }
 
 /**
@@ -5243,26 +5252,7 @@ async function start() {
     // Les stratégies que l'utilisateur a choisi de surveiller. Sans ce câblage,
     // la surveillance tournait en mode « auto » (toutes les règles) et ignorait
     // complètement les stratégies configurées dans l'app.
-    profilsSurveillance: async () => {
-      try {
-        const c = Alerts.get();
-        const ids = Array.isArray(c.strategies) ? c.strategies.filter(Boolean) : [];
-        if (!ids.length) return [];
-        const strategies = await loadAllStrategies();
-        // Version réellement enregistrée de chaque fiche : c'est elle qui part
-        // dans la trace, pour prouver QUELLES règles ont produit le signal.
-        const carte = await Registry.carteVersions().catch(() => ({}));
-        return ids
-          .map(id => (strategies || []).find(x => x.id === id))
-          .filter(Boolean)
-          .map(doc => {
-            const p = Signals.profilDepuisStrategie(doc);
-            const enr = carte[doc.id];
-            if (enr) { p.version = enr.version; p.versionEtat = enr.etat; }
-            return p;
-          });
-      } catch { return []; }
-    },
+    profilsSurveillance,
     sendMail,
     sendPush,
     labelOf: id => {
@@ -5424,6 +5414,13 @@ async function start() {
   // Briefing matinal automatique Telegram avec fenêtre horaire tolérante (06:00 à 10:00 UTC)
   // et données statistiques réelles (recap journal, positions, risque).
   const NotificationTracker = require('./delivery/notification-tracker');
+  const scheduledTelegram = require('./delivery/scheduled-telegram').create({sql:DB.client(),config:()=>Alerts.get()});
+  await scheduledTelegram.init();
+  scheduledTelegram.start();
+  app.get('/api/notifications/scheduled',requireAuth,async(req,res)=>{
+    try{const status=await scheduledTelegram.status();res.status(status.ready?200:503).json({success:status.ready,...status});}
+    catch{res.status(503).json({success:false,error:'File de notifications indisponible'});}
+  });
 
   let surveillanceTemporelleEnCours = false;
   const surveillanceTemporelle = async () => {
@@ -5440,7 +5437,7 @@ async function start() {
       if (!c.telegramToken || !c.telegramChat) return;
 
       // Macro warnings share the scheduler's single-flight and durable dedup.
-      try { await require('./delivery/macro-alerts').notifier(c); }
+      try { await require('./delivery/macro-alerts').notifier(c,{enqueue:scheduledTelegram.enqueue}); }
       catch { console.warn('[Scheduler] Notifications macro indisponibles'); }
 
       // 1. Briefing matinal quotidien (06:00 à 10:00 UTC)
@@ -5449,15 +5446,8 @@ async function start() {
         try {
           const { genererBriefingTelegram } = require('./routes/alerts');
           const briefing = await genererBriefingTelegram(c, { DB });
-          const resBriefing = await NotificationTracker.envoyerTelegramSecurise(
-            c.telegramToken,
-            c.telegramChat,
-            briefing.texte,
-            { parse_mode: 'HTML', reply_markup: { inline_keyboard: briefing.inline_keyboard } }
-          );
-          if (resBriefing.ok) {
-            NotificationTracker.marquerEnvoye(cleBriefing, { type: 'briefing_matinal' });
-          }
+          const expire = Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate(),10);
+          await scheduledTelegram.enqueue(cleBriefing,briefing.texte,expire,{parse_mode:'HTML',reply_markup:{inline_keyboard:briefing.inline_keyboard}});
         } catch (e) {
           console.warn(`[Scheduler] Erreur briefing : ${e.message}`);
         }
@@ -5467,19 +5457,14 @@ async function start() {
       const cleVendredi = `forex_pre_cloture_${jourStr}`;
       const Sessions = require('./temporal/sessions');
       const stForexVendredi = Sessions.statutMarche('EURUSD', d);
-      if (dayUTC === 5 && stForexVendredi.statut === 'pre_fermeture' && !NotificationTracker.estDejaEnvoye(cleVendredi)) {
+      const actifsForex = require('./core/instruments-actifs').obtenirActifs().some(a=>a?.actif!==false&&['forex','metaux'].includes(require('./market-intelligence/instrument-classifier').classifier(a.symbol,{provider:a.provider}).classe));
+      if (actifsForex && dayUTC === 5 && stForexVendredi.statut === 'pre_fermeture' && !NotificationTracker.estDejaEnvoye(cleVendredi)) {
         try {
           const Skills = require('./skills/registry');
           const skillRes = await Skills.executer('forex-session-monitor', { action: 'alerte_telegram', type: 'pre_cloture', date: d });
           if (skillRes.ok && skillRes.resultat?.texte) {
-            const resEnvoi = await NotificationTracker.envoyerTelegramSecurise(
-              c.telegramToken,
-              c.telegramChat,
-              skillRes.resultat.texte
-            );
-            if (resEnvoi.ok) {
-              NotificationTracker.marquerEnvoye(cleVendredi, { type: 'pre_cloture_forex' });
-            }
+            const expire=stForexVendredi.prochaineFermeture?.getTime();
+            if(Number.isFinite(expire))await scheduledTelegram.enqueue(cleVendredi,skillRes.resultat.texte,expire);
           }
         } catch (e) {
           console.warn(`[Scheduler] Erreur pré-clôture Forex : ${e.message}`);
@@ -5489,19 +5474,13 @@ async function start() {
       // 3. Alerte réouverture Forex du dimanche (synchronisée sur le calendrier réel)
       const cleDimanche = `forex_reouverture_${jourStr}`;
       const stForexDimanche = Sessions.statutMarche('EURUSD', d);
-      if (dayUTC === 0 && stForexDimanche.ouvert && !NotificationTracker.estDejaEnvoye(cleDimanche)) {
+      if (actifsForex && dayUTC === 0 && stForexDimanche.ouvert && !NotificationTracker.estDejaEnvoye(cleDimanche)) {
         try {
           const Skills = require('./skills/registry');
           const skillRes = await Skills.executer('forex-session-monitor', { action: 'alerte_telegram', type: 'reouverture', date: d });
           if (skillRes.ok && skillRes.resultat?.texte) {
-            const resEnvoi = await NotificationTracker.envoyerTelegramSecurise(
-              c.telegramToken,
-              c.telegramChat,
-              skillRes.resultat.texte
-            );
-            if (resEnvoi.ok) {
-              NotificationTracker.marquerEnvoye(cleDimanche, { type: 'reouverture_forex' });
-            }
+            const expire=Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate()+1);
+            await scheduledTelegram.enqueue(cleDimanche,skillRes.resultat.texte,expire);
           }
         } catch (e) {
           console.warn(`[Scheduler] Erreur réouverture Forex : ${e.message}`);
