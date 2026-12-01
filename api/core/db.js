@@ -9,6 +9,7 @@
  */
 const path = require('path');
 const fs = require('fs').promises;
+const { randomUUID } = require('node:crypto');
 
 // Dossier du repli « fichiers JSON » : résolu par dossiers.js, qui garantit qu'il
 // est inscriptible (le code peut être monté en lecture seule sur un PaaS).
@@ -37,9 +38,13 @@ async function writeJSON(file, data) {
   // fs.writeFile direct expose a deux pannes : un process tue en cours
   // d'ecriture laisse un JSON tronque (donc illisible au redemarrage), et deux
   // ecritures simultanees s'ecrasent. Le rename, lui, est atomique.
-  const temporaire = `${file}.${process.pid}.tmp`;
-  await fs.writeFile(temporaire, JSON.stringify(data, null, 2));
-  await fs.rename(temporaire, file);
+  const temporaire = `${file}.${process.pid}.${randomUUID()}.tmp`;
+  try {
+    await fs.writeFile(temporaire, JSON.stringify(data, null, 2), { mode: 0o600, flag: 'wx' });
+    await fs.rename(temporaire, file);
+  } finally {
+    await fs.unlink(temporaire).catch(() => {});
+  }
 }
 
 async function init() {
