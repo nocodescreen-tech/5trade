@@ -25,7 +25,6 @@ health_check:
   interval_in_seconds: 30
 
 scaling:
-  trigger: http_requests
   min_cpu: 0.05
   max_cpu: 0.25
   min_memory: 128
