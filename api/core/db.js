@@ -122,11 +122,11 @@ async function exporterTout() {
     }
     return { version: 1, at, mode: 'fichiers', fichiers };
   }
-  const [kv, strategies, trades] = await Promise.all([
-    sql`select key, data from kv`,
-    sql`select id, data, created_at from strategies`,
-    sql`select id, data, created_at from trades`
-  ]);
+  const [kv, strategies, trades] = await sql.begin('isolation level repeatable read read only', tx => Promise.all([
+    tx`select key, data from kv`,
+    tx`select id, data, created_at from strategies`,
+    tx`select id, data, created_at from trades`
+  ]));
   return {
     version: 1, at, mode: 'postgresql',
     kv: kv.map(r => ({ key: r.key, data: r.data })),
@@ -144,37 +144,54 @@ async function restaurer(sauvegarde, urlCible = null) {
   if (sauvegarde.mode !== 'postgresql') {
     throw new Error('cette sauvegarde est un export fichiers : à restaurer dans DATA_DIR, pas en base');
   }
+  for (const [name, key] of [['kv','key'],['strategies','id'],['trades','id']]) {
+    if (!Array.isArray(sauvegarde[name])) throw new Error('Sauvegarde invalide : ' + name);
+    const seen = new Set();
+    for (const row of sauvegarde[name]) {
+      if (!row || typeof row[key] !== 'string' || !row[key].trim() ||
+          row.data == null || seen.has(row[key])) {
+        throw new Error('Sauvegarde invalide : ' + name);
+      }
+      seen.add(row[key]);
+      if (name !== 'kv' && row.created_at != null && !Number.isFinite(Date.parse(row.created_at))) {
+        throw new Error('Date invalide : ' + name);
+      }
+    }
+  }
   let client = sql;
   let propre = false;
   if (urlCible) {
     const postgres = require('postgres');
     client = postgres(urlCible, { onnotice: () => {}, max: 2 });
     propre = true;
-    await client`create table if not exists kv (key text primary key, data jsonb not null)`;
-    await client`create table if not exists strategies (id text primary key, data jsonb not null, created_at timestamptz default now())`;
-    await client`create table if not exists trades (id text primary key, data jsonb not null, created_at timestamptz default now())`;
   }
-  let n = 0;
+  if (!client) throw new Error('PostgreSQL indisponible');
   try {
-    for (const r of sauvegarde.kv || []) {
-      await client`insert into kv (key, data) values (${r.key}, ${client.json(r.data)})
-        on conflict (key) do update set data = excluded.data`;
-      n++;
-    }
-    for (const r of sauvegarde.strategies || []) {
-      await client`insert into strategies (id, data, created_at) values (${r.id}, ${client.json(r.data)}, ${r.created_at || new Date()})
-        on conflict (id) do update set data = excluded.data`;
-      n++;
-    }
-    for (const r of sauvegarde.trades || []) {
-      await client`insert into trades (id, data, created_at) values (${r.id}, ${client.json(r.data)}, ${r.created_at || new Date()})
-        on conflict (id) do update set data = excluded.data`;
-      n++;
-    }
+    return await client.begin(async tx => {
+      await tx`create table if not exists kv (key text primary key, data jsonb not null)`;
+      await tx`create table if not exists strategies (id text primary key, data jsonb not null, created_at timestamptz default now())`;
+      await tx`create table if not exists trades (id text primary key, data jsonb not null, created_at timestamptz default now())`;
+      let n = 0;
+      for (const r of sauvegarde.kv) {
+        await tx`insert into kv (key, data) values (${r.key}, ${tx.json(r.data)})
+          on conflict (key) do update set data = excluded.data`;
+        n++;
+      }
+      for (const r of sauvegarde.strategies) {
+        await tx`insert into strategies (id, data, created_at) values (${r.id}, ${tx.json(r.data)}, ${r.created_at || new Date()})
+          on conflict (id) do update set data = excluded.data, created_at = excluded.created_at`;
+        n++;
+      }
+      for (const r of sauvegarde.trades) {
+        await tx`insert into trades (id, data, created_at) values (${r.id}, ${tx.json(r.data)}, ${r.created_at || new Date()})
+          on conflict (id) do update set data = excluded.data, created_at = excluded.created_at`;
+        n++;
+      }
+      return n;
+    });
   } finally {
     if (propre) await client.end({ timeout: 5 });
   }
-  return n;
 }
 
 /** Importe les données JSON existantes si la base est encore vide. */
