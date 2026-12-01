@@ -23,6 +23,8 @@ const INTERVALLE_H = Number(process.env.BACKUP_INTERVALLE_H || 24);
 const ACTIF = String(process.env.BACKUP_ACTIF || 'true') !== 'false';
 
 let minuteur = null;
+let premier = null;
+let enCours = null;
 let dernier = null;   // { at, cle, octets, tables, erreur }
 
 const nomFichier = (d = new Date()) =>
@@ -85,7 +87,8 @@ async function purger(cle) {
     }
   }
 
-  try { await DB.kvEcrire(CLE_MANIFESTE, gardees); }
+  // Keep failed deletions in the manifest for a future retry.
+  try { await DB.kvEcrire(CLE_MANIFESTE, [...aSupprimer.filter(k => !supprimees.includes(k)), ...gardees]); }
   catch (e) { erreurs.push('manifeste non enregistré : ' + e.message.slice(0, 80)); }
 
   if (supprimees.length) console.log('[sauvegarde] purge : ' + supprimees.length + ' ancienne(s) copie(s) supprimée(s)');
@@ -93,7 +96,7 @@ async function purger(cle) {
 }
 
 /** Sauvegarde complète : export, compression, dépôt R2. */
-async function sauvegarder() {
+async function executerSauvegarde() {
   const t0 = Date.now();
   const { corps, tables, octetsBruts, octets, sauvegarde } = await construire();
   const cle = nomFichier();
@@ -129,6 +132,12 @@ async function sauvegarder() {
   return dernier;
 }
 
+function sauvegarder() {
+  if (enCours) return enCours;
+  enCours = executerSauvegarde().finally(() => { enCours = null; });
+  return enCours;
+}
+
 const etat = () => ({
   actif: ACTIF,
   intervalleH: INTERVALLE_H,
@@ -141,7 +150,9 @@ function start() {
   if (!ACTIF) { console.log('   Sauvegarde  : désactivée (BACKUP_ACTIF=false)'); return; }
   // Une première sauvegarde 90 s après le démarrage : elle garantit qu'une
   // instance fraîchement déployée laisse au moins une copie.
-  setTimeout(() => { sauvegarder().catch(e => console.error('[sauvegarde]', e.message)); }, 90 * 1000);
+  if (minuteur || premier) return;
+  premier = setTimeout(() => { premier = null; sauvegarder().catch(() => console.error('[sauvegarde] échec')); }, 90 * 1000);
+  premier.unref?.();
   minuteur = setInterval(() => {
     sauvegarder().catch(e => console.error('[sauvegarde]', e.message));
   }, INTERVALLE_H * 3600 * 1000);
@@ -150,6 +161,8 @@ function start() {
 }
 
 function stop() {
+  if (premier) clearTimeout(premier);
+  premier = null;
   if (minuteur) clearInterval(minuteur);
   minuteur = null;
 }
