@@ -1,6 +1,6 @@
 # 5TRADE — Registre de consolidation et critères d'acceptation
 
-Mis à jour : 29 novembre 2026. Ce registre décrit les preuves disponibles, pas un pourcentage de rentabilité ou de réalisation. Les tests CI ne remplacent pas les tests navigateur, broker et marché réel. Aucune exécution réelle n'est autorisée par cette feuille de route.
+Mis à jour : 1 décembre 2026. Ce registre décrit les preuves disponibles, pas un pourcentage de rentabilité ou de réalisation. Les tests CI ne remplacent pas les tests navigateur, broker et marché réel. Aucune exécution réelle n'est autorisée par cette feuille de route.
 
 ## Règles de développement
 - Traiter un bloc fonctionnel complet (backend, interface, persistance, tests et erreurs), sans solliciter une approbation pour chaque petite correction.
@@ -15,11 +15,11 @@ Mis à jour : 29 novembre 2026. Ce registre décrit les preuves disponibles, pas
 |---|---|---|---|
 | 01 | Décision | Partiel : moteur existant | Cohérence live/scan/chat/backtest, cycle de vie, refus expliqués |
 | 02 | Marchés adaptatifs | Partiel | Profils par classe, données et calibrations indépendantes |
-| 03 | Stratégies | PR #17 intégrée : contrôle de compatibilité scanner | Exécution stricte partout, éditeur, versionnement et validation |
-| 04 | MTF | Partiel : PR #17 contrôle le timeframe déclaré | Alignement et confirmation chronologique par stratégie |
+| 03 | Stratégies | PR #17 et #20 intégrées : compatibilité commune scanner/surveillance et sélection stricte | Exécution stricte partout, éditeur, versionnement et validation |
+| 04 | MTF | Partiel : PR #17 et #20 contrôlent le timeframe déclaré | Alignement et confirmation chronologique par stratégie |
 | 05 | SMC/ICT | Partiel | Définitions, détecteurs testés, absence de biais temporel |
-| 06 | Données live | Partiel : rejet des données hors ligne pour observations #17 | Fraîcheur, exactitude fournisseur, qualité, reprise, aucun proxy trompeur |
-| 07 | Macro | À valider | Calendrier, annonce réelle, alertes et impact, fuseau Kinshasa |
+| 06 | Données live | Partiel : rejet des données hors ligne pour observations #17 et surveillance #20 | Fraîcheur, exactitude fournisseur, qualité, reprise, aucun proxy trompeur |
+| 07 | Macro | PR #20 intégrée : alertes macro programmées en file persistante | Calendrier réel, publication et livraison à valider |
 | 08 | Order flow | À qualifier | Distinguer vraies données transactionnelles et estimations |
 | 09 | Risque | PR #19 intégrée : CI réussie avant fusion | Validation réelle des contraintes de compte, coût, marge et plafonds |
 | 10 | Positions | À valider | TP/SL, cycle de vie, journal, cohérence avec courtier démo |
@@ -28,15 +28,15 @@ Mis à jour : 29 novembre 2026. Ce registre décrit les preuves disponibles, pas
 | 13 | Mémoire | À valider | Persistance, édition, isolation et confirmation de sauvegarde |
 | 14 | Apprentissage | À valider | Données hors échantillon, promotion contrôlée, rollback |
 | 15 | Skills | Partiel | Spécifications déclaratives, tests, autorisations; code arbitraire interdit |
-| 16 | Temps | À valider | Horaires broker, jours fériés, alertes et tâches persistantes |
+| 16 | Temps | PR #20 intégrée : notifications de session en file persistante | Horaires broker, jours fériés et livraison réelle |
 | 17 | Backtest | À valider | Mêmes règles que live, coûts et chronologie, walk-forward |
 | 18 | Statistiques | À valider | Calibration, biais de sélection, intervalles d'incertitude |
-| 19 | Paper trading | PR #17 intégrée : observations OHLC et suivi PostgreSQL | Tests réels de collecte/résolution; portefeuille démo et coûts de remplissage séparés |
+| 19 | Paper trading | PR #17 et #21 intégrées : observations OHLC, suivi PostgreSQL, leases et issues indisponibles explicites | Tests réels de collecte/résolution; portefeuille démo et coûts de remplissage séparés |
 | 20 | Interface | PR #18 intégrée : sidebar, mode compact, indicateurs | Acceptation visuelle desktop/mobile, refonte des écrans métier |
 | 21 | Pages | Partiel : routes existantes préservées #18 | Restructuration par module et tests E2E |
-| 22 | Notifications | Partiel : briefing sécurisé #14 | Telegram réel, file d'attente, alertes, déduplication et livraison |
+| 22 | Notifications | Partiel : briefing sécurisé #14 et file PostgreSQL des alertes programmées #20 | Telegram réel, file d'attente, alertes, déduplication et livraison |
 | 23 | Backend | À améliorer | Découpage modulaire sans régression, API documentée |
-| 24 | Stockage | Partiel : observations PostgreSQL #17 | Migrations, transactions, sauvegarde et restauration testées |
+| 24 | Stockage | Partiel : observations PostgreSQL #17/#21 et outbox #20 | Migrations, transactions, sauvegarde et restauration testées |
 | 25 | Sécurité | PR #14 et #17 intégrées | Audit des accès, CSRF/XSS/SSRF, secrets, pentest autorisé |
 | 26 | Observabilité | À compléter | Santé, latence, sources, jobs, notifications, logs |
 | 27 | Production | CI existante; release non validée | E2E, staging, restauration, charge, pentest et release |
@@ -47,6 +47,9 @@ Mis à jour : 29 novembre 2026. Ce registre décrit les preuves disponibles, pas
 - [PR #18 — shell du terminal](https://github.com/nocodescreen-tech/5trade/pull/18)
 - [PR #19 — exposition et dimensionnement](https://github.com/nocodescreen-tech/5trade/pull/19)
 - [Exécutions CI](https://github.com/nocodescreen-tech/5trade/actions)
+
+- [PR #20 — surveillance et notifications planifiées](https://github.com/nocodescreen-tech/5trade/pull/20)
+- [PR #21 — suivi prospectif fiable](https://github.com/nocodescreen-tech/5trade/pull/21)
 
 ## Définition de terminé
 Un module est terminé seulement après intégration, tests de non-régression, vérification de ses dépendances et preuves d'acceptation pertinentes. Les branches historiques #2, #5, #6, #9 et #16 doivent être réconciliées avec les changements effectivement intégrés, et non fusionnées aveuglément.
