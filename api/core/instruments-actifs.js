@@ -85,6 +85,10 @@ function definirActifs(liste) {
     if (!item || typeof item!=='object' || Array.isArray(item) || typeof item.symbol!=='string' || !item.symbol.trim() || typeof item.provider!=='string' || !item.provider.trim()) throw Error('Chaque instrument doit déclarer un symbole et un fournisseur');
     const sym = item.symbol.trim();
     const provider=item.provider.trim().toLowerCase();
+    if (!['binance','deriv','twelvedata'].includes(provider)) throw Error('Fournisseur non pris en charge');
+    if (!/^[A-Za-z0-9_.=^/-]{1,80}$/.test(sym)) throw Error('Symbole invalide');
+    if (item.tf != null && !['1m','5m','15m','30m','1h','4h','1d'].includes(item.tf)) throw Error('Unité de temps non prise en charge');
+    if (item.actif === false) continue;
     const key=provider+'|'+sym.toUpperCase();
     if (vus.has(key)) continue;
     vus.add(key);
@@ -112,7 +116,7 @@ function ajouterInstrument(inst) {
   if (!inst || !inst.symbol) return obtenirActifs();
   const actifs = obtenirActifs();
   const sym = String(inst.symbol).trim().toUpperCase();
-  const provider=inst.provider || 'deriv';
+  const provider=String(inst.provider || 'deriv').trim().toLowerCase();
   const deja = actifs.find(a => a.symbol.toUpperCase() === sym && a.provider===provider);
   if (deja) {
     if (inst.tf && deja.tf !== inst.tf) {
@@ -150,7 +154,7 @@ function retirerInstrument(symbole,provider) {
 function synchroniserAlertes(listeActifs) {
   try {
     const Alerts = require('../delivery/alerts');
-    const marches = (listeActifs || []).map(a => ({
+    const marches = (listeActifs || []).filter(a => a && a.actif !== false).map(a => ({
       symbol: a.symbol,
       tf: a.tf || '15m',
       provider: a.provider || 'deriv'
