@@ -61,3 +61,7 @@ Un module est terminé seulement après intégration, tests de non-régression, 
 ## Recherche quantitative — 1 décembre 2026
 
 [PR #23](https://github.com/nocodescreen-tech/5trade/pull/23) intégrée après CI : walk-forward borné, coûts connus, empreintes des profils, compatibilité timeframe, suppression des bonus historiques non validés. Recherche exploratoire, mono-timeframe, sans promotion ni exécution réelle. [PR #24](https://github.com/nocodescreen-tech/5trade/pull/24) intégrée après CI : archives par fournisseur, contrôle de clôture et empreinte des données. Les données historiques anciennes sont conservées et doivent être réingérées depuis leur source pour entrer dans cette archive. Ingestion réelle, restauration des archives et validation MTF historique restent à vérifier.
+
+## Contexte de marché et interface de recherche — 1 décembre 2026
+
+Lot proposé : diagnostic descriptif commun par classe, contrôle macro et qualité sur le parcours live, API contexte et interface walk-forward dans Journal > Backtests. Aucune calibration ni direction prédictive démontrée. Validation visuelle et réelle à effectuer.

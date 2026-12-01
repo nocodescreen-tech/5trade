@@ -7,7 +7,7 @@ const API_BASE = (window.location.port === '5173' || window.location.protocol ==
 
 // Version de l'interface (affichée en en-tête) : permet de voir d'un coup d'œil
 // si la page ouverte est bien la dernière, ou une version restée en cache.
-const UI_VERSION = 'r2026-11-29-workstation';
+const UI_VERSION = 'r2026-11-29-workstation-research';
 const api = (path, opts = {}) =>
   fetch(`${API_BASE}${path}`, { credentials: 'include', ...opts });
 async function lireJsonApi(response, contexte = 'Requête API') {
@@ -5589,6 +5589,54 @@ function JournalSignauxPanel() {
 // Le moteur rejoué sur l'historique, avec le MÊME code que le direct. C'est la
 // seule réponse honnête à « est-ce que ça gagne ? » : le journal ne dit que ce
 // qui s'est passé depuis qu'on l'écoute.
+function ResearchWorkbench() {
+  const h=React.createElement;
+  const [markets,setMarkets]=useState([]),[profiles,setProfiles]=useState([]);
+  const [market,setMarket]=useState(''),[tf,setTf]=useState('1h'),[ids,setIds]=useState([]);
+  const [source,setSource]=useState('provider'),[busy,setBusy]=useState(''),[loading,setLoading]=useState(true);
+  const [error,setError]=useState(''),[context,setContext]=useState(null),[result,setResult]=useState(null);
+  useEffect(()=>{let alive=true;(async()=>{try{
+    const [m,p]=await Promise.all([api('/market/symbols').then(r=>lireJsonApi(r,'Marchés')),api('/strategies/profiles').then(r=>lireJsonApi(r,'Stratégies'))]);
+    if(!alive)return;
+    const list=m.symbols||[],gold=list.find(x=>x.provider==='deriv'&&/^frxXAUUSD$/i.test(x.symbol))||list[0];
+    setMarkets(list);setProfiles((p.profils||[]).filter(x=>x.executabilite==='executable'&&x.id));
+    if(gold)setMarket(gold.provider+'|'+gold.symbol);
+  }catch(e){if(alive)setError(e.message);}finally{if(alive)setLoading(false);}})();return()=>{alive=false;};},[]);
+  const selected=markets.find(m=>m.provider+'|'+m.symbol===market);
+  const reset=()=>{setContext(null);setResult(null);setError('');};
+  const chooseMarket=v=>{setMarket(v);setIds([]);reset();};
+  const toggle=id=>{setResult(null);setError('');setIds(old=>old.includes(id)?old.filter(x=>x!==id):old.length<4?[...old,id]:old);};
+  const run=async(kind)=>{if(!selected||busy)return;setBusy(kind);setError('');if(kind==='research')setResult(null);else setContext(null);
+    try{
+      if(kind==='context'){
+        const q=new URLSearchParams({symbol:selected.symbol,provider:selected.provider,tf});
+        setContext(await lireJsonApi(await api('/market/context?'+q.toString()),'Contexte marché'));
+      }else{
+        const archived=source==='archive';
+        const payload={symbol:selected.symbol,provider:selected.provider,tf,strategyIds:ids,source,bougies:archived?2400:800,train:archived?1200:400,test:archived?400:200,pas:archived?10:5};
+        setResult(await lireJsonApi(await api('/backtest/walk-forward',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)}),'Walk-forward'));
+      }
+    }catch(e){setError(e.message);}finally{setBusy('');}
+  };
+  const num=(n,d=2)=>Number.isFinite(n)?n.toFixed(d):'—';
+  const date=t=>Number.isFinite(t)?new Date(t).toISOString().slice(0,16).replace('T',' ')+' UTC':'—';
+  const stats=result?.outOfSample;
+  return h('section',{className:'panel research-workbench','aria-label':'Laboratoire de recherche'},
+    h('div',{className:'research-head'},h('div',null,h('div',{className:'research-eyebrow'},'RECHERCHE QUANTITATIVE'),h('h2',null,'Laboratoire de stratégies'),h('p',null,'Comparer sans modifier le moteur live. Les résultats restent exploratoires.')),h('span',{className:'research-state'},'OBSERVATION UNIQUEMENT')),
+    h('div',{className:'research-controls'},
+      h('label',null,'Instrument',h('select',{className:'fld',value:market,disabled:!!busy||loading,onChange:e=>chooseMarket(e.target.value)},h('option',{value:''},'Choisir un marché'),markets.map(m=>h('option',{key:m.provider+'|'+m.symbol,value:m.provider+'|'+m.symbol},(m.label||m.symbol)+' · '+m.provider)))),
+      h('label',null,'Unité',h('select',{className:'fld',value:tf,disabled:!!busy,onChange:e=>{setTf(e.target.value);reset();}},['1m','5m','15m','30m','1h','4h','1d'].map(t=>h('option',{key:t,value:t},t)))),
+      h('label',null,'Historique',h('select',{className:'fld',value:source,disabled:!!busy,onChange:e=>{setSource(e.target.value);setResult(null);}},h('option',{value:'provider'},'Fournisseur · 800'),h('option',{value:'archive'},'Archive PostgreSQL · 2 400')))),
+    h('div',{className:'research-actions'},h('button',{type:'button',className:'btn sm',disabled:!selected||!!busy,onClick:()=>run('context')},busy==='context'?'Analyse…':'Vérifier le marché'),h('button',{type:'button',className:'btn sm',disabled:!selected||!ids.length||!!busy,onClick:()=>run('research')},busy==='research'?'Simulation…':'Lancer walk-forward')),
+    h('div',{className:'research-strategies'},h('strong',null,'Stratégies · '+ids.length+'/4'),loading?h('p',null,'Chargement…'):profiles.length?profiles.map(p=>h('label',{key:p.id,className:'research-strategy'},h('input',{type:'checkbox',checked:ids.includes(p.id),disabled:!!busy||(!ids.includes(p.id)&&ids.length>=4),onChange:()=>toggle(p.id)}),h('span',null,p.titre||p.id,h('small',null,(p.marches||[]).join(', ')||'Marchés non déclarés')))):h('p',null,'Aucune stratégie exécutable.')),
+    error&&h('p',{role:'alert',className:'research-error'},error),
+    context&&h('div',{className:'research-result'},h('h3',null,'Diagnostic marché'),h('p',null,context.instrument?.libelle+' · '+(context.diagnostic?.regime||'Régime inconnu')+' · '+(context.ok?'Données admissibles':'Analyse refusée')),h('p',null,'Qualité : '+num(context.quality?.score*100,0)+' % · Calibration : non démontrée'),...(context.refus||[]).map((v,i)=>h('p',{key:'r'+i,className:'research-error'},v)),...(context.diagnostic?.manquants||[]).map((v,i)=>h('p',{key:'m'+i,className:'research-muted'},'Non mesuré : '+v))),
+    result&&h('div',{className:'research-result'},h('h3',null,'Résultats hors échantillon'),h('div',{className:'research-metrics'},...[['Trades nets',stats?.n],['Espérance R',num(stats?.expectancyR)],['Profit factor',num(stats?.profitFactor)],['Drawdown R',num(stats?.maxDrawdownR)]].map(([label,v])=>h('div',{key:label},h('small',null,label),h('strong',null,v??'—')))),
+      h('p',{className:'research-muted'},result.data?.count+' bougies · '+date(result.data?.first)+' → '+date(result.data?.last)),
+      h('div',{className:'research-table-wrap'},h('table',{className:'research-table'},h('thead',null,h('tr',null,...['Période de validation','Candidat','Trades','Espérance R'].map(v=>h('th',{key:v},v)))),h('tbody',null,...(result.folds||[]).map((fold,i)=>h('tr',{key:i},h('td',null,date(fold.testFrom)+' — '+date(fold.testTo)),h('td',null,fold.selected?.id||fold.reason||'Aucun'),h('td',null,fold.validation?.n??'—'),h('td',null,num(fold.validation?.expectancyR))))))),
+      h('p',{className:'research-muted'},result.limite||'Simulation historique sans preuve de rentabilité. Aucun ordre exécuté.')));
+}
+
 function BacktestPanel() {
   const [marches, setMarches] = useState([]);
   const [tf, setTf] = useState('5m');
@@ -6115,7 +6163,7 @@ function Journal({ prefill, onPrefillUsed, strategies = [] }) {
     React.createElement('div',{className:'strategy-filter-row'},...ongletsJournal.map(([k,label])=>React.createElement('button',{key:k,type:'button',className:'strategy-filter'+(vueJournal===k?' selected':''),'aria-pressed':vueJournal===k,onClick:()=>setVueJournal(k)},label))));
   const vueRecherche=()=>React.createElement(React.Fragment,null,navigationJournal(),vueJournal==='signaux'?
     React.createElement(React.Fragment,null,React.createElement(StatutDirectPanel),React.createElement(JournalSignauxPanel)):
-    React.createElement(BacktestPanel));
+    React.createElement(React.Fragment,null,React.createElement(ResearchWorkbench),React.createElement(BacktestPanel)));
 
   const [stats, setStats] = useState(null);
   const [loading, setLoading] = useState(true);

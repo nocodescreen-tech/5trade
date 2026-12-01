@@ -46,6 +46,7 @@ function analyse(classe, closes, meta = {}) {
     result.contexte.devises = currencies.devises;
     result.contexte.macro = meta.macro || null;
     if (!meta.macro?.verifie) result.manquants.push('Calendrier vérifié');
+    if(meta.live===true&&meta.macro?.applicable===true&&(!meta.macro.verifie||meta.macro.bloque||meta.macro.ok===false)){result.convient=false;result.refus.push(meta.macro.detail||'Calendrier économique non vérifié');}
     if (classe === 'forex') result.manquants.push('Force relative multi-devises');
     if (classe === 'metaux') result.manquants.push('Rendements US, dollar, coûts de portage');
     if (classe === 'energies') result.manquants.push('Stocks, offre et demande, calendrier énergie');
