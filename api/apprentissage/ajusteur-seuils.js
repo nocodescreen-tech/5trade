@@ -18,6 +18,9 @@
 
 const fs = require('fs').promises;
 const path = require('path');
+const crypto = require('node:crypto');
+async function writeAtomic(file,value){await fs.mkdir(path.dirname(file),{recursive:true});const tmp=file+'.'+crypto.randomUUID()+'.tmp';try{await fs.writeFile(tmp,JSON.stringify(value,null,2),{flag:'wx',mode:0o600});await fs.rename(tmp,file);}finally{await fs.unlink(tmp).catch(()=>{});}}
+const mutable = key=>Object.hasOwn(seuilsParDefaut(),key)&&!['version','derniere_maj'].includes(key);
 
 const LIMITES = {
   deltaMaxParParamParJour: 0.05,
@@ -36,11 +39,12 @@ const INITIAUX_FILE = () => path.join(process.env.DATA_DIR || './data', 'apprent
 async function charger() {
   try {
     return JSON.parse(await fs.readFile(SEUILS_FILE(), 'utf8'));
-  } catch {
+  } catch (e) {
+    if(e.code!=='ENOENT')throw new Error('Seuils illisibles : aucune réinitialisation automatique');
     const defaut = seuilsParDefaut();
     await fs.mkdir(path.dirname(SEUILS_FILE()), { recursive: true });
-    await fs.writeFile(SEUILS_FILE(), JSON.stringify(defaut, null, 2));
-    await fs.writeFile(INITIAUX_FILE(), JSON.stringify(defaut, null, 2));
+    await writeAtomic(INITIAUX_FILE(),defaut);
+    await writeAtomic(SEUILS_FILE(),defaut);
     return defaut;
   }
 }
@@ -76,13 +80,13 @@ function seuilsParDefaut() {
  * Évalue un candidat d'ajustement.
  * @returns {Promise<{statut:string, raison?:string, valeur?:number, applicable_en?:number}>}
  */
-async function proposer(parametre, valeurCandidate) {
+async function proposer(parametre, valeurCandidate, preuve = {}) {
   const seuils = await charger();
   const valeurActuelle = seuils[parametre];
-  if (valeurActuelle === undefined) {
+  if (!mutable(parametre) || valeurActuelle === undefined) {
     return { statut: 'rejete', raison: `paramètre inconnu : ${parametre}` };
   }
-  if (typeof valeurActuelle !== 'number' || typeof valeurCandidate !== 'number') {
+  if (!Number.isFinite(valeurActuelle) || !Number.isFinite(valeurCandidate) || valeurActuelle<=0 || valeurCandidate<=0 || valeurCandidate===valeurActuelle) {
     return { statut: 'rejete', raison: 'les deux valeurs doivent être numériques' };
   }
 
@@ -98,7 +102,7 @@ async function proposer(parametre, valeurCandidate) {
   // 2. Dérive cumulée (vs valeur initiale)
   let initiaux;
   try { initiaux = JSON.parse(await fs.readFile(INITIAUX_FILE(), 'utf8')); }
-  catch { initiaux = seuils; }
+  catch { return {statut:'reporte',raison:'référence initiale indisponible'}; }
   const valeurInitiale = initiaux[parametre];
   if (valeurInitiale !== undefined && typeof valeurInitiale === 'number') {
     const deviation = Math.abs((valeurCandidate - valeurInitiale) / valeurInitiale);
@@ -110,12 +114,11 @@ async function proposer(parametre, valeurCandidate) {
     }
   }
 
-  // 3. Trades minimums
-  // (en production : compter dans trade_outcome sur 14j)
-  // Ici on omet la vérification — appelant doit s'en assurer.
-
-  // Promotion : shadow run 3 jours par défaut
+  const trades=preuve.trades??preuve.n;
+  if(!Number.isInteger(trades)||trades<LIMITES.tradesMinPourAjustement)return {statut:'reporte',raison:'échantillon insuffisant'};
+  const shadow=await enregistrerShadow(parametre,valeurCandidate,{...preuve,trades});
   return {
+    shadow,
     statut: 'shadow_3j',
     valeur: valeurCandidate,
     applicable_en: LIMITES.joursShadowRunAvantPromotion * 24 * 3600 * 1000,
@@ -136,7 +139,7 @@ async function proposer(parametre, valeurCandidate) {
  */
 async function proposerBascule(parametre, valeurCandidate, preuve = {}) {
   const seuils = await charger();
-  if (!(parametre in seuils)) {
+  if (!mutable(parametre) || !Object.hasOwn(seuils,parametre)) {
     return { statut: 'rejete', raison: `paramètre inconnu : ${parametre}` };
   }
   if (typeof seuils[parametre] !== 'boolean') {
@@ -148,7 +151,7 @@ async function proposerBascule(parametre, valeurCandidate, preuve = {}) {
   if (seuils[parametre] === valeurCandidate) {
     return { statut: 'rejete', raison: `${parametre} vaut déjà ${valeurCandidate}` };
   }
-  const trades = Number(preuve.trades) || 0;
+  const trades = Number.isInteger(preuve.trades) ? preuve.trades : 0;
   if (trades < LIMITES.tradesMinPourAjustement) {
     return {
       statut: 'reporte',
@@ -174,23 +177,30 @@ const SHADOW_FILE = () => path.join(process.env.DATA_DIR || './data', 'apprentis
 async function lireShadow() {
   try {
     const j = JSON.parse(await fs.readFile(SHADOW_FILE(), 'utf8'));
-    return Array.isArray(j.candidats) ? j : { candidats: [] };
-  } catch {
-    return { candidats: [] };
+    if(!Array.isArray(j.candidats))throw new Error('Registre des candidats invalide');
+    return j;
+  } catch(e) {
+    if(e.code==='ENOENT')return { candidats: [] };
+    throw new Error('Registre des candidats illisible');
   }
 }
 
 async function ecrireShadow(doc) {
   await fs.mkdir(path.dirname(SHADOW_FILE()), { recursive: true });
-  await fs.writeFile(SHADOW_FILE(), JSON.stringify(doc, null, 2));
+  await writeAtomic(SHADOW_FILE(),doc);
   return doc;
 }
 
 async function enregistrerShadow(parametre, valeur, preuve = {}) {
   const doc = await lireShadow();
   const maintenant = Date.now();
+  const seuils=await charger();
+  const existing=doc.candidats.find(c=>['shadow','attente_validation','reporte_shadow'].includes(c.statut)&&c.parametre===parametre&&c.valeur===valeur&&c.baselineVersion===seuils.version);
+  if(existing)return existing;
   const entree = {
-    id: `sh_${parametre}_${maintenant}`,
+    id: `sh_${crypto.randomUUID()}`,
+    baselineVersion:seuils.version,
+    baselineValue:seuils[parametre],
     parametre,
     valeur,
     decide_at: new Date(maintenant).toISOString(),
@@ -207,7 +217,7 @@ async function enregistrerShadow(parametre, valeur, preuve = {}) {
 async function shadowEnCours() {
   const doc = await lireShadow();
   const maintenant = Date.now();
-  return doc.candidats.filter(c => c.statut === 'shadow' && Date.parse(c.applicable_at) > maintenant);
+  return doc.candidats.filter(c => ['shadow','attente_validation','reporte_shadow'].includes(c.statut));
 }
 
 /**
@@ -218,47 +228,29 @@ async function shadowEnCours() {
  * @param {{expectancyR:number, trades:number}} bilan bilan de la période écoulée
  */
 async function promouvoirEchues(bilan = {}) {
-  const doc = await lireShadow();
-  const maintenant = Date.now();
-  const expectancy = Number(bilan.expectancyR);
-  const trades = Number(bilan.trades) || 0;
-  const decisions = [];
-
-  for (const c of doc.candidats) {
-    if (c.statut !== 'shadow' || Date.parse(c.applicable_at) > maintenant) continue;
-
-    if (trades < LIMITES.tradesMinPourAjustement) {
-      c.statut = 'reporte_shadow';
-      c.raison = `échéance atteinte mais ${trades} trade(s) < ${LIMITES.tradesMinPourAjustement} : shadow prolongé`;
-      decisions.push({ parametre: c.parametre, decision: c.statut, raison: c.raison });
-      continue;
-    }
-    if (Number.isFinite(expectancy) && expectancy < LIMITES.expectancyMin14j) {
-      c.statut = 'abandonnee';
-      c.raison = `espérance ${expectancy} R < ${LIMITES.expectancyMin14j} R : candidature abandonnée`;
-      decisions.push({ parametre: c.parametre, decision: c.statut, raison: c.raison });
-      continue;
-    }
-
-    const r = await appliquer(c.parametre, c.valeur);
-    c.statut = 'promue';
-    c.promue_at = new Date().toISOString();
-    c.raison = `promue (espérance ${Number.isFinite(expectancy) ? expectancy : 'n/a'} R sur ${trades} trades)`;
-    decisions.push({ parametre: c.parametre, decision: 'promue', ancien: r.ancien, nouveau: r.nouveau, raison: c.raison });
+  const doc=await lireShadow(), decisions=[], now=Date.now();
+  for(const c of doc.candidats){
+    if(!['shadow','reporte_shadow'].includes(c.statut)||Date.parse(c.applicable_at)>now)continue;
+    // Aggregate replay is not evidence of a candidate-versus-baseline improvement.
+    c.statut='attente_validation';
+    c.raison='Comparaison candidate/référence hors échantillon, frais connus et approbation indépendante requis';
+    c.bilanContexte={expectancyR:Number.isFinite(bilan.expectancyR)?bilan.expectancyR:null,trades:Number.isInteger(bilan.trades)?bilan.trades:0};
+    decisions.push({id:c.id,parametre:c.parametre,decision:c.statut,raison:c.raison});
   }
-
-  await ecrireShadow(doc);
+  if(decisions.length)await ecrireShadow(doc);
   return decisions;
 }
+async function listerCandidats(){return (await lireShadow()).candidats.slice().reverse();}
 
 
 async function appliquer(parametre, nouvelleValeur) {
   const seuils = await charger();
   const ancien = seuils[parametre];
+  if(!mutable(parametre)||typeof ancien!==typeof nouvelleValeur||(typeof ancien==='number'&&(!Number.isFinite(nouvelleValeur)||nouvelleValeur<=0)))return {ok:false,raison:'paramètre ou valeur non autorisé'};
   seuils[parametre] = nouvelleValeur;
   seuils.version = (seuils.version || 1) + 1;
   seuils.derniere_maj = new Date().toISOString();
-  await fs.writeFile(SEUILS_FILE(), JSON.stringify(seuils, null, 2));
+  await writeAtomic(SEUILS_FILE(),seuils);
   return { ok: true, parametre, ancien, nouveau: nouvelleValeur, version: seuils.version };
 }
 
@@ -267,12 +259,14 @@ async function appliquer(parametre, nouvelleValeur) {
  */
 async function retourArriere14j(snapshot14j) {
   if (!snapshot14j) return { ok: false, raison: 'snapshot requis' };
-  await fs.writeFile(SEUILS_FILE(), JSON.stringify(snapshot14j, null, 2));
+  const defaults=seuilsParDefaut();
+  if(!snapshot14j||Object.keys(defaults).some(k=>!Object.hasOwn(snapshot14j,k)||typeof snapshot14j[k]!==typeof defaults[k]||(typeof defaults[k]==='number'&&!Number.isFinite(snapshot14j[k]))))return {ok:false,raison:'snapshot invalide'};
+  await writeAtomic(SEUILS_FILE(),snapshot14j);
   return { ok: true, raison: 'retour aux seuils d\'il y a 14j' };
 }
 
 module.exports = {
   charger, proposer, proposerBascule, appliquer, retourArriere14j,
-  promouvoirEchues, shadowEnCours, enregistrerShadow,
+  promouvoirEchues, shadowEnCours, enregistrerShadow, listerCandidats,
   LIMITES, seuilsParDefaut
 };

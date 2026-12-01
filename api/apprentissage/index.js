@@ -31,6 +31,9 @@ const Journal = require('../engine/journal-signaux');
 const INSTRUMENTS = ['frxEURUSD', 'frxGBPUSD', 'frxUSDJPY', 'frxXAUUSD'];
 const CLOS = new Set(['tp1', 'tp2', 'be', 'sl', 'expire']);
 const JOUR_MS = 24 * 3600 * 1000;
+const timestamp=v=>typeof v==='number'&&Number.isFinite(v)?v:typeof v==='string'&&v.trim()?Date.parse(v):NaN;
+const cloture=s=>timestamp(s.leveLe??s.cloture_at);
+const valideR=s=>s.r!==null&&s.r!==undefined&&s.r!==''&&typeof s.r!=='boolean'&&Number.isFinite(Number(s.r));
 
 async function init() {
   await Memoire.init();
@@ -41,7 +44,7 @@ async function init() {
 /** Les signaux clos du journal, du plus récent au plus ancien. */
 function signauxClos(limite = 5000) {
   try {
-    return Journal.lister({ limite }).filter(s => s && CLOS.has(s.resultat));
+    return Journal.lister({ limite }).filter(s => s && !s.excluHeritage && CLOS.has(s.resultat) && valideR(s));
   } catch {
     return [];
   }
@@ -54,8 +57,8 @@ function signauxClos(limite = 5000) {
 function metricsDepuisJournal(jours = 14) {
   const depuis = Date.now() - jours * JOUR_MS;
   const clos = signauxClos().filter(s => {
-    const t = Date.parse(s.cloture_at || s.at || s.entree_at || '');
-    return Number.isFinite(t) && t >= depuis && Number.isFinite(Number(s.r));
+    const t = cloture(s);
+    return Number.isFinite(t) && t >= depuis && t<=Date.now();
   });
   if (!clos.length) return { expectancy: null, winRate: null, trades: 0, source: 'journal (0 signal clos)' };
 
@@ -76,14 +79,14 @@ function tradesDeLaJournee(jour) {
   const debut = new Date(jour); debut.setUTCHours(0, 0, 0, 0);
   const fin = new Date(debut.getTime() + JOUR_MS);
   return signauxClos().filter(s => {
-    const t = Date.parse(s.cloture_at || s.at || '');
+    const t = cloture(s);
     return Number.isFinite(t) && t >= debut.getTime() && t < fin.getTime();
   }).map(s => ({
     id: s.id,
     instrument: s.symbol,
     direction: s.sens || s.direction,
     entree_at: s.entree_at || (s.at ? new Date(s.at).toISOString() : null),
-    cloture_at: s.cloture_at || null,
+    cloture_at: new Date(cloture(s)).toISOString(),
     entree_prix: s.entree,
     stop_prix: s.stop,
     tp1_prix: s.objectifs && s.objectifs[0],
@@ -99,7 +102,7 @@ function tradesDeLaJournee(jour) {
 
 /** Agrège plusieurs rejeux en un bilan unique. */
 function bilanRejeux(rejeux) {
-  const trades = (rejeux || []).flatMap(r => (r && Array.isArray(r.trades) ? r.trades : []));
+  const trades = (rejeux || []).flatMap(r => (r && Array.isArray(r.trades) ? r.trades : [])).filter(t=>Number.isFinite(t.r_net)&&t.frais_connus===true);
   if (!trades.length) return { n: 0, expectancyR: null, winRate: null, fraisConnus: false };
   const r = trades.reduce((a, t) => a + (Number(t.r_net) || 0), 0);
   const g = trades.filter(t => Number(t.r_net) > 0).length;
@@ -124,7 +127,7 @@ async function boucleQuotidienne({ market, tradesVeille, metrics14j, jour } = {}
   const hier = jour ? new Date(jour) : new Date(Date.now() - JOUR_MS);
 
   // 1. Post-mortems des trades réels (fournis, sinon lus dans le journal).
-  const trades = Array.isArray(tradesVeille) && tradesVeille.length ? tradesVeille : tradesDeLaJournee(hier);
+  const trades = Array.isArray(tradesVeille) ? tradesVeille.filter(t=>Number.isFinite(t.r_realise)) : tradesDeLaJournee(hier);
   const candidats = [];
   for (const t of trades) {
     let pm;
@@ -148,19 +151,22 @@ async function boucleQuotidienne({ market, tradesVeille, metrics14j, jour } = {}
   // 2. Rejeu des 4 instruments PAR LE CERVEAU RÉEL (mêmes modules que le direct).
   const seuils = await Ajusteur.charger();
   const rejeux = [];
-  for (const instrument of INSTRUMENTS) {
+  const actifs=market?require('../core/instruments-actifs').obtenirActifs():[];
+  const instruments=market?actifs.filter(a=>a?.actif!==false&&a.symbol&&a.provider):INSTRUMENTS.map(symbol=>({symbol,provider:null}));
+  for (const {symbol:instrument,provider} of instruments) {
     if (!market || typeof market.getCandles !== 'function') {
       rejeux.push({ instrument, trades: [], erreur: 'source de marché indisponible', motifs: ['pas de bougies : rejeu impossible'] });
       continue;
     }
     try {
-      const h1 = await market.getCandles(instrument, '1h', 400);
-      const m5 = await market.getCandles(instrument, '5m', 1500);
+      const h1 = await market.getCandles(instrument, '1h', 400,provider);
+      const m5 = await market.getCandles(instrument, '5m', 1500,provider);
+      if([h1,m5].some(r=>r.offline||r.source==='cache'||(r.provider&&r.provider!==provider)))throw new Error('Données hors ligne ou fournisseur incompatible');
       const r = Cerveau.rejouer({ instrument, h1, m5, seuils });
       rejeux.push({ instrument, ...r });
-      candidats.push(...Cerveau.candidatsDepuisMetrics(r.metrics, {
+      if(r.metrics?.fraisConnus===true)candidats.push(...Cerveau.candidatsDepuisMetrics(r.metrics, {
         minTrades: Ajusteur.LIMITES.tradesMinPourAjustement
-      }));
+      }).map(c=>({...c,origine:'rejeu',instrument,provider})));
     } catch (e) {
       rejeux.push({ instrument, trades: [], erreur: e.message, motifs: [`rejeu échoué : ${e.message}`] });
     }
@@ -173,16 +179,16 @@ async function boucleQuotidienne({ market, tradesVeille, metrics14j, jour } = {}
   // 4. Décisions d'ajustement (numérique ou bascule), une par candidat.
   const decisions = [];
   for (const c of candidats) {
-    const preuve = c.preuve || { trades: Number(c.preuve && c.preuve.n) || 0 };
+    const preuve = {...(c.preuve||{}),trades:c.preuve?.trades??c.preuve?.n??0,origine:c.origine,instrument:c.instrument??null,provider:c.provider??null};
     const d = c.type === 'bascule'
-      ? await Ajusteur.proposerBascule(c.parametre, c.valeurCandidate, { trades: Number(preuve.n) || 0, ...preuve })
-      : await Ajusteur.proposer(c.parametre, Number(c.nouveau !== undefined ? c.nouveau : c.valeurCandidate));
+      ? await Ajusteur.proposerBascule(c.parametre, c.valeurCandidate, preuve)
+      : await Ajusteur.proposer(c.parametre, c.nouveau !== undefined ? c.nouveau : c.valeurCandidate,preuve);
     decisions.push({ ...c, ...d });
   }
 
   // 5. Shadow runs arrivés à échéance : promotion ou abandon, jamais oubli.
   const promotions = await Ajusteur.promouvoirEchues({
-    expectancyR: Number.isFinite(Number(bilan.expectancyR)) ? Number(bilan.expectancyR) : Number(mesures.expectancy),
+    expectancyR: Number.isFinite(bilan.expectancyR) ? bilan.expectancyR : mesures.expectancy,
     trades: bilan.n || Number(mesures.trades) || 0
   });
   const shadow = await Ajusteur.shadowEnCours();
