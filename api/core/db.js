@@ -44,6 +44,9 @@ async function writeJSON(file, data) {
 
 async function init() {
   const url = process.env.DATABASE_URL;
+  if (!url && process.env.NODE_ENV === 'production') {
+    throw new Error('DATABASE_URL obligatoire en production');
+  }
   if (url) {
     try {
       const postgres = require('postgres');
@@ -79,9 +82,16 @@ async function init() {
       await migrateFromFiles();
       return true;
     } catch (e) {
-      console.error(`   Stockage   : PostgreSQL indisponible (${e.message}) → repli JSON`);
+      const failedClient = sql;
       sql = null;
       usePg = false;
+      if (failedClient) {
+        try { await failedClient.end({ timeout: 5 }); } catch { /* client déjà fermé */ }
+      }
+      if (process.env.NODE_ENV === 'production') {
+        throw new Error('PostgreSQL indisponible : démarrage refusé pour protéger les données');
+      }
+      console.error('   Stockage   : PostgreSQL indisponible → repli JSON local');
     }
   }
   console.log('   Stockage   : fichiers JSON locaux (data/)');
