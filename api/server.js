@@ -4938,6 +4938,23 @@ app.post('/api/backtest/walk-forward',requireAuth,limiteBacktest,async(req,res)=
   }catch(e){return res.status(422).json({success:false,error:String(e.message).slice(0,200)});}
   finally{validationChronologiqueEnCours=false;}
 });
+// Prototype mathématique isolé du moteur live : paramètres et coûts explicites.
+app.post('/api/backtest/sweep-volume',requireAuth,limiteBacktest,async(req,res)=>{
+  const b=req.body||{},symbol=typeof b.symbol==='string'?b.symbol.trim():'',tf=b.tf,provider=b.provider,count=b.bougies;
+  if(!symbol||symbol.length>40||!['1m','5m'].includes(tf)||provider!=='binance'||!Number.isInteger(count)||count<200||count>800)
+    return res.status(422).json({success:false,error:'Recherche M1/M5 : symbole, fournisseur Binance (volume échangé), 200 à 800 bougies requis. Deriv ne fournit pas le volume nécessaire au POC.'});
+  try{
+    const Research=require('./engine/sweep-volume-research');
+    const params=Research.validate(b.params);
+    const data=await Market.getCandles(symbol,tf,count,provider);
+    if(data.offline||data.source==='cache'||data.provider!==provider)return res.status(503).json({success:false,error:'Historique fournisseur indisponible'});
+    const candles=(data.candles||[]).filter(c=>c.closed===true);
+    const quality=Qualite.analyser(candles,{timeframe:tf});
+    if(!quality.ok)return res.status(422).json({success:false,error:'Historique non fiable',quality});
+    const result=Research.replay(candles,params);
+    return res.json({success:true,...result,instrument:{symbol,provider,tf},data:{first:candles[0]?.t,last:candles.at(-1)?.t,sha256:crypto.createHash('sha256').update(JSON.stringify(candles)).digest('hex')}});
+  }catch(e){return res.status(422).json({success:false,error:String(e.message).slice(0,250)});}
+});
 app.get('/api/backtest', requireAuth, async (req, res) => {
   try { res.json(await executerBacktest(req.query)); }
   catch (e) { res.status(e.code || 500).json({ success: false, error: e.message }); }

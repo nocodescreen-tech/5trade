@@ -1,0 +1,7 @@
+# Sweep + contraction + POC / Value Area — recherche v1
+
+Ce module est un prototype déterministe de recherche, pas la compilation automatique d'un texte ni un signal live. Il refuse les volumes manquants ; les bougies Deriv du connecteur actuel ont v=0. Binance expose des volumes échangés, mais le profil OHLCV reste une estimation.
+
+POST /api/backtest/sweep-volume (session authentifiée). Fournisseur binance, tf 1m ou 5m, symbole explicite et 200–800 bougies. Tous les paramètres sont obligatoires : swingWindow, swingLookback, volatilityWindow, contractionRatio, minBodyRatio, profileWindow, stopBuffer, tp1Fraction, maxHolding, costPoints (coût total aller-retour en unités de prix). Aucune valeur n'est tirée du texte sans validation. La contraction compare deux fenêtres de moyennes d'amplitude avant le sweep. Le pivot est confirmé avant le signal. Entrée à l'ouverture suivante, SL derrière la mèche, TP1 au POC puis TP2 à VAH/VAL dans le sens de l'opération. Pas de break-even implicite. Une bougie qui touche SL et TP est traitée défavorablement. Positions ouvertes exclues des performances clôturées.
+
+Les paramètres numériques, la fraction de sortie et la période maximale sont des hypothèses de recherche à valider, pas des règles extraites de la description utilisateur. MTF, données de volume Deriv, activation de la fiche, intégration UI et validation hors échantillon restent à faire. Aucune rentabilité garantie.
