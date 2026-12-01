@@ -23,24 +23,37 @@ function create({market,sql,repo=sql?Paper.repository(sql):null,clock=Date.now,l
     busy=true;const now=clock();let failed=0;
     try{
       const groups=new Map();
-      for(const obs of await repo.pending(100)){
-        if(!obs.provider||!obs.symbol||!obs.timeframe||!Number.isFinite(obs.tfMs)||obs.tfMs<=0){failed++;continue;}
+      const pending=typeof repo.claimDue==='function'?await repo.claimDue(100):await repo.pending(100);
+      for(const obs of pending){
+        if(!obs.provider||!obs.symbol||!obs.timeframe||!Number.isFinite(obs.tfMs)||obs.tfMs<=0||!Number.isFinite(obs.expiresAt)||!Number.isFinite(obs.startAt)){
+          if(obs.id&&await repo.resolve(obs.id,{status:'invalid_observation',at:now}))status.resolved++;
+          failed++;continue;
+        }
         const key=JSON.stringify([obs.provider,obs.symbol,obs.timeframe]);
         if(!groups.has(key))groups.set(key,[]);
         groups.get(key).push(obs);
       }
+      // An outage is not a trade result. Allow late recovery, then label
+      // the evidence unavailable rather than keeping it pending forever.
+      const grace=obs=>Math.max(30*60000,Math.min(24*3600000,2*obs.tfMs));
+      const unavailable=async group=>{
+        failed+=group.length;
+        for(const obs of group)if(now>=obs.expiresAt+grace(obs)){
+          if(await repo.resolve(obs.id,{status:'data_unavailable',at:now}))status.resolved++;
+        }
+      };
       for(const group of groups.values()){
         const {provider,symbol,timeframe}=group[0];
         try{
           const r=await market.getCandles(symbol,timeframe,300,provider);
-          if(r.offline||r.source==='cache'||r.provider!==provider||!Array.isArray(r.candles)||!r.candles.length){failed+=group.length;continue;}
+          if(r.offline||r.source==='cache'||r.provider!==provider||!Array.isArray(r.candles)||!r.candles.length){await unavailable(group);continue;}
           for(const obs of group){
             const outcome=Paper.evaluate(obs,r.candles,now);
             // Missing bars can arrive later; do not resolve early on a gap.
-            if(!outcome||(outcome.status==='data_gap'&&now<obs.expiresAt))continue;
+            if(!outcome||(['data_gap','invalid_data'].includes(outcome.status)&&now<obs.expiresAt+grace(obs)))continue;
             if(await repo.resolve(obs.id,outcome))status.resolved++;
           }
-        }catch(e){failed+=group.length;}
+        }catch(e){await unavailable(group);}
       }
       status.lastRun=new Date(now).toISOString();
       status.lastError=failed?'Données ou stockage indisponibles pour '+failed+' observation(s)':null;

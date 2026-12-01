@@ -3223,13 +3223,14 @@ app.post('/api/replay/step',requireAuth,(req,res)=>{
 });
 
 // Read-only evidence endpoint; absence of storage is not a simulated success.
+let paperMonitorRuntime=null;
 app.get('/api/paper-observations', requireAuth, async (req,res)=>{
   try {
     const sql=DB.client();
     if(!sql)return res.status(503).json({success:false,error:'PostgreSQL requis pour les observations'});
     const paper=require('./engine/paper-observations').repository(sql);
     const limit=Math.min(200,Math.max(1,Math.floor(Number(req.query.limit)||50)));
-    res.json({success:true,mode:'observation_ohlc',ordersExecuted:false,summary:await paper.summary(),observations:await paper.history(limit)});
+    res.json({success:true,mode:'observation_ohlc',ordersExecuted:false,monitor:paperMonitorRuntime?.status()||null,summary:await paper.summary(),observations:await paper.history(limit)});
   }catch{return res.status(503).json({success:false,error:'Stockage prospectif non initialisé ou indisponible'});}
 });
 
@@ -5276,6 +5277,7 @@ async function start() {
   const InstrumentsActifs = require('./core/instruments-actifs');
   const PaperMonitor = require('./delivery/paper-monitor');
   const paperMonitor = PaperMonitor.create({ market: Market, sql: DB.client() });
+  paperMonitorRuntime=paperMonitor;
   await paperMonitor.init();
   paperMonitor.start();
   Scan.start({
