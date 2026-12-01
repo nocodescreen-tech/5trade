@@ -7,7 +7,7 @@ const API_BASE = (window.location.port === '5173' || window.location.protocol ==
 
 // Version de l'interface (affichée en en-tête) : permet de voir d'un coup d'œil
 // si la page ouverte est bien la dernière, ou une version restée en cache.
-const UI_VERSION = 'r2026-12-02-pro-workspace';
+const UI_VERSION = 'r2026-12-02-pro-terminal';
 const api = (path, opts = {}) =>
   fetch(`${API_BASE}${path}`, { credentials: 'include', ...opts });
 async function lireJsonApi(response, contexte = 'Requête API') {
@@ -2495,6 +2495,8 @@ function TempsAnalyse({ depuis }) {
 
 function TradeSetupCard({ signal, decision, sens, onToJournal, symbol, tf, provider, providerLabel }) {
   const [copie, setCopie] = useState(false);
+  const [copyError,setCopyError]=useState(false);
+  const simulationLock=useRef(false);
   const [demoStatus, setDemoStatus] = useState('');
   const [derivTradeMsg, setDerivTradeMsg] = useState('');
   const [stake, setStake] = useState(10);
@@ -2513,7 +2515,7 @@ function TradeSetupCard({ signal, decision, sens, onToJournal, symbol, tf, provi
   if (!ok) {
     const enCours = !decision;
     const motifMoteur = decision
-      ? (signal && signal.levels ? null : (decision.raison || decision.decision || 'aucun setup exécutable'))
+      ? (signal && signal.levels ? 'Niveaux incomplets ou incohérents' : (decision.raison || decision.decision || 'aucun setup exécutable'))
       : null;
     return (
       <div className="panel" style={{ padding: '14px 16px', marginBottom: 12,
@@ -2544,9 +2546,8 @@ function TradeSetupCard({ signal, decision, sens, onToJournal, symbol, tf, provi
   const distSL = Math.abs(Number(lv.entry) - Number(lv.stop));
   const distTP1 = Number.isFinite(Number(lv.target1)) ? Math.abs(Number(lv.target1) - Number(lv.entry)) : null;
   const distTP2 = Number.isFinite(Number(lv.target2)) ? Math.abs(Number(lv.target2) - Number(lv.entry)) : null;
-  const rr = Number.isFinite(Number(signal.rr)) && Number(signal.rr) > 0
-    ? Number(signal.rr)
-    : (distTP1 && distSL > 0 ? distTP1 / distSL : null);
+  const rr = distTP1 && distSL > 0 ? distTP1 / distSL : null;
+  const tp3 = prixValide(lv.target3) && (achat ? +lv.target3 > +lv.target2 : +lv.target3 < +lv.target2) ? +lv.target3 : null;
 
   const cardNiveau = (titre, valeur, sousTitre, couleur, badge) => (
     <div style={{
@@ -2602,18 +2603,20 @@ function TradeSetupCard({ signal, decision, sens, onToJournal, symbol, tf, provi
         {/* Boutons d'action clairs */}
         <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
           <button className="btn sm" style={{ padding: '5px 10px', fontSize: 11, background: 'rgba(56,189,248,.18)', color: '#38bdf8', border: '1px solid rgba(56,189,248,.4)' }}
-            onClick={() => {
-              const texte = `${symbol} ${achat ? 'BUY' : 'SELL'} @ ${lv.entry} | SL: ${lv.stop} | TP1: ${lv.target1} | TP2: ${lv.target2 || '—'}`;
-              navigator.clipboard.writeText(texte);
-              setCopie(true);
-              setTimeout(() => setCopie(false), 2500);
+            onClick={async () => {
+              setCopyError(false);
+              const texte = `${symbol} ${achat ? 'BUY' : 'SELL'} @ ${lv.entry} | SL: ${lv.stop} | TP1: ${lv.target1} | TP2: ${lv.target2 || '—'}${tp3!==null?' | TP3: '+tp3:''}`;
+              try { await navigator.clipboard.writeText(texte); setCopie(true); setTimeout(()=>setCopie(false),2500); }
+              catch { setCopie(false); setCopyError(true); }
             }} title="Copier les paramètres du trade pour MetaTrader 5">
             <i className={`fas ${copie ? 'fa-check' : 'fa-copy'}`} style={{ marginRight: 5 }}></i>
-            {copie ? 'Copié MT5 !' : 'Copier MT5'}
+            {copie ? 'Copié MT5 !' : copyError ? 'Copie impossible · Réessayer' : 'Copier MT5'}
           </button>
 
           <button className="btn sm" style={{ padding: '5px 10px', fontSize: 11, background: 'rgba(16,185,129,.18)', color: '#34d399', border: '1px solid rgba(16,185,129,.4)' }}
             onClick={async () => {
+              if(simulationLock.current || !autoriseSimulation) return;
+              simulationLock.current=true;
               try {
                 setDemoStatus('En cours…');
                 const res = await (await api('/trades', {
@@ -2633,6 +2636,7 @@ function TradeSetupCard({ signal, decision, sens, onToJournal, symbol, tf, provi
               } catch {
                 setDemoStatus('❌ Erreur');
               } finally {
+                simulationLock.current=false;
                 setTimeout(() => setDemoStatus(''), 3000);
               }
             }} disabled={!autoriseSimulation || demoStatus === 'En cours…'} title="Enregistrer une simulation locale après validation du moteur">
@@ -2725,14 +2729,15 @@ function TradeSetupCard({ signal, decision, sens, onToJournal, symbol, tf, provi
       <div style={{ padding: '14px 16px', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: 10 }}>
         {cardNiveau('1. Entrée', ttFmt(lv.entry), 'Déclenchement précis', '#38bdf8', 'ORDRE')}
         {cardNiveau('2. Stop Loss', ttFmt(lv.stop), `Risque : -${distSL.toFixed(2)} pts`, '#f43f5e', 'INVALIDATION')}
-        {cardNiveau('3. Objectif 1', ttFmt(lv.target1), distTP1 ? `Gain : +${distTP1.toFixed(2)} pts` : 'Objectif direct', '#10b981', 'TP1 (50%)')}
-        {lv.target2 ? cardNiveau('4. Objectif 2', ttFmt(lv.target2), distTP2 ? `Gain : +${distTP2.toFixed(2)} pts` : 'Extension de tendance', '#059669', 'TP2 (50%)') : null}
+        {cardNiveau('3. Objectif 1', ttFmt(lv.target1), distTP1 ? `Gain : +${distTP1.toFixed(2)} pts` : 'Objectif direct', '#10b981', 'TP1')}
+        {lv.target2 ? cardNiveau('4. Objectif 2', ttFmt(lv.target2), distTP2 ? `Gain : +${distTP2.toFixed(2)} pts` : 'Extension de tendance', '#059669', 'TP2') : null}
+        {tp3 !== null && cardNiveau('5. Objectif 3',ttFmt(tp3), 'Extension fournie par le moteur','#059669','TP3')}
       </div>
 
       {/* Barre de synthèse & Rendu */}
       <div style={{ padding: '8px 16px', background: 'rgba(15,23,42,.4)', borderTop: '1px solid rgba(148,163,184,.1)',
         display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, fontSize: 11, color: '#94a3b8' }}>
-        <span>Sécurisation : passage du stop à <b>Break-Even (BE)</b> dès l'atteinte du TP1.</span>
+        <span>Gestion partielle et Break-Even : selon les règles de la stratégie.</span>
         <span>Visualisation : niveaux tracés en direct sur le graphique ci-contre.</span>
       </div>
     </div>
@@ -5060,7 +5065,7 @@ function LiveMarket({ onToJournal }) {
                 onClick={() => setCalqueStructure(!calqueStructure)}
                 title="BOS (Break of Structure) & CHoCH (Change of Character)"
               >
-                <i className="fas fa-draw-polygon"></i> 📐 Structure BOS/CHoCH
+                <i className="fas fa-draw-polygon"></i> BOS / CHoCH
               </button>
               <button
                 type="button"
@@ -5068,7 +5073,7 @@ function LiveMarket({ onToJournal }) {
                 onClick={() => setCalqueSweeps(!calqueSweeps)}
                 title="Prises de liquidités (High/Low sweeps & BSL/SSL)"
               >
-                <i className="fas fa-water"></i> 🌊 Sweeps Liquidité
+                <i className="fas fa-water"></i> Liquidity sweeps
               </button>
               <button
                 type="button"
@@ -5076,7 +5081,7 @@ function LiveMarket({ onToJournal }) {
                 onClick={() => setCalqueZones(!calqueZones)}
                 title="Order Blocks (OB) & Imbalances Fair Value Gaps (FVG)"
               >
-                <i className="fas fa-cube"></i> 📦 Order Blocks & FVG
+                <i className="fas fa-cube"></i> Order blocks / FVG
               </button>
               <button
                 type="button"
@@ -5084,7 +5089,7 @@ function LiveMarket({ onToJournal }) {
                 onClick={() => setCalqueNiveaux(!calqueNiveaux)}
                 title="Niveaux clés d'exécution (Entrée, SL, TP1, TP2)"
               >
-                <i className="fas fa-crosshairs"></i> 🎯 Niveaux Signal
+                <i className="fas fa-crosshairs"></i> Niveaux du signal
               </button>
               <button
                 type="button"
@@ -5092,7 +5097,7 @@ function LiveMarket({ onToJournal }) {
                 onClick={() => setCalqueOrderFlow(!calqueOrderFlow)}
                 title="Flux d'ordres institutionnel : POC (Point of Control) & Value Area VAH/VAL"
               >
-                <i className="fas fa-chart-simple"></i> 📊 Order Flow & POC
+                <i className="fas fa-chart-simple"></i> Order flow / POC
               </button>
             </div>
 
