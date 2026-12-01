@@ -7,7 +7,7 @@ const API_BASE = (window.location.port === '5173' || window.location.protocol ==
 
 // Version de l'interface (affichée en en-tête) : permet de voir d'un coup d'œil
 // si la page ouverte est bien la dernière, ou une version restée en cache.
-const UI_VERSION = 'r2026-12-02-pro-research';
+const UI_VERSION = 'r2026-12-02-pro-monitoring';
 const api = (path, opts = {}) =>
   fetch(`${API_BASE}${path}`, { credentials: 'include', ...opts });
 async function lireJsonApi(response, contexte = 'Requête API') {
@@ -4558,17 +4558,27 @@ function LiveMarket({ onToJournal }) {
   }, [symbol, tf, provider]);
 
   // Bougies + structure (playbooks, vocabulaire) — rafraîchi régulièrement.
+  const marketRequest=useRef(null);
+  const marketKey=JSON.stringify([symbol,tf,provider,profondeur]);
+  const marketKeyRef=useRef(marketKey);marketKeyRef.current=marketKey;
   const load = useCallback(async () => {
+    if(marketRequest.current?.key===marketKey)return;
+    marketRequest.current?.controller.abort();
+    const controller=new AbortController();
+    const request={key:marketKey,controller};marketRequest.current=request;
+    const valid=()=>marketRequest.current===request&&marketKeyRef.current===marketKey&&!controller.signal.aborted;
     setErr('');
     try {
       const [cb, st] = await Promise.all([
-        api(`/market/candles?symbol=${encodeURIComponent(symbol)}&tf=${tf}&count=${profondeur}&provider=${provider}`)
-          .then(r => r.json()).catch(() => null),
-        api(`/market/structure?symbol=${encodeURIComponent(symbol)}&tf=${tf}&provider=${provider}`)
-          .then(r => r.json()).catch(() => null)
+        api(`/market/candles?symbol=${encodeURIComponent(symbol)}&tf=${tf}&count=${profondeur}&provider=${provider}`,{signal:controller.signal})
+          .then(r => r.ok?r.json():null).catch(() => null),
+        api(`/market/structure?symbol=${encodeURIComponent(symbol)}&tf=${tf}&provider=${provider}`,{signal:controller.signal})
+          .then(r => r.ok?r.json():null).catch(() => null)
       ]);
+      if(!valid())return;
       if (cb && cb.success && Array.isArray(cb.candles) && cb.candles.length) setCandles(cb.candles);
-      if (cb && cb.offline) setOffline(true);
+      if (cb && cb.success) setOffline(!!cb.offline);
+      else setOffline(true);
       if (st && st.success && st.report) {
         setReport(st.report);
         if (st.vocabulaire) setVocabulaire(st.vocabulaire);
@@ -4577,15 +4587,17 @@ function LiveMarket({ onToJournal }) {
       if (!cb || !cb.success) {
         setErr((cb && cb.error) || 'chargement des bougies impossible');
       }
-    } catch (e) { setErr(String(e.message || e)); }
-  }, [symbol, tf, provider, profondeur]);
+    } catch (e) { if(valid())setErr(String(e.message || e)); }
+    finally{if(marketRequest.current===request)marketRequest.current=null;}
+  }, [symbol, tf, provider, profondeur,marketKey]);
 
   useEffect(() => {
     let vivant = true;
     const recharger = () => { if (vivant) load(); };
+    setCandles([]);setReport(null);setVocabulaire(null);setPlaybooks(null);setLastUpdate(null);setOffline(true);setResult(null);
     recharger();
     const it = setInterval(recharger, 5000);
-    return () => { vivant = false; clearInterval(it); };
+    return () => { vivant = false; clearInterval(it);marketRequest.current?.controller.abort();marketRequest.current=null; };
   }, [load]);
 
   // Raccourcis clavier pro en direct (UT 1-5, Catalogue C, Deriv D, Rafraîchir R)
@@ -4609,36 +4621,38 @@ function LiveMarket({ onToJournal }) {
   // Décision complète du moteur (arbitrage 5 niveaux) — et alignement MTF.
   useEffect(() => {
     let vivant = true;
-    const chargerDecision = async () => {
+    const inflight=new Set();const controller=new AbortController();
+    const once=(key,fn)=>async()=>{if(inflight.has(key)||!vivant)return;inflight.add(key);try{await fn();}finally{inflight.delete(key);}};
+    const chargerDecision = once('decision',async () => {
       try {
-        const d = await (await api(`/decision?${paramsCommuns()}`)).json();
+        const d = await (await api(`/decision?${paramsCommuns()}`,{signal:controller.signal})).json();
         if (vivant && d.success && d.decision) { setDecision(d.decision); }
       } catch (e) { /* repli : le flux SSE garde le dernier verdict */ }
-    };
-    const chargerVerdict = async () => {
+    });
+    const chargerVerdict = once('verdict',async () => {
       try {
-        const d = await (await api(`/signals?${paramsCommuns()}`)).json();
+        const d = await (await api(`/signals?${paramsCommuns()}`,{signal:controller.signal})).json();
         if (vivant && d.success && d.verdict) setVerdict(d.verdict);
       } catch (e) { /* verdict détaillé absent : on n'affiche rien plutôt qu'un faux */ }
-    };
-    const chargerConfluence = async () => {
+    });
+    const chargerConfluence = once('confluence',async () => {
       try {
-        const d = await (await api(`/signals/confluence?${paramsCommuns()}`)).json();
+        const d = await (await api(`/signals/confluence?${paramsCommuns()}`,{signal:controller.signal})).json();
         if (vivant && d.success) setConfluence(d);
       } catch (e) { /* pas d'alignement : on n'affiche rien plutôt qu'un faux */ }
-    };
-    const chargerStatuts = async () => {
+    });
+    const chargerStatuts = once('statuts',async () => {
       try {
-        const d = await (await api('/live/statuts')).json();
+        const d = await (await api('/live/statuts',{signal:controller.signal})).json();
         if (vivant && d.success) setStatuts(Array.isArray(d.statuts) ? d.statuts : []);
       } catch (e) { /* table absente : liste vide, jamais inventée */ }
-    };
-    const chargerJournal = async () => {
+    });
+    const chargerJournal = once('journal',async () => {
       try {
-        const d = await (await api('/journal-signaux?limite=40')).json();
+        const d = await (await api('/journal-signaux?limite=40',{signal:controller.signal})).json();
         if (vivant && d.success) setJournal(Array.isArray(d.signaux) ? d.signaux : []);
       } catch (e) { /* journal absent : section vide */ }
-    };
+    });
     setDecision(null); setConfluence(null); setVerdict(null);
     chargerDecision(); chargerVerdict(); chargerConfluence(); chargerStatuts(); chargerJournal();
     const iDec = setInterval(() => { if (vivant) chargerDecision(); }, 15000);
@@ -4647,7 +4661,7 @@ function LiveMarket({ onToJournal }) {
     const iStat = setInterval(() => { if (vivant) chargerStatuts(); }, 30000);
     const iJour = setInterval(() => { if (vivant) chargerJournal(); }, 60000);
     return () => {
-      vivant = false;
+      vivant = false;controller.abort();
       clearInterval(iDec); clearInterval(iVer); clearInterval(iConf);
       clearInterval(iStat); clearInterval(iJour);
     };
@@ -4737,7 +4751,7 @@ function LiveMarket({ onToJournal }) {
     const plein = (decision.signaux || []).find(x => x.id === s.id);
     return plein ? { ...s, levels: {
       entry: plein.entree, stop: plein.stop,
-      target1: (plein.objectifs || [])[0], target2: (plein.objectifs || [])[1]
+      target1: (plein.objectifs || [])[0], target2: (plein.objectifs || [])[1], target3:(plein.objectifs||[])[2]
     } } : s;
   })();
 
@@ -4763,9 +4777,9 @@ function LiveMarket({ onToJournal }) {
           </span>
         </div>
         {actifs.map(act => {
-          const estSelectionne = act.symbol === symbol;
+          const estSelectionne = act.symbol === symbol && act.provider===provider && (!act.tf||act.tf===tf);
           return (
-            <div key={act.symbol} style={{
+            <div key={JSON.stringify([act.provider,act.symbol,act.tf])} style={{
               display: 'inline-flex', alignItems: 'center', gap: 6, padding: '4px 9px', borderRadius: 6,
               background: estSelectionne ? 'rgba(56,189,248,0.18)' : 'rgba(148,163,184,0.08)',
               border: `1px solid ${estSelectionne ? '#38bdf8' : 'rgba(148,163,184,0.2)'}`,
@@ -5966,6 +5980,7 @@ function NewsPage() {
   // normalisé. Vient du cache serveur : aucune dépêche n'est réanalysée.
   const [impacts, setImpacts] = useState({});
   const [busyImpact, setBusyImpact] = useState(false);
+  const newsSeq=useRef(0);
 
   const chargerImpactCache = async () => {
     try {
@@ -6006,17 +6021,18 @@ function NewsPage() {
   };
 
   const charger = async (force = false) => {
+    const seq=++newsSeq.current;
     setBusy(true); setErr('');
     try {
       const q = `?marche=${marche}&impact=${impact}${force ? '&force=1' : ''}`;
       const res = await api('/news/panorama' + q);
       const d = await lireJsonSur(res);
       if (!d.success) throw new Error(d.error || 'flux indisponible');
-      setData(d);
-    } catch (e) { setErr(e.message); }
-    finally { setBusy(false); }
+      if(seq===newsSeq.current)setData(d);
+    } catch (e) { if(seq===newsSeq.current)setErr(e.message); }
+    finally { if(seq===newsSeq.current)setBusy(false); }
   };
-  useEffect(() => { charger(); }, [marche, impact]);
+  useEffect(() => { setData(null);charger();return()=>{newsSeq.current++;}; }, [marche, impact]);
 
   const ilYA = ts => {
     if (!Number.isFinite(ts)) return '';
@@ -6028,13 +6044,14 @@ function NewsPage() {
     return `il y a ${Math.round(h / 24)} j`;
   };
   const heure = ts => Number.isFinite(ts)
-    ? new Date(ts).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })
+    ? new Date(ts).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', timeZone:'Africa/Kinshasa' })
     : '—';
   const jourLisible = j => {
     const d = new Date(j + 'T12:00:00');
-    const auj = new Date().toISOString().slice(0, 10);
+    const dateKin=t=>new Date(t+3600000).toISOString().slice(0,10);
+    const auj = dateKin(Date.now());
     if (j === auj) return "Aujourd'hui";
-    const demain = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
+    const demain = dateKin(Date.now()+86400000);
     if (j === demain) return 'Demain';
     return d.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'short' });
   };
@@ -6050,7 +6067,7 @@ function NewsPage() {
       <div className="panel" style={{ padding:'14px 18px' }}>
         <div style={{ display:'flex', alignItems:'center', gap:10, flexWrap:'wrap' }}>
           <i className="fas fa-newspaper" style={{ color:'#60a5fa' }}></i>
-          <b style={{ fontSize:13.5, color:'#fff' }}>Actualités et calendrier économique</b>
+          <b style={{ fontSize:13.5, color:'#fff' }}>Actualités et calendrier économique</b><span className="badge">Kinshasa · UTC+1</span>
           <span className="badge" style={{ fontSize:10, background:'rgba(52,211,153,.14)', color:'#34d399' }}
             title="Flux RSS publics et calendrier ForexFactory : aucune clé, aucun abonnement.">
             sources gratuites
