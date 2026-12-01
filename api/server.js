@@ -20,11 +20,12 @@ const cors = require('cors');
 const fs = require('fs').promises;
 const path = require('path');
 const crypto = require('crypto');
-const DB = require('./core/db');
+
 // UN SEUL chargement. Le second appel (fallback « .env dans api/ ») etait inutile
 // et risque : dotenv cherche alors dans le dossier courant et peut ecraser des
 // valeurs deja chargees par un fichier non prevu.
 require('dotenv').config({ path: path.join(__dirname, '..', '.env') });
+const DB = require('./core/db');
 
 const app = express();
 
@@ -187,7 +188,7 @@ app.get('/healthz', async (req, res) => {
       at: new Date().toISOString()
     });
   } catch (e) {
-    res.status(503).json({ ok: false, stockage: 'injoignable', erreur: e.message });
+    res.status(503).json({ ok: false, stockage: 'injoignable', erreur: 'Stockage indisponible' });
   }
 });
 
@@ -5617,4 +5618,7 @@ async function start() {
   });
 }
 
-start();
+start().catch(() => {
+  console.error('[Startup] Démarrage impossible : vérifier la configuration et la disponibilité des services.');
+  process.exit(1);
+});
