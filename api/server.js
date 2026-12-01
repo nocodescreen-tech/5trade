@@ -4099,7 +4099,8 @@ app.get('/api/decision', requireAuth, async (req, res) => {
     const feed=await Market.getCandles(symbol,tf,300,provider);
     if(feed.offline||feed.source==='cache'||!feed.provider||(provider&&feed.provider!==provider))return res.status(503).json({success:false,error:'Cotations source indisponibles',offline:true});
     provider=feed.provider;
-    const closed=(feed.candles||[]).filter(c=>c.closed!==false);
+    const Orchestrateur = require('./strategy-engine/orchestrateur-tf');
+    const closed=Orchestrateur.cloturesA(feed.candles,tf,Date.now());
     if (closed.length < 20) {
       return res.json({
         success: true, provider, offline: false, dataPoints: closed.length,
@@ -4112,7 +4113,7 @@ app.get('/api/decision', requireAuth, async (req, res) => {
     // le même chiffre des deux côtés. Sans ce bloc, le moteur exigeait un
     // alignement qu'il ne recevait jamais : le contrôle était inopérant alors que
     // l'écran affichait « 2/3 unités ».
-    const { confluence } = await alignementMtf(symbol, tf, provider, options);
+    const atDecision=closed.at(-1).t+Market.TF_MS[tf];
 
     // SÉLECTION RÉELLE EN MODE AUTO. Avant, `optionsAnalyse` renvoyait
     // `{ mode: 'auto' }` : le moteur analysait avec ses règles génériques sans
@@ -4153,52 +4154,22 @@ app.get('/api/decision', requireAuth, async (req, res) => {
     // propres unités et ses rôles (contexte, confirmation, exécution).
     // Coût maîtrisé : une seule fiche est orchestrée (la retenue n°1), sinon la
     // route repayerait un téléchargement par unité et par fiche.
-    let confluenceStrategie = null;
-    if (selection && selection.retenues && selection.retenues.length) {
-      try {
-        const Orchestrateur = require('./strategy-engine/orchestrateur-tf');
-        const fiches = await loadAllStrategies();
-        const fiche = (fiches || []).find(d => d.id === selection.retenues[0]);
-        if (fiche) {
-          // Les fiches ne déclarent AUCUNE unité (0 sur 12). On part donc des
-          // unités du profil — celles que le moteur emploie réellement — et on
-          // le dit (`unitesSource`), au lieu de laisser la confluence vide et
-          // de bloquer tous les signaux sur « 0/0 unité ».
-          const profil = Signals.profilDepuisStrategie(fiche);
-          const unitesFiche = (profil && (profil.timeframes || profil.tfs)) || [];
-          const fichePourMtf = (unitesFiche && unitesFiche.length)
-            ? { id: fiche.id, timeframes: unitesFiche } : fiche;
-          confluenceStrategie = await Orchestrateur.confluenceStrategie(fichePourMtf, {
-            chargerUnite: async (unite) => {
-              const r = await Market.getCandles(symbol, unite, 300, provider);
-              if(r.offline||r.source==='cache'||r.provider!==provider)return null;
-              const cl = (r.candles || []).filter(c => c.closed !== false);
-              if (cl.length < 20||!Qualite.analyser(cl,{timeframe:unite}).ok) return null;
-              return Signals.detect(cl, { symbol, timeframe: unite },
-                { ...profil, strict: true });
-            }
-          });
-          confluenceStrategie.unitesSource = (fichePourMtf !== fiche) ? 'profil (fiche non déclarante)' : 'fiche';
-          selection.parStrategie = { [fiche.id]: confluenceStrategie };
-        }
-      } catch (e) {
-        confluenceStrategie = {aligne:false,score:0,detail:[],motif:'confluence de stratégie indisponible'};
-        selection.parStrategie = { erreur: e.message };
-      }
-    }
-
+    const fichesMtf=await loadAllStrategies();
+    const confluencesStrategie=await Orchestrateur.confluencesDecision(options.profils || [],fichesMtf,{
+      tf,provider,at:atDecision,
+      chargerBougies: unite=>unite===tf?feed:Market.getCandles(symbol,unite,300,provider),
+      qualite:(bars,unite,at)=>Qualite.analyser(bars,{timeframe:unite,maintenant:at}).ok,
+      detecter:(bars,unite,profil)=>Signals.detect(bars,{symbol,timeframe:unite},{...profil,strict:true})
+    });
+    if(selection)selection.parStrategie=Object.fromEntries(Object.entries(confluencesStrategie).map(([k,v])=>[k.slice(6),v]));
     const verificateurRisque = verificateurRisqueCompte();
     const contexteMarche=await require('./moteurs/live-context').collect(closed,{symbol,provider,timeframe:tf},{calendar:filtreCalendrier});
 
     const decision = DecisionEngine.decider(closed, { symbol, provider,timeframe: tf }, {
       contexteMarche,
       profils: options.profils || [],
-      strategieStricte: options.mode === 'auto' || Boolean(options.strategie),
-      // La confluence par stratégie prime : c'est celle de la fiche retenue.
-      confluence: confluenceStrategie || confluence,
-      // …et elle est aussi fournie par signal : le contrôle MTF de chaque
-      // signal de stratégie doit lire SES unités, pas une confluence vide.
-      confluenceStrategie,
+      strategieStricte: options.mode === 'auto' || options.mode === 'manuel',
+      confluencesStrategie,
       verificateurRisque,
       exigerVerificateurRisque: true,
       verifierSession: true,
@@ -4221,7 +4192,9 @@ app.get('/api/decision', requireAuth, async (req, res) => {
       // Qui a été comparé, qui est retenu, et pourquoi les autres sont écartées.
       // Sans ce bloc, la sélection restait invisible : l'écran affichait une
       // décision sans jamais dire sur quelle stratégie elle reposait.
-      confluenceSource: confluenceStrategie ? 'strategie' : 'globale',
+      confluenceSource: 'strategie',
+      confluencesStrategie,
+      atDecision,
       selection: selection ? {
         motif: selection.motif,
         retenues: selection.retenues,

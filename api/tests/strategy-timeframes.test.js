@@ -21,3 +21,33 @@ test('no declared execution cannot be replaced by higher timeframe',async()=>{
   const r=await O.confluenceStrategie({timeframes:{context:['H4']}},{chargerUnite:chargeur({H4:'BUY'})});
   assert.equal(r.aligne,false);
 });
+
+test('chronology excludes unfinished and future candles even if marked closed',()=>{
+  const bars=[{t:0,closed:true},{t:300000,closed:true},{t:600000,closed:true},{t:0,closed:false},{t:0}];
+  assert.deepEqual(O.cloturesA(bars,'5m',600000),bars.slice(0,2));
+});
+test('separate profiles use separate timeframes and shared source fetch only',async()=>{
+  const at=360000000, calls=[];
+  const profils=[{id:'a',timeframes:['5m','1h'],seuilAlignes:2},{id:'b',timeframes:['5m','4h'],seuilAlignes:2}];
+  const result=await O.confluencesDecision(profils,[],{tf:'5m',provider:'test',at,
+    chargerBougies:async tf=>{calls.push(tf);const ms=O.minutes(tf)*60000;return {provider:'test',candles:Array.from({length:20},(_,i)=>({t:at-(20-i)*ms,closed:true}))};},
+    qualite:()=>true,detecter:(_b,tf,p)=>({direction:p.id==='b'&&tf==='4h'?'SELL':'BUY',status:'confirme',trend:p.id==='b'&&tf==='4h'?'bearish':'bullish',confirmations:2})});
+  assert.equal(result['strat:a'].aligne,true);
+  assert.equal(result['strat:b'].aligne,false);
+  assert.equal(calls.filter(x=>x==='5m').length,1);
+});
+test('manual decision must be on an execution unit and confirmation must be confirmed',async()=>{
+  const p={id:'s',timeframes:{context:['H4'],confirmation:['H1'],execution:['M15']}};
+  const deps={tf:'15m',provider:'test',at:360000000,qualite:()=>true,
+    chargerBougies:async tf=>({provider:'test',candles:Array.from({length:20},(_,i)=>({t:360000000-(20-i)*O.minutes(tf)*60000,closed:true}))}),
+    detecter:(_b,tf)=>({direction:'BUY',status:tf==='1h'?'surveiller':'confirme',trend:'bullish',confirmations:2})};
+  assert.equal((await O.confluencesDecision([p],[],deps))['strat:s'].aligne,false);
+  assert.equal((await O.confluencesDecision([p],[],{...deps,tf:'1h'}))['strat:s'].aligne,false);
+});
+test('decision cannot borrow alignment from a different strategy or opposite direction',()=>{
+  const D=require('../engine/DecisionEngine');
+  const signal=id=>({id,source:'strategie',status:'confirme',sens:'long',confirmations:2,force:.8,seuils:{regles:2,force:.35}});
+  const r=D.niveauConfirmation([signal('strat:a'),signal('strat:b'),signal('strat:c')],{exigerAlignement:true,
+    confluenceStrategie:{aligne:true,direction:'BUY'},confluencesStrategie:{'strat:a':{aligne:true,direction:'BUY'},'strat:b':{aligne:true,direction:'SELL'}}});
+  assert.deepEqual(r.details.map(x=>x.ok),[true,false,false]);
+});
