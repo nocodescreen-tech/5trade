@@ -17,10 +17,11 @@ const recents = [];   // { at, type, gravite, texte, meta }
 const heure = (ms) => new Date(ms).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
 
 /** Prix lisible : les gros nombres n'ont pas besoin de 6 décimales. */
-const prix = (x) => (Number.isFinite(Number(x))
+const valeur = x => x !== null && x !== undefined && x !== '' && typeof x !== 'boolean' && Number.isFinite(Number(x));
+const prix = (x) => (valeur(x)
   ? (Math.abs(Number(x)) >= 1000 ? Number(x).toFixed(2) : Number(x).toFixed(5))
   : '—');
-const rLisible = (r) => (Number.isFinite(Number(r))
+const rLisible = (r) => (valeur(r)
   ? `${Number(r) > 0 ? '+' : ''}${Number(r).toFixed(2)} R` : 'R inconnu');
 
 /**
