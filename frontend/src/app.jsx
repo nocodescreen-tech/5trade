@@ -7,7 +7,7 @@ const API_BASE = (window.location.port === '5173' || window.location.protocol ==
 
 // Version de l'interface (affichée en en-tête) : permet de voir d'un coup d'œil
 // si la page ouverte est bien la dernière, ou une version restée en cache.
-const UI_VERSION = 'r2026-12-02-pro-shell';
+const UI_VERSION = 'r2026-12-02-pro-workspace';
 const api = (path, opts = {}) =>
   fetch(`${API_BASE}${path}`, { credentials: 'include', ...opts });
 async function lireJsonApi(response, contexte = 'Requête API') {
@@ -461,11 +461,25 @@ function Auth({ onLogin }) {
                    (/[^A-Za-z0-9]/.test(pwd) ? 1 : 0);
 
   return (
-    <div style={{ minHeight:'100vh', display:'flex', alignItems:'center', justifyContent:'center', padding:20 }}>
-      <div style={{ width:'100%', maxWidth:440 }}>
-        <Reveal>
-          <Tilt max={6} scale={1}>
-            <SpotlightCard className="panel glow-ring" spotlightColor="rgba(37,99,235,.25)">
+    <div className="pro-auth">
+      <aside className="pro-auth-editorial" aria-label="Présentation de 5TRADE">
+        <div className="pro-auth-brand"><span>5</span>TRADE <small>WORKSTATION</small></div>
+        <div className="pro-auth-copy"><div className="pro-kicker">RECHERCHE · DISCIPLINE · EXÉCUTION</div>
+          <h1>Comprendre le marché.<br/><span>Maîtriser le risque.</span></h1>
+          <p>Un espace de travail pour réunir l'analyse des marchés, les stratégies, les observations et la gestion du risque.</p>
+          <div className="pro-auth-features">
+            {[
+              ['fa-chart-line','Analyse multi-timeframe','Structure et données de marché'],
+              ['fa-book-open','Recherche stratégique','Règles, preuves et historique'],
+              ['fa-shield-halved','Contrôle du risque','Décisions documentées, sans promesse de rendement']
+            ].map(([icon,title,detail])=><div key={title}><i className={'fas '+icon} aria-hidden="true"></i><div><strong>{title}</strong><small>{detail}</small></div></div>)}
+          </div>
+        </div>
+        <footer>5TRADE · Observation et recherche de marché</footer>
+      </aside>
+      <main className="pro-auth-main">
+      <div className="pro-auth-form">
+            <div className="panel pro-auth-panel">
               <div className="auth-card" style={{ position:'relative', overflow:'hidden' }}>
                 {ok && (
                   <div className="modal-veil" style={{ position:'absolute', inset:0, zIndex:9, display:'flex',
@@ -487,9 +501,7 @@ function Auth({ onLogin }) {
                   </div>
                 </div>
 
-                {step === 'creds' && (
-                  <div className="mascot-wrap"><AuthMascot mode={mode} focus={focus} /></div>
-                )}
+                <div className="pro-auth-step"><i className="fas fa-lock" aria-hidden="true"></i>{step==='otp'?'Vérification de sécurité':mode==='login'?'Accéder à votre espace':'Créer votre espace'}</div>
 
                 {step === 'creds' && (<div className="authpane" key={mode}>
                   <div className="seg" role="tablist" aria-label="Connexion ou inscription" style={{ marginBottom:16 }}>
@@ -504,20 +516,20 @@ function Auth({ onLogin }) {
                   </div>
 
                   <form onSubmit={submitCreds}>
-                    <label className="lbl">Nom d'utilisateur</label>
-                    <input className="fld" value={form.username} autoFocus required
+                    <label className="lbl" htmlFor="auth-user">Nom d'utilisateur</label>
+                    <input id="auth-user" autoComplete="username" className="fld" value={form.username} autoFocus required
                       onFocus={()=>setFocus('username')} onBlur={()=>setFocus(null)}
                       onChange={e=>setForm({...form, username:e.target.value})} />
 
                     {mode==='signup' && (<>
-                      <label className="lbl">Email de vérification</label>
-                      <input className="fld" type="email" value={form.email}
+                      <label className="lbl" htmlFor="auth-email">Email de vérification</label>
+                      <input id="auth-email" autoComplete="email" className="fld" type="email" required value={form.email}
                         onFocus={()=>setFocus('email')} onBlur={()=>setFocus(null)}
                         onChange={e=>setForm({...form, email:e.target.value})} />
                     </>)}
 
-                    <label className="lbl">Mot de passe</label>
-                    <input className="fld" type="password" value={form.password} required
+                    <label className="lbl" htmlFor="auth-password">Mot de passe</label>
+                    <input id="auth-password" autoComplete={mode==='login'?'current-password':'new-password'} className="fld" type="password" value={form.password} required
                       onFocus={()=>setFocus('password')} onBlur={()=>setFocus(null)}
                       onChange={e=>setForm({...form, password:e.target.value})} />
 
@@ -571,7 +583,7 @@ function Auth({ onLogin }) {
                         <input key={i} ref={el => boxes.current[i] = el}
                           className={`otp-box otp-in ${d ? 'filled' : ''}`}
                           style={{ animationDelay: `${i * 55}ms` }}
-                          value={d} inputMode="numeric" maxLength={6}
+                          value={d} aria-label={'Chiffre '+(i+1)+' du code'} inputMode="numeric" maxLength={6}
                           autoComplete={i===0 ? 'one-time-code' : 'off'}
                           onChange={e => setDigit(i, e.target.value)}
                           onKeyDown={e => onKey(i, e)}
@@ -608,14 +620,13 @@ function Auth({ onLogin }) {
                   </form>
                 )}
               </div>
-            </SpotlightCard>
-          </Tilt>
-        </Reveal>
+            </div>
         <p style={{ textAlign:'center', color:'var(--dim)', fontSize:11.5, marginTop:16 }}>
           <i className="fas fa-lock" style={{marginRight:6}}></i>
           Connexion sécurisée · session httpOnly · validation par code à usage unique
         </p>
       </div>
+      </main>
     </div>
   );
 }
@@ -633,38 +644,37 @@ function Analyzer({ onDone }) {
   const [hot, setHot] = useState(false);
   const [err, setErr] = useState('');
   const [phase, setPhase] = useState('');
-  const timer = useRef(null);
+  const [previews,setPreviews]=useState([]);
+  const active=useRef(null);
+  useEffect(()=>{
+    const urls=files.map(file=>URL.createObjectURL(file));
+    setPreviews(urls);
+    return ()=>urls.forEach(url=>URL.revokeObjectURL(url));
+  },[files]);
+  useEffect(()=>()=>active.current?.abort(),[]);
 
   const add = (fl) => {
     const arr = Array.from(fl).filter(f => f.type.startsWith('image/'));
     setFiles(prev => [...prev, ...arr].slice(0, 4));
   };
 
-  const stepLabels = ['Analyse des graphiques…','Recherche dans la base…','Combinaison des stratégies…','Génération du plan…'];
-
   const run = async () => {
+    if (active.current) return;
     if (!files.length) { setErr('Ajoutez au moins une capture.'); return; }
-    setBusy(true); setErr(''); setProg(8); setPhase(stepLabels[0]);
-    let i = 0;
-    timer.current = setInterval(() => {
-      i = Math.min(i + 1, stepLabels.length - 1);
-      setPhase(stepLabels[i]);
-      setProg(p => Math.min(p + 22, 88));
-    }, 2200);
-
+    const units=tfs.split(',').map(x=>x.trim().toUpperCase()).filter(Boolean);
+    if (units.length!==files.length || units.some(x=>!['M1','M5','M15','M30','H1','H4','D1'].includes(x))) {setErr('Indiquez une unité de temps valide par capture.');return;}
+    const controller=new AbortController();active.current=controller;
+    setBusy(true); setErr(''); setPhase('Analyse envoyée au serveur');
     const fd = new FormData();
     files.forEach(f => fd.append('charts', f));
-    fd.append('pair', pair); fd.append('timeframes', tfs);
+    fd.append('pair', pair); fd.append('timeframes', units.join(', '));
     fd.append('notes', notes); fd.append('maxStrategies', String(maxStrat));
-
     try {
-      const r = await api('/analyze', { method:'POST', body: fd });
-      const d = await r.json();
-      if (d.success) { setProg(100); setPhase('Terminé');
-        setTimeout(() => { onDone(d); setBusy(false); setProg(0); setPhase(''); }, 420); }
-      else { setErr(d.error || 'Erreur d\'analyse'); setBusy(false); setProg(0); }
-    } catch (e) { setErr('Erreur: ' + e.message); setBusy(false); setProg(0); }
-    finally { clearInterval(timer.current); }
+      const d=await lireJsonApi(await api('/analyze',{method:'POST',body:fd,signal:controller.signal}),'Analyse');
+      if(!d.success)throw Error('Analyse non confirmée');
+      onDone(d);
+    }catch(e){if(!controller.signal.aborted)setErr(e.message);}
+    finally{if(active.current===controller){active.current=null;setBusy(false);setPhase('');}}
   };
 
   return (
@@ -702,12 +712,12 @@ function Analyzer({ onDone }) {
             placeholder="Ex : scalp London sur XAUUSD, biais H1 haussier…" />
 
           <div className={`drop ${hot?'hot':''}`} style={{ marginTop:16 }}
-            onClick={()=>document.getElementById('f-charts').click()}
+            role="button" tabIndex={0} aria-label="Ajouter des captures de graphique" onKeyDown={e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();document.getElementById('f-charts').click();}}} onClick={()=>document.getElementById('f-charts').click()}
             onDragOver={e=>{e.preventDefault();setHot(true)}}
             onDragLeave={()=>setHot(false)}
             onDrop={e=>{e.preventDefault();setHot(false);add(e.dataTransfer.files)}}>
             <input id="f-charts" type="file" accept="image/*" multiple style={{display:'none'}}
-              onChange={e=>add(e.target.files)} />
+              onChange={e=>{add(e.target.files);e.target.value='';}} />
             <div className="floaty" style={{ display:'inline-flex', width:52, height:52, borderRadius:15,
               alignItems:'center', justifyContent:'center', background:'rgba(37,99,235,.12)' }}>
               <i className="fas fa-cloud-arrow-up" style={{ fontSize:22, color:'#60a5fa' }}></i>
@@ -722,7 +732,7 @@ function Analyzer({ onDone }) {
             <div style={{ display:'grid', gap:12, gridTemplateColumns:'repeat(auto-fill,minmax(150px,1fr))', marginTop:14 }}>
               {files.map((f,i) => (
                 <div key={i} className="thumb">
-                  <img src={URL.createObjectURL(f)} alt={f.name} />
+                  <img src={previews[i]} alt={f.name} />
                   <div style={{ position:'absolute', top:6, left:6, background:'rgba(7,10,17,.82)',
                     border:'1px solid var(--border)', borderRadius:8, padding:'2px 8px',
                     fontSize:10.5, fontWeight:700, color:'#8fb4ff' }}>
@@ -741,11 +751,11 @@ function Analyzer({ onDone }) {
 
           {busy && (
             <div style={{ marginTop:16 }}>
-              <div className="bar"><i style={{ width:`${prog}%` }}></i></div>
+              <div className="pro-indeterminate" role="progressbar" aria-label="Analyse en cours"><i></i></div>
               <div style={{ display:'flex', alignItems:'center', gap:10, marginTop:10, color:'var(--muted)', fontSize:12.5 }}>
                 <Spinner size={15} color="#60a5fa" />
                 <span>{phase}</span>
-                <span style={{ marginLeft:'auto', color:'var(--dim)' }}>{prog}%</span>
+                <button type="button" className="btn ghost sm" style={{marginLeft:'auto'}} onClick={()=>active.current?.abort()}>Annuler l'attente</button>
               </div>
             </div>
           )}
@@ -8530,6 +8540,7 @@ function Pilote() {
       <div className="pilote-thread" ref={filRef} role="log" aria-live="polite"
         style={{ flex:1, minHeight:380, maxHeight:'calc(100vh - 330px)', overflowY:'auto',
           padding:'20px 18px 10px', background:'var(--bg)' }}>
+        {!messages.length && !busy && <div className="pro-chat-empty"><span><i className="fas fa-comments" aria-hidden="true"></i></span><h2>Votre espace de pilotage</h2><p>Consultez les stratégies, l'état du système et les scénarios. Les actions sensibles nécessitent une confirmation.</p><div>{PILOTE_RACCOURCIS.slice(0,4).map(r=><button className="btn ghost sm" key={r.l} onClick={()=>envoyer(r.t)}>{r.l}</button>)}</div></div>}
         {messages.map((m, i) => {
           const moi = m.role === 'user';
           const confirmation = !moi && confirmationActive && i===messages.length-1 && !!m.action;
@@ -8547,8 +8558,8 @@ function Pilote() {
                 <div style={{
                   padding:'11px 14px', borderRadius:14, whiteSpace:'pre-wrap', wordBreak:'break-word',
                   fontSize:14, lineHeight:1.5,
-                  background: moi ? 'var(--accent)' : 'var(--panel2)',
-                  color: moi ? '#fff' : 'var(--txt)',
+                  background: moi ? '#39291e' : 'var(--panel2)',
+                  color: moi ? '#ffe1c9' : 'var(--txt)',
                   border: moi ? '1px solid transparent' : '1px solid var(--border)',
                   borderBottomRightRadius: moi ? 5 : 14,
                   borderBottomLeftRadius: moi ? 14 : 5 }}>
@@ -8615,12 +8626,12 @@ function Pilote() {
         </div>
         {erreur && <div style={{ fontSize:12, color:'var(--bad)', marginBottom:8 }}>{erreur}</div>}
         <div style={{ display:'flex', gap:10, alignItems:'flex-end' }}>
-          <textarea ref={champRef} className="fld" rows={1} value={saisie}
+          <textarea ref={champRef} className="fld" rows={1} aria-label="Message au pilote IA" value={saisie}
             placeholder="Écris une commande… (« montre les scénarios », « désactive strategy_trend »)"
             style={{ flex:1, minHeight:46, maxHeight:150, resize:'none', margin:0 }}
             onChange={e => setSaisie(e.target.value)}
             onKeyDown={e => {
-              if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); envoyer(saisie); }
+              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent?.isComposing) { e.preventDefault(); envoyer(saisie); }
             }} />
           <button className="btn" onClick={() => envoyer(saisie)} disabled={busy || !saisie.trim()}
             style={{ minHeight:46 }}>
