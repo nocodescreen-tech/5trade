@@ -37,6 +37,15 @@ test('phase 2 migration is idempotent and persistent queues keep evidence', { sk
     assert.deepEqual(second.tables, first.tables);
 
     const suffix = `${process.pid}-${Date.now()}`;
+    const archive=require('../data-engine/provider-candles').repository(sql);
+    await archive.init();await archive.init();
+    const symbol='CI_'+suffix,bar={t:60000,o:100,h:101,l:99,c:100,closed:true};
+    assert.equal((await archive.write(symbol,'1m','provider-a',[bar])).ecrites,1);
+    assert.equal((await archive.write(symbol,'1m','provider-a',[bar])).ecrites,0);
+    await archive.write(symbol,'1m','provider-b',[{...bar,c:101}]);
+    assert.equal((await archive.read(symbol,'1m','provider-a'))[0].c,100);
+    assert.equal((await archive.read(symbol,'1m','provider-b'))[0].c,101);
+    await assert.rejects(archive.write(symbol,'1m','provider-a',[{...bar,c:101}]),/Révision/);
     const paper = Paper.repository(sql);
     await paper.init();
     

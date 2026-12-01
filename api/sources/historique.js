@@ -24,7 +24,7 @@ const path = require('path');
 const { TF_MS } = require('./market');
 
 const DOSSIER = process.env.HISTORIQUE_DOSSIER
-  || path.join(__dirname, '..', '..', 'data', 'historique');
+  || path.join(require('../core/dossiers').DATA_DIR,'historique');
 
 const BINANCE = 'https://api.binance.com/api/v3/klines';
 const DERIV_WS = 'wss://api.derivws.com/trading/v1/options/ws/public';
@@ -193,17 +193,19 @@ function sourcePour(symbol, provider) {
 async function telecharger({ symbol, tf = '5m', nombre = 5000, provider = null }) {
   if (!symbol) throw new Error('symbol est requis');
   const src = sourcePour(symbol, provider);
-  const bougies = src === 'binance' ? await telechargerBinance(symbol, tf, nombre)
+  if(!['binance','deriv','yahoo'].includes(src)||!Object.hasOwn(TF_MS,tf))throw Error('Fournisseur ou unité historique non pris en charge');
+  const asOf=Date.now();
+  const received = src === 'binance' ? await telechargerBinance(symbol, tf, nombre)
     : src === 'yahoo' ? await telechargerYahoo(symbol, tf, nombre)
     : await telechargerDeriv(symbol, tf, nombre);
+  const bougies=received.filter(c=>Number.isSafeInteger(c.t)&&c.t+TF_MS[tf]<=asOf).map(c=>({...c,provider:src,closed:true}));
   if (!bougies.length) throw new Error(`Aucune bougie reçue pour ${symbol} ${tf} (${src})`);
 
   fs.mkdirSync(DOSSIER, { recursive: true });
   const fichier = nomFichier(src, symbol, tf);
   const contenu = bougies.map(c => JSON.stringify(c)).join('\n') + '\n';
-  const tmp = `${fichier}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, contenu);
-  fs.renameSync(tmp, fichier);      // atomique, même raison que le journal
+  const tmp = fichier+'.'+require('node:crypto').randomUUID()+'.tmp';
+  try{fs.writeFileSync(tmp,contenu,{flag:'wx'});fs.renameSync(tmp,fichier);}finally{try{fs.unlinkSync(tmp);}catch(e){if(e.code!=='ENOENT')throw e;}}      // atomique, même raison que le journal
 
   return {
     provider: src, symbol, tf, fichier,
