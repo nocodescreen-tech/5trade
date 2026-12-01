@@ -57,14 +57,14 @@
     let actif = true;
 
     const dansUnChamp = () =>
-      ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement && document.activeElement.tagName);
+      ['INPUT', 'TEXTAREA', 'SELECT', 'BUTTON'].includes(document.activeElement && document.activeElement.tagName) || !!document.activeElement?.isContentEditable;
 
     function enregistrer(combo, action, description) {
       actions.set(combo.toLowerCase(), { action, description });
     }
 
     function gerer(e) {
-      if (!actif || dansUnChamp()) return;
+      if (!actif || e.defaultPrevented || e.isComposing || (e.key!=='Escape' && dansUnChamp())) return;
       if (e.ctrlKey || e.metaKey || e.altKey) return;   // on laisse le navigateur
       const combo = e.key.toLowerCase();
       const r = actions.get(combo);
