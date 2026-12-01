@@ -24,3 +24,13 @@ test('missing bars before expiry are not finalized',async()=>{
  const f=fixture({provider:'deriv',source:'rest',candles:[bars[1]]},[{...obs,expiresAt:240000}]);
  await f.m.init();await f.m.sweep();assert.equal(f.resolved.length,0);
 });
+
+test('an outage after the recovery grace is evidence unavailable, not a win or loss',async()=>{
+ const f=fixture({provider:'deriv',source:'cache',candles:bars},[{...obs,startAt:-3600000,expiresAt:-1800000}]);
+ await f.m.init();await f.m.sweep();assert.equal(f.resolved[0].outcome.status,'data_unavailable');
+});
+test('conflicting duplicate bars and pre-entry invalidation are not profitable observations',()=>{
+ const P=require('../engine/paper-observations');
+ assert.equal(P.evaluate(obs,[bars[0],{...bars[0],c:103}],now).status,'invalid_data');
+ assert.equal(P.evaluate(obs,[{t:0,o:95,h:96,l:89,c:91,closed:true}],now).status,'invalidated_untriggered');
+});

@@ -44,6 +44,8 @@ test('phase 2 migration is idempotent and persistent queues keep evidence', { sk
     assert.equal(await paper.insert(observation), true);
     assert.equal(await paper.insert(observation), false);
     assert.equal((await paper.pending()).some(row => row.id === observation.id), true);
+    assert.equal((await paper.claimDue()).some(row=>row.id===observation.id),true);
+    assert.equal((await paper.claimDue()).some(row=>row.id===observation.id),false);
     assert.equal(await paper.resolve(observation.id, { status: 'expired_untriggered' }), true);
     assert.equal(await paper.resolve(observation.id, { status: 'stop_touched' }), false);
 

@@ -11,6 +11,7 @@ function buildObservation(row, profile, candles, costs, tfMs, now = Date.now()) 
       !['long', 'short'].includes(c.sens) || (row.decision === 'ACHAT') !== (c.sens === 'long') ||
       !Number.isFinite(c.entree) || !Number.isFinite(c.stop) || !c.objectifs.length) return null;
   if (!costs || !costs.connu || !Number.isFinite(costs.total) || costs.total < 0) return null;
+  if (!row.provider || !row.symbole || !row.tf || !Array.isArray(candles)) return null;
   const last = candles[candles.length - 1];
   if (!last || last.closed === false || !Number.isFinite(last.t) || !Number.isFinite(last.c) ||
       last.t + tfMs > now || now - last.t > tfMs * 3) return null;
@@ -35,10 +36,16 @@ function evaluate(obs, candles, now = Date.now()) {
   const sorted = (candles || []).filter(c => c && c.closed !== false &&
     Number.isFinite(c.t) && c.t >= obs.startAt && c.t < obs.expiresAt &&
     c.t + obs.tfMs <= now).sort((a,b) => a.t - b.t);
+  const unique = new Map();
+  for(const c of sorted){
+    const previous=unique.get(c.t);
+    if(previous&&['o','h','l','c'].some(k=>previous[k]!==c[k]))return {status:'invalid_data',at:c.t,reason:'contradictory_duplicate'};
+    unique.set(c.t,c);
+  }
   let expected = obs.startAt;
   let touched = false;
   let tp1 = false;
-  for (const c of sorted) {
+  for (const c of unique.values()) {
     if (c.t < expected) continue;
     if (c.t !== expected) return { status: 'data_gap', at: expected };
     expected += obs.tfMs;
@@ -52,6 +59,7 @@ function evaluate(obs, candles, now = Date.now()) {
     if (!touched) {
       if (entry && (sl || target1)) return { status: 'ambiguous_entry_bar', at: c.t };
       if (entry) touched = true;
+      else if(sl)return {status:'invalidated_untriggered',at:c.t};
       continue;
     }
     if (sl && ((!tp1 && target1) || target2)) return { status: 'ambiguous_exit_bar', at: c.t, tp1Touched: tp1 };
@@ -74,7 +82,9 @@ function repository(sql) {
         id text primary key, observed_at timestamptz not null, snapshot jsonb not null,
         outcome jsonb, resolved_at timestamptz
       )`;
+      await sql`alter table paper_observations add column if not exists next_check_at timestamptz not null default now()`;
       await sql`create index if not exists paper_observations_pending on paper_observations(observed_at) where outcome is null`;
+      await sql`create index if not exists paper_observations_due on paper_observations(next_check_at, observed_at) where outcome is null`;
     },
     async insert(obs) {
       const rows = await sql`insert into paper_observations(id, observed_at, snapshot)
@@ -84,6 +94,17 @@ function repository(sql) {
     },
     async pending(limit = 100) {
       return (await sql`select snapshot from paper_observations where outcome is null order by observed_at limit ${limit}`).map(r=>r.snapshot);
+    },
+    // Atomically lease due rows so parallel workers cannot process the same
+    // batch and unresolvable old rows do not starve newer observations.
+    async claimDue(limit=100) {
+      const n=Math.min(200,Math.max(1,Math.trunc(Number(limit)||100)));
+      const rows=await sql`with due as (
+        select id from paper_observations where outcome is null and next_check_at<=now()
+        order by next_check_at,observed_at,id limit ${n} for update skip locked
+      ) update paper_observations p set next_check_at=now()+interval '3 minutes'
+      from due where p.id=due.id returning p.snapshot`;
+      return rows.map(r=>r.snapshot);
     },
     async resolve(id, outcome) {
       const rows = await sql`update paper_observations set outcome=${sql.json(outcome)}, resolved_at=now()
