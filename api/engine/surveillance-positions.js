@@ -47,10 +47,11 @@ const arrondi = (x) => (Number.isFinite(x) ? +Number(x).toFixed(5) : null);
  */
 function analyserPosition(pos, ctx = {}) {
   const sens = String(pos && pos.sens || '').toLowerCase();
-  const entree = Number(pos && pos.entree);
-  const stop = Number(pos && pos.stop);
-  const prix = Number(ctx.prix);
-  const objectifs = Array.isArray(pos && pos.objectifs) ? pos.objectifs.map(Number).filter(Number.isFinite) : [];
+  const n=v=>typeof v==='number'&&Number.isFinite(v)?v:NaN;
+  const entree = n(pos?.entree);
+  const stop = n(pos?.stop);
+  const prix = n(ctx.prix);
+  const objectifs = Array.isArray(pos?.objectifs) ? pos.objectifs.map(n) : [];
 
   const base = {
     cle: pos && pos.cle ? pos.cle : null,
@@ -88,10 +89,11 @@ function analyserPosition(pos, ctx = {}) {
   }
 
   const long = sens === 'long';
+  if(entree<=0||stop<=0||prix<=0||(long?stop>=entree:stop<=entree)||objectifs.some((o,i)=>!Number.isFinite(o)||o<=0||(long?o<=entree:o>=entree)||(i>0&&(long?o<=objectifs[i-1]:o>=objectifs[i-1]))))return {...base,motif:'Géométrie entrée/stop/objectifs incohérente'};
   const risque = Math.abs(entree - stop);
   // R positif = on gagne, négatif = on perd. -1 R = stop touché.
   const rEnCours = +(((prix - entree) * (long ? 1 : -1)) / risque).toFixed(3);
-  const risqueRestantR = +(1 + Math.min(0, rEnCours)).toFixed(3); // 1 R au départ, 0 au stop
+  const risqueRestantR = +Math.max(0,1 + Math.min(0, rEnCours)).toFixed(3); // 1 R au départ, 0 au stop
 
   const atteintTP1 = pos.atteintTP1 === true;
   // Un objectif est ATTEINT dès que le prix l'a touché — égalité comprise.
@@ -169,7 +171,7 @@ function analyserPosition(pos, ctx = {}) {
   // gagne, parce qu'un stop ne recule jamais.
   let stopCible = null;
   let motifStop = null;
-  const atr = Number.isFinite(Number(ctx.atr)) ? Number(ctx.atr) : null;
+  const atr = Number.isFinite(ctx.atr)&&ctx.atr>0 ? ctx.atr : null;
   if (tp2Atteint && atr > 0) {
     const trail = long ? prix - TRAILING_ATR * atr : prix + TRAILING_ATR * atr;
     stopCible = plusSerre(long, plusSerre(long, trail, entree), stop);
@@ -259,7 +261,11 @@ function analyserPosition(pos, ctx = {}) {
     prochainObjectif,
     objectifR,
     progressionPct,
-    atr: Number.isFinite(Number(ctx.atr)) ? Number(ctx.atr) : null,
+    atr,
+    mode:'observation_journal',
+    prixAt:ctx.prixAt??null,
+    provider:pos.provider||null,
+    executionCourtierVerifiee:false,
     plan,
     // Toujours vrai : ce module ne modifie jamais le stop d'une position.
     stopInchange: true,
