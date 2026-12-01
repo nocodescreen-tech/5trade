@@ -3976,7 +3976,26 @@ async function profilsSurveillance() {
   if (!ids.length) return [];
   const Monitoring = require('./strategy-engine/monitoring-profile');
   // Une indisponibilité de la base est un refus, jamais une analyse générique.
-  return Monitoring.selectedProfiles(ids, await loadAllStrategies(), Signals.profilDepuisStrategie);
+  const docs=await loadAllStrategies();
+  const profils=Monitoring.selectedProfiles(ids,docs,Signals.profilDepuisStrategie);
+  // Only attach a registry version if its published contract actually matches
+  // the current document AND the rules used by this runtime profile.
+  for(const p of profils){
+    if(!Monitoring.executable(p))continue;
+    const doc=docs.find(d=>d.id===p.id);
+    const enr=await Registry.derniere(p.id);
+    if(!enr)continue;
+    if(enr.etat==='retiree'){p.executable=false;p.motif='version retirée';continue;}
+    const declared=Registry.ficheDepuisDocument(doc,{version:enr.version});
+    const validated=require('./strategy-engine/strategy-contract').valider(declared);
+    const allRules=[...(enr.fiche?.requiredConditions||[]),...(enr.fiche?.optionalConditions||[])];
+    const sameRules=allRules.length>0&&allRules.every(r=>p.regles.includes(r))&&p.regles.every(r=>allRules.includes(r));
+    if(validated.ok&&Registry.empreinte(validated.fiche)===enr.hash&&sameRules){
+      p.version = enr.version;
+      p.versionEtat=enr.etat;
+    }
+  }
+  return profils;
 }
 
 /**

@@ -530,7 +530,7 @@ async function verifierBrut(force = false) {
   // Si un instrument (Forex, indices, crypto) n'est pas activé, il ne doit JAMAIS faire
   // l'objet d'alertes ni de notifications Telegram.
   const InstrumentsActifs = require('../core/instruments-actifs');
-  const actifsEnregistres = InstrumentsActifs.obtenirActifs();
+  const actifsEnregistres = (deps.actifs || InstrumentsActifs.obtenirActifs)();
   if (!actifsEnregistres || !actifsEnregistres.length) {
     return { controle: false, envoyes: 0, marches: [], raison: 'aucun instrument actif (surveillance suspendue)' };
   }
