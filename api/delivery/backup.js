@@ -15,6 +15,8 @@
  *   BACKUP_PREFIXE=5trade/backups
  */
 const zlib = require('zlib');
+const gzip=require('node:util').promisify(zlib.gzip);
+const {randomUUID}=require('node:crypto');
 const DB = require('../core/db');
 const S3 = require('../core/s3');
 
@@ -28,13 +30,14 @@ let enCours = null;
 let dernier = null;   // { at, cle, octets, tables, erreur }
 
 const nomFichier = (d = new Date()) =>
-  `${PREFIXE}/db-${d.toISOString().replace(/[:.]/g, '-').slice(0, 16)}.json.gz`;
+  `${PREFIXE}/db-${d.toISOString().replace(/[:.]/g, '-')}-${randomUUID()}.json.gz`;
+const cleBackupValide=key=>typeof key==='string'&&key.startsWith(PREFIXE+'/db-')&&/^db-[0-9T:Z.-]+(?:-[a-f0-9-]{36})?\.json\.gz$/.test(key.slice(PREFIXE.length+1));
 
 /** Exporte + compresse. Séparé de l'envoi : testable sans réseau. */
 async function construire() {
   const sauvegarde = await DB.exporterTout();
   const brut = Buffer.from(JSON.stringify(sauvegarde));
-  const compresse = zlib.gzipSync(brut, { level: 9 });
+  const compresse = await gzip(brut, { level: 6 });
   return {
     sauvegarde,
     corps: compresse,
@@ -66,9 +69,10 @@ async function purger(cle) {
   let manifeste = [];
   try {
     const brut = await DB.kvLire(CLE_MANIFESTE, []);
-    manifeste = Array.isArray(brut) ? brut.filter(Boolean) : [];
+    manifeste = Array.isArray(brut) ? brut.filter(cleBackupValide) : [];
   } catch (e) { erreurs.push('manifeste illisible : ' + e.message.slice(0, 80)); }
 
+  if(cle&&!cleBackupValide(cle))throw Error('Clé de sauvegarde invalide');
   if (cle) manifeste.push(cle);
   const uniques = [...new Set(manifeste)];
   const gardees = uniques.slice(-GARDER);
@@ -78,7 +82,7 @@ async function purger(cle) {
   for (const vieille of aSupprimer) {
     try {
       const d = S3.s3Sign('DELETE', vieille, null);
-      const r = await fetch(d.url, { method: 'DELETE', headers: d.headers });
+      const r = await fetch(d.url, { method: 'DELETE', headers: d.headers,redirect:'error',signal:AbortSignal.timeout(30000) });
       // 404 = déjà absente : ce n'est pas une erreur, c'est le résultat voulu.
       if (r.ok || r.status === 404) supprimees.push(vieille);
       else erreurs.push(vieille + ' → HTTP ' + r.status);
@@ -167,4 +171,4 @@ function stop() {
   minuteur = null;
 }
 
-module.exports = { construire, sauvegarder, purger, etat, start, stop, nomFichier, GARDER };
+module.exports = { cleBackupValide, construire, sauvegarder, purger, etat, start, stop, nomFichier, GARDER };
