@@ -4,7 +4,7 @@ const crypto = require('node:crypto');
 const Contract = require('./contrat');
 
 function buildObservation(row, profile, candles, costs, tfMs, now = Date.now()) {
-  if (!profile || !profile.id || profile.version === null || profile.version === undefined || !['ACHAT', 'VENTE'].includes(row.decision)) return null;
+  if (!row || !profile || !profile.id || profile.version === null || profile.version === undefined || !['ACHAT', 'VENTE'].includes(row.decision)) return null;
   if (!Number.isFinite(tfMs) || tfMs <= 0 || !Number.isFinite(now)) return null;
   const c = row.contrat;
   if (!c || !Contract.validerSignal(c).ok || c.status !== 'confirme' ||
@@ -13,7 +13,7 @@ function buildObservation(row, profile, candles, costs, tfMs, now = Date.now()) 
   if (!costs || !costs.connu || !Number.isFinite(costs.total) || costs.total < 0) return null;
   if (!row.provider || !row.symbole || !row.tf || !Array.isArray(candles)) return null;
   const last = candles[candles.length - 1];
-  if (!last || last.closed === false || !Number.isFinite(last.t) || !Number.isFinite(last.c) ||
+  if (!last || last.closed !== true || !Number.isFinite(last.t) || !Number.isFinite(last.c) || last.c <= 0 ||
       last.t + tfMs > now || now - last.t > tfMs * 3) return null;
   const snapshot = JSON.parse(JSON.stringify(profile));
   const fingerprint = crypto.createHash('sha256').update(JSON.stringify(snapshot)).digest('hex');
@@ -33,7 +33,8 @@ function buildObservation(row, profile, candles, costs, tfMs, now = Date.now()) 
 // Observe only complete future bars. No synthetic fills or guessed intrabar
 // ordering: conflicting touches are classified as ambiguous, not wins.
 function evaluate(obs, candles, now = Date.now()) {
-  const sorted = (candles || []).filter(c => c && c.closed !== false &&
+  if (!obs || !Number.isFinite(obs.tfMs) || obs.tfMs <= 0 || !Number.isFinite(obs.startAt) || !Number.isFinite(obs.expiresAt) || obs.expiresAt <= obs.startAt || !['long','short'].includes(obs.side) || ![obs.entry,obs.stop].every(v=>Number.isFinite(v)&&v>0) || !Array.isArray(obs.targets) || !obs.targets.length || !obs.targets.every(v=>Number.isFinite(v)&&v>0)) return {status:'invalid_observation'};
+  const sorted = (Array.isArray(candles) ? candles : []).filter(c => c && c.closed === true &&
     Number.isFinite(c.t) && c.t >= obs.startAt && c.t < obs.expiresAt &&
     c.t + obs.tfMs <= now).sort((a,b) => a.t - b.t);
   const unique = new Map();
@@ -49,7 +50,7 @@ function evaluate(obs, candles, now = Date.now()) {
     if (c.t < expected) continue;
     if (c.t !== expected) return { status: 'data_gap', at: expected };
     expected += obs.tfMs;
-    if (![c.o,c.h,c.l,c.c].every(Number.isFinite) || c.h < Math.max(c.o,c.c,c.l) || c.l > Math.min(c.o,c.c)) {
+    if (![c.o,c.h,c.l,c.c].every(Number.isFinite) || c.l <= 0 || c.h < Math.max(c.o,c.c,c.l) || c.l > Math.min(c.o,c.c)) {
       return { status: 'invalid_data', at: c.t };
     }
     const entry = c.l <= obs.entry && c.h >= obs.entry;
