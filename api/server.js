@@ -3682,7 +3682,7 @@ function decouperEnSections(texte, maxParFiche = 15000) {
     }
     if (paquet.length) sorties.push(paquet.join(' '));
   }
-  return sorties.filter(s => s.length >= 300);
+  return sorties.filter(s => s.trim().length > 0);
 }
 
 /**
@@ -3788,7 +3788,7 @@ Le JSON ci-dessus est un EXEMPLE de format, pas de valeurs à recopier. Le style
     type: 'strategy',
     source: 'decrite',
     actif:false,
-    ingestion:{mode,raison,reviewRequired:true,original:texte,manquants:fiche.manquants||['Correspondance de chaque condition avec le moteur à vérifier']},
+    ingestion:{mode,raison,reviewRequired:true,original:texte,fiche,manquants:fiche.manquants||['Correspondance de chaque condition avec le moteur à vérifier']},
     supportedMarkets:Array.isArray(fiche.marches)?fiche.marches:[],
     tags: (Array.isArray(fiche.motsCles) ? fiche.motsCles : []).map(String).slice(0, 12),
     structured: {
@@ -3860,9 +3860,7 @@ app.post('/api/strategies/decrire', requireAuth, limiteAnalyse, async (req, res)
     if (!resultats.length) {
       return res.status(503).json({
         success: false, code: 'STRATEGY_ANALYSIS_UNAVAILABLE',
-        error: process.env.NVIDIA_API_KEY
-          ? 'Les modèles NVIDIA du chat n’ont pas produit une fiche valide dans le délai imparti. Aucune fiche enregistrée. Réessaie ou utilise le mode Manuel.'
-          : 'NVIDIA_API_KEY non configurée sur le serveur. Aucune fiche enregistrée.'
+        error:'Impossible de construire le brouillon local. Vérifiez les journaux du serveur ; aucune fiche confirmée.'
       });
     }
 
@@ -3873,7 +3871,10 @@ app.post('/api/strategies/decrire', requireAuth, limiteAnalyse, async (req, res)
       for(const r of resultats){
         const old=existing.get(r.strategy.id);
         // Repeated requests must not replace reviewed or edited knowledge.
-        if(old){r.strategy=old;r.moteur=old.moteur||r.moteur;r.profil=Signals.profilDepuisStrategie(old);r.lecture='Fiche déjà enregistrée : '+old.title;}
+        if(Description.peutEnrichir(old,r.strategy)){
+          r.strategy.createdAt=old.createdAt;r.strategy.ingestion.enrichiLe=new Date().toISOString();
+          await saveStrategy(r.strategy);existing.set(r.strategy.id,r.strategy);
+        }else if(old){r.strategy=old;r.moteur=old.moteur||r.moteur;r.profil=Signals.profilDepuisStrategie(old);r.fiche=old.ingestion?.fiche||null;r.lecture='Fiche déjà enregistrée : '+old.title;}
         else{await saveStrategy(r.strategy);existing.set(r.strategy.id,r.strategy);}
       }
     }

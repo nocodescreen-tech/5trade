@@ -164,4 +164,8 @@ async function extraireDescription(texte,analyser){
  }
 }
 function identifiant(texte){return 'desc_'+crypto.createHash('sha256').update(normalize(texte)).digest('hex').slice(0,32);}
-module.exports={validerFicheDescription,preset,brouillon,extraireDescription,identifiant,PRESETS};
+function peutEnrichir(old,next){
+ return old?.ingestion?.mode==='brouillon_local'&&old.ingestion.reviewRequired===true&&old.actif===false&&!old.updatedAt
+   &&['nvidia','modele_local'].includes(next?.ingestion?.mode)&&old.ingestion.original===next.ingestion.original;
+}
+module.exports={validerFicheDescription,preset,brouillon,extraireDescription,identifiant,peutEnrichir,PRESETS};

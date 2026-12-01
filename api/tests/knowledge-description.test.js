@@ -73,3 +73,9 @@ test('all integrated templates work offline; free text survives invalid AI witho
  const profile=require('../engine/signals').profilDepuisStrategie({id:'x',actif:true,moteur:{regles:['R1']},ingestion:{reviewRequired:true}});
  assert.equal(profile.executable,false);
 });
+
+test('retry enriches untouched fallback drafts but never replaces manual edits',()=>{
+ const K=require('../core/knowledge-description');const old={actif:false,ingestion:{mode:'brouillon_local',reviewRequired:true,original:'texte'}};
+ const next={ingestion:{mode:'nvidia',original:'texte'}};
+ assert.equal(K.peutEnrichir(old,next),true);assert.equal(K.peutEnrichir({...old,updatedAt:'2026-12-01'},next),false);assert.equal(K.peutEnrichir({...old,actif:true},next),false);
+});
