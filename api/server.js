@@ -4820,12 +4820,17 @@ app.post('/api/backtest/walk-forward',requireAuth,limiteBacktest,async(req,res)=
     const Monitoring=require('./strategy-engine/monitoring-profile');
     const Contracts=require('./strategy-engine/strategy-contract');
     const docs=await loadAllStrategies(),profiles=[];
+    const O=require('./strategy-engine/orchestrateur-tf');
+    const higher=new Set();
     for(const id of ids){
       const doc=docs.find(d=>d.id===id);
       if(!doc||doc.actif===false)return res.status(422).json({success:false,error:'Stratégie absente ou inactive : '+id});
       const p=Signals.profilDepuisStrategie(doc),c=Contracts.filtrerParClasse([doc],symbol,{provider});
-      const units=Array.isArray(p.timeframes)?p.timeframes:p.timeframes?.execution;
-      if(!Monitoring.executable(p)||!c.compatibles.length||(units?.length&&!units.includes(tf)))return res.status(422).json({success:false,error:'Stratégie incompatible ou incomplète : '+id});
+      const roles=O.rolesDe({timeframes:p.timeframesDeclares??p.timeframes});
+      const units=O.ORDRE_ROLES.flatMap(role=>roles[role]).map(O.tfCanonique);
+      if(!Monitoring.executable(p)||!c.compatibles.length||!roles.execution.map(O.tfCanonique).includes(tf)||units.some(x=>!x)||new Set(units).size!==units.length)
+        return res.status(422).json({success:false,error:'Contrat MTF incompatible ou incomplet : '+id});
+      for(const unit of units)if(unit!==tf)higher.add(unit);
       const version=await Registry.derniere(id);
       // Use the exact runtime profile hash in the report; a registry version
       // is only attributed if the current declared contract has the same hash.
@@ -4834,18 +4839,35 @@ app.post('/api/backtest/walk-forward',requireAuth,limiteBacktest,async(req,res)=
       if(version?.etat==='retiree')return res.status(422).json({success:false,error:'Stratégie retirée : '+id});
       profiles.push({...p,id,version:matched?version.version:'snapshot-non-publie'});
     }
-    let candles;
-    if(archived){const archive=require('./data-engine/provider-candles').repository();await archive.init();candles=await archive.read(symbol,tf,provider,{limite:count});}
-    else{const data=await Market.getCandles(symbol,tf,count,provider);if(data.offline||data.source==='cache'||data.provider!==provider)return res.status(503).json({success:false,error:'Historique fournisseur indisponible'});candles=(data.candles||[]).filter(c=>c.closed!==false);}
+    let candles,archive;
+    if(archived){archive=require('./data-engine/provider-candles').repository();await archive.init();candles=await archive.read(symbol,tf,provider,{limite:count});}
+    else{const data=await Market.getCandles(symbol,tf,count,provider);if(data.offline||data.source==='cache'||data.provider!==provider)return res.status(503).json({success:false,error:'Historique fournisseur indisponible'});candles=O.cloturesA(data.candles,tf,Date.now());}
     const quality=Qualite.analyser(candles,{timeframe:tf,historique:archived});
     if(!quality.ok)return res.status(422).json({success:false,error:'Historique non fiable',quality});
+    candles=O.cloturesA(candles,tf,Date.now());
+    if(candles.length<train+test)return res.status(422).json({success:false,error:'Historique insuffisant pour les fenêtres demandées'});
+    const series=Object.create(null),lastClose=candles.at(-1).t+Market.TF_MS[tf];
+    const dataMtf=[];
+    for(const unit of higher){
+      const duration=Market.TF_MS[unit];
+      const needed=Math.ceil((lastClose-candles[0].t)/duration)+300;
+      if(needed>(archived?50000:10000))return res.status(422).json({success:false,error:'Couverture MTF trop large : '+unit});
+      let bars;
+      if(archived)bars=await archive.read(symbol,unit,provider,{limite:needed,jusqua:lastClose-duration});
+      else{const data=await Market.getCandles(symbol,unit,needed,provider);if(data.offline||data.source==='cache'||data.provider!==provider)return res.status(503).json({success:false,error:'Historique MTF indisponible : '+unit});bars=data.candles;}
+      bars=O.cloturesA(bars,unit,lastClose);
+      const firstDecision=candles[59].t+Market.TF_MS[tf];
+      if(O.cloturesA(bars,unit,firstDecision).length<20)return res.status(422).json({success:false,error:'Couverture historique MTF insuffisante : '+unit});
+      series[unit]={provider,candles:bars};
+      dataMtf.push({timeframe:unit,count:bars.length,first:bars[0].t,last:bars.at(-1).t,sha256:require('node:crypto').createHash('sha256').update(JSON.stringify(bars)).digest('hex')});
+    }
     const fees=require('./core/frais').configuration();
     if(!require('./core/frais').fraisPour(symbol,1,fees).connu)return res.status(422).json({success:false,error:'Frais spécifiques à cet instrument requis'});
     const Replay=require('./engine/rejeu-direct'),WF=require('./engine/walk-forward');
     const risk=require('./risk/risque').configuration();
     const result=await WF.walkForward({candles,candidates:profiles,train,test,maxFolds:3,
-      run:(window,p)=>Replay.rejouer(window,{symbol,timeframe:tf,provider},{profils:[p],strategieStricte:true,frais:fees},{fenetre:60,pas,maxEtapes:Math.ceil(window.length/pas),compatibiliteStricte:true,initialCapital:risk.capital,riskPct:risk.risquePct,optionsDecision:{exigerAlignement:false,verifierSession:true,verifierFrais:'strict'}})});
-    return res.status(result.ok?200:422).json({success:result.ok,...result,instrument:{symbol,provider,timeframe:tf},data:{source:archived?'archive':'provider',count:candles.length,first:candles[0]?.t,last:candles.at(-1)?.t,sha256:require('node:crypto').createHash('sha256').update(JSON.stringify(candles)).digest('hex')},fees,configurationRisque:{capital:risk.capital,risquePct:risk.risquePct},limite:'Rejeu mono-timeframe, coûts actuels déclarés et pas de calendrier historique. Aucun ordre ni changement live.'});
+      run:(window,p)=>Replay.rejouer(window,{symbol,timeframe:tf,provider},{profils:[p],strategieStricte:true,frais:fees},{fenetre:60,pas,maxEtapes:Math.ceil(window.length/pas),compatibiliteStricte:true,initialCapital:risk.capital,riskPct:risk.risquePct,confluenceHistorique:(base,at,ps)=>O.confluencesHistoriques(ps,{tf,at,provider,base,series,qualite:(bars,unit,time)=>Qualite.analyser(bars,{timeframe:unit,maintenant:time}).ok,detecter:(bars,unit,profil)=>Signals.detect(bars,{symbol,timeframe:unit},{...profil,strict:true})}),optionsDecision:{exigerAlignement:true,verifierSession:true,verifierFrais:'strict'}})});
+    return res.status(result.ok?200:422).json({success:result.ok,...result,instrument:{symbol,provider,timeframe:tf},data:{source:archived?'archive':'provider',count:candles.length,first:candles[0]?.t,last:candles.at(-1)?.t,sha256:require('node:crypto').createHash('sha256').update(JSON.stringify(candles)).digest('hex')},fees,configurationRisque:{capital:risk.capital,risquePct:risk.risquePct},dataMtf,limite:'Rejeu MTF chronologique avec 60 bougies de chauffe dans chaque fenêtre d’exécution et historique supérieur antérieur à chaque décision. Coûts actuels déclarés ; calendrier historique et parité complète avec le direct non validés. Aucun ordre ni changement live.'});
   }catch(e){return res.status(422).json({success:false,error:String(e.message).slice(0,200)});}
   finally{validationChronologiqueEnCours=false;}
 });

@@ -73,3 +73,19 @@ test('SSE and direct decision use same pipeline without writing a journal',()=>{
   assert.doesNotMatch(stream,/JournalSignaux\.enregistrer|alignementMtf\(/);
   assert.match(stream,/if \(!closed \|\| busy\) return/);
 });
+
+test('historical MTF never uses an unfinished higher candle and shares the live evaluator',async()=>{
+  const at=360000000,tf='5m',provider='test';
+  const candles=unit=>Array.from({length:21},(_,i)=>({t:at-(20-i)*O.minutes(unit)*60000,closed:true,c:i===20?999:100}));
+  const p={id:'a',timeframes:['5m','1h'],seuilAlignes:2};
+  const base=candles(tf),series={'1h':{provider,candles:candles('1h')}};
+  const detecter=(bars)=>{assert.ok(bars.every(b=>b.c===100));return {direction:'BUY',status:'confirme',trend:'bullish',confirmations:2};};
+  const qualite=()=>true;
+  const past=O.confluencesHistoriques([p],{tf,at,provider,base,series,detecter,qualite});
+  assert.deepEqual(past.manquantes,[]);
+  const live=await O.confluencesDecision([p],[],{tf,at,provider,chargerBougies:async unit=>({provider,candles:unit===tf?base:series[unit].candles}),detecter,qualite});
+  assert.deepEqual(past.confluencesStrategie['strat:a'],live['strat:a']);
+  const missing=O.confluencesHistoriques([p],{tf,at,provider,base,series:{'1h':{provider:'wrong',candles:series['1h'].candles}},detecter,qualite});
+  assert.equal(missing.confluencesStrategie['strat:a'].aligne,false);
+  assert.deepEqual(missing.manquantes,['strat:a:1h']);
+});

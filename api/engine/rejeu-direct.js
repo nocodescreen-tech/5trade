@@ -145,8 +145,18 @@ function rejouer(candles, meta, opts = {}, reglages = {}) {
     let verdict = null;
     let erreur = null;
     try {
-      const metaPas = Object.assign({}, meta, { at: tempsActuel, date: tempsActuel, time: tempsActuel });
-      verdict = DecisionEngine.decider(fen, metaPas, Object.assign({}, optionsPas, { date: tempsActuel }));
+      let decisionAt=tempsActuel;
+      if(typeof reglages.confluenceHistorique==='function'){
+        const duration=require('../strategy-engine/orchestrateur-tf').minutes(meta.timeframe)*60000;
+        if(!Number.isFinite(duration)||duration<=0)throw Error('Unité historique invalide');
+        decisionAt=tempsActuel+duration;
+        const mtf=reglages.confluenceHistorique(fen,decisionAt,optionsGlobales.profils||[]);
+        if(!mtf?.confluencesStrategie||mtf.manquantes?.length)throw Error('Preuves MTF historiques indisponibles : '+(mtf?.manquantes||[]).join(', '));
+        optionsPas.confluencesStrategie=mtf.confluencesStrategie;
+        optionsPas.exigerAlignement=true;
+      }
+      const metaPas = Object.assign({}, meta, { at: decisionAt, date: decisionAt, time: decisionAt });
+      verdict = DecisionEngine.decider(fen, metaPas, Object.assign({}, optionsPas, { date: decisionAt }));
     } catch (e) { erreur = e.message; }
 
     etapes.push({

@@ -115,6 +115,10 @@ async function confluenceStrategie(fiche, deps = {}) {
     parTF.push({ tf: u.tf, role: u.role, verdict, erreur });
   }
 
+  return evaluerConfluence(parTF,unites,roles,deps);
+}
+
+function evaluerConfluence(parTF,unites,roles,deps={}) {
   const requises = parTF.filter(x => x.role !== 'surveillance');
   const detailComplet = parTF.map(x => ({tf:x.tf,role:x.role,direction:x.verdict?.direction || null,status:x.verdict?.status || null,erreur:x.erreur}));
   const manquantes = requises.filter(x => !x.verdict || !['BUY','SELL'].includes(x.verdict.direction) || (deps.exigerConfirmation === true && ['execution','confirmation'].includes(x.role) && x.verdict.status !== 'confirme'));
@@ -252,4 +256,34 @@ async function confluencesLive({profils,market,signals,quality,symbol,tf,provide
     detecter:(bars,unit,profil)=>signals.detect(bars,{symbol,timeframe:unit},{...profil,strict:true})
   });
 }
-module.exports = { rolesDe, unitesOrdonnees, confluenceStrategie, minutes, ORDRE_ROLES, cloturesA, tfCanonique, confluencesDecision, confluencesLive };
+// Research uses the very same role evaluator. No fetch, live cache or future
+// candle is accessible from a historical step.
+function confluencesHistoriques(profils,{tf,at,provider,base,series,qualite,detecter}) {
+  const result=Object.create(null), missing=[];
+  for(const p of profils||[]) {
+    if(!p?.id)continue;
+    const key='strat:'+p.id;
+    const {unites,roles}=unitesOrdonnees({timeframes:p.timeframesDeclares??p.timeframes});
+    const units=ORDRE_ROLES.flatMap(role=>roles[role]).map(tfCanonique);
+    const refuse=motif=>({aligne:false,score:0,direction:'NEUTRE',detail:[],motif,at});
+    if(p.executable===false||p.partiel||p.timeframesRefusees?.length||!Number.isFinite(at)||
+      !roles.execution.map(tfCanonique).includes(tf)||units.some(x=>!x)||new Set(units).size!==units.length) {
+      result[key]=refuse('Contrat MTF historique invalide');missing.push(key+':contrat');continue;
+    }
+    const parTF=unites.map(u=>{
+      const unit=tfCanonique(u.tf);
+      const input=unit===tf?base:series[unit]?.candles;
+      const sameSource=unit===tf||series[unit]?.provider===provider;
+      const bars=sameSource?cloturesA(input,unit,at).slice(-300):[];
+      let verdict=null,erreur=null;
+      try{
+        if(bars.length<20||!qualite(bars,unit,at))throw Error('Historique insuffisant ou non fiable');
+        verdict=detecter(bars,unit,p,u.role);
+      }catch(e){erreur=String(e.message);if(u.role!=='surveillance')missing.push(key+':'+unit);}
+      return {...u,verdict,erreur};
+    });
+    result[key]={...evaluerConfluence(parTF,unites,roles,{seuilAlignes:p.seuilAlignes,exigerConfirmation:true}),at};
+  }
+  return {confluencesStrategie:result,manquantes:missing};
+}
+module.exports = { rolesDe, unitesOrdonnees, confluenceStrategie, minutes, ORDRE_ROLES, cloturesA, tfCanonique, confluencesDecision, confluencesLive, confluencesHistoriques };
