@@ -15,11 +15,12 @@ function validerFicheDescription(raw, source = null) {
     if (!Object.hasOwn(f, k) || (f[k] !== null && !nonVide(f[k]))) invalide();
   }
   if (!Array.isArray(f.regles) || (source === null && !f.regles.length) || f.regles.some(r => !['R1','R2','R3','R4'].includes(r))) invalide();
+  if (new Set(f.regles).size !== f.regles.length) invalide();
   if (!Array.isArray(f.filtres) || f.filtres.some(r => !['volatilite','session','range','structure'].includes(r))) invalide();
   if (![null,'scalping','intraday','swing'].includes(f.style)) invalide();
   if (!Array.isArray(f.timeframes) || f.timeframes.some(t => typeof t !== 'string' || !/^\d+[mhd]$/.test(t))) invalide();
   for (const k of ['concepts','motsCles']) if (!Array.isArray(f[k]) || f[k].some(t => !nonVide(t))) invalide();
-  if (f.seuilAlignes != null && (!Number.isInteger(f.seuilAlignes) || f.seuilAlignes < 1)) invalide();
+  if (f.seuilAlignes != null && (!Number.isInteger(f.seuilAlignes) || f.seuilAlignes < 1 || f.seuilAlignes > f.regles.length)) invalide();
   if (f.seuilForce != null && (!Number.isFinite(f.seuilForce) || f.seuilForce < 0 || f.seuilForce > 1)) invalide();
   if (source !== null) {
     const norm = x => x.replace(/\s+/g,' ').trim();
