@@ -109,12 +109,13 @@ function rejouer(candles, meta, opts = {}, reglages = {}) {
 
     // Vérificateur de risque dynamique recalculé sur l'état HISTORIQUE exact à l'instant t
     const optionsPas = {...optionsGlobales};
-    if(reglages.compatibiliteStricte===true&&profils.length===1){
+    if(reglages.compatibiliteStricte===true&&profils.length){
       const Monitoring=require('../strategy-engine/monitoring-profile');
       const classe=require('../market-intelligence/instrument-classifier').classifier(meta.symbol,meta).classe;
       const regime=require('../market-intelligence/regime-detector').detecter(fen,{classe}).regime;
-      const eligibility=Monitoring.compatible(profils[0],{classe,timeframe:meta.timeframe,regime});
-      if(!eligibility.ok){etapes.push({at:tempsActuel,decision:'NO TRADE',signaux:0,motif:eligibility.reason});i+=pas;continue;}
+      const evaluations=profils.map(p=>({p,eligibility:Monitoring.compatible(p,{classe,timeframe:meta.timeframe,regime})}));
+      optionsPas.profils=evaluations.filter(e=>e.eligibility.ok).map(e=>e.p);
+      if(!optionsPas.profils.length){etapes.push({at:tempsActuel,decision:'NO_TRADE',signaux:0,motif:evaluations.map(e=>e.eligibility.reason).join(' ; ')});i+=pas;continue;}
     }
     if (!optionsPas.verificateurRisque && !optionsPas.sansRisqueCompte) {
       optionsPas.verificateurRisque = (contrat) => {
@@ -150,7 +151,7 @@ function rejouer(candles, meta, opts = {}, reglages = {}) {
         const duration=require('../strategy-engine/orchestrateur-tf').minutes(meta.timeframe)*60000;
         if(!Number.isFinite(duration)||duration<=0)throw Error('Unité historique invalide');
         decisionAt=tempsActuel+duration;
-        const mtf=reglages.confluenceHistorique(fen,decisionAt,optionsGlobales.profils||[]);
+        const mtf=reglages.confluenceHistorique(fen,decisionAt,optionsPas.profils||[]);
         if(!mtf?.confluencesStrategie||mtf.manquantes?.length)throw Error('Preuves MTF historiques indisponibles : '+(mtf?.manquantes||[]).join(', '));
         optionsPas.confluencesStrategie=mtf.confluencesStrategie;
         optionsPas.exigerAlignement=true;

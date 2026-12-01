@@ -19,20 +19,22 @@ function valider(candles,meta,profil,options={}) {
   const test=serie.slice(coupe-fenetre+1);
   const run = options.replay || Replay.rejouer;
   const reglages={fenetre,pas,maxEtapes:Math.ceil(serie.length/pas),initialCapital:options.initialCapital,riskPct:options.riskPct,compatibiliteStricte:true,
-    optionsDecision:{exigerAlignement:false,verifierSession:true,verifierFrais:'strict'}};
+    confluenceHistorique:options.confluenceHistorique,optionsDecision:{exigerAlignement:typeof options.confluenceHistorique==='function',verifierSession:true,verifierFrais:'strict'}};
   const moteur={profils:[profilFige],strategieStricte:true,frais:options.frais||require('../core/frais').configuration()};
   const a=run(reference,meta,moteur,reglages);
   const b=run(test,meta,moteur,reglages);
   if (a.ok===false || b.ok===false) throw Error(a.error || b.error || 'Rejeu impossible');
   const stats = r=>({...r.stats,erreurs:(r.etapes || []).filter(e=>e.erreur).length});
+  const mtf=typeof options.confluenceHistorique==='function';
+  if(mtf&&(stats(a).erreurs||stats(b).erreurs))throw Error('Validation MTF incomplète : erreur moteur ou preuves indisponibles');
   return {
-    methode:'holdout_chronologique_mono_timeframe',
+    methode:mtf?'holdout_chronologique_mtf':'holdout_chronologique_mono_timeframe',
     profil:{id:profilFige.id,version:profilFige.version || null,empreinte},
     instrument:meta.symbol,timeframe:meta.timeframe,
     reference:{debut:reference[0].t,fin:reference.at(-1).t,bougies:reference.length,stats:stats(a)},
     test:{debut:serie[coupe].t,fin:serie.at(-1).t,bougies:serie.length-coupe,chauffe:fenetre-1,stats:stats(b)},
     evaluationIndependanteProuvee:false,
-    limite:'Aucune optimisation ni preuve que cette période n’a jamais servi à concevoir la stratégie. Rejeu mono-timeframe avec configuration actuelle; pas de validation MTF historique, de calendrier historique ni de garantie de rentabilité.',
+    limite:'Aucune optimisation ni preuve que cette période n’a jamais servi à concevoir la stratégie. '+(mtf?'Rejeu MTF chronologique avec configuration actuelle.':'Rejeu mono-timeframe, sans validation MTF.')+' Calendrier historique et exécution réelle non validés ; aucune garantie de rentabilité.',
     statut:(b.stats?.avecR || 0)<30?'echantillon_insuffisant':'mesure_exploratoire'
   };
 }

@@ -4699,7 +4699,7 @@ async function executerBacktest(src = {}) {
     ? Number(Backtest.MAX_BOUGIES) : 800;
   const demande = Math.round(Number(src.bougies) || 400);
   const bougies = Math.min(Math.max(demande, 80), plafond);
-  const pas = Math.min(Math.max(Number(src.pas) || 2, 1), 10);
+  const pas = Math.min(Math.max(Math.round(Number(src.pas) || 2), 1), 10);
   const initialCapital = Number(src.initialCapital) || 0;
   const riskPct = Number(src.riskPct) || 0;
 
@@ -4713,33 +4713,44 @@ async function executerBacktest(src = {}) {
   // ou l'ancien simulateur si explicitement demandé (fidele: false).
   const estFidele = src.fidele !== false && src.fidele !== 'false';
   let r;
-  if (estFidele) {
+  if (estFidele && options.mode==='manuel') {
     // Ne pas injecter verificateurRisque ici : rejeu-direct.js reconstruit un
     // vérificateur historique à chaque pas (capital au fil de l'eau). Passer
     // l'état actuel du journal écraserait cette simulation et évaluerait chaque
     // décision passée avec le compte présent — ce qui n'est pas un backtest fidèle.
-    const rf = Backtest.lancerFidele(candles, { symbol, timeframe: tf }, {
-      moteur: { profils: options.profils || [] },
-      pas,
-      decision: {
-        exigerAlignement: src.exigerAlignement !== false && src.exigerAlignement !== 'false'
-      }
+    const docs=await loadAllStrategies(),Contracts=require('./strategy-engine/strategy-contract');
+    const profiles=options.profils.map(p=>{
+      const doc=docs.find(d=>d.id===p.id);
+      if(!doc||doc.actif===false||!Contracts.filtrerParClasse([doc],symbol,{provider:feed.provider}).compatibles.length)
+        throw Object.assign(new Error('Stratégie incompatible ou inactive : '+p.id),{code:422});
+      return p;
     });
+    const H=require('./strategy-engine/mtf-history');
+    const history=await H.prepare({candles,profiles,symbol,tf,provider:feed.provider,market:Market,quality:Qualite,signals:Signals});
+    const fees=require('./core/frais').configuration();
+    if(!require('./core/frais').fraisPour(symbol,1,fees).connu)throw Object.assign(new Error('Frais spécifiques à cet instrument requis'),{code:422});
+    const risk=require('./risk/risque').configuration();
+    const rf=require('./engine/rejeu-direct').rejouer(candles,{symbol,timeframe:tf,provider:feed.provider},
+      {profils:profiles,strategieStricte:true,frais:fees},{fenetre:60,pas,maxEtapes:Math.ceil(candles.length/pas),
+      compatibiliteStricte:true,initialCapital:initialCapital||risk.capital,riskPct:riskPct||risk.risquePct,
+      confluenceHistorique:history.confluenceHistorique,optionsDecision:{exigerAlignement:true,verifierSession:true,verifierFrais:'strict'}});
+    if(rf.ok===false||rf.etapes.some(e=>e.erreur))throw Object.assign(new Error(rf.error||'Rejeu MTF incomplet : preuves ou moteur indisponibles'),{code:422});
     const st = rf.stats || {};
-    const rParTrade = (rf.trades || []).map(t => Number(t.rNet || t.r || 0));
+    const rParTrade = (rf.trades || []).filter(t=>t.resultat!=='ouvert'&&t.fraisConnus===true&&Number.isFinite(t.rNet)).map(t=>t.rNet);
     let cumulR = 0;
     const courbeRCumulee = rParTrade.map(r => +(cumulR += r).toFixed(2));
     r = {
       fidele: false,
-      mode: 'rejeu_mono_timeframe',
-      avertissement:'Rejeu historique sans preuve MTF : non représentatif du direct. Utiliser le laboratoire walk-forward MTF.',
+      mode: 'rejeu_mtf_exploratoire',
+      dataMtf:history.dataMtf,
+      avertissement:'Rejeu chronologique MTF, frais actuels déclarés ; calendrier historique et exécution réelle non validés.',
       trades: rf.trades || [],
       total: (rf.trades || []).length,
       gagnants: st.nbGagnants ?? st.gagnants ?? 0,
       perdants: st.nbPerdants ?? (st.avecR ? st.avecR - (st.gagnants || 0) : 0),
-      winRate: st.tauxReussite ?? 0,
-      rTotal: st.rTotal ?? st.rNet ?? 0,
-      expectancy: st.esperance ?? st.esperanceNette ?? 0,
+      winRate: st.tauxReussite ?? null,
+      rTotal: st.rTotal ?? st.rNet ?? null,
+      expectancy: st.esperance ?? st.esperanceNette ?? null,
       stats: st,
       rParTrade,
       courbeR: courbeRCumulee,
@@ -4760,13 +4771,16 @@ async function executerBacktest(src = {}) {
   const resultat = {
     success: true,
     ...r,
+    methode:r.mode,
     mode: options.mode,
     strategie: options.strategie || null,
     strategies: options.strategies || []
   };
   // Le compte n'a de sens que s'il y a des prises et un capital de départ.
-  if (initialCapital > 0 && riskPct > 0 && Array.isArray(r.rParTrade || r.courbeR)) {
-    resultat.compte = compteDepuisR(r.rParTrade || r.courbeR, initialCapital, riskPct);
+  if (r.mode==='rejeu_mtf_exploratoire') {
+    resultat.compte={initial:r.stats.capitalInitial,final:r.stats.capitalFinal,maxDrawdownPct:r.stats.maxDrawdownPct,positionsNonCloturees:r.stats.positionsNonCloturees,simulation:true};
+  } else if (initialCapital > 0 && riskPct > 0 && Array.isArray(r.rParTrade)) {
+    resultat.compte = compteDepuisR(r.rParTrade, initialCapital, riskPct);
   }
   return resultat;
 }
@@ -4794,16 +4808,22 @@ app.post('/api/backtest/validation', requireAuth, async (req,res) => {
       return res.status(422).json({success:false,error:'Stratégie incomplète, inactive ou incompatible'});
     }
     const data=await Market.getCandles(symbol,tf,count,src.provider || undefined);
-    if (data.offline || data.source==='cache') return res.status(503).json({success:false,error:'Historique source indisponible'});
-    const r=require('./engine/validation-chronologique').valider(data.candles,{symbol,timeframe:tf},profil,{
+    if(data.offline||data.source==='cache'||!data.provider||(src.provider&&data.provider!==src.provider))return res.status(503).json({success:false,error:'Historique source indisponible'});
+    if(!require('./strategy-engine/strategy-contract').filtrerParClasse([doc],symbol,{provider:data.provider}).compatibles.length)return res.status(422).json({success:false,error:'Marché incompatible'});
+    const candles=require('./strategy-engine/orchestrateur-tf').cloturesA(data.candles,tf,Date.now());
+    const history=await require('./strategy-engine/mtf-history').prepare({candles,profiles:[profil],symbol,tf,provider:data.provider,market:Market,quality:Qualite,signals:Signals});
+    const fees=require('./core/frais').configuration();
+    if(!require('./core/frais').fraisPour(symbol,1,fees).connu)return res.status(422).json({success:false,error:'Frais spécifiques à cet instrument requis'});
+    const r=require('./engine/validation-chronologique').valider(candles,{symbol,timeframe:tf,provider:data.provider},profil,{
+      confluenceHistorique:history.confluenceHistorique,frais:fees,
       ratio:src.ratio===undefined?undefined:Number(src.ratio),
       pas:src.pas===undefined?undefined:Number(src.pas),
       initialCapital:src.initialCapital===undefined?undefined:Number(src.initialCapital),
       riskPct:src.riskPct===undefined?undefined:Number(src.riskPct)
     });
-    return res.json({success:true,...r});
+    return res.json({success:true,...r,dataMtf:history.dataMtf});
   } catch(e) {
-    return res.status(422).json({success:false,error:e.message});
+    return res.status(e.code===503?503:422).json({success:false,error:e.message});
   } finally {validationChronologiqueEnCours=false;}
 });
 
@@ -4820,7 +4840,6 @@ app.post('/api/backtest/walk-forward',requireAuth,limiteBacktest,async(req,res)=
     const Contracts=require('./strategy-engine/strategy-contract');
     const docs=await loadAllStrategies(),profiles=[];
     const O=require('./strategy-engine/orchestrateur-tf');
-    const higher=new Set();
     for(const id of ids){
       const doc=docs.find(d=>d.id===id);
       if(!doc||doc.actif===false)return res.status(422).json({success:false,error:'Stratégie absente ou inactive : '+id});
@@ -4829,7 +4848,6 @@ app.post('/api/backtest/walk-forward',requireAuth,limiteBacktest,async(req,res)=
       const units=O.ORDRE_ROLES.flatMap(role=>roles[role]).map(O.tfCanonique);
       if(!Monitoring.executable(p)||!c.compatibles.length||!roles.execution.map(O.tfCanonique).includes(tf)||units.some(x=>!x)||new Set(units).size!==units.length)
         return res.status(422).json({success:false,error:'Contrat MTF incompatible ou incomplet : '+id});
-      for(const unit of units)if(unit!==tf)higher.add(unit);
       const version=await Registry.derniere(id);
       // Use the exact runtime profile hash in the report; a registry version
       // is only attributed if the current declared contract has the same hash.
@@ -4845,27 +4863,13 @@ app.post('/api/backtest/walk-forward',requireAuth,limiteBacktest,async(req,res)=
     if(!quality.ok)return res.status(422).json({success:false,error:'Historique non fiable',quality});
     candles=O.cloturesA(candles,tf,Date.now());
     if(candles.length<train+test)return res.status(422).json({success:false,error:'Historique insuffisant pour les fenêtres demandées'});
-    const series=Object.create(null),lastClose=candles.at(-1).t+Market.TF_MS[tf];
-    const dataMtf=[];
-    for(const unit of higher){
-      const duration=Market.TF_MS[unit];
-      const needed=Math.ceil((lastClose-candles[0].t)/duration)+300;
-      if(needed>(archived?50000:10000))return res.status(422).json({success:false,error:'Couverture MTF trop large : '+unit});
-      let bars;
-      if(archived)bars=await archive.read(symbol,unit,provider,{limite:needed,jusqua:lastClose-duration});
-      else{const data=await Market.getCandles(symbol,unit,needed,provider);if(data.offline||data.source==='cache'||data.provider!==provider)return res.status(503).json({success:false,error:'Historique MTF indisponible : '+unit});bars=data.candles;}
-      bars=O.cloturesA(bars,unit,lastClose);
-      const firstDecision=candles[59].t+Market.TF_MS[tf];
-      if(O.cloturesA(bars,unit,firstDecision).length<20)return res.status(422).json({success:false,error:'Couverture historique MTF insuffisante : '+unit});
-      series[unit]={provider,candles:bars};
-      dataMtf.push({timeframe:unit,count:bars.length,first:bars[0].t,last:bars.at(-1).t,sha256:require('node:crypto').createHash('sha256').update(JSON.stringify(bars)).digest('hex')});
-    }
+    const {dataMtf,confluenceHistorique}=await require('./strategy-engine/mtf-history').prepare({candles,profiles,symbol,tf,provider,archive,market:Market,quality:Qualite,signals:Signals});
     const fees=require('./core/frais').configuration();
     if(!require('./core/frais').fraisPour(symbol,1,fees).connu)return res.status(422).json({success:false,error:'Frais spécifiques à cet instrument requis'});
     const Replay=require('./engine/rejeu-direct'),WF=require('./engine/walk-forward');
     const risk=require('./risk/risque').configuration();
     const result=await WF.walkForward({candles,candidates:profiles,train,test,maxFolds:3,
-      run:(window,p)=>Replay.rejouer(window,{symbol,timeframe:tf,provider},{profils:[p],strategieStricte:true,frais:fees},{fenetre:60,pas,maxEtapes:Math.ceil(window.length/pas),compatibiliteStricte:true,initialCapital:risk.capital,riskPct:risk.risquePct,confluenceHistorique:(base,at,ps)=>O.confluencesHistoriques(ps,{tf,at,provider,base,series,qualite:(bars,unit,time)=>Qualite.analyserClotures(bars,{timeframe:unit,maintenant:time}).ok,detecter:(bars,unit,profil)=>Signals.detect(bars,{symbol,timeframe:unit},{...profil,strict:true})}),optionsDecision:{exigerAlignement:true,verifierSession:true,verifierFrais:'strict'}})});
+      run:(window,p)=>Replay.rejouer(window,{symbol,timeframe:tf,provider},{profils:[p],strategieStricte:true,frais:fees},{fenetre:60,pas,maxEtapes:Math.ceil(window.length/pas),compatibiliteStricte:true,initialCapital:risk.capital,riskPct:risk.risquePct,confluenceHistorique,optionsDecision:{exigerAlignement:true,verifierSession:true,verifierFrais:'strict'}})});
     return res.status(result.ok?200:422).json({success:result.ok,...result,instrument:{symbol,provider,timeframe:tf},data:{source:archived?'archive':'provider',count:candles.length,first:candles[0]?.t,last:candles.at(-1)?.t,sha256:require('node:crypto').createHash('sha256').update(JSON.stringify(candles)).digest('hex')},fees,configurationRisque:{capital:risk.capital,risquePct:risk.risquePct},dataMtf,limite:'Rejeu MTF chronologique avec 60 bougies de chauffe dans chaque fenêtre d’exécution et historique supérieur antérieur à chaque décision. Coûts actuels déclarés ; calendrier historique et parité complète avec le direct non validés. Aucun ordre ni changement live.'});
   }catch(e){return res.status(422).json({success:false,error:String(e.message).slice(0,200)});}
   finally{validationChronologiqueEnCours=false;}
