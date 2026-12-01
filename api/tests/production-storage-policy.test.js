@@ -44,3 +44,27 @@ test('production refuses fallback and closes failed SQL client', () => {
     (async()=>{await a.rejects(db.init(), /PostgreSQL indisponible/);a.equal(db.isPg(),false);a.equal(db.client(),null);a.equal(closed,true)})().catch(e=>{console.error(e);process.exitCode=1});
   `);
 });
+
+test('production refuses an explicitly configured invalid data directory', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), '5trade-invalid-dir-'));
+  try {
+    const file = path.join(dir, 'not-a-directory');
+    fs.writeFileSync(file, 'fixture');
+    run({ DATA_DIR: file }, "const a=require('node:assert/strict');a.throws(()=>require('./core/dossiers'), /Aucun dossier inscriptible pour DATA_DIR/)");
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('concurrent local JSON writes remain individually atomic', () => {
+  run({ NODE_ENV: 'development' }, `
+    const a=require('node:assert/strict');
+    const fs=require('node:fs/promises');
+    const db=require('./core/db');
+    (async()=> {
+      await db.init();
+      await Promise.all(Array.from({length:20},(_,i)=>db.kvEcrire('atomic-test',{i})));
+      const value=await db.kvLire('atomic-test',null);
+      a.ok(Number.isInteger(value.i)&&value.i>=0&&value.i<20);
+      a.equal((await fs.readdir(db.DATA_DIR)).filter(x=>x.startsWith('atomic-test.json.')&&x.endsWith('.tmp')).length,0);
+    })().catch(e=>{console.error(e);process.exitCode=1});
+  `);
+});
