@@ -3689,7 +3689,8 @@ function decouperEnSections(texte, maxParFiche = 15000) {
  * Transforme UN texte de strategie en fiche exploitable, sans l'enregistrer.
  * Sortie de la route pour pouvoir traiter plusieurs sections d'un document.
  */
-const { validerFicheDescription } = require('./core/knowledge-description');
+const Description = require('./core/knowledge-description');
+const { validerFicheDescription } = Description;
 async function structurerTexte(texte, deadline) {
   try {
   const consigne = `Tu transformes la description d'un trader en FICHE DE STRATÉGIE exploitable par un moteur d'analyse.
@@ -3738,18 +3739,13 @@ Réponds en JSON strict, sans texte autour :
   "concepts": ["OB","FVG","Sweep"],
   "motsCles": ["3 à 6 mots-clés pour retrouver la fiche"]
 }
-Le JSON ci-dessus est un EXEMPLE de format, pas de valeurs à recopier. Le style doit être scalping, intraday, swing ou null. Utilise des timeframes en minuscules (M1 devient 1m, M5 devient 5m). Toutes les clés de l’exemple doivent être présentes. Pour les champs facultatifs inconnus, utilise null ou une liste vide. Choisis uniquement les règles décrites, notamment R1 pour une mèche de balayage. Si aucune règle native ne correspond, ne prétends pas qu’elle existe. N'invente rien : ni seuil, ni objectif, ni condition absente du texte. Réponds directement avec le JSON final, sans raisonnement.`;
+Le JSON ci-dessus est un EXEMPLE de format, pas de valeurs à recopier. Le style doit être scalping, intraday, swing ou null. Utilise des timeframes en minuscules (M1 devient 1m, M5 devient 5m). Toutes les clés de l’exemple doivent être présentes. Pour les champs facultatifs inconnus, utilise null ou une liste vide. Choisis uniquement les règles décrites, notamment R1 pour une mèche de balayage. Si aucune règle native ne correspond, utilise regles: []. N'invente rien : ni seuil, ni objectif, ni condition absente du texte. Réponds directement avec le JSON final, sans raisonnement.`;
 
-  let fiche;
-  try {
-    const out = await analyserIA([{ role: 'user', content: consigne }], {
-      maxTokens: 2000, json: true, route: 'description-strategie', deadline,
-      valider: validerFicheDescription
-    });
-    fiche = JSON.parse(out);
-  } catch (e) {
-    throw new Error(`L'analyse du texte a échoué (${e.message}).`)
-  }
+  const extraction=await Description.extraireDescription(texte,()=> {
+    if(Date.now()>=deadline)throw Error('Budget épuisé');
+    return analyserIA([{role:'user',content:consigne}],{maxTokens:2000,json:true,route:'description-strategie',deadline,valider:validerFicheDescription});
+  });
+  const {fiche,mode,raison}=extraction;
 
   // Le moteur est normalisé : aucune valeur hors bornes n'entre en base.
   const reglesConnues = Array.isArray(fiche.regles)
@@ -3760,7 +3756,7 @@ Le JSON ci-dessus est un EXEMPLE de format, pas de valeurs à recopier. Le style
   const tfIA = Array.isArray(fiche.timeframes) ? fiche.timeframes.filter(t => /^\d+[mhd]$/.test(String(t))) : [];
   const tfStyle = (fiche.style && Signals.STYLES[fiche.style])
     ? Signals.STYLES[fiche.style].timeframes : [];
-  const timeframes = (tfIA.length >= 2 ? tfIA : (tfIA.length && tfStyle.length ? tfStyle : tfIA)) || null;
+  const timeframes = tfIA;
   const moteur = Signals.normaliserMoteur({
     regles: reglesConnues,
     // Filtres proposes par l'IA : conditions exigees par la strategie.
@@ -3768,7 +3764,9 @@ Le JSON ci-dessus est un EXEMPLE de format, pas de valeurs à recopier. Le style
     style: fiche.style || null,
     timeframes,
     seuilAlignes: fiche.seuilAlignes,
-    seuilForce: fiche.seuilForce
+    seuilForce: fiche.seuilForce,
+    seuilRegles: reglesConnues.length||1,
+    obligatoires:reglesConnues
   });
 
   const titre = String(fiche.titre || 'Stratégie décrite').slice(0, 90);
@@ -3784,11 +3782,14 @@ Le JSON ci-dessus est un EXEMPLE de format, pas de valeurs à recopier. Le style
   ].filter(Boolean).join('\n');
 
   const strategy = {
-    id: newId('man_'),
+    id: Description.identifiant(texte),
     title: titre,
     content: contenu,
     type: 'strategy',
     source: 'decrite',
+    actif:false,
+    ingestion:{mode,raison,reviewRequired:true,original:texte,manquants:fiche.manquants||['Correspondance de chaque condition avec le moteur à vérifier']},
+    supportedMarkets:Array.isArray(fiche.marches)?fiche.marches:[],
     tags: (Array.isArray(fiche.motsCles) ? fiche.motsCles : []).map(String).slice(0, 12),
     structured: {
       summary: fiche.resume || '',
@@ -3811,7 +3812,7 @@ Le JSON ci-dessus est un EXEMPLE de format, pas de valeurs à recopier. Le style
     moteur,
     profil,
     fiche,
-    lecture: `Règles ${(profil.regles || []).join(' + ') || 'toutes'}`
+    lecture: `Brouillon non exécutable · règles repérées : ${(profil.regles || []).join(' + ') || 'aucune'}`
       + (profil.style ? ` · style ${profil.style}` : '')
       + (profil.timeframes ? ` · unités ${profil.timeframes.join('/')}` : '')
       + (profil.seuilAlignes ? ` · alignement sur ${profil.seuilAlignes}` : '')
@@ -3819,7 +3820,7 @@ Le JSON ci-dessus est un EXEMPLE de format, pas de valeurs à recopier. Le style
   } catch (e) { throw e; }
 }
 
-app.post('/api/strategies/decrire', requireAuth, async (req, res) => {
+app.post('/api/strategies/decrire', requireAuth, limiteAnalyse, async (req, res) => {
   try {
     const texte = String((req.body && req.body.texte) || '').trim();
     if (texte.length < 30) {
@@ -3848,7 +3849,6 @@ app.post('/api/strategies/decrire', requireAuth, async (req, res) => {
     const deadline = Date.now() + 20000;
     for (const section of liste) {
       try {
-        if (Date.now() >= deadline) throw new Error('Budget de temps épuisé');
         resultats.push(await structurerTexte(section, deadline));
       } catch (e) {
         // Une section en échec ne doit pas faire perdre les autres.
@@ -3867,12 +3867,23 @@ app.post('/api/strategies/decrire', requireAuth, async (req, res) => {
 
     // Sauvegarde : ce que le trader a expliqué devient utilisable tout de suite.
     const enregistrer = req.body.enregistrer !== false;
-    if (enregistrer) for (const r of resultats) await saveStrategy(r.strategy);
+    if(enregistrer){
+      const existing=new Map((await loadAllStrategies()).map(d=>[d.id,d]));
+      for(const r of resultats){
+        const old=existing.get(r.strategy.id);
+        // Repeated requests must not replace reviewed or edited knowledge.
+        if(old){r.strategy=old;r.moteur=old.moteur||r.moteur;r.profil=Signals.profilDepuisStrategie(old);r.lecture='Fiche déjà enregistrée : '+old.title;}
+        else{await saveStrategy(r.strategy);existing.set(r.strategy.id,r.strategy);}
+      }
+    }
 
     const premier = resultats[0];
     res.json({
       success: true,
       enregistree: enregistrer,
+      brouillon:true,
+      mode:premier.strategy.ingestion?.mode||'existant',
+      avertissement:premier.strategy.ingestion?.raison||'Fiche existante conservée.',
       // Document long : on annonce combien de fiches en sont sorties, et pourquoi.
       nombre: resultats.length,
       decoupe: resultats.length > 1,
@@ -3919,6 +3930,7 @@ async function optionsAnalyse(src) {
     .map(doc => Signals.profilDepuisStrategie(doc));
 
   if (!profils.length) return { mode: 'manuel', strategiesIntrouvables: ids };
+  if(profils.some(p=>p.executable===false||p.partiel===true))throw Error('Une stratégie sélectionnée est incomplète ou désactivée ; consulte la base de connaissance.');
 
   // Union des règles : choisir deux stratégies ne doit pas en écarter une.
   const regles = [...new Set(profils.flatMap(p => p.regles))];

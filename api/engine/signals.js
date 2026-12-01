@@ -832,6 +832,7 @@ const MOTIFS_REGLE = [
 ];
 
 function profilDepuisStrategie(doc) {
+  if(doc.ingestion?.reviewRequired===true){const m=doc.moteur||{};return {id:doc.id,titre:doc.title,regles:Array.isArray(m.regles)?m.regles:[],filtres:m.filtres||[],timeframes:m.timeframes||null,style:m.style||null,executable:false,partiel:true,motif:'Description à valider : conditions non exécutables',erreurs:doc.ingestion.manquants||[],actif:false};}
   const regimesDeclares = Array.isArray(doc.supportedRegimes) ? doc.supportedRegimes
     : (Array.isArray(doc.regimes) ? doc.regimes
       : (doc.structured && Array.isArray(doc.structured.supportedRegimes)
