@@ -3849,6 +3849,7 @@ app.post('/api/strategies/decrire', requireAuth, limiteAnalyse, async (req, res)
     const deadline = Date.now() + 20000;
     for (const section of liste) {
       try {
+        // Even after the deadline, structurerTexte preserves a local draft.
         resultats.push(await structurerTexte(section, deadline));
       } catch (e) {
         // Une section en échec ne doit pas faire perdre les autres.
