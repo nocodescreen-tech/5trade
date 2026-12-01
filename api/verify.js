@@ -4443,13 +4443,13 @@ function tinyPng(W = 64, H = 40) {
       {
         const Dash = require('./delivery/dashboard');
         const trades = [
-          { status: 'open', pair: 'frxEURUSD', direction: 'BUY', entry: 100, size: 2, risk: 1 },
+          { status: 'open', pair: 'frxEURUSD', provider:'deriv', direction: 'BUY', entry: 100, size: 2, risk: 1 },
           { status: 'open', pair: 'frxXAUUSD', direction: 'SELL', entry: 3900, size: 1, risk: 10 },
           { status: 'closed', result: 'win', pnl: 50, r: 1 },
           { status: 'closed', result: 'loss', pnl: -20, r: -1 },
           { status: 'closed', result: 'breakeven', pnl: 0, r: 0 }
         ];
-        const dash = await Dash.buildDashboard({ trades, capital: null, prixParSymbole: { frxEURUSD: 110 } });
+        const dash = await Dash.buildDashboard({ trades, capital: null, prixParSymbole: { 'deriv|frxEURUSD': 110, 'other|frxEURUSD':999 } });
         ok('dashboard : le capital par défaut vient de data/risque.json, pas de 10 000',
           dash.capital === 1000, String(dash.capital));
         const explicite = await Dash.buildDashboard({ trades: [], capital: 500 });

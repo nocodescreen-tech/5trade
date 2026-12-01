@@ -47,11 +47,11 @@ async function buildDashboard({ trades, signals = [], capital = null, prixParSym
   // l'équilibre » sur toutes les positions. Sans prix courant, on rend null avec
   // son motif — un zéro inventé est un mensonge, pas une valeur par défaut.
   const positionsAvecPnL = openPositions.map(t => {
-    const prix = Number(prixParSymbole[t.pair]);
-    const entree = Number(t.entry);
-    const taille = Number(t.size);
+    const prix = t.provider?prixParSymbole[t.provider+'|'+t.pair]:null;
+    const entree = t.entry;
+    const taille = t.size;
     const sens = t.direction === 'BUY' ? 1 : t.direction === 'SELL' ? -1 : 0;
-    const calculable = Number.isFinite(prix) && sens !== 0 && Number.isFinite(entree) && Number.isFinite(taille) && taille > 0;
+    const calculable = Number.isFinite(prix)&&prix>0&&sens!==0&&Number.isFinite(entree)&&entree>0&&Number.isFinite(taille)&&taille>0;
     return {
       ...t,
       prixActuel: Number.isFinite(prix) ? prix : null,
@@ -59,7 +59,7 @@ async function buildDashboard({ trades, signals = [], capital = null, prixParSym
       pnlMotif: calculable ? null : 'prix courant, sens ou taille indisponible — PnL non calculé',
       // PnL en devise de cotation (prix × taille), pas en euros : on ne convertit
       // pas sans taux de change sous la main.
-      risquePct: Number.isFinite(Number(t.risk)) && Number.isFinite(taille) && taille > 0
+      risquePct: Number.isFinite(t.risk) && t.risk>0 && Number.isFinite(taille) && taille>0 && cap>0
         ? +((Number(t.risk) * taille / cap) * 100).toFixed(2) : null
     };
   });
@@ -102,6 +102,10 @@ async function buildDashboard({ trades, signals = [], capital = null, prixParSym
     positions: {
       ouvertes: positionsAvecPnL,
       risqueTotalPct: risque.risqueAjustePct,
+      risqueConnuPct:risque.risqueConnuPct,
+      risqueComplet:risque.complete,
+      nonChiffrees:risque.nonChiffrees,
+      risqueMode:risque.mode,
       risqueParDevise: risqueDevises
     },
     drawdown: {

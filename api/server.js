@@ -2480,12 +2480,14 @@ app.post('/api/trades', requireAuth, async (req, res) => {
     const trade = { id: newId('trd_'), ...Trades.normalize(req.body) };
 
     // Vérification du risque de portefeuille avant d'ouvrir la position
-    const capital = Number(req.body.capital) || 10000;
-    const limitePct = Number(req.body.limiteRisquePct) || 5;
+    const riskConfig=require('./risk/risque').configuration();
+    const capital=riskConfig.capital;
+    const limitePct=riskConfig.maxRisqueTotalPct;
     const positionsExistantes = (await DB.listTrades()).filter(t => t.status === 'open');
     const nouvelleRisquePct = trade.risk && trade.size
       ? (trade.risk * trade.size / capital) * 100
-      : 0;
+      : null;
+    if(!Number.isFinite(nouvelleRisquePct)||nouvelleRisquePct>riskConfig.maxRisqueTradePct)return res.status(422).json({error:'Risque de la position inconnu ou supérieur au plafond configuré'});
 
     const verification = peutOuvrirPosition({
       positionsExistantes,
@@ -2606,20 +2608,22 @@ app.get('/api/dashboard', requireAuth, async (req, res) => {
     // Le capital venait de la requête avec 10 000 par défaut, alors que
     // data/risque.json dit 1 000 : tout l'écran était 10× trop grand.
     const Risque = require('./risk/risque');
-    const capital = Number(req.query.capital) > 0 ? Number(req.query.capital) : Risque.configuration().capital;
+    const capital = Risque.configuration().capital;
     const trades = await DB.listTrades();
 
     // Prix courant des positions ouvertes : sans lui le PnL valait 0 en dur.
     // Un symbole indisponible laisse le PnL à null avec son motif — pas à zéro.
-    const prixParSymbole = {};
+    const prixParSymbole = Object.create(null);
     for (const t of trades.filter(x => x.status === 'open')) {
-      const pair = t.pair;
-      if (!pair || prixParSymbole[pair] !== undefined) continue;
-      try {
-        const { candles } = await Market.getCandles(pair, '5m', 2);
-        const dernier = candles && candles[candles.length - 1];
-        if (dernier && Number.isFinite(Number(dernier.c))) prixParSymbole[pair] = Number(dernier.c);
-      } catch { /* hors ligne : PnL non calculé, et il le dira */ }
+      const pair=t.pair,provider=t.provider,key=provider+'|'+pair;
+      if(!pair||!provider||Object.hasOwn(prixParSymbole,key))continue;
+      prixParSymbole[key]=null;
+      try{
+        const r=await Market.getCandles(pair,'5m',3,provider);
+        if(r.offline||r.source==='cache'||r.provider!==provider)continue;
+        const c=(r.candles||[]).filter(c=>c.closed!==false).at(-1);
+        if(c&&Number.isFinite(c.c)&&c.c>0&&Number.isFinite(c.t)&&c.t+300000<=Date.now()&&Date.now()-c.t<=900000)prixParSymbole[key]=c.c;
+      }catch{}
     }
 
     // Signaux récents : le dashboard les recevait vides (`signals: []`) depuis
@@ -4281,20 +4285,24 @@ app.get('/api/positions', requireAuth, async (req, res) => {
     const prix = new Map();
     const cfg = new Map();
     for (const pos of ouvertes) {
-      const cleP = `${pos.symbol}|${pos.timeframe}`;
+      const cleP = `${pos.provider}|${pos.symbol}|${pos.timeframe}`;
       if (prix.has(cleP)) continue;
       try {
-        const { candles, provider } = await Market.getCandles(pos.symbol, pos.timeframe, 120);
-        const cloture = candles.filter(c => c.closed !== false);
-        const dernier = cloture[cloture.length - 1];
-        prix.set(cleP, dernier ? dernier.c : null);
-        cfg.set(cleP, { provider, atr: dernier ? dernier.atr || null : null });
+        if(!pos.provider||!Market.TF_MS[pos.timeframe]){prix.set(cleP,null);continue;}
+        const r=await Market.getCandles(pos.symbol,pos.timeframe,120,pos.provider);
+        if(r.offline||r.source==='cache'||r.provider!==pos.provider){prix.set(cleP,null);continue;}
+        const cloture=(r.candles||[]).filter(c=>c.closed!==false);
+        const dernier=cloture.at(-1),step=Market.TF_MS[pos.timeframe],now=Date.now();
+        if(!dernier||!Number.isFinite(dernier.t)||dernier.t+step>now||now-dernier.t>3*step||!Qualite.analyser(cloture,{timeframe:pos.timeframe}).ok){prix.set(cleP,null);continue;}
+        const window=cloture.slice(-15),ranges=window.slice(1).map((c,i)=>Math.max(c.h-c.l,Math.abs(c.h-window[i].c),Math.abs(c.l-window[i].c)));
+        const atr=ranges.length===14&&ranges.every(Number.isFinite)?ranges.reduce((a,b)=>a+b,0)/14:null;
+        prix.set(cleP,dernier.c);cfg.set(cleP,{provider:r.provider,atr,prixAt:dernier.t+step});
       } catch (e) { prix.set(cleP, null); }
     }
 
     const lot = Surveillance.analyserLot(ouvertes, pos => {
-      const cleP = `${pos.symbol}|${pos.timeframe}`;
-      return { prix: prix.get(cleP), atr: (cfg.get(cleP) || {}).atr };
+      const cleP = `${pos.provider}|${pos.symbol}|${pos.timeframe}`;
+      return {prix:prix.get(cleP),atr:cfg.get(cleP)?.atr,prixAt:cfg.get(cleP)?.prixAt};
     });
 
     res.json({
