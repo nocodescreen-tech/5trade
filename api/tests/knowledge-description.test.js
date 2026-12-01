@@ -11,7 +11,7 @@ test('accepts complete strategy, including fenced JSON', () => {
   assert.deepEqual(JSON.parse(validerFicheDescription('\x60\x60\x60json\n'+raw+'\n\x60\x60\x60')), valid);
 });
 test('rejects incomplete, truncated or unsupported trading rules', () => {
-  for(const input of ['<!DOCTYPE html>',raw.slice(0,-1),'null','[]',JSON.stringify({...valid,regles:[]}),JSON.stringify({...valid,regles:['R5']}),JSON.stringify({...valid,objectif:undefined}),JSON.stringify({...valid,seuilForce:10})]) {
+  for(const input of ['<!DOCTYPE html>',raw.slice(0,-1),'null','[]',JSON.stringify({...valid,regles:['R5']}),JSON.stringify({...valid,objectif:undefined}),JSON.stringify({...valid,seuilForce:10})]) {
     assert.throws(()=>validerFicheDescription(input));
   }
 });
@@ -53,4 +53,29 @@ test('knowledge has full NVIDIA budget even if Gemini key is configured',async()
   const run=cascade({nvidia:async(m)=>{calls.push(m);return {contenu:raw,modele:m,usage:{}}},gemini:async()=>{throw Error('unexpected Gemini')}});
   assert.deepEqual(JSON.parse(await run([],{route:'description-strategie',json:true,valider:validerFicheDescription,deadline:Date.now()+6000})),valid);
   assert.deepEqual(calls,['a']);
+});
+
+test('empty native rule list is allowed for a descriptive draft',()=>assert.deepEqual(JSON.parse(validerFicheDescription(JSON.stringify({...valid,regles:[]}))).regles,[]));
+test('built-in Deriv template works without NVIDIA and retains POC and Value Area',async()=>{
+ const K=require('../core/knowledge-description'),p=K.PRESETS[0];
+ const r=await K.extraireDescription(p.texte,()=>{throw Error('NVIDIA should not be contacted');});
+ assert.equal(r.mode,'modele_local');assert.deepEqual(r.fiche.timeframes,['1m','5m']);
+ assert.match(r.fiche.objectif,/POC/);assert.match(r.fiche.objectif,/Value Area/);
+ assert.equal(r.fiche.seuilForce,null);assert.deepEqual(r.fiche.regles,['R1']);
+ assert.equal(K.identifiant(p.texte),K.identifiant(' '+p.texte+' '));
+});
+test('all integrated templates work offline; free text survives invalid AI without invented rules',async()=>{
+ const K=require('../core/knowledge-description');
+ for(const p of K.PRESETS)assert.equal((await K.extraireDescription(p.texte,async()=>{throw Error('offline');})).mode,'modele_local');
+ const text='Je regarde des divergences RSI sur M5 sans autre règle connue.';
+ const r=await K.extraireDescription(text,async()=>'{invalid');
+ assert.equal(r.mode,'brouillon_local');assert.deepEqual(r.fiche.regles,[]);assert.equal(r.fiche.objectif,null);
+ const profile=require('../engine/signals').profilDepuisStrategie({id:'x',actif:true,moteur:{regles:['R1']},ingestion:{reviewRequired:true}});
+ assert.equal(profile.executable,false);
+});
+
+test('retry enriches untouched fallback drafts but never replaces manual edits',()=>{
+ const K=require('../core/knowledge-description');const old={actif:false,ingestion:{mode:'brouillon_local',reviewRequired:true,original:'texte'}};
+ const next={ingestion:{mode:'nvidia',original:'texte'}};
+ assert.equal(K.peutEnrichir(old,next),true);assert.equal(K.peutEnrichir({...old,updatedAt:'2026-12-01'},next),false);assert.equal(K.peutEnrichir({...old,actif:true},next),false);
 });

@@ -7,7 +7,7 @@ const API_BASE = (window.location.port === '5173' || window.location.protocol ==
 
 // Version de l'interface (affichée en en-tête) : permet de voir d'un coup d'œil
 // si la page ouverte est bien la dernière, ou une version restée en cache.
-const UI_VERSION = 'r2026-12-01-operations';
+const UI_VERSION = 'r2026-12-01-knowledge-resilient';
 const api = (path, opts = {}) =>
   fetch(`${API_BASE}${path}`, { credentials: 'include', ...opts });
 async function lireJsonApi(response, contexte = 'Requête API') {
@@ -1047,7 +1047,7 @@ function AddKnowledge({ refresh }) {
           {tab==='decrire' && (<>
             <p style={{ fontSize:13, color:'var(--muted)', marginBottom:10 }}>
               Explique ta stratégie avec tes mots ou choisis un modèle ci-dessous. Le moteur l'analyse, en extrait les
-              règles mathématiques, les marchés cibles, l'invalidation et les objectifs chiffrés, et l'enregistre immédiatement dans la base universelle.
+              conditions explicites et l’enregistre en brouillon. Les modèles intégrés fonctionnent sans IA ; les conditions non implémentées restent à valider.
             </p>
             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 10 }}>
               <span style={{ fontSize: 11, fontWeight: 700, color: '#94a3b8', alignSelf: 'center', marginRight: 4 }}>
@@ -1092,7 +1092,7 @@ function AddKnowledge({ refresh }) {
                 <div style={{ display:'flex', alignItems:'center', gap:8, flexWrap:'wrap', marginBottom:9 }}>
                   <b style={{ fontSize:14 }}>{fiche.strategy.title}</b>
                   <span className="badge" style={{ background:'rgba(16,185,129,.14)', color:'#34d399' }}>
-                    <i className="fas fa-check" style={{ marginRight:5 }}></i>enregistrée
+                    <i className="fas fa-check" style={{ marginRight:5 }}></i>{fiche.enregistree ? 'Brouillon enregistré' : 'Aperçu'}
                   </span>
                   {fiche.moteur.style && <span className="tag">{fiche.moteur.style}</span>}
                   {(fiche.moteur.timeframes || []).map(t => <span key={t} className="tag">{t}</span>)}
@@ -1103,7 +1103,7 @@ function AddKnowledge({ refresh }) {
                 <div style={{ display:'grid', gap:7, fontSize:12.5 }}>
                   <div>
                     <b style={{ color:'#93c5fd' }}>Règles retenues : </b>
-                    {(fiche.moteur.regles || []).join(' + ') || 'toutes'}
+                    {(fiche.moteur.regles || []).join(' + ') || 'aucune règle native identifiée'}
                   </div>
                   <div>
                     <b style={{ color:'#93c5fd' }}>Alignement : </b>
@@ -1112,8 +1112,7 @@ function AddKnowledge({ refresh }) {
                   </div>
                   <div>
                     <b style={{ color:'#93c5fd' }}>Force minimale : </b>
-                    {Math.round((fiche.moteur.seuilForce || 0) * 100)} %
-                    {' · stop '}{fiche.moteur.atrStop}× ATR
+                    {fiche.brouillon ? 'Non validée — aucun stop ATR imposé' : Math.round((fiche.moteur.seuilForce || 0) * 100)+' %'}
                   </div>
                   {fiche.fiche && fiche.fiche.entree && (
                     <div><b style={{ color:'#93c5fd' }}>Entrée : </b>{fiche.fiche.entree}</div>)}
@@ -1131,8 +1130,8 @@ function AddKnowledge({ refresh }) {
                   )}
                 </div>
                 <p style={{ fontSize:11.5, color:'var(--dim)', marginTop:11 }}>
-                  Utilisable tout de suite : onglet Direct → « Ma stratégie ».
-                  Tu peux l'ajuster ensuite depuis l'onglet Stratégies.
+                  {fiche.avertissement} Aucun signal automatique avant validation du moteur.
+                  {(fiche.strategy.ingestion?.manquants||[]).map((m,i)=><span key={i} style={{display:'block',marginTop:5}}>À compléter : {m}</span>)}
                 </p>
               </div>
             )}

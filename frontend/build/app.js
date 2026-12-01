@@ -16,7 +16,7 @@ const API_BASE = window.location.port === '5173' || window.location.protocol ===
 
 // Version de l'interface (affichée en en-tête) : permet de voir d'un coup d'œil
 // si la page ouverte est bien la dernière, ou une version restée en cache.
-const UI_VERSION = 'r2026-12-01-operations';
+const UI_VERSION = 'r2026-12-01-knowledge-resilient';
 const api = (path, opts = {}) => fetch(`${API_BASE}${path}`, {
   credentials: 'include',
   ...opts
@@ -1946,7 +1946,7 @@ function AddKnowledge({
       color: 'var(--muted)',
       marginBottom: 10
     }
-  }, "Explique ta strat\xE9gie avec tes mots ou choisis un mod\xE8le ci-dessous. Le moteur l'analyse, en extrait les r\xE8gles math\xE9matiques, les march\xE9s cibles, l'invalidation et les objectifs chiffr\xE9s, et l'enregistre imm\xE9diatement dans la base universelle."), /*#__PURE__*/React.createElement("div", {
+  }, "Explique ta stratégie avec tes mots ou choisis un modèle ci-dessous. Les conditions explicites sont conservées en brouillon ; les modèles intégrés fonctionnent sans IA."), /*#__PURE__*/React.createElement("div", {
     style: {
       display: 'flex',
       gap: 6,
@@ -2059,7 +2059,7 @@ function AddKnowledge({
     style: {
       marginRight: 5
     }
-  }), "enregistr\xE9e"), fiche.moteur.style && /*#__PURE__*/React.createElement("span", {
+  }), fiche.enregistree?'Brouillon enregistré':'Aperçu'), fiche.moteur.style && /*#__PURE__*/React.createElement("span", {
     className: "tag"
   }, fiche.moteur.style), (fiche.moteur.timeframes || []).map(t => /*#__PURE__*/React.createElement("span", {
     key: t,
@@ -2080,7 +2080,7 @@ function AddKnowledge({
     style: {
       color: '#93c5fd'
     }
-  }, "R\xE8gles retenues : "), (fiche.moteur.regles || []).join(' + ') || 'toutes'), /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("b", {
+  }, "R\xE8gles retenues : "), (fiche.moteur.regles || []).join(' + ') || 'aucune règle native identifiée'), /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("b", {
     style: {
       color: '#93c5fd'
     }
@@ -2088,7 +2088,7 @@ function AddKnowledge({
     style: {
       color: '#93c5fd'
     }
-  }, "Force minimale : "), Math.round((fiche.moteur.seuilForce || 0) * 100), " %", ' · stop ', fiche.moteur.atrStop, "\xD7 ATR"), fiche.fiche && fiche.fiche.entree && /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("b", {
+  }, "Force minimale : "), fiche.brouillon?'Non validée — aucun stop ATR imposé':Math.round((fiche.moteur.seuilForce||0)*100)+' %'), fiche.fiche && fiche.fiche.entree && /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("b", {
     style: {
       color: '#93c5fd'
     }
@@ -2114,7 +2114,7 @@ function AddKnowledge({
       color: 'var(--dim)',
       marginTop: 11
     }
-  }, "Utilisable tout de suite : onglet Direct \u2192 \xAB Ma strat\xE9gie \xBB. Tu peux l'ajuster ensuite depuis l'onglet Strat\xE9gies."))), tab === 'upload' && /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("p", {
+  }, fiche.avertissement,' Aucun signal automatique avant validation du moteur.',(fiche.strategy.ingestion?.manquants||[]).map((m,i)=>React.createElement('span',{key:i,style:{display:'block',marginTop:5}},'À compléter : '+m))))), tab === 'upload' && /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("p", {
     style: {
       fontSize: 13,
       color: 'var(--muted)',
