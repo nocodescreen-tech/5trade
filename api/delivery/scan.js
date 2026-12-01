@@ -8,6 +8,7 @@ const Moteurs = require('../moteurs');
 const Contrat = require('../engine/contrat');
 const Regime = require('../market-intelligence/regime-detector');
 const Frais = require('../core/frais');
+const Monitoring = require('../strategy-engine/monitoring-profile');
 
 /**
  * Deux niveaux de lecture du marché — à ne pas confondre.
@@ -102,7 +103,7 @@ async function scanComplet({ market, signals, tf = '15m', intervalleMin = INTERV
   if (demandees.length > MAX_STRATEGIES) {
     erreurs.push(`${demandees.length} stratégies demandées : ${MAX_STRATEGIES} évaluées au maximum`);
   }
-  const profils = demandees.slice(0, MAX_STRATEGIES).filter(p=>p && p.executable !== false && !p.partiel && !p.reglesEcartees?.length && !p.filtresEcartes?.length && !p.timeframesRefusees?.length && Array.isArray(p.regles) && p.regles.length);
+  const profils = demandees.slice(0, MAX_STRATEGIES).filter(Monitoring.executable);
   if (demandees.length && !profils.length) erreurs.push('Aucun profil demandé exécutable');
   const optionsDe = p => (p ? {
     profils: [p], strategieStricte: true, strict: true,
@@ -178,15 +179,8 @@ async function scanComplet({ market, signals, tf = '15m', intervalleMin = INTERV
         const regime = Regime.detecter(closes, { classe }).regime;
         for (const passe of passes) {
           const profil = passe.profil;
-          if (profil?.regimes?.length && (!regime || regime === 'UNKNOWN' || !profil.regimes.some(x => String(x).toLowerCase() === String(regime).toLowerCase()))) {
-            erreurs.push(symbole+' '+unite+' : régime incompatible ou inconnu ('+regime+')');
-            continue;
-          }
-          if (profil?.timeframes?.length && !profil.timeframes.includes(unite)) {
-            erreurs.push(symbole+' '+unite+' : unité non déclarée par la stratégie');
-            continue;
-          }
-          if (passe.profil?.marches?.length && !passe.profil.marches.includes(classe) && !passe.profil.marches.includes('*')) { erreurs.push(symbole+' '+unite+' : stratégie incompatible avec '+classe); continue; }
+          const eligible = Monitoring.compatible(profil,{classe,timeframe:unite,regime});
+          if (!eligible.ok) { erreurs.push(symbole+' '+unite+' : '+eligible.reason); continue; }
           let v = null;
           let refusMoteur = null;
           // Unification du moteur : le scan et le rejeu fidèle partagent le même cerveau décisionnel

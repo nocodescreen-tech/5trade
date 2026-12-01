@@ -15,6 +15,7 @@ const fs = require('fs');
 const path = require('path');
 // Le reseau met parfois 9 s a joindre Telegram : sans reprise, l'alerte est perdue.
 const { fetchAvecReprise } = require('../core/reseau');
+const Monitoring = require('../strategy-engine/monitoring-profile');
 // Constructeur de payload push pur (aucun effet de bord) : l'envoi passe
 // par deps.sendPush injecté, comme sendMail.
 const { payloadSignal } = require('./pushAlerts');
@@ -519,7 +520,7 @@ async function verifierBrut(force = false) {
   const c = config;
   if (!force && !c.actif) return { controle: false, raison: 'alertes désactivées' };
   // Sans email, le push peut prendre le relais (sinon rien ne peut partir).
-  if (!c.email && typeof deps.sendPush !== 'function') {
+  if (!c.email && typeof deps.sendPush !== 'function' && !(c.telegramToken && c.telegramChat)) {
     return { controle: false, raison: 'aucun destinataire' };
   }
   if (!c.marches || !c.marches.length) return { controle: false, raison: 'aucun marché surveillé' };
@@ -533,8 +534,7 @@ async function verifierBrut(force = false) {
   if (!actifsEnregistres || !actifsEnregistres.length) {
     return { controle: false, envoyes: 0, marches: [], raison: 'aucun instrument actif (surveillance suspendue)' };
   }
-  const actifsSet = new Set(actifsEnregistres.map(a => String(a.symbol || a).toUpperCase()));
-  const marchesAInspecter = (c.marches || []).filter(m => m && actifsSet.has(String(m.symbol).toUpperCase()));
+  const marchesAInspecter = (c.marches || []).filter(m => Monitoring.activeMarket(m,actifsEnregistres));
 
   if (!marchesAInspecter.length) {
     return { controle: false, envoyes: 0, marches: [], raison: 'aucun marché surveillé dans la sélection active' };
@@ -545,6 +545,15 @@ async function verifierBrut(force = false) {
   // ou 'générique' (aucune stratégie — on l'assume et on le dit).
   let modeAnalyse = 'stratégie';
   let envoyes = 0;
+  let profils;
+  try {
+    profils = typeof deps.profilsSurveillance==='function' ? await deps.profilsSurveillance() : [];
+    if(!Array.isArray(profils)||(c.strategies?.length&&!profils.length))throw Error('sélection non résolue');
+  } catch {
+    return {controle:false,envoyes:0,marches:[],raison:'stratégies sélectionnées indisponibles : surveillance suspendue'};
+  }
+  const profilsValides=profils.filter(Monitoring.executable);
+  const profilsInexecutables=profils.filter(p=>!Monitoring.executable(p));
 
   for (const m of marchesAInspecter) {
     try {
@@ -556,6 +565,9 @@ async function verifierBrut(force = false) {
         continue;
       }
       const r = await deps.market.getCandles(m.symbol, m.tf, 300, m.provider);
+      if (r.offline===true || r.source==='cache' || (r.provider && r.provider!==m.provider)) {
+        resultats.push({...m,verdict:'données hors ligne ou fournisseur incompatible'});continue;
+      }
       const closes = (r.candles || []).filter(x => x.closed !== false);
       if (closes.length < 20) {
         resultats.push({ ...m, verdict: 'données insuffisantes' });
@@ -588,10 +600,8 @@ async function verifierBrut(force = false) {
       // toutes les règles génériques, quelle que soit la stratégie cochée. La
       // stratégie ne changeait que le texte du message — exactement l'illusion
       // qu'il fallait supprimer.
-      const profils = (typeof deps.profilsSurveillance === 'function')
-        ? (await deps.profilsSurveillance().catch(() => [])) : [];
-      const profilsValides = (profils || []).filter(p => p && p.executable !== false);
-      const profilsInexecutables = (profils || []).filter(p => p && p.executable === false);
+      const classe = require('../market-intelligence/instrument-classifier').classifier(m.symbol,{provider:m.provider}).classe;
+      const regime = require('../market-intelligence/regime-detector').detecter(closes,{classe}).regime;
 
       if (!profils.length) {
         // Aucune stratégie : mode auto assumé, règles génériques, message honnête.
@@ -618,12 +628,16 @@ async function verifierBrut(force = false) {
         // pouvoir dire « c'est SMC/ICT qui a refusé », pas un « neutre » anonyme.
         const etiquette = profil ? (profil.titre || profil.id) : null;
         const dire = (obj) => resultats.push({ ...m, strategie: etiquette, ...obj });
+        const eligibility=Monitoring.compatible(profil,{classe,timeframe:m.tf,regime});
+        if(!eligibility.ok){dire({verdict:'signal refusé — '+eligibility.reason});continue;}
       const optionsMoteur = profil ? {
         regles: profil.regles,
         obligatoires: profil.obligatoires || [],
         seuilForce: profil.seuilForce,
         seuilRegles: profil.seuilRegles,
         parametres: profil.parametres,
+        filtres: profil.filtres || [],
+        profils: [profil], strategieStricte: true,
         strategie: { id: profil.id, titre: profil.titre },
         strict: true
       } : {};
@@ -645,7 +659,7 @@ async function verifierBrut(force = false) {
             fiche: profil ? { id: profil.id, titre: profil.titre, regles: profil.regles } : undefined,
             symbole: m.symbol,
             timeframe: m.tf,
-            regime: null,
+            regime,
             statut: statutTrace,
             // Jamais null : l'absence de direction est UNKNOWN, pas un vide.
             direction: (() => {
@@ -689,7 +703,7 @@ async function verifierBrut(force = false) {
       }
       if (deps.DecisionEngine && typeof deps.DecisionEngine.decider === 'function') {
         try {
-          decision = deps.DecisionEngine.decider(closes, { symbol: m.symbol, timeframe: m.tf }, {
+          decision = deps.DecisionEngine.decider(closes, { symbol: m.symbol, timeframe: m.tf, provider:m.provider, verifierSession:true }, {
             // UNE stratégie par passage. Avant, la boucle parcourait les fiches
             // mais transmettait la liste COMPLÈTE : avec trois stratégies, trois
             // passages réévaluaient les trois, et le signal retenu pouvait
@@ -757,8 +771,10 @@ async function verifierBrut(force = false) {
           dire({ verdict: 'décision sans niveaux exploitables : ni levels.entry/stop, ni entree/stop' });
           continue;
         }
+        const targets=Array.isArray(s.objectifs)&&s.objectifs.length?s.objectifs:(Array.isArray(lvS.objectifs)?lvS.objectifs:[]);
         s.levels = { ...lvS, entry: entreeS, stop: stopS,
-          objectifs: lvS.objectifs || (s && s.objectifs) || [] };
+          target1:lvS.target1??targets[0]??null,target2:lvS.target2??targets[1]??null,
+          target3:lvS.target3??targets[2]??null,objectifs:targets };
         // On utilise ce signal pour le reste de la logique (filtres, RR, envoi)
         // On adapte les variables attendues par le code existant
         v.direction = s.sens === 'long' ? 'BUY' : 'SELL';
@@ -796,7 +812,7 @@ async function verifierBrut(force = false) {
           continue;
         }
       }
-      if (v.strength < c.forceMin) {
+      if (!Number.isFinite(v.strength) || v.strength < c.forceMin) {
         dire({ verdict: `confirmé mais force ${Number(v.strength).toFixed(2)}/1 (${v.forceNiveau || '—'}) < seuil` });
         continue;
       }
@@ -839,8 +855,9 @@ async function verifierBrut(force = false) {
           if (t === m.tf) continue;
           try {
             const r2 = await deps.market.getCandles(m.symbol, t, 300, m.provider);
+            if(r2.offline||r2.source==='cache'||(r2.provider&&r2.provider!==m.provider)){indisponibles.push(t+' (hors ligne)');continue;}
             const cl2 = (r2.candles || []).filter(x => x.closed !== false);
-            if (cl2.length >= 20) {
+            if (cl2.length >= 20 && (!deps.signals.fraicheur||deps.signals.fraicheur(cl2,t).ok) && (!deps.qualite||deps.qualite.analyser(cl2,{timeframe:t}).ok)) {
               // MÊME profil, même seuils : la confluence ne doit pas juger avec
               // des règles que la stratégie n'a pas demandées.
               parTF.push({ tf: t, verdict: deps.signals.detect(cl2, { symbol: m.symbol, timeframe: t }, optionsMoteur) });
@@ -904,6 +921,7 @@ async function verifierBrut(force = false) {
       const aTp1 = Number.isFinite(lv.target1);
       const aTp2 = Number.isFinite(lv.target2);
 
+      if (!(aEntree && aStop && aTp1 && aTp2)) {dire({verdict:'refusé — niveaux entrée, SL, TP1 et TP2 incomplets'});continue;}
       if (aEntree && aStop && aTp1) {
         const distRisque = Math.abs(lv.entry - lv.stop);
         if (distRisque <= 0) {
