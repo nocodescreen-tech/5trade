@@ -26,8 +26,10 @@ test('source compiles; built shell keeps compact mode and protected briefing',()
  const bundle=fs.readFileSync(path.join(root,'build/app.js'),'utf8');
  const babel=require(path.join(root,'vendor/babel.min.js'));
  new vm.Script(babel.transform(source,{presets:[['react',{runtime:'classic'}]],babelrc:false,configFile:false}).code);
+ assert.equal(source.match(/const UI_VERSION = '([^']+)'/)[1],bundle.match(/const UI_VERSION = '([^']+)'/)[1]);
  for(const s of [source,bundle]){
-  assert.match(s,/5trade_sidebar_compact/);assert.match(s,/workspace-compact/);assert.match(s,/r2026-11-29-workstation/);
+  assert.match(s,/function DerivPortfolio\(/);assert.match(s,/\/deriv\/portfolio/);
+  assert.match(s,/5trade_sidebar_compact/);assert.match(s,/workspace-compact/);assert.match(s,/const UI_VERSION = 'r\d{4}-\d{2}-\d{2}-[a-z0-9-]+'/);
   assert.doesNotMatch(s,/dangerouslySetInnerHTML/);
  }
 });

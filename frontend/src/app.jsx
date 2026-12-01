@@ -7,7 +7,7 @@ const API_BASE = (window.location.port === '5173' || window.location.protocol ==
 
 // Version de l'interface (affichée en en-tête) : permet de voir d'un coup d'œil
 // si la page ouverte est bien la dernière, ou une version restée en cache.
-const UI_VERSION = 'r2026-11-29-workstation-research';
+const UI_VERSION = 'r2026-12-01-broker-readonly';
 const api = (path, opts = {}) =>
   fetch(`${API_BASE}${path}`, { credentials: 'include', ...opts });
 async function lireJsonApi(response, contexte = 'Requête API') {
@@ -3439,6 +3439,33 @@ function OrderFlowPanel({ report }) {
 }
 
 // ── Modale de Connexion Broker Deriv (API Token + App ID) ───────────────
+function DerivPortfolio({account,enabled}){
+  const h=React.createElement;
+  const [snapshot,setSnapshot]=useState(null),[busy,setBusy]=useState(false),[err,setErr]=useState('');
+  const mounted=useRef(true);
+  useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;};},[]);
+  const load=async()=>{
+    setBusy(true);setErr('');setSnapshot(null);
+    try{
+      const r=await lireJsonApi(await api('/deriv/portfolio'),'Portefeuille Deriv');
+      if(r.account?.loginid!==account.loginid||r.account?.isVirtual!==true)throw Error('Compte démo incohérent');
+      if(mounted.current)setSnapshot(r);
+    }catch(e){if(mounted.current)setErr(e.message);}
+    finally{if(mounted.current)setBusy(false);}
+  };
+  const format=(n,c)=>Number.isFinite(n)?n.toFixed(2)+' '+c:'—';
+  return h('section',{className:'broker-portfolio'},
+    h('div',{className:'broker-title'},h('strong',null,'Portefeuille du courtier'),h('span',null,'LECTURE SEULE')),
+    h('p',null,'Positions Options ouvertes sur le compte démo. Aucun achat, vente ou ordre automatique.'),
+    h('button',{className:'btn sm',type:'button',disabled:busy||!enabled||account?.isVirtual!==true,onClick:load},busy?'Vérification…':'Lire les positions démo'),
+    account?.isVirtual!==true&&h('p',null,'Associez un compte démo pour consulter son portefeuille.'),
+    err&&h('p',{role:'alert',className:'research-error'},err),
+    snapshot&&h('div',null,
+      h('div',{className:'broker-summary'},h('strong',null,format(snapshot.account.balance,snapshot.account.currency)),h('span',null,snapshot.contracts.length+' position(s) ouverte(s)')),
+      h('small',null,'Vérifié : '+new Date(snapshot.verifiedAt).toLocaleString()),
+      snapshot.contracts.length?h('div',{className:'research-table-wrap'},h('table',{className:'research-table'},h('thead',null,h('tr',null,...['Instrument','Type','Prix acheté','Payout'].map(x=>h('th',{key:x},x)))),h('tbody',null,...snapshot.contracts.map(c=>h('tr',{key:c.id},h('td',null,c.symbol),h('td',null,c.type),h('td',null,format(c.buyPrice,c.currency)),h('td',null,format(c.payout,c.currency))))))):h('p',null,'Aucune position ouverte.')));
+}
+
 function DerivModal({ ouvert, onClose, onRefresh }) {
   const [appId, setAppId] = useState('');
   const [token, setToken] = useState('');
@@ -3505,7 +3532,7 @@ function DerivModal({ ouvert, onClose, onRefresh }) {
   const handleDeconnecter = async () => {
     setChargement(true);
     try {
-      await api('/deriv/disconnect', { method: 'POST' });
+      await lireJsonApi(await api('/deriv/disconnect',{method:'POST'}),'Déconnexion Deriv');
       setStatut(null);
       setMessage('Compte Deriv déconnecté.');
       await rafraichirStatut();
@@ -3562,7 +3589,7 @@ function DerivModal({ ouvert, onClose, onRefresh }) {
             <div>
               <b style={{ fontSize: 14, color: '#fff' }}>Connexion Broker Deriv</b>
               <div style={{ fontSize: 11, color: 'var(--muted)' }}>
-                Indices synthétiques (Volatility, Crash, Boom) & Forex 24/7
+                Indices synthétiques et Forex · horaires selon instrument
               </div>
             </div>
           </div>
@@ -3621,6 +3648,7 @@ function DerivModal({ ouvert, onClose, onRefresh }) {
                 <div>App ID : <span style={{ fontFamily: 'monospace', color: '#94a3b8' }}>{statut.appId}</span></div>
               </div>
 
+              <DerivPortfolio key={acc.loginid} account={acc} enabled={!chargement}/>
               <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 6 }}>
                 <button className="btn sm ghost" style={{ color: '#f43f5e', borderColor: 'rgba(244,63,94,.4)' }}
                   onClick={handleDeconnecter} disabled={chargement}>

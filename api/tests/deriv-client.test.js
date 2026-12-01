@@ -170,3 +170,24 @@ test('Deriv rejects boolean and whitespace balances instead of inventing zero',a
     assert.equal((await DerivClient.verifierEtAutoriser('app','token')).account.balance,0);
   }finally{DerivClient._rest=rest;DerivClient._openAccount=open;DerivClient._ask=ask;}
 });
+
+test('demo portfolio uses a fresh OTP and never sends a trade command',async()=>{
+ const read=DB.kvLire,write=DB.kvEcrire,rest=DerivClient._rest,open=DerivClient._openAccount,ask=DerivClient._ask,oldKey=process.env.DERIV_TOKEN_KEY;
+ process.env.DERIV_TOKEN_KEY='ab'.repeat(32);
+ let cfg={appId:'app',apiToken:'test-token',account:{loginid:'DEMO1',isVirtual:true},actif:true},sent=[],closed=0;
+ try{
+  DB.kvLire=async()=>cfg;DB.kvEcrire=async(_,v)=>{cfg=v;};
+  DerivClient._rest=async()=>({data:[{account_id:'DEMO1',account_type:'demo',status:'active',currency:'USD'}]});
+  DerivClient._openAccount=async(_,__,a)=>{assert.equal(a.isVirtual,true);return {close(){closed++;}};};
+  const contract={contract_id:123,underlying_symbol:'R_75',contract_type:'MULTUP',currency:'USD',buy_price:10,payout:20};
+  DerivClient._ask=async(_,payload,kind)=>{sent.push(payload);return kind==='balance'?{balance:{balance:100,currency:'USD'}}:{portfolio:{contracts:[contract]}};};
+  const result=await DerivClient.portefeuilleDemo();
+  assert.equal(result.contracts[0].symbol,'R_75');assert.equal(result.ordersEnabled,false);assert.equal(result.account.balance,100);
+  assert.deepEqual(sent,[{balance:1,req_id:1},{portfolio:1,req_id:2}]);assert.equal(closed,1);
+  DerivClient._ask=async(_,p,k)=>k==='balance'?{balance:{balance:100,currency:'USD'}}:{portfolio:{contracts:[contract,contract]}};
+  await assert.rejects(DerivClient.portefeuilleDemo(),/dupliqué/);
+  assert.equal(closed,2);
+  cfg={appId:'app',apiToken:'test-token',account:{loginid:'REAL1',isVirtual:false},actif:true};
+  await assert.rejects(DerivClient.portefeuilleDemo(),/démo/);
+ }finally{DB.kvLire=read;DB.kvEcrire=write;DerivClient._rest=rest;DerivClient._openAccount=open;DerivClient._ask=ask;DerivClient._cachedConfig=null;if(oldKey===undefined)delete process.env.DERIV_TOKEN_KEY;else process.env.DERIV_TOKEN_KEY=oldKey;}
+});
