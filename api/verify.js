@@ -1115,8 +1115,11 @@ function tinyPng(W = 64, H = 40) {
   //      n'était alimenté que par le flux temps réel — flux mort = bougie morte.
   {
     const mSrc = fs.readFileSync(path.join(__dirname, 'sources/market.js'), 'utf8');
-    ok('la dernière bougie d\'un historique est marquée EN COURS',
-      /function marquerEnCours/.test(mSrc) && /liste\[liste\.length - 1\]\.closed = false/.test(mSrc));
+    ok('les clôtures historiques respectent l’horodatage réel', (() => {
+      const M = require('./sources/market');
+      const result = M.marquerEnCours([{t:60000,closed:true},{t:120000,closed:true}], '1m', 150000);
+      return result[0].closed === true && result[1].closed === false;
+    })());
     ok('un seul point de correction, pour tous les fournisseurs',
       (mSrc.match(/marquerEnCours\(await p\.candles/g) || []).length === 1);
     ok('le buffer a une durée de fraîcheur', /const FRAICHEUR_MS = \d+/.test(mSrc));
@@ -1125,14 +1128,12 @@ function tinyPng(W = 64, H = 40) {
     ok('le flux temps réel rafraîchit la date du buffer',
       /function applyCandle[\s\S]{0,700}bufferMaj\.set\(k, Date\.now\(\)\)/.test(mSrc));
 
-    // Vérification directe du comportement, sans réseau : la marque s'applique
-    // bien à la dernière bougie et seulement à elle.
-    ok('la marque « en cours » ne touche que la dernière', (() => {
-      const liste = [{ t: 1, closed: true }, { t: 2, closed: true }, { t: 3, closed: true }];
-      // On rejoue la règle exacte du module sur une copie.
-      liste[liste.length - 1].closed = false;
-      return liste[0].closed === true && liste[1].closed === true && liste[2].closed === false;
-    })() && /function marquerEnCours/.test(mSrc));
+    ok('un historique entièrement clôturé conserve sa dernière bougie', (() => {
+      const M = require('./sources/market');
+      const input = [{t:60000,closed:true},{t:120000,closed:true}];
+      const output = M.marquerEnCours(input,'1m',180000);
+      return output.every(x=>x.closed===true) && output[1]!==input[1];
+    })());
 
     // Et le front rafraîchit bien les bougies, pas seulement les zones.
     ok('le front recharge les bougies toutes seules',
