@@ -40,3 +40,26 @@ test('failed section is retained and resubmission resumes without redoing valida
   fail=false;await q.enqueue('a',text,true);await q.tick();await q.tick();
   assert.equal((await q.get('a',j.id)).status,'completed');assert.equal(calls,4);assert.equal(saves,2);
 });
+
+test('automatic recovery rotates attempts and keeps previously validated sections',async()=>{
+  const db=memory();let clock=1000;const seen=[],saved=[];
+  const deps={db,now:()=>clock,maxAttempts:8,analyze:async(t,attempt)=>{
+    seen.push([t.length,attempt]);if(t==='tail'&&attempt<3)throw Error('temporary provider outage');
+    return fixture(t);
+  },save:async s=>saved.push(s.id)};
+  let q=createKnowledgeQueue(deps);
+  const j=await q.enqueue('a','x'.repeat(12000)+'tail',true);
+  await q.tick();
+  for(let attempt=1;attempt<=3;attempt++){
+    await q.tick();
+    const state=await q.get('a',j.id);
+    assert.equal(state.status,'queued');assert.equal(state.done,1);
+    assert.equal(state.attempts,attempt);assert.ok(state.nextRetryAt>clock);
+    assert.equal(saved.length,0);
+    clock=state.nextRetryAt;q=createKnowledgeQueue(deps);
+  }
+  await q.tick();await q.tick();
+  assert.equal((await q.get('a',j.id)).status,'completed');
+  assert.deepEqual(seen,[[12000,0],[4,0],[4,1],[4,2],[4,3]]);
+  assert.equal(new Set(saved).size,2);
+});
