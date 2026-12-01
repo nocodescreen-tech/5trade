@@ -4386,6 +4386,14 @@ app.delete('/api/memoire/souvenirs/:id',requireAuth,async(req,res)=>{
   try{const r=await require('./memoire/memory-manager').desactiver(req.params.id);res.status(r.ok?200:404).json({success:r.ok,...r});}
   catch{res.status(503).json({success:false,error:'Mémoire indisponible'});}
 });
+app.get('/api/skills',requireAuth,(req,res)=>{
+  try{res.json({success:true,items:require('./skills/registry').lister(),generatedCodeAllowed:false});}
+  catch{res.status(503).json({success:false,error:'Registre des compétences indisponible'});}
+});
+app.get('/api/skills/:id/review',requireAuth,(req,res)=>{
+  try{const item=require('./skills/registry').examiner(req.params.id);res.status(item?200:404).json(item?{success:true,...item}:{success:false,error:'Compétence introuvable'});}
+  catch{res.status(503).json({success:false,error:'Examen indisponible'});}
+});
 app.get('/api/apprentissage/candidats',requireAuth,async(req,res)=>{
   try{const all=await require('./apprentissage/ajusteur-seuils').listerCandidats();res.json({success:true,items:all.slice(0,200),total:all.length,promotionAutomatique:false});}
   catch{res.status(503).json({success:false,error:'Registre indisponible'});}
@@ -5534,6 +5542,24 @@ async function start() {
     catch{res.status(503).json({success:false,error:'File de notifications indisponible'});}
   });
 
+  // This is a local operational snapshot, not a test of external delivery.
+  app.get('/api/system/operations',requireAuth,async(req,res)=>{
+    const scan=Scan.dernierScan(),paper=paperMonitorRuntime?.status()||null;
+    const now=Date.now(),checks=[];
+    const age=value=>{const t=typeof value==='number'?value:Date.parse(value);return Number.isFinite(t)?Math.max(0,now-t):null;};
+    const worker=(name,s,maxAge)=>{
+      const ms=age(s?.lastRun);
+      return {name,state:!s?.ready?'unavailable':s.lastError?'degraded':ms===null?'not_checked':ms>maxAge?'stale':'observed',lastRun:s?.lastRun||null,error:s?.lastError||null};
+    };
+    const sql=DB.client();
+    try{if(sql){await sql`select 1`;checks.push({name:'PostgreSQL',state:'observed'});}else checks.push({name:'PostgreSQL',state:'unavailable',error:'Mode fichiers'});}
+    catch{checks.push({name:'PostgreSQL',state:'unavailable',error:'Lecture SQL impossible'});}
+    checks.push({name:'Scanner',state:!scan.actif?'unavailable':!scan.dernier?'not_checked':scan.erreurs?.length?'degraded':'observed',lastRun:scan.dernier?.at||null,error:scan.erreurs?.length?String(scan.erreurs.length)+' erreur(s)':'',busy:scan.enCours});
+    checks.push(worker('Observations prospectives',paper,600000));
+    try{checks.push(worker('Notifications programmées',await scheduledTelegram.status(),120000));}
+    catch{checks.push({name:'Notifications programmées',state:'unavailable',error:'File indisponible'});}
+    res.json({success:true,at:new Date(now).toISOString(),checks,ordersEnabled:false,externalDeliveryVerified:false});
+  });
   let surveillanceTemporelleEnCours = false;
   const surveillanceTemporelle = async () => {
     if (surveillanceTemporelleEnCours) return;

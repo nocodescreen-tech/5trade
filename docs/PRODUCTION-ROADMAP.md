@@ -69,3 +69,7 @@ Un module est terminé seulement après intégration, tests de non-régression, 
 ## Broker Center — 1 décembre 2026
 
 Lot proposé : lecture du portefeuille Options démo via OTP, vérification du type de compte auprès de Deriv, normalisation des contrats ouverts, affichage séparé du journal local, limites de lecture et refus des achats/ventes. Connexion réelle au compte démo et acceptation UI à valider.
+
+## Centre opérationnel — 1 décembre 2026
+
+Lot proposé : état système local, file Telegram programmée, mémoire typée avec création/désactivation, examen des compétences déclaratives et de leurs exemples, registre des candidats d’apprentissage dans l’interface. Aucun test de livraison externe ni activation automatique d’un skill ou d’un candidat.
