@@ -2519,6 +2519,7 @@ const DerivBroker = require('./deriv/client');
 
 app.get('/api/deriv/status', requireAuth, async (req, res) => {
   try {
+    res.set('Cache-Control','no-store');
     const status = await DerivBroker.obtenirStatut();
     res.json({ success: true, ...status });
   } catch (e) {
@@ -2546,8 +2547,15 @@ app.post('/api/deriv/config', requireAuth, async (req, res) => {
   }
 });
 
+const limiteDerivLecture=limiteurMiddleware(creerLimiteur({max:6,fenetreMs:60000}),'deriv-lecture');
+app.get('/api/deriv/portfolio',requireAuth,limiteDerivLecture,async(req,res)=>{
+  res.set('Cache-Control','no-store');
+  try{res.json(await DerivBroker.portefeuilleDemo());}
+  catch(e){res.status(503).json({success:false,error:String(e.message).slice(0,200),ordersEnabled:false});}
+});
 app.get('/api/deriv/balance', requireAuth, async (req, res) => {
   try {
+    res.set('Cache-Control','no-store');
     const account = await DerivBroker.rafraichirSolde();
     res.json({ success: true, account });
   } catch (e) {
