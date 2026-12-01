@@ -1241,22 +1241,15 @@ function tinyPng(W = 64, H = 40) {
       /const LIMITE_DESCRIPTION = (\d+)/.exec(srv2)[1] + ' caracteres');
     ok('un document tres au-dela reste refuse avec un message clair',
       /Document trop long/.test(srv2) && /maximum/.test(srv2));
-    ok('l app decoupe elle-meme un document long',
-      /function decouperEnSections/.test(srv2)
-      && /decouperEnSections\(texte\)/.test(srv2));
-    ok('chaque section est traitée avec une échéance commune (boucle sur les sections)',
-      /for \(const section of liste\)/.test(srv2) && /structurerTexte\(section, deadline\)/.test(srv2)
-      && /const deadline = Date\.now\(\) \+ 20000/.test(srv2)
-      && /Date\.now\(\) >= deadline/.test(srv2));
-    ok('une section en echec ne fait pas perdre les autres',
-      /echecs\.push\(/.test(srv2) && /if \(!resultats\.length\)/.test(srv2));
-    ok('la structure du texte est sortie de la route (req/res interdits)',
-      !/async function structurerTexte[\s\S]*?req\./.test(srv2.slice(srv2.indexOf('async function structurerTexte'),
-        srv2.indexOf("app.post('/api/strategies/decrire'"))));
-    ok('la reponse annonce le nombre de fiches',
-      /nombre: resultats\.length/.test(srv2) && /decoupe: resultats\.length > 1/.test(srv2));
-    ok('la premiere fiche reste exposee a la racine (ecran inchange)',
-      /strategy: premier\.strategy/.test(srv2) && /fiches: resultats\.map/.test(srv2));
+    const queueSrc = fs.readFileSync(path.join(__dirname,'core/knowledge-queue.js'),'utf8');
+    const {splitComplete} = require('./core/knowledge-queue');
+    const doc = 'Règle de trading\n'.repeat(2000)+'Dernière règle : ne pas trader.';
+    ok('découpage sans perte du texte', splitComplete(doc).join('') === doc);
+    ok('chaque section bénéficie de son propre délai', /structurerTexte\(section, Date\.now\(\) \+ budgetDescription\(\)\)/.test(srv2));
+    ok('la file conserve les sections validées et reprend les échecs', /section\.attempts\+\+/.test(queueSrc) && /findIndex\(s=>!s\.result\)/.test(queueSrc));
+    ok('la structure du texte est indépendante de req/res', !/req\./.test(srv2.slice(srv2.indexOf('async function structurerTexte'),srv2.indexOf('const { createKnowledgeQueue'))));
+    ok('la réponse annonce toutes les fiches', /nombre:resultats\.length/.test(queueSrc) && /fiches:resultats/.test(queueSrc));
+    ok('la première fiche reste exposée à la racine', /\.\.\.premier/.test(queueSrc));
     ok('le texte est envoyé au modèle d\'analyse', /DESCRIPTION DU TRADER/.test(srv2));
     ok('les 4 règles sont expliquées au modèle', /R1 = balayage de liquidité/.test(srv2)
       && /R2 = rupture de structure/.test(srv2) && /R3 = zone réactive/.test(srv2)
@@ -5371,7 +5364,7 @@ function tinyPng(W = 64, H = 40) {
     ok('une chaîne IA gratuite existe',
       /integrate\.api\.nvidia\.com/.test(sSrc) && /NVIDIA_MODELS/.test(sSrc));
     ok('la chaîne prend le relais, modèle après modèle',
-      /for \(const modele of NVIDIA_MODELS\)[\s\S]{0,900}?appelNvidia\(modele, messages/.test(sSrc));
+      /for \(const modele of modeles\)[\s\S]{0,1600}?appelNvidia\(modele, messages/.test(sSrc));
     // Échéance globale : sans elle, cinq modèles à 45 s font une requête de
     // plusieurs minutes (mesuré : 180 s avant de rendre la main).
     ok('la cascade est bornée par une échéance globale',
@@ -5385,7 +5378,7 @@ function tinyPng(W = 64, H = 40) {
       !/appelDeepSeek/.test(sSrc) && !/DEEPSEEK_API_KEY/.test(sSrc),
       /DEEPSEEK/.test(sSrc) ? 'référence DeepSeek restante' : 'aucune');
     ok('un modèle en échec n\'interrompt pas la cascade',
-      /for \(const modele of NVIDIA_MODELS\) \{[\s\S]{0,1400}?catch \(e\) \{[\s\S]{0,260}?raisons\.push/.test(sSrc));
+      /for \(const modele of modeles\) \{[\s\S]{0,2400}?catch \(e\) \{[\s\S]{0,260}?raisons\.push/.test(sSrc));
     ok('les appels de secours sont marqués gratuits', /gratuit: true/.test(sSrc));
     ok('la sonde du secours est fermée par défaut', /IA_SELFTEST === '1'/.test(sSrc));
 

@@ -1817,6 +1817,7 @@ function AddKnowledge({
   const [fiche, setFiche] = useState(null);
   const [decrireBusy, setDecrireBusy] = useState(false);
   const [decrireErr, setDecrireErr] = useState('');
+  const [decrireProgress, setDecrireProgress] = useState('');
   const post = async (path, body, isForm) => {
     setBusy(true);
     setRes(null);
@@ -1848,7 +1849,7 @@ function AddKnowledge({
 
   /** Envoie la description au moteur, qui la structure et l'enregistre. */
   const analyserDescription = async () => {
-    setDecrireBusy(true);
+    setDecrireBusy(true); setDecrireProgress('En file d’analyse…');
     setDecrireErr('');
     setFiche(null);
     try {
@@ -1877,9 +1878,10 @@ function AddKnowledge({
             continue;
           }
           const etat = await lireJsonApi(response, 'Suivi de l’analyse');
+          setDecrireProgress('Analyse : ' + etat.done + '/' + etat.total + ' section(s) validée(s)');
           if (etat.status === 'failed') throw new Error(etat.erreur || 'Analyse non terminée.');
           if (etat.status === 'completed') { d = etat.resultat; break; }
-          if (etat.status !== 'running') throw new Error('État d’analyse inattendu.');
+          if (!['queued','running'].includes(etat.status)) throw new Error('État d’analyse inattendu.');
         }
       }
       if (!d.strategy || !d.moteur) throw new Error('Analyse reçue sans fiche complète. Vérifie la bibliothèque avant de réessayer.');
@@ -2031,7 +2033,7 @@ function AddKnowledge({
     onClick: analyserDescription
   }, decrireBusy ? /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("i", {
     className: "fas fa-spinner fa-spin"
-  }), " Analyse\u2026") : /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("i", {
+  }), " ", decrireProgress || "Analyse en profondeur…") : /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("i", {
     className: "fas fa-wand-magic-sparkles"
   }), " Analyser et enregistrer")), /*#__PURE__*/React.createElement("span", {
     style: {
