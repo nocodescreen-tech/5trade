@@ -53,13 +53,15 @@ const arrondi = (x, n = 6) => (Number.isFinite(x) ? +Number(x).toFixed(n) : null
  */
 function rejouer({ instrument, h1, m5, seuils = {}, options = {} } = {}) {
   const motif = [];
-  const serieH1 = (h1 || [])
-    .filter(c => c && c.closed !== false && Number.isFinite(c.h) && Number.isFinite(c.l) && Number.isFinite(c.c))
+  if(!Array.isArray(h1)||!Array.isArray(m5))return vide('Tableaux de bougies H1/M5 requis');
+  const serieH1 = h1
+    .filter(c => c && c.closed !== false && [c.t,c.o,c.h,c.l,c.c].every(Number.isFinite) && c.h>=Math.max(c.o,c.c,c.l) && c.l<=Math.min(c.o,c.c))
     .sort((a, b) => a.t - b.t);
-  const serieM5 = (m5 || [])
-    .filter(c => c && c.closed !== false && Number.isFinite(c.h) && Number.isFinite(c.l) && Number.isFinite(c.c))
+  const serieM5 = m5
+    .filter(c => c && c.closed !== false && [c.t,c.o,c.h,c.l,c.c].every(Number.isFinite) && c.h>=Math.max(c.o,c.c,c.l) && c.l<=Math.min(c.o,c.c))
     .sort((a, b) => a.t - b.t);
 
+  for(const serie of [serieH1,serieM5])if(serie.some((c,j)=>j>0&&c.t===serie[j-1].t))return vide('Horodatages de bougies dupliqués');
   if (serieH1.length < 80) return vide(`${serieH1.length} bougies H1 < 80 : pas de structure mesurable`);
   if (serieM5.length < 100) return vide(`${serieM5.length} bougies M5 < 100 : pas de déclenchement mesurable`);
 
@@ -81,6 +83,10 @@ function rejouer({ instrument, h1, m5, seuils = {}, options = {} } = {}) {
   for (let i = 60; i < serieH1.length; i++) {
     const tranche = serieH1.slice(Math.max(0, i + 1 - fenetreH1), i + 1);
     const bougie = serieH1[i];
+    // Market candle timestamps represent opening, so H1 OHLC is not known before +1h.
+    const decisionAt=bougie.t+3600000;
+    if(Number.isFinite(options.startAt)&&decisionAt<options.startAt)continue;
+    if(Number.isFinite(options.endAt)&&decisionAt>=options.endAt)break;
 
     let generation;
     try {
@@ -113,16 +119,18 @@ function rejouer({ instrument, h1, m5, seuils = {}, options = {} } = {}) {
 
       // Fenêtre de validité du plan : TTL du scénario, borné par l'horizon.
       const ttl = Number(scenario.ttlMs) > 0 ? Number(scenario.ttlMs) : 3 * 3600 * 1000;
-      const finValidite = bougie.t + Math.min(ttl, horizonMs);
+      const finValidite = decisionAt + Math.min(ttl, horizonMs);
 
       // Curseur monotone : les bougies M5 antérieures à cette H1 sont derrière nous.
-      while (curseurM5 < serieM5.length && serieM5[curseurM5].t <= bougie.t) curseurM5++;
+      while (curseurM5 < serieM5.length && serieM5[curseurM5].t < decisionAt) curseurM5++;
       let finFenetre = curseurM5;
       while (finFenetre < serieM5.length && serieM5[finFenetre].t <= finValidite) finFenetre++;
 
       let idx = -1;
       for (let k = curseurM5; k < finFenetre; k++) {
-        if (long ? serieM5[k].l <= entree : serieM5[k].h >= entree) { idx = k; break; }
+        const b=serieM5[k];
+        if(b.l<=entree&&b.h>=entree){idx=k;break;}
+        if(long?b.l<=stop0:b.h>=stop0)break;
       }
       if (idx < 0) { rejets.non_declenche++; continue; }
       const tEntree = serieM5[idx].t;
@@ -130,11 +138,15 @@ function rejouer({ instrument, h1, m5, seuils = {}, options = {} } = {}) {
       if (tEntree <= derniereSortieT) { rejets.chevauchement++; continue; }
 
       const kz = Killzones.pour(tEntree);
-      if (killzoneObligatoire && !kz) { rejets.hors_killzone++; continue; }
+      if (killzoneObligatoire && !Killzones.autorise(tEntree,seuils,{regime}).ok) { rejets.hors_killzone++; continue; }
 
       let finSuite = idx;
       const limiteSuite = tEntree + horizonMs;
-      while (finSuite < serieM5.length && serieM5[finSuite].t <= limiteSuite) finSuite++;
+      // Only full evaluation windows; no truncated last trade or future close.
+      const end=Math.min(serieM5.at(-1).t+300000,Number.isFinite(options.endAt)?options.endAt:Infinity);
+      if(limiteSuite>end)continue;
+      while (finSuite < serieM5.length && serieM5[finSuite].t+300000 <= limiteSuite) finSuite++;
+      if(serieM5[finSuite-1]?.t+300000!==limiteSuite||serieM5.slice(idx,finSuite).some((c,j)=>j>0&&c.t!==serieM5[idx+j-1].t+300000))continue;
 
       const sim = simulerGestion({
         suite: serieM5.slice(idx, finSuite),
@@ -146,7 +158,7 @@ function rejouer({ instrument, h1, m5, seuils = {}, options = {} } = {}) {
       const cout = (typeof options.coutEnR === 'function'
         ? options.coutEnR(instrument, entree, risque)
         : Frais.coutEnR(instrument, entree, risque)) || {};
-      const fraisEnR = Number.isFinite(cout.enR) ? cout.enR : null;
+      const fraisEnR = Number.isFinite(cout.enR)&&cout.enR>=0 ? cout.enR : null;
       const rBrut = sim.rBrut;
       const rNet = fraisEnR === null ? rBrut : +(rBrut - fraisEnR).toFixed(4);
 
@@ -157,6 +169,7 @@ function rejouer({ instrument, h1, m5, seuils = {}, options = {} } = {}) {
         direction: scenario.direction,
         regime,
         killzone: kz || 'hors_session',
+        decision_at: new Date(decisionAt).toISOString(),
         entree_at: new Date(tEntree).toISOString(),
         sortie_at: new Date(sim.sortieT).toISOString(),
         entree: arrondi(entree),
@@ -169,7 +182,7 @@ function rejouer({ instrument, h1, m5, seuils = {}, options = {} } = {}) {
         r_brut: +rBrut.toFixed(4),
         r_net: rNet,
         frais_r: fraisEnR,
-        frais_connus: cout.applique === true,
+        frais_connus: cout.applique === true&&cout.connu===true&&fraisEnR!==null,
         duree_min: Math.round((sim.sortieT - tEntree) / 60000),
         atr: arrondi(atr),
         preuves: scenario.preuves || []

@@ -4337,8 +4337,8 @@ function tinyPng(W = 64, H = 40) {
       fs.writeFileSync(path.join(process.env.DATA_DIR, 'apprentissage', 'shadow.json'), JSON.stringify(shadowDoc, null, 2));
       const promues = await Aj.promouvoirEchues({ expectancyR: 0.35, trades: 25 });
       const seuilsApres = await Aj.charger();
-      ok('ajusteur : un shadow échu et positif est promu dans les seuils',
-        promues.some(p => p.decision === 'promue') && seuilsApres['killzones.ny.actif'] === false,
+      ok('ajusteur : un bilan global positif ne suffit pas à promouvoir un candidat',
+        promues.some(p => p.decision === 'attente_validation') && seuilsApres['killzones.ny.actif'] === true,
         JSON.stringify(promues));
 
       // Bilan négatif → abandon, jamais promotion.
@@ -4348,8 +4348,8 @@ function tinyPng(W = 64, H = 40) {
       fs.writeFileSync(path.join(process.env.DATA_DIR, 'apprentissage', 'shadow.json'), JSON.stringify(doc2, null, 2));
       const bilanNegatif = await Aj.promouvoirEchues({ expectancyR: -0.2, trades: 25 });
       const seuilsNeg = await Aj.charger();
-      ok('ajusteur : un shadow déficitaire est abandonné et laisse une trace',
-        bilanNegatif.some(p => p.decision === 'abandonnee')
+      ok('ajusteur : un bilan global négatif ne constitue pas une validation candidate',
+        bilanNegatif.some(p => p.decision === 'attente_validation')
         && seuilsNeg['killzones.london.actif'] === true, JSON.stringify(bilanNegatif));
 
       // ── Boucle quotidienne : plus de constantes vides ─────────────────────

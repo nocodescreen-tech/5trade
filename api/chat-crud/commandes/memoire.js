@@ -4,6 +4,7 @@
  */
 
 const Memoire = require('../../memoire');
+const crypto = require('node:crypto');
 const { extraireException } = require('../parseur');
 
 async function etat(sujet, ctx) {
@@ -18,6 +19,7 @@ async function NarrateurEtat() {
 
 async function lister(sujet, ctx) {
   // Distinguer croyances / faits / exceptions / préférences
+  if (/souvenir|note cognitive/i.test(sujet)) return {items:await Memoire.souvenirs.obtenirSouvenirsActifs()};
   if (/pr[ée]f[ée]rence|consigne|r[èe]gle\s+utilisateur/i.test(sujet)) {
     const items = await Memoire.preferences.lister({ activesSeulement: false });
     return { items };
@@ -58,7 +60,8 @@ async function apprendre(sujet, ctx) {
     .replace(/[^a-z0-9]+/g, '_')
     .slice(0, 40)
     .replace(/^_+|_+$/g, '');
-  const cle = `${categorie}_${slug || Date.now()}`;
+  const hash=crypto.createHash('sha256').update(texte.normalize('NFC')).digest('hex').slice(0,20);
+  const cle = `${categorie}_${slug || 'note'}_${hash}`;
 
   const res = await Memoire.preferences.enregistrer({
     cle,

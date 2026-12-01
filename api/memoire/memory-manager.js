@@ -1,132 +1,46 @@
-/**
- * 5TRADE — Memory Manager Unifié
- *
- * Distingue et structure les souvenirs de l'Agent Autonome avec traçabilité complète :
- *   - FAIT_TEMPORAIRE       : information éphémère avec TTL (ex: volatilité du jour)
- *   - PREFERENCE_PERMANENTE : consigne utilisateur durable (ex: interdiction d'un symbole, max risque)
- *   - INSTRUCTION_TACTIQUE  : règle de trading ou de session (ex: ne pas trader pendant CPI)
- *   - CORRECTION_HUMAINE    : feedback explicite de l'utilisateur (ex: « faux signal hier sur EURUSD »)
- *   - CONNAISSANCE_VALIDEE  : fait prouvé par backtest ou données hors échantillon
- *
- * Chaque souvenir dispose de :
- *   { id, type, contenu, source, portee, creeLe, expireLe, statut, preuve }
- */
-
-const fs = require('fs');
-const path = require('path');
-const preferences = require('./preferences');
-
-const TYPES_MEMOIRE = {
-  FAIT_TEMPORAIRE: 'fait_temporaire',
-  PREFERENCE_PERMANENTE: 'preference_permanente',
-  INSTRUCTION_TACTIQUE: 'instruction_tactique',
-  CORRECTION_HUMAINE: 'correction_humaine',
-  CONNAISSANCE_VALIDEE: 'connaissance_validee'
-};
-
-const FICHIER_MEMOIRE_UNIFIEE = path.join(__dirname, '..', '..', 'data', 'memoire-unifiee.json');
-
-/**
- * Charge tous les souvenirs unifiés.
- */
-function chargerSouvenirs() {
-  try {
-    if (fs.existsSync(FICHIER_MEMOIRE_UNIFIEE)) {
-      const data = JSON.parse(fs.readFileSync(FICHIER_MEMOIRE_UNIFIEE, 'utf8'));
-      if (Array.isArray(data)) return data;
-    }
-  } catch {}
-  return [];
+'use strict';
+const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');
+const DB=require('../core/db');
+const TYPES_MEMOIRE={FAIT_TEMPORAIRE:'fait_temporaire',PREFERENCE_PERMANENTE:'preference_permanente',INSTRUCTION_TACTIQUE:'instruction_tactique',CORRECTION_HUMAINE:'correction_humaine',CONNAISSANCE_VALIDEE:'connaissance_validee'};
+const file=()=>process.env.MEMOIRE_UNIFIEE_FICHIER||path.join(process.env.DATA_DIR||require('../core/dossiers').DATA_DIR,'memoire-unifiee.json');
+function readFile(){
+ try{const r=JSON.parse(fs.readFileSync(file(),'utf8'));if(!Array.isArray(r))throw Error('format');return r;}catch(e){if(e.code==='ENOENT')return [];throw Error('Mémoire unifiée illisible');}
 }
-
-/**
- * Persiste les souvenirs unifiés sur disque avec garantie d'écriture.
- */
-function sauvegarderSouvenirs(souvenirs) {
-  fs.mkdirSync(path.dirname(FICHIER_MEMOIRE_UNIFIEE), { recursive: true });
-  fs.writeFileSync(FICHIER_MEMOIRE_UNIFIEE, JSON.stringify(souvenirs, null, 2), 'utf8');
+function saveFile(rows){
+ const target=file(),tmp=target+'.'+crypto.randomUUID()+'.tmp';fs.mkdirSync(path.dirname(target),{recursive:true});
+ try{fs.writeFileSync(tmp,JSON.stringify(rows,null,2),{flag:'wx',mode:0o600});fs.renameSync(tmp,target);}finally{try{fs.unlinkSync(tmp);}catch(e){if(e.code!=='ENOENT')throw e;}}
 }
-
-/**
- * Enregistre un souvenir unifié avec typage et preuve d'enregistrement.
- * @param {object} p
- * @param {string} p.type 'fait_temporaire'|'preference_permanente'|'instruction_tactique'|'correction_humaine'|'connaissance_validee'
- * @param {string} p.contenu Description de la consigne ou du souvenir
- * @param {string} [p.source='utilisateur'] Origine ('utilisateur', 'backtest', 'moteur', 'telegram')
- * @param {string} [p.portee='globale'] 'globale' | symbole spécifique (ex: 'EURUSD')
- * @param {number} [p.ttlMs=null] Durée de vie en ms (uniquement pour faits temporaires)
- * @param {object} [p.metadonnees={}] Données complémentaires
- * @returns {Promise<{ ok: boolean, id: string, type: string, horodatage: string, statut: string, preuve: string }>}
- */
-async function memoriser({ type, contenu, source = 'utilisateur', portee = 'globale', ttlMs = null, metadonnees = {} }) {
-  if (!contenu || typeof contenu !== 'string') {
-    throw new Error('Contenu de mémoire manquant');
-  }
-
-  const typeValide = Object.values(TYPES_MEMOIRE).includes(type) ? type : TYPES_MEMOIRE.PREFERENCE_PERMANENTE;
-  const maintenant = new Date();
-  const id = `mem_${maintenant.getTime()}_${Math.random().toString(36).slice(2, 7)}`;
-  const expireLe = (typeValide === TYPES_MEMOIRE.FAIT_TEMPORAIRE && ttlMs)
-    ? new Date(maintenant.getTime() + ttlMs).toISOString()
-    : null;
-
-  const souvenir = {
-    id,
-    type: typeValide,
-    contenu: contenu.trim(),
-    source,
-    portee,
-    creeLe: maintenant.toISOString(),
-    expireLe,
-    statut: 'actif',
-    metadonnees,
-    preuve: `Enregistré le ${maintenant.toISOString()} par ${source} (portée: ${portee})`
-  };
-
-  const tous = chargerSouvenirs();
-  tous.push(souvenir);
-  sauvegarderSouvenirs(tous);
-
-  // Si c'est une préférence permanente ou une instruction tactique, synchroniser avec preferences.js
-  if (typeValide === TYPES_MEMOIRE.PREFERENCE_PERMANENTE || typeValide === TYPES_MEMOIRE.INSTRUCTION_TACTIQUE) {
-    await preferences.enregistrer({
-      categorie: portee === 'globale' ? 'regles_trading' : 'symboles',
-      cle: id,
-      valeur: contenu.trim(),
-      source,
-      commentaire: `Synchronisé via MemoryManager (${typeValide})`
-    });
-  }
-
-  return {
-    ok: true,
-    id,
-    type: typeValide,
-    horodatage: souvenir.creeLe,
-    statut: 'actif',
-    preuve: souvenir.preuve
-  };
+async function init(){
+ const sql=DB.client();if(!sql)return {ok:true,mode:'fichier'};
+ await sql`create table if not exists agent_memories(id text primary key, record jsonb not null, created_at timestamptz not null default now())`;
+ for(const row of readFile())if(row?.id&&Object.values(TYPES_MEMOIRE).includes(row.type))
+  await sql`insert into agent_memories(id,record) values(${row.id},${sql.json(row)}) on conflict(id) do nothing`;
+ return {ok:true,mode:'postgresql'};
 }
-
-/**
- * Récupère les souvenirs actifs non expirés.
- * @param {string} [typeFiltre=null]
- * @returns {Array<object>}
- */
-function obtenirSouvenirsActifs(typeFiltre = null) {
-  const maintenant = Date.now();
-  const tous = chargerSouvenirs();
-  return tous.filter(s => {
-    if (s.statut !== 'actif') return false;
-    if (s.expireLe && new Date(s.expireLe).getTime() < maintenant) return false;
-    if (typeFiltre && s.type !== typeFiltre) return false;
-    return true;
-  });
+async function chargerSouvenirs(){
+ const sql=DB.client();
+ return sql?(await sql`select record from agent_memories order by created_at asc,id`).map(r=>r.record):readFile();
 }
-
-module.exports = {
-  TYPES_MEMOIRE,
-  memoriser,
-  obtenirSouvenirsActifs,
-  chargerSouvenirs
-};
+async function memoriser({type,contenu,source='utilisateur',portee='globale',ttlMs=null,metadonnees={}}={}){
+ if(!Object.values(TYPES_MEMOIRE).includes(type))throw Error('Type de mémoire inconnu');
+ if(typeof contenu!=='string'||!contenu.trim()||contenu.length>8000)throw Error('Contenu de mémoire invalide');
+ if(typeof source!=='string'||!source.trim()||source.length>100||typeof portee!=='string'||!portee.trim()||portee.length>100)throw Error('Source ou portée invalide');
+ if(type===TYPES_MEMOIRE.FAIT_TEMPORAIRE&&(!Number.isFinite(ttlMs)||ttlMs<=0||ttlMs>30*86400000))throw Error('TTL requis : de 1 ms à 30 jours');
+ if(type===TYPES_MEMOIRE.CONNAISSANCE_VALIDEE&&(!metadonnees||typeof metadonnees.evidenceId!=='string'||!metadonnees.evidenceId.trim()))throw Error('Référence de preuve requise');
+ const now=Date.now(),id='mem_'+crypto.randomUUID();
+ const record={id,type,contenu:contenu.trim(),source,portee,creeLe:new Date(now).toISOString(),expireLe:type===TYPES_MEMOIRE.FAIT_TEMPORAIRE?new Date(now+ttlMs).toISOString():null,statut:'actif',metadonnees,preuve:'Enregistrement '+id};
+ // Notes are not executable trading rules. Explicit preferences remain in preferences.js.
+ const sql=DB.client();
+ if(sql){const rows=await sql`insert into agent_memories(id,record) values(${id},${sql.json(record)}) returning id`;if(rows.length!==1)throw Error('Écriture non confirmée');}
+ else{const rows=readFile();rows.push(record);saveFile(rows);}
+ return {ok:true,id,type,horodatage:record.creeLe,statut:record.statut,preuve:record.preuve,stockage:sql?'postgresql':'fichier',executable:false};
+}
+async function obtenirSouvenirsActifs(typeFiltre=null,{portee=null,now=Date.now()}={}){
+ return (await chargerSouvenirs()).filter(s=>s.statut==='actif'&&(!s.expireLe||(Number.isFinite(Date.parse(s.expireLe))&&Date.parse(s.expireLe)>now))&&(!typeFiltre||s.type===typeFiltre)&&(!portee||s.portee===portee||s.portee==='globale'));
+}
+async function desactiver(id){
+ const sql=DB.client();
+ if(sql){const rows=await sql`update agent_memories set record=record||${sql.json({statut:'inactif',desactiveLe:new Date().toISOString()})} where id=${id} returning id`;return {ok:rows.length===1,id};}
+ const rows=readFile(),row=rows.find(s=>s.id===id);if(!row)return {ok:false,id};row.statut='inactif';row.desactiveLe=new Date().toISOString();saveFile(rows);return {ok:true,id};
+}
+module.exports={TYPES_MEMOIRE,init,memoriser,chargerSouvenirs,obtenirSouvenirsActifs,desactiver};

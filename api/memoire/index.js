@@ -14,13 +14,15 @@ const faits = require('./faits');
 const croyances = require('./croyances');
 const exceptions = require('./exceptions');
 const preferences = require('./preferences');
+const souvenirs = require('./memory-manager');
 
 async function init() {
   const a = await faits.init();
   const b = await croyances.init();
   const c = await exceptions.init();
   const d = await preferences.init();
-  return { faits: a, croyances: b, exceptions: c, preferences: d };
+  let notes;try{notes=await souvenirs.init();}catch{notes={ok:false,mode:'indisponible'};}
+  return { faits: a, croyances: b, exceptions: c, preferences: d, souvenirs:notes };
 }
 
 /** Résumé global pour le dashboard et le chat CRUD. */
@@ -42,4 +44,4 @@ async function etat() {
   };
 }
 
-module.exports = { init, etat, faits, croyances, exceptions, preferences };
+module.exports = { init, etat, faits, croyances, exceptions, preferences, souvenirs };

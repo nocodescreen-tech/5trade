@@ -53,3 +53,7 @@ Mis à jour : 1 décembre 2026. Ce registre décrit les preuves disponibles, pas
 
 ## Définition de terminé
 Un module est terminé seulement après intégration, tests de non-régression, vérification de ses dépendances et preuves d'acceptation pertinentes. Les branches historiques #2, #5, #6, #9 et #16 doivent être réconciliées avec les changements effectivement intégrés, et non fusionnées aveuglément.
+
+## Lot de développement en attente de validation — 1 décembre 2026
+
+PR #22 (branche de travail, non fusionnée) : apprentissage avec propositions persistées et promotion automatique suspendue, mémoire typée PostgreSQL/fichier, stockage des skills générés dans DATA_DIR, démarrage de l'agent après DB.init et plans limités aux instruments actifs. Vérifications manuelles et revue CI reportées. Comparaison hors échantillon spécifique au candidat, approbation indépendante, historique vérifiable des skills et ordonnanceur durable restent à compléter.

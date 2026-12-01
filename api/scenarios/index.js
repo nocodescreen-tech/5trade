@@ -49,26 +49,28 @@ const CACHE_ALIGNEMENT = new Map();          // symbole → { at, valeur }
 const TTL_ALIGNEMENT_MS = 5 * 60 * 1000;     // le H4 ne change pas toutes les 10 s
 
 async function alignement(symbol, market, count = 800, options = {}) {
-  const cle = String(symbol || '').toUpperCase();
+  const cle = String(symbol || '').toUpperCase()+'|'+String(options.provider||'auto');
   const cache = CACHE_ALIGNEMENT.get(cle);
   if (!options.force && cache && (Date.now() - cache.at) < TTL_ALIGNEMENT_MS) {
     return { ...cache.valeur, cache: true };
   }
-  const valeur = await calculerAlignement(symbol, market, count);
+  const valeur = await calculerAlignement(symbol, market, count,options.provider);
   CACHE_ALIGNEMENT.set(cle, { at: Date.now(), valeur });
   return valeur;
 }
 
-async function calculerAlignement(symbol, market, count = 800) {
+async function calculerAlignement(symbol, market, count = 800,provider) {
   const Alignement = require('../regime/alignment-htf');
   try {
-    const { candles } = await market.getCandles(symbol, '1h', count);
-    let h1 = (candles || []).filter(c => c.closed !== false);
+    const r = await market.getCandles(symbol, '1h', count,provider);
+    if(r.offline||r.source==='cache'||(provider&&r.provider!==provider))throw Error('Données indisponibles ou fournisseur incompatible');
+    let h1 = (r.candles || []).filter(c => c.closed !== false);
 
     // Le flux ne sert que ~150 bougies H1 : six blocs D1, donc « D1 inconnu » et
     // aucun filtre utilisable. L'historique long déjà téléchargé (data/historique)
     // complète la série — mêmes bougies, autre fenêtre. On fusionne par horodatage.
     try {
+      if(provider)throw Error('Historique local non vérifié pour ce fournisseur');
       const H = require('../sources/historique');
       const locaux = H.charger(H.sourcePour(symbol), symbol, '1h') || [];
       const parT = new Map();
