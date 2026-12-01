@@ -10,13 +10,14 @@ function inspect(env = process.env) {
     if (!Number.isSafeInteger(v)||v<min||v>max) errors.push(k+' : entier attendu entre '+min+' et '+max);
   }
   integer('PORT',1,65535);
+  if(present('TRUST_PROXY')&&!/^(?:[0-9]|10|loopback)$/.test(env.TRUST_PROXY.trim()))errors.push('TRUST_PROXY : utiliser loopback ou un nombre de sauts de 0 à 10');
   integer('DB_MAX',1,50);
   integer('OTP_TTL_MINUTES',1,1440);
   integer('OTP_MAX_ATTEMPTS',1,100);
   integer('NVIDIA_TIMEOUT_MS',1000,300000);
   integer('NVIDIA_BUDGET_TOTAL_MS',1000,600000);
   integer('BACKUP_GARDER',1,10000);
-  if (present('BACKUP_INTERVALLE_H') && (!Number.isFinite(Number(env.BACKUP_INTERVALLE_H)) || Number(env.BACKUP_INTERVALLE_H)<1/60 || Number(env.BACKUP_INTERVALLE_H)>8760)) errors.push('BACKUP_INTERVALLE_H : intervalle invalide');
+  if (present('BACKUP_INTERVALLE_H') && (!Number.isFinite(Number(env.BACKUP_INTERVALLE_H)) || Number(env.BACKUP_INTERVALLE_H)<1/60 || Number(env.BACKUP_INTERVALLE_H)>Math.floor(2147483647/3600000))) errors.push('BACKUP_INTERVALLE_H : intervalle invalide');
   if (env.NODE_ENV==='production'&&!present('DATABASE_URL')) errors.push('DATABASE_URL obligatoire en production');
   if (present('DATABASE_URL')) {
     try { const u=new URL(env.DATABASE_URL); if (!['postgres:','postgresql:'].includes(u.protocol)||!u.hostname||u.pathname.length<2) throw Error(); }
