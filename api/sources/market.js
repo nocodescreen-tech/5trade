@@ -339,7 +339,7 @@ const providerStatus = () => {
  */
 function providerById(id) {
   const cle = String(id || '').toLowerCase().trim();
-  const p = PROVIDERS[cle];
+  const p = Object.hasOwn(PROVIDERS, cle) ? PROVIDERS[cle] : null;
   if (!p) {
     const err = new Error(`Fournisseur inconnu : « ${id} » — disponibles : ${Object.keys(PROVIDERS).join(', ')}`);
     err.code = 'FOURNISSEUR_INCONNU';
@@ -469,9 +469,10 @@ function cacheInfo() {
  * pendant que le prix, lui, bougeait. On corrige une fois pour tous les
  * fournisseurs plutôt que dans chacun.
  */
-function marquerEnCours(liste) {
-  if (Array.isArray(liste) && liste.length) liste[liste.length - 1].closed = false;
-  return liste;
+function marquerEnCours(liste, tf, now = Date.now()) {
+  const step = TF_MS[tf];
+  if (!step || !Array.isArray(liste)) throw new Error('Série temporelle invalide');
+  return liste.map(b => ({ ...b, closed: b.closed === true && Number.isFinite(b.t) && b.t + step <= now }));
 }
 
 /**
@@ -553,7 +554,7 @@ async function chargerBougies(symbol, tf, count, providerId) {
       fournies: a.bougies.length, demandees: count, trous: a.trous };
   }
   try {
-    const a = assainirBougies(marquerEnCours(await p.candles(symbol, tf, count)), tf);
+    const a = assainirBougies(marquerEnCours(await p.candles(symbol, tf, count), tf), tf);
     if (!a.bougies.length) throw new Error('Historique vide');
     const latest = buffers.get(k) || [];
     const last = latest[latest.length - 1];
@@ -587,7 +588,7 @@ async function chargerBougies(symbol, tf, count, providerId) {
 function applyCandle(providerId, symbol, tf, candle) {
   const k = keyOf(providerId, symbol, tf);
   const buf2 = buffers.get(k);
-  if (!candle || !Number.isFinite(candle.t) || candle.t <= 0) return false;
+  if (!candle || !Object.hasOwn(TF_MS,tf) || ![candle.t,candle.o,candle.h,candle.l,candle.c].every(Number.isFinite) || candle.t <= 0 || candle.t > Date.now() || candle.l <= 0 || candle.h < Math.max(candle.o,candle.c,candle.l) || candle.l > Math.min(candle.o,candle.c) || (candle.closed === true && candle.t + TF_MS[tf] > Date.now())) return false;
   const buf = buf2;
   const last = buf?.[buf.length - 1];
   if (last && (candle.t < last.t || (candle.t === last.t && last.closed && !candle.closed))) return false;
@@ -783,5 +784,5 @@ module.exports = {
   loadCache, cacheInfo,
   // Exposé pour le canonique : l'ordre et la continuité des bougies sont ce que
   // tout le moteur suppose, ils doivent être testables.
-  assainirBougies
+  assainirBougies, marquerEnCours
 };
