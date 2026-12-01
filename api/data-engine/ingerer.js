@@ -14,7 +14,7 @@ require('dotenv').config({ path: require('path').join(__dirname, '..', '..', '.e
 
 const DB = require('../core/db');
 const Historique = require('../sources/historique');
-const Candles = require('./candles');
+const Archive = require('./provider-candles');
 const Qualite = require('./quality');
 
 const PAR_DEFAUT = [
@@ -48,26 +48,27 @@ async function principal() {
     console.log('Stockage fichiers : l\'ingestion exige PostgreSQL (npm run migrer).');
     return { ok: false };
   }
-  if (!(await Candles.disponible())) {
-    console.log('Table candles absente : lancez d\'abord « npm run migrer ».');
-    return { ok: false };
-  }
+  const archive=Archive.repository();
+  await archive.init();
 
   const bilan = [];
   for (const s of series) {
     process.stdout.write(`  ${s.symbol.padEnd(10)} ${s.tf.padEnd(4)} téléchargement… `);
-    let bougies = [];
+    let bougies = [],provider;
     try {
       const meta = await Historique.telecharger({ symbol: s.symbol, tf: s.tf, nombre });
       // telecharger() écrit la série sur disque et rend des métadonnées :
       // on relit le fichier pour obtenir les bougies elles-mêmes.
-      bougies = Historique.charger(meta.provider, s.symbol, s.tf);
+      provider=meta.provider;
+      bougies = Historique.charger(provider, s.symbol, s.tf);
     } catch (e) {
       console.log(`échec (${e.message.slice(0, 60)})`);
       bilan.push({ ...s, ok: false, raison: e.message.slice(0, 80) });
       continue;
     }
-    const r = await Candles.enregistrer(s.symbol, s.tf, null, bougies);
+    let r;
+    try{r=await archive.write(s.symbol,s.tf,provider,bougies);}catch(e){r={ok:false,ecrites:0,raison:e.message};}
+    r.ignorees=Math.max(0,bougies.length-r.ecrites);
     console.log(`${bougies.length} reçue(s), ${r.ecrites} nouvelle(s), ${r.ignorees} écartée(s)` +
       (r.ok ? '' : ` — ${r.raison}`));
     bilan.push({ ...s, ok: r.ok, recues: bougies.length, ecrites: r.ecrites, ignorees: r.ignorees });
@@ -75,14 +76,12 @@ async function principal() {
 
   // Contrôle sur ce qui est RÉELLEMENT en base, pas sur ce qui vient d'arriver.
   console.log('\n  couverture en base :');
-  const cov = await Candles.couverture();
-  for (const s of cov.series) {
-    const q = Qualite.analyser(await Candles.lire(s.symbole, s.timeframe, { limite: 5000 }), { timeframe: s.timeframe, historique: true });
-    console.log(`    ${s.symbole.padEnd(10)} ${s.timeframe.padEnd(4)} ${String(s.bougies).padStart(6)} bougies · ` +
-      `${String(s.jours).padStart(5)} j · ${s.manquantes === null ? '?' : s.manquantes} manquante(s) · ` +
-      `qualité ${q.score} ${q.ok ? '✓' : '✗ ' + q.problemes.filter(p => p.gravite === 'critique').map(p => p.type).join(',')}`);
+  const cov = await archive.coverage();
+  for (const s of cov) {
+    const q=Qualite.analyser(await archive.read(s.symbol,s.timeframe,s.provider,{limite:5000}),{timeframe:s.timeframe,historique:true});
+    console.log('    '+s.provider+' '+s.symbol+' '+s.timeframe+' : '+s.bougies+' bougies, qualité '+q.score);
   }
-  return { ok: true, bilan };
+  return {ok:bilan.length>0&&bilan.every(r=>r.ok),bilan};
 }
 
 module.exports = { principal };

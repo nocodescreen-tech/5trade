@@ -4870,8 +4870,9 @@ app.post('/api/backtest/validation', requireAuth, async (req,res) => {
 app.post('/api/backtest/walk-forward',requireAuth,limiteBacktest,async(req,res)=>{
   if(validationChronologiqueEnCours)return res.status(429).json({success:false,error:'Recherche déjà en cours'});
   const b=req.body||{},symbol=typeof b.symbol==='string'?b.symbol.trim():'',provider=typeof b.provider==='string'?b.provider.trim():'',tf=typeof b.tf==='string'?b.tf:'5m';
-  const ids=b.strategyIds,count=b.bougies??800,train=b.train??400,test=b.test??200,pas=b.pas??5;
-  if(!symbol||!provider||!Market.TF_MS[tf]||!Array.isArray(ids)||ids.length<1||ids.length>4||ids.some(id=>typeof id!=='string'||!id||id.length>120)||new Set(ids).size!==ids.length||![count,train,test,pas].every(Number.isInteger)||count>800||train<200||test<150||train+test>count||pas<5||pas>10)return res.status(400).json({success:false,error:'Paramètres de recherche invalides (1–4 stratégies, 800 bougies maximum)'});
+  const archived=b.source==='archive';
+  const ids=b.strategyIds,count=b.bougies??800,train=b.train??400,test=b.test??200,pas=b.pas??(archived?10:5);
+  if(!symbol||!provider||!Market.TF_MS[tf]||!Array.isArray(ids)||ids.length<1||ids.length>4||ids.some(id=>typeof id!=='string'||!id||id.length>120)||new Set(ids).size!==ids.length||![count,train,test,pas].every(Number.isInteger)||count>(archived?2400:800)||train<200||test<150||train+test>count||pas<(archived?10:5)||pas>10)return res.status(400).json({success:false,error:'Paramètres de recherche invalides (1–4 stratégies, 800 bougies live ou 2400 archivées maximum)'});
   validationChronologiqueEnCours=true;
   try{
     const Monitoring=require('./strategy-engine/monitoring-profile');
@@ -4891,10 +4892,10 @@ app.post('/api/backtest/walk-forward',requireAuth,limiteBacktest,async(req,res)=
       if(version?.etat==='retiree')return res.status(422).json({success:false,error:'Stratégie retirée : '+id});
       profiles.push({...p,id,version:matched?version.version:'snapshot-non-publie'});
     }
-    const data=await Market.getCandles(symbol,tf,count,provider);
-    if(data.offline||data.source==='cache'||data.provider!==provider)return res.status(503).json({success:false,error:'Historique fournisseur indisponible'});
-    const candles=(data.candles||[]).filter(c=>c.closed!==false);
-    const quality=Qualite.analyser(candles,{timeframe:tf});
+    let candles;
+    if(archived){const archive=require('./data-engine/provider-candles').repository();await archive.init();candles=await archive.read(symbol,tf,provider,{limite:count});}
+    else{const data=await Market.getCandles(symbol,tf,count,provider);if(data.offline||data.source==='cache'||data.provider!==provider)return res.status(503).json({success:false,error:'Historique fournisseur indisponible'});candles=(data.candles||[]).filter(c=>c.closed!==false);}
+    const quality=Qualite.analyser(candles,{timeframe:tf,historique:archived});
     if(!quality.ok)return res.status(422).json({success:false,error:'Historique non fiable',quality});
     const fees=require('./core/frais').configuration();
     if(!require('./core/frais').fraisPour(symbol,1,fees).connu)return res.status(422).json({success:false,error:'Frais spécifiques à cet instrument requis'});
@@ -4902,7 +4903,7 @@ app.post('/api/backtest/walk-forward',requireAuth,limiteBacktest,async(req,res)=
     const risk=require('./risk/risque').configuration();
     const result=await WF.walkForward({candles,candidates:profiles,train,test,maxFolds:3,
       run:(window,p)=>Replay.rejouer(window,{symbol,timeframe:tf,provider},{profils:[p],strategieStricte:true,frais:fees},{fenetre:60,pas,maxEtapes:Math.ceil(window.length/pas),compatibiliteStricte:true,initialCapital:risk.capital,riskPct:risk.risquePct,optionsDecision:{exigerAlignement:false,verifierSession:true,verifierFrais:'strict'}})});
-    return res.status(result.ok?200:422).json({success:result.ok,...result,instrument:{symbol,provider,timeframe:tf},fees,configurationRisque:{capital:risk.capital,risquePct:risk.risquePct},limite:'Rejeu mono-timeframe, coûts actuels déclarés et pas de calendrier historique. Aucun ordre ni changement live.'});
+    return res.status(result.ok?200:422).json({success:result.ok,...result,instrument:{symbol,provider,timeframe:tf},data:{source:archived?'archive':'provider',count:candles.length,first:candles[0]?.t,last:candles.at(-1)?.t,sha256:require('node:crypto').createHash('sha256').update(JSON.stringify(candles)).digest('hex')},fees,configurationRisque:{capital:risk.capital,risquePct:risk.risquePct},limite:'Rejeu mono-timeframe, coûts actuels déclarés et pas de calendrier historique. Aucun ordre ni changement live.'});
   }catch(e){return res.status(422).json({success:false,error:String(e.message).slice(0,200)});}
   finally{validationChronologiqueEnCours=false;}
 });

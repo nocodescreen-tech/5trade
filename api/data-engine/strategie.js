@@ -13,7 +13,8 @@
 require('dotenv').config({ path: require('path').join(__dirname, '..', '..', '.env') });
 
 const DB = require('../core/db');
-const Candles = require('./candles');
+const Archive = require('./provider-candles');
+const Historique = require('../sources/historique');
 const Performance = require('../engine/performance');
 
 const STRATEGIES = {
@@ -74,7 +75,9 @@ async function principal() {
   await DB.init();
   if (!DB.isPg()) { console.log('PostgreSQL requis (npm run migrer).'); return; }
 
-  let serie = await Candles.lire(symbol, tf, { limite: 60000 });
+  const archive=Archive.repository();await archive.init();
+  const provider=Historique.sourcePour(symbol);
+  let serie=await archive.read(symbol,tf,provider,{limite:50000});
   if (serie.length < 500) {
     console.log(`Historique insuffisant pour ${symbol} ${tf} (${serie.length}).`);
     return;

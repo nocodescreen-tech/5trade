@@ -15,7 +15,8 @@
 require('dotenv').config({ path: require('path').join(__dirname, '..', '..', '.env') });
 
 const DB = require('../core/db');
-const Candles = require('./candles');
+const Archive = require('./provider-candles');
+const Historique = require('../sources/historique');
 const Backtest = require('../engine/backtest');
 const Performance = require('../engine/performance');
 const Signals = require('../engine/signals');
@@ -116,7 +117,9 @@ async function principal() {
       seuilForce: 0.5, seuilRegles: 2 };
     source += ' — VARIANTE SOUPLE (R1+R3, seuil 2/2)';
   }
-  let serie = await Candles.lire(symbol, tf, { limite: 50000 });
+  const archive=Archive.repository();await archive.init();
+  const provider=Historique.sourcePour(symbol);
+  let serie=await archive.read(symbol,tf,provider,{limite:50000});
   if (!serie.length) {
     console.log(`Aucune bougie pour ${symbol} ${tf}. Lancez « npm run ingerer -- ${symbol} ${tf} 10000 ».`);
     return;

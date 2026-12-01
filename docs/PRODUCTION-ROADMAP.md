@@ -57,3 +57,7 @@ Un module est terminé seulement après intégration, tests de non-régression, 
 ## Lot intégré — 1 décembre 2026
 
 [PR #22](https://github.com/nocodescreen-tech/5trade/pull/22) (fusionnée après CI réussie) : apprentissage avec propositions persistées et promotion automatique suspendue, mémoire typée PostgreSQL/fichier, stockage des skills générés dans DATA_DIR, démarrage de l'agent après DB.init et plans limités aux instruments actifs. Vérifications CI réussies avant fusion ; acceptation manuelle reportée. Comparaison hors échantillon spécifique au candidat, approbation indépendante, historique vérifiable des skills et ordonnanceur durable restent à compléter.
+
+## Recherche quantitative — 1 décembre 2026
+
+[PR #23](https://github.com/nocodescreen-tech/5trade/pull/23) intégrée après CI : walk-forward borné, coûts connus, empreintes des profils, compatibilité timeframe, suppression des bonus historiques non validés. Recherche exploratoire, mono-timeframe, sans promotion ni exécution réelle. Les archives historiques par fournisseur sont proposées dans le lot suivant ; les données historiques anciennes ne sont pas automatiquement considérées vérifiées.
