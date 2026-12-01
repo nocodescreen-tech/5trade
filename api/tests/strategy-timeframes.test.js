@@ -63,3 +63,13 @@ test('duplicate timeframe roles cannot count twice',async()=>{
   assert.equal(r['strat:a'].aligne,false);
   assert.match(r['strat:a'].motif,/répétées/);
 });
+
+test('SSE and direct decision use same pipeline without writing a journal',()=>{
+  const source=require('node:fs').readFileSync(require('node:path').join(__dirname,'../server.js'),'utf8');
+  const stream=source.slice(source.indexOf("app.get('/api/signals/stream'"),source.indexOf("app.get('/api/signaux'"));
+  const direct=source.slice(source.indexOf("app.get('/api/decision'"),source.indexOf("app.get('/api/zones'"));
+  assert.match(stream,/await calculerDecisionDirecte\(req\.query\)/);
+  assert.match(direct,/await calculerDecisionDirecte\(req\.query\)/);
+  assert.doesNotMatch(stream,/JournalSignaux\.enregistrer|alignementMtf\(/);
+  assert.match(stream,/if \(!closed \|\| busy\) return/);
+});

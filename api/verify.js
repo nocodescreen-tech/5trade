@@ -3443,10 +3443,10 @@ function tinyPng(W = 64, H = 40) {
         const src = fs.readFileSync(path.join(__dirname, 'server.js'), 'utf8');
         // Un seul calcul pour l'écran ET la décision : c'est le seul moyen que les
         // deux affichent le même chiffre.
-        return /async function alignementMtf\(/.test(src)
-          && /alignementMtf\(symbol, tfBase/.test(src)
-          && /alignementMtf\(symbol, tf,/.test(src)
-          && /DecisionEngine\.decider\(closed[\s\S]{0,700}?confluence/.test(src);
+        return /async function calculerDecisionDirecte\(/.test(src)
+          && /confluencesDecision\(/.test(src)
+          && /DecisionEngine\.decider\(closed[\s\S]{0,700}?confluencesStrategie/.test(src)
+          && (src.match(/await calculerDecisionDirecte\(req\.query\)/g)||[]).length === 2;
       })());
     // La surveillance exige aussi l'alignement : elle doit le RECEVOIR, sinon le
     // contrôle y est inopérant pour la troisième fois.
@@ -5109,28 +5109,17 @@ function tinyPng(W = 64, H = 40) {
     // pouvait donc arriver par le flux en « ACHAT ». Cet invariant empêche la
     // rechute : il refuse toute route qui décide sans MTF ni état de compte.
     {
-      const NL = String.fromCharCode(10);
-      const src = fs.readFileSync(path.join(__dirname, 'server.js'), 'utf8');
-      const lignes = src.split(NL);
-      const debuts = [];
-      lignes.forEach((l, i) => {
-        if (/app[.](get|post|put|delete|patch)[(]\s*'/.test(l)) debuts.push(i);
-      });
-      const blocDe = (d, k) => lignes.slice(d, debuts[k + 1] || lignes.length).join(NL);
-      const fautives = [];
-      debuts.forEach((d, k) => {
-        const blocRoute = blocDe(d, k);
-        if (!/DecisionEngine[.]decider[(]/.test(blocRoute)) return;
-        const nom = (lignes[d].match(/'([^']+)'/) || [])[1] || ('ligne ' + (d + 1));
-        const manque = [];
-        if (!/alignementMtf[(]|confluencesDecision[(]|confluencesLive[(]/.test(blocRoute)) manque.push('MTF');
-        if (!/verificateurRisque/.test(blocRoute)) manque.push('risque');
-        if (manque.length) fautives.push(nom + ' (manque ' + manque.join(' + ') + ')');
-      });
-      const nbDecident = debuts.filter((d, k) => /DecisionEngine[.]decider[(]/.test(blocDe(d, k))).length;
+      const src=fs.readFileSync(path.join(__dirname,'server.js'),'utf8');
+      const helper=src.slice(src.indexOf('async function calculerDecisionDirecte('),src.indexOf("app.get('/api/decision'"));
+      const stream=src.slice(src.indexOf("app.get('/api/signals/stream'"),src.indexOf("app.get('/api/signaux'"));
+      const direct=src.slice(src.indexOf("app.get('/api/decision'"),src.indexOf("app.get('/api/zones'"));
       ok('toute route qui décide fournit MTF et garde-fou de compte',
-        fautives.length === 0, fautives.join(' · '));
-      ok('les routes qui décident sont rares et nommées', nbDecident === 2, String(nbDecident));
+        /confluencesDecision\(/.test(helper)&&/verificateurRisqueCompte\(/.test(helper)&&/exigerVerificateurRisque: true/.test(helper)
+        &&/calculerDecisionDirecte\(req.query\)/.test(stream)&&/calculerDecisionDirecte\(req.query\)/.test(direct));
+      ok('les routes qui décident sont rares et nommées',
+        (src.match(/DecisionEngine\.decider\(/g)||[]).length===1);
+      ok('flux de décision en lecture seule', !/JournalSignaux\.enregistrer|DecisionEngine\.decider\(/.test(stream));
+
     }
 
     // ── Scan et surveillance doivent juger le même marché sur la même unité ──

@@ -3935,6 +3935,7 @@ async function optionsAnalyse(src) {
 
   return {
     mode: 'manuel',
+    strategiesIntrouvables: ids.filter(id=>!profils.some(p=>p.id===id)),
     regles, seuilForce, seuilRegles, parametres,
     timeframes, seuilAlignes, style, filtres,
     // Les profils COMPLETS, dans l'ordre choisi. `regles` ci-dessus est leur
@@ -4094,24 +4095,24 @@ app.get('/api/signals/confluence', requireAuth, async (req, res) => {
 
 // NOUVELLE ROUTE : Decision Engine — verdict global arbitré avec traçabilité complète
 // 5 niveaux : Détection → Validation → Confirmation → Exécution → Arbitrage
-app.get('/api/decision', requireAuth, async (req, res) => {
-  try {
-    const symbol = String(req.query.symbol || '').trim();
-    const tf = String(req.query.tf || '5m').trim();
-    let provider = String(req.query.provider || '').trim() || undefined;
-    if (!symbol||!Object.hasOwn(Market.TF_MS,tf)) return res.status(400).json({ error: 'Symbole ou unité invalide' });
-    const options = await optionsAnalyse(req.query);
+async function calculerDecisionDirecte(query) {
+    const symbol = String(query.symbol || '').trim();
+    const tf = String(query.tf || '5m').trim();
+    let provider = String(query.provider || '').trim() || undefined;
+    if (!symbol||!Object.hasOwn(Market.TF_MS,tf)) return {status:400,body:{error:'Symbole ou unité invalide'}};
+    const options = await optionsAnalyse(query);
+    if (String(query.mode||'').toLowerCase()==='manuel' && (options.mode!=='manuel'||!options.profils?.length||options.strategiesIntrouvables?.length)) return {status:422,body:{success:false,error:'Sélection manuelle incomplète ou indisponible'}};
     const feed=await Market.getCandles(symbol,tf,300,provider);
-    if(feed.offline||feed.source==='cache'||!feed.provider||(provider&&feed.provider!==provider))return res.status(503).json({success:false,error:'Cotations source indisponibles',offline:true});
+    if(feed.offline||feed.source==='cache'||!feed.provider||(provider&&feed.provider!==provider))return {status:503,body:{success:false,error:'Cotations source indisponibles',offline:true}};
     provider=feed.provider;
     const Orchestrateur = require('./strategy-engine/orchestrateur-tf');
     const closed=Orchestrateur.cloturesA(feed.candles,tf,Date.now());
     if (closed.length < 20) {
-      return res.json({
+      return {status:200,body:{
         success: true, provider, offline: false, dataPoints: closed.length,
         insufficient: true, decision: null,
         note: `Seulement ${closed.length} bougie(s) clôturée(s) : décision impossible (20 minimum).`
-      });
+      }};
     }
 
     // ALIGNEMENT MULTI-UNITÉS RÉEL — même fonction que l'écran, donc littéralement
@@ -4178,7 +4179,7 @@ app.get('/api/decision', requireAuth, async (req, res) => {
       verificateurRisque,
       exigerVerificateurRisque: true,
       verifierSession: true,
-      rrMin: Number.isFinite(Number(req.query.rrMin)) ? Number(req.query.rrMin) : undefined,
+      rrMin: Number.isFinite(Number(query.rrMin)) ? Number(query.rrMin) : undefined,
       exigerAlignement: true,
       refuserDesaccord: true,
       refuserContreTendance: true,
@@ -4188,8 +4189,10 @@ app.get('/api/decision', requireAuth, async (req, res) => {
       verifierModele: true
     });
 
-    res.json({
+    return {status:200,body:{
       success: true,
+      provider,
+      at_price:closed.at(-1).c,
       symbol,
       timeframe: tf,
       mode: options.mode,
@@ -4215,8 +4218,11 @@ app.get('/api/decision', requireAuth, async (req, res) => {
         }))
       } : null,
       decision
-    });
-  } catch (e) { res.status(500).json({ error: e.message }); }
+    }};
+}
+app.get('/api/decision', requireAuth, async (req,res)=>{
+  try {const r=await calculerDecisionDirecte(req.query);return res.status(r.status).json(r.body);}
+  catch(e){return res.status(500).json({error:e.message});}
 });
 
 /**
@@ -4436,105 +4442,32 @@ app.get('/api/signals/stream', requireAuth, (req, res) => {
 
   let lastKey = null;
   let closed = true;
-  // Résolu une seule fois : la stratégie choisie ne change pas pendant le flux.
-  let optionsFlux = { mode: 'auto' };
-  optionsAnalyse(req.query).then(o => { optionsFlux = o; evaluate(); }).catch(() => {});
-
-  // Le flux se réévalue bien plus souvent qu'une route : l'alignement MTF et
-  // l'état de compte n'ont pas à être recalculés à chaque tick. MTF = 60 s
-  // (il ne bouge qu'à la clôture des grandes unités), compte = 15 s.
-  // Sans ce cache, brancher les deux garde-fous aurait multiplié les appels
-  // réseau par le nombre de ticks.
-  const cacheMtf = { at: 0, cle: '', conf: null };
-  const cacheRisque = { at: 0, verif: undefined };
-
-  let evaluate = async () => {
+  let busy = false;
+  // The SSE is a read-only consumer of the exact same decision pipeline.
+  // No alternate MTF cache, generic fallback or journal mutation.
+  const evaluate = async () => {
+    if (!closed || busy) return;
+    busy = true;
     try {
-      const { candles } = await Market.getCandles(symbol, tf, 300, provider);
-      // On n'analyse QUE des bougies terminées : sinon le verdict clignote
-      // à chaque tick et ne veut rien dire.
-      const done = candles.filter(c => c.closed !== false);
-      if (done.length < 20) {
-        if (lastKey !== 'insuffisant') {
-          lastKey = 'insuffisant';
-          res.write(`event: signal\ndata: ${JSON.stringify({ status: 'indisponible', direction: 'NEUTRE',
-            insufficient: true, candles: done.length, at: done.length ? done[done.length - 1].t : null,
-            summary: `Données insuffisantes (${done.length} bougie(s)) : marché fermé ou hors séance.` })}\n\n`);
-        }
-        return;
+      const {status,body} = await calculerDecisionDirecte(req.query);
+      if (!closed) return;
+      const decision=body.decision;
+      const payload= status===200 && decision
+        ? {...DecisionEngine.deciderStream(decision),provider:body.provider,
+           mode:body.mode,strategieAppliquee:body.strategieAppliquee,
+           selection:body.selection,confluencesStrategie:body.confluencesStrategie,
+           at:body.atDecision,at_price:body.at_price,
+           strategies:[]}
+        : {status:'indisponible',direction:'NEUTRE',decision:'NO_TRADE',
+           insufficient:!!body.insufficient,summary:body.error||body.note||'Décision indisponible'};
+      const key=JSON.stringify(payload);
+      if(key!==lastKey){lastKey=key;res.write(`event: signal\ndata: ${key}\n\n`);}
+    } catch(e) {
+      if(closed && lastKey!=='erreur'){
+        lastKey='erreur';
+        res.write(`event: signal\ndata: ${JSON.stringify({status:'indisponible',direction:'NEUTRE',decision:'NO_TRADE',summary:'Décision indisponible'})}\n\n`);
       }
-      const verdict = Signals.detect(done, { symbol, timeframe: tf }, optionsFlux);
-
-      // ── DECISION ENGINE ───────────────────────────────────────────────
-      // Remplace le verdict unique + multi-signaux par UN verdict global arbitré
-      // 6 niveaux : Détection → Validation → Confirmation → Exécution → Arbitrage → Risque
-      // ── GARDE-FOUS, IDENTIQUES À /api/decision ──────────────────────────
-      // Le flux décidait sans alignement MTF ni plafonds de compte : un signal
-      // refusé par /api/decision pouvait donc arriver par ici en « ACHAT ».
-      let confluence = cacheMtf.conf;
-      if (Date.now() - cacheMtf.at > 60_000 || cacheMtf.cle !== `${symbol}|${tf}`) {
-        try {
-          const al = await alignementMtf(symbol, tf, provider, optionsFlux);
-          confluence = al.confluence || null;
-        } catch { confluence = null; }
-        cacheMtf.at = Date.now();
-        cacheMtf.cle = `${symbol}|${tf}`;
-        cacheMtf.conf = confluence;
-      }
-
-      let verificateurRisque = cacheRisque.verif;
-      if (Date.now() - cacheRisque.at > 15_000) {
-        verificateurRisque = verificateurRisqueCompte();
-        cacheRisque.at = Date.now();
-        cacheRisque.verif = verificateurRisque;
-      }
-
-      let decision = null;
-      try {
-        decision = DecisionEngine.decider(done, { symbol, timeframe: tf }, {
-          profils: optionsFlux.profils || [],
-          confluence,
-          verificateurRisque,
-          exigerVerificateurRisque: true,
-          verifierSession: true,
-          rrMin: Number.isFinite(Number(req.query.rrMin)) ? Number(req.query.rrMin) : undefined,
-          exigerAlignement: true,
-          refuserDesaccord: true,
-          refuserContreTendance: true,
-          // Mode strict par défaut sur les chemins de production (refus des frais inconnus),
-      // sauf si explicitement désactivé par FRAIS_STRICT=0.
-      verifierFrais: process.env.FRAIS_STRICT === '0' ? true : 'strict',
-          verifierModele: true
-        });
-      } catch (e) { decision = null; }
-
-      // Journal : on persiste UNIQUEMENT les signaux RETENUS par l'arbitrage
-      if (decision && Array.isArray(decision.signauxRetenus) && decision.signauxRetenus.length) {
-        try {
-          JournalSignaux.enregistrer(
-            decision.signauxRetenus.filter(s => s.statusFinal === 'confirme' || s.status === 'confirme' || s.executable === true),
-            { symbol, timeframe: tf, provider, at: verdict.at }
-          );
-        } catch { /* le journal ne doit jamais casser le flux */ }
-      }
-
-      // Format pour le flux SSE : décision finale + traçabilité
-      const payload = decision ? DecisionEngine.deciderStream(decision) : {
-        status: 'indisponible', direction: 'NEUTRE',
-        summary: 'Decision Engine indisponible'
-      };
-
-      // La clé de rafraîchissement doit tenir compte de la DÉCISION FINALE
-      const key = decision ? [decision.decision, decision.biais, decision.signal?.id || '', decision.signal?.force || 0].join('|') : 'erreur';
-      if (key !== lastKey) {
-        lastKey = key;
-        payload.strategies = await strategiesForSignal(verdict);
-        payload.mode = optionsFlux.mode;
-        payload.strategieAppliquee = optionsFlux.strategie || null;
-        payload.at_price = candles[candles.length - 1].c;
-        if (closed) res.write(`event: signal\ndata: ${JSON.stringify(payload)}\n\n`);
-      }
-    } catch { /* bougie incomplète ou réseau : on retentera */ }
+    } finally {busy=false;}
   };
 
   evaluate();
