@@ -26,3 +26,10 @@ test('invalid profile, duplicate dates and insufficient history are rejected',()
   assert.throws(()=>V.valider([...serie,serie[0]],meta,profil),/dupliqués/);
   assert.throws(()=>V.valider(serie.slice(0,100),meta,profil),/insuffisant/);
 });
+
+test('holdout shares historical MTF callback and rejects incomplete replay',()=>{
+ const cb=()=>({});let calls=0;
+ const r=V.valider(serie,meta,profil,{confluenceHistorique:cb,replay:(a,b,c,settings)=>{calls++;assert.equal(settings.confluenceHistorique,cb);assert.equal(settings.optionsDecision.exigerAlignement,true);return {stats:{avecR:0},etapes:[]};}});
+ assert.equal(calls,2);assert.equal(r.methode,'holdout_chronologique_mtf');
+ assert.throws(()=>V.valider(serie,meta,profil,{confluenceHistorique:cb,replay:()=>({stats:{},etapes:[{erreur:'historique absent'}]})}),/incomplète/);
+});

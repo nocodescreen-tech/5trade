@@ -9,9 +9,11 @@ function compatible(p,{classe,timeframe,regime}={}){
  if(!executable(p))return {ok:false,reason:'stratégie non exécutable'};
  const markets=list(p.marches);
  if(markets.length&&!markets.includes('*')&&!markets.includes(normalize(classe)))return {ok:false,reason:'stratégie incompatible avec '+classe};
- const tf=p.timeframes;
- const tfs=Array.isArray(tf)?list(tf):list(tf?.execution);
- if(tfs.length&&!tfs.includes(normalize(timeframe)))return {ok:false,reason:'unité non déclarée par la stratégie'};
+ const O=require('./orchestrateur-tf');
+ const tf=p.timeframesDeclares??p.timeframes;
+ const roles=O.rolesDe({timeframes:tf});
+ const tfs=roles.execution.map(O.tfCanonique).filter(Boolean);
+ if(tf&&(!tfs.length||!tfs.includes(O.tfCanonique(timeframe))))return {ok:false,reason:'unité hors exécution déclarée par la stratégie'};
  const regimes=list(p.regimes);
  if(regimes.length&&(!regime||normalize(regime)==='unknown'||!regimes.includes(normalize(regime))))return {ok:false,reason:'régime incompatible ou inconnu ('+regime+')'};
  return {ok:true};

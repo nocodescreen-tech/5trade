@@ -37,49 +37,29 @@ const Frais = require('../core/frais');
 
 /** R1 — balayage de liquidité (« sweep ») sur la dernière bougie clôturée. */
 function ruleSweep(candles, report) {
-  const last = candles[candles.length - 1];
-  if (!last) return null;
-
-  // Niveaux où des stops sont accumulés : creux/sommets égaux, swings récents.
-  const levels = [
-    ...(report.liquidity || []).map(p => ({ price: p.price, kind: p.type })),
-    report.structure.lastSwingLow ? { price: report.structure.lastSwingLow.price, kind: 'swing low' } : null,
-    report.structure.lastSwingHigh ? { price: report.structure.lastSwingHigh.price, kind: 'swing high' } : null
-  ].filter(Boolean);
-
-  for (const lv of levels) {
-    // Balayage haussier : on perce SOUS le niveau, puis on clôture AU-DESSUS.
-    if (last.l < lv.price && last.c > lv.price) {
-      const wick = last.c - last.o !== 0 ? Math.min(last.o, last.c) - last.l : last.c - last.l;
-      const range = Math.max(last.h - last.l, 1e-9);
-      return {
-        rule: 'R1', name: 'Sweep (balayage de liquidité)',  sigle: 'R1',
-        direction: 'BUY', strength: +(Math.min(wick / range, 0.9)).toFixed(3),
-        detail: `mèche sous ${lv.kind} ${num(lv.price)} puis clôture au-dessus (${num(last.c)})`,
-        level: num(lv.price),
-        // Empreinte de la PREUVE : le niveau reellement balaye. Deux regles
-        // qui lisent ce meme niveau decrivent UN SEUL evenement du marche —
-        // les compter separement gonflait la force du signal.
-        preuve: `niveau:${num(lv.price)}`, source: lv.kind
-      };
-    }
-    // Balayage baissier : on perce AU-DESSUS, puis on clôture EN DESSOUS.
-    if (last.h > lv.price && last.c < lv.price) {
-      const wick = last.h - Math.max(last.o, last.c);
-      const range = Math.max(last.h - last.l, 1e-9);
-      return {
-        rule: 'R1', name: 'Sweep (balayage de liquidité)',  sigle: 'R1',
-        direction: 'SELL', strength: +(Math.min(wick / range, 0.9)).toFixed(3),
-        detail: `mèche au-dessus de ${lv.kind} ${num(lv.price)} puis clôture en dessous (${num(last.c)})`,
-        level: num(lv.price),
-        // Empreinte de la PREUVE : le niveau reellement balaye. Deux regles
-        // qui lisent ce meme niveau decrivent UN SEUL evenement du marche —
-        // les compter separement gonflait la force du signal.
-        preuve: `niveau:${num(lv.price)}`, source: lv.kind
-      };
-    }
+  const last=candles.at(-1), prev=candles.at(-2);
+  if(!last||!prev||last.closed===false||!(last.h>last.l))return null;
+  const levels=[
+    ...(report.liquidity||[]).map(p=>({price:p.price,kind:p.type})),
+    report.structure?.lastSwingLow?{price:report.structure.lastSwingLow.price,kind:'swing low'}:null,
+    report.structure?.lastSwingHigh?{price:report.structure.lastSwingHigh.price,kind:'swing high'}:null
+  ].filter(x=>x&&Number.isFinite(x.price));
+  const found=[];
+  for(const lv of levels){
+    const low=['EQL','swing low'].includes(lv.kind);
+    const high=['EQH','swing high'].includes(lv.kind);
+    const buy=low&&prev.c>=lv.price&&last.l<lv.price&&last.c>lv.price;
+    const sell=high&&prev.c<=lv.price&&last.h>lv.price&&last.c<lv.price;
+    if(!buy&&!sell)continue;
+    const wick=buy?Math.min(last.o,last.c)-last.l:last.h-Math.max(last.o,last.c);
+    if(wick<=0)continue;
+    found.push({rule:'R1',name:'Sweep (balayage de liquidité)',sigle:'R1',direction:buy?'BUY':'SELL',
+      strength:+Math.min(wick/(last.h-last.l),0.9).toFixed(3),
+      detail:`Balayage ${lv.kind} ${num(lv.price)}, puis clôture de réintégration ${num(last.c)}`,
+      level:num(lv.price),preuve:`niveau:${num(lv.price)}`,source:lv.kind});
   }
-  return null;
+  if(new Set(found.map(x=>x.direction)).size!==1)return null;
+  return found.sort((a,b)=>b.strength-a.strength||Math.abs(last.c-a.level)-Math.abs(last.c-b.level))[0]||null;
 }
 
 /** R2 — BOS / CHoCH confirmé par la clôture. */
@@ -870,6 +850,7 @@ function profilDepuisStrategie(doc) {
       style: m.style,
       regimes,
       timeframes: m.timeframes,
+      timeframesDeclares: doc.moteur.timeframes ?? doc.timeframes ?? doc.structured?.rules?.timeframes ?? null,
       seuilAlignes: m.seuilAlignes,
       // Filtres exigés par la stratégie (volatilité, session, range).
       filtres: Array.isArray(m.filtres) ? m.filtres : [],
@@ -951,6 +932,7 @@ function profilDepuisStrategie(doc) {
     regimes,
     // La fiche fait foi ; le style n'est qu'un repli quand elle ne dit rien.
     timeframes: declareesFiche.length ? declareesFiche : (dStyle ? dStyle.timeframes : null),
+    timeframesDeclares: doc.timeframes ?? doc.structured?.rules?.timeframes ?? null,
     timeframesRefusees: refuseesFiche.length ? refuseesFiche : null,
     // Une stratégie qui ÉCRIT ses unités exige qu'elles s'alignent toutes.
     seuilAlignes: declareesFiche.length ? declareesFiche.length
@@ -995,9 +977,7 @@ function detect(candles, meta = {}, options = {}) {
   // une bougie en formation peut encore changer de clôture, donc un signal lu
   // dessus est provisoire. Le filtre appartient au moteur, pas à l'appelant.
   const closes = (candles || []).filter(c => c && Number.isFinite(c.c) && c.closed !== false);
-  const clean = closes.length >= 20
-    ? closes
-    : (candles || []).filter(c => c && Number.isFinite(c.c));
+  const clean = closes;
   if (clean.length < 20) throw new Error('Pas assez de bougies (20 minimum)');
 
   const report = S.analyze(clean, meta, options.parametres || {});
@@ -1014,8 +994,11 @@ function detect(candles, meta = {}, options = {}) {
   const demandees = Array.isArray(options.regles) ? options.regles.filter(r => TOUTES_REGLES[r]) : [];
   const actives = demandees.length ? demandees
     : (options.strict === true ? [] : Object.keys(TOUTES_REGLES));
+  const previous=clean.slice(0,-1);
+  const {swingsWindow,toleranceLiquidite}=report.parametresUtilises;
+  const priorSweep={...report,structure:S.marketStructure(previous,swingsWindow),liquidity:S.liquidityPools(previous,toleranceLiquidite,swingsWindow)};
   const rules = actives
-    .map(id => { try { return TOUTES_REGLES[id](clean, report); } catch { return null; } })
+    .map(id => { try { return TOUTES_REGLES[id](clean, id==='R1'?priorSweep:report); } catch { return null; } })
     .filter(Boolean);
 
   const buy = rules.filter(r => r.direction === 'BUY');
@@ -1271,7 +1254,7 @@ function detect(candles, meta = {}, options = {}) {
     ? `[${options.strategie.titre}] ` : '';
   const summary = (status === 'neutre' || status === 'refuse')
     ? `${entete}${status === 'refuse' ? 'SIGNAL REFUSÉ' : 'Aucun signal confirmé'} : ${missing.join(' ; ') || 'conditions insuffisantes'}.`
-      + ` Biais ${sc.biais} (${sc.raisonBiais}).`
+      + ` ${independent} preuve(s) distincte(s). Biais ${sc.biais} (${sc.raisonBiais}).`
       + ` Scénarios : achat si ${sc.bullish.trigger}, vente si ${sc.bearish.trigger}.`
     : `${entete}${direction === 'BUY' ? 'ACHAT' : 'VENTE'} ${status === 'confirme' ? 'CONFIRMÉ' : 'à surveiller'}`
       // On annonce des PREUVES distinctes, pas des noms de regles : deux regles

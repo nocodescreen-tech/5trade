@@ -163,6 +163,13 @@ function niveauValidation(signaux, options = {}) {
  * Pour les signaux 'strategie' : seuils, force, confluence, contradiction
  * Pour les signaux 'structure'/'motif' : on garde leur status s'ils sont valides
  */
+function confluencePourSignal(s,options) {
+  if (s.source !== 'strategie') return s.confluence;
+  // A supplied per-strategy map is authoritative. Missing evidence never falls
+  // back to a global or another strategy's alignment.
+  if (options.confluencesStrategie) return Object.hasOwn(options.confluencesStrategie,s.id) ? options.confluencesStrategie[s.id] : null;
+  return options.confluenceStrategie || s.confluence;
+}
 function niveauConfirmation(signaux, options = {}) {
   const details = [];
   let confirmes = 0;
@@ -221,10 +228,12 @@ function niveauConfirmation(signaux, options = {}) {
     // La confluence d'une STRATÉGIE est celle de SES unités : elle prime sur
     // celle calculée à la volée pour le signal. Sans cette priorité, une fiche
     // H1+M15 restait jugée sur une confluence vide (« 0 unité »).
-    const confSign = (options.confluenceStrategie && s.source === 'strategie')
-      ? options.confluenceStrategie : s.confluence;
-    if (exigerAlignement && confSign) {
+    const confSign = confluencePourSignal(s,options);
+    alignementMTF = confSign ? (confSign.aligne ? 'aligné' : 'insuffisant') : null;
+    const alignementRequis = exigerAlignement || (s.source === 'strategie' && options.confluencesStrategie != null);
+    if (alignementRequis && confSign) {
       const conf = confSign;
+      if (s.source === 'strategie' && options.confluencesStrategie && ((s.sens === 'long' && conf.direction !== 'BUY') || (s.sens === 'short' && conf.direction !== 'SELL'))) blocages.push('direction MTF incompatible avec le signal');
       if (!conf.aligne) {
         const nb = Number.isFinite(conf.nbAlignes) ? conf.nbAlignes
           : (Array.isArray(conf.detail) ? conf.detail.filter(x => x && x.aligne !== false).length : 0);
@@ -241,10 +250,10 @@ function niveauConfirmation(signaux, options = {}) {
     // autres unités — donc la condition n'est PAS remplie. Laisser passer en
     // écrivant seulement « non vérifié » revenait à exiger pour la forme : un
     // signal confirmé restait exécutable sans qu'aucune vérification ait eu lieu.
-    if (exigerAlignement && !confSign) {
+    if (alignementRequis && !confSign) {
       alignementMTF = 'non vérifié';
       // Bloquant seulement si l'appelant a RÉELLEMENT exigé l'alignement.
-      if (alignementImpose) {
+      if (alignementImpose || (s.source === 'strategie' && options.confluencesStrategie)) {
         blocages.push('alignement MTF exigé mais données absentes : condition non vérifiable, donc non remplie');
       }
     }
@@ -289,7 +298,7 @@ function niveauConfirmation(signaux, options = {}) {
       blocages,
       confirmations: s.confirmations || 0,
       force: Number(s.strength || s.force || 0),
-      confluence: s.confluence ? { aligne: s.confluence.aligne, nbAlignes: s.confluence.nbAlignes } : null,
+      confluence: confSign ? { aligne: confSign.aligne, nbAlignes: confSign.nbAlignes, direction: confSign.direction } : null,
       // « non vérifié » = l'alignement était exigé mais aucune donnée multi-unités
       // n'a été fournie. L'écran doit pouvoir l'afficher au lieu de laisser croire
       // que le contrôle a eu lieu.
@@ -794,7 +803,7 @@ function decider(candles, meta, options = {}) {
     // Pour niveauConfirmation
     confirmations: s.confirmations || 0,
     seuils: s.seuils || {},
-    confluence: s.confluence || null,
+    confluence: confluencePourSignal(s,options) || null,
     contradiction: s.contradiction || null,
     structureContexte: s.structureContexte || null,
     // Pour niveauExecution

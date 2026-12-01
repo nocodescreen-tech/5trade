@@ -16,7 +16,7 @@ Mis à jour : 1 décembre 2026. Ce registre décrit les preuves disponibles, pas
 | 01 | Décision | Partiel : moteur existant | Cohérence live/scan/chat/backtest, cycle de vie, refus expliqués |
 | 02 | Marchés adaptatifs | PR #23/#25 intégrées : classement et diagnostics contextuels par classe | Calibration indépendante et mesures complémentaires |
 | 03 | Stratégies | PR #17 et #20 intégrées : compatibilité commune scanner/surveillance et sélection stricte | Exécution stricte partout, éditeur, versionnement et validation |
-| 04 | MTF | Partiel : PR #17 et #20 contrôlent le timeframe déclaré | Alignement et confirmation chronologique par stratégie |
+| 04 | MTF | PR #30 ouverte : alignement par stratégie, direct/SSE commun, scanner et alertes raccordés, recherche walk-forward MTF ; tests fonctionnels réussis sur 2f3bdff | CI sécurité après mise à jour, fusion, acceptation réelle et cohérence des anciens parcours de diagnostic/rejeu |
 | 05 | SMC/ICT | Partiel | Définitions, détecteurs testés, absence de biais temporel |
 | 06 | Données live | PR #24 intégrée : archive par fournisseur et contrôle des bougies clôturées | Ingestion réelle, reprise et mesure de la fraîcheur |
 | 07 | Macro | PR #20/#25 intégrées : file persistante et contrôle strict sur décision/scan | Calendrier réel, publication et livraison à valider |
@@ -75,3 +75,15 @@ Un module est terminé seulement après intégration, tests de non-régression, 
 [PR #28](https://github.com/nocodescreen-tech/5trade/pull/28) intégrée après CI : état système local, file Telegram programmée, mémoire typée avec création/désactivation, examen des compétences déclaratives et de leurs exemples, registre des candidats d’apprentissage dans l’interface. Aucun test de livraison externe ni activation automatique d’un skill ou d’un candidat.
 
 [PR #27](https://github.com/nocodescreen-tech/5trade/pull/27) intégrée après CI : risque cumulé conservateur, refus des montants inconnus, capital/plafonds serveur, valorisation par fournisseur et clôtures fraîches. Le modèle local n'est pas une mesure de risque courtier.
+
+## Module 04 — lot de consolidation
+
+[PR #30](https://github.com/nocodescreen-tech/5trade/pull/30) : le direct et le flux SSE partagent leur calcul, le flux ne crée plus de position au journal, les unités de chaque stratégie sont séparées et les bougies doivent être closes à l'instant de décision. Le walk-forward utilise les historiques par fournisseur et les confirmations disponibles à chaque pas, sans bougies supérieures futures. Les données insuffisantes sont refusées. CI fonctionnelle réussie sur 2f3bdff ; la CI sécurité a signalé CVE-2026-140009 dans ws 8.22.0. Mise à jour proposée vers 8.23.0, à vérifier avec npm ci et npm audit (contrôle conservé). Aucune fusion ni acceptation en production à ce stade. Les parcours historiques anciens et l'écran de confluence doivent encore être vérifiés. Aucun ordre réel autorisé.
+
+## Lot consolidé — cohérence des diagnostics et fondations SMC
+
+PR #30 : correction de l'ancienne route confluence (variable non définie), projection de la décision canonique, sélection manuelle sans repli automatique, diagnostic brut non exécutable et ancien rejeu explicitement mono-timeframe. R1 distingue EQL/EQH, écarte les balayages ambigus et utilise les niveaux disponibles avant la bougie de déclenchement. R2 ne valide qu'un franchissement de clôture nouveau sur un pivot déjà confirmé. Les séries insuffisantes ne sont plus complétées avec des bougies ouvertes. Le scanner respecte le rôle d'exécution. Tests ajoutés ; CI et acceptation réelles à confirmer. Les autres règles SMC, l'intégration UI des preuves par stratégie, et la refonte complète restent ouvertes.
+
+## Consolidation de la recherche historique
+
+Le chargeur MTF commun couvre le rejeu manuel, le holdout et le walk-forward : profils figés, même fournisseur, bougies closes, contrôle qualité strict, couverture de chauffe, empreintes SHA-256 et preuves antérieures à chaque décision. Un rejeu incomplet n'est pas un résultat valide. Le mode automatique ancien reste exploratoire, et les résultats sans échantillon ne sont pas transformés en taux de réussite nul. Les coûts déclarés ne reproduisent pas nécessairement les exécutions réelles ; le calendrier historique reste à valider. Aucun changement de stratégie active ni ordre réel. Tests du scanner corrigés pour le nouveau motif explicite de refus. CI à confirmer avant fusion.

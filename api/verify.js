@@ -67,6 +67,21 @@ const skipped = (name, why = '') => {
   console.log(`  ${'•'} ${name}${why ? ' — ' + why : ''}`);
 };
 const section = t => console.log(`\n${t}`);
+// Isolate risk/confirmation pipeline tests from evolving SMC detection rules.
+// The real detector is tested separately on OHLC fixtures; this substitution
+// only lives during a synchronous invocation and is always restored.
+function deciderFixture(engine,candles,meta,options={}) {
+  const multi=require('./engine/signaux');
+  const original=multi.detecterTout;
+  multi.detecterTout=()=>({symbol:meta.symbol,timeframe:meta.timeframe,at:candles.at(-1)?.t,
+    signaux:[{id:'strat:fixture',nom:'Fixture de contrôle',source:'strategie',
+      sens:'long',direction:'BUY',status:'confirme',force:.8,confirmations:2,
+      seuils:{regles:2,force:.35},confluence:options.confluence||null,
+      entree:100,stop:95,objectifs:[110,115],levels:{entry:100,stop:95,target1:110,target2:115},rr:2}],
+    synthese:{},carte:null});
+  try{return engine.decider(candles,meta,{...options,ignorerPreferences:true,verifierFrais:false,verifierModele:false});}
+  finally{multi.detecterTout=original;}
+}
 
 // ── Génère un petit PNG valide (fond blanc + ligne montante) sans aucune dépendance.
 //    Sert à tester la vision sur une image réelle produite à la volée.
@@ -3443,10 +3458,10 @@ function tinyPng(W = 64, H = 40) {
         const src = fs.readFileSync(path.join(__dirname, 'server.js'), 'utf8');
         // Un seul calcul pour l'écran ET la décision : c'est le seul moyen que les
         // deux affichent le même chiffre.
-        return /async function alignementMtf\(/.test(src)
-          && /alignementMtf\(symbol, tfBase/.test(src)
-          && /alignementMtf\(symbol, tf,/.test(src)
-          && /DecisionEngine\.decider\(closed[\s\S]{0,700}?confluence/.test(src);
+        return /async function calculerDecisionDirecte\(/.test(src)
+          && /confluencesDecision\(/.test(src)
+          && /DecisionEngine\.decider\(closed[\s\S]{0,700}?confluencesStrategie/.test(src)
+          && (src.match(/await calculerDecisionDirecte\(req\.query\)/g)||[]).length === 3;
       })());
     // La surveillance exige aussi l'alignement : elle doit le RECEVOIR, sinon le
     // contrôle y est inopérant pour la troisième fois.
@@ -3481,7 +3496,7 @@ function tinyPng(W = 64, H = 40) {
         refuserContreTendance: true, verifierFrais: true, verifierModele: true,
         confluence: confluenceAlig
       }, o);
-      const sansVerif = DE.decider(serieR, { symbol: 'T', timeframe: '15m' }, O({}));
+      const sansVerif = deciderFixture(DE,serieR, { symbol: 'T', timeframe: '15m' }, O({}));
       ok('la série de test produit bien un trade exécutable',
         sansVerif.decision === 'ACHAT' && sansVerif.trace.execution.executables === 1,
         sansVerif.decision);
@@ -3489,13 +3504,13 @@ function tinyPng(W = 64, H = 40) {
         sansVerif.risque && sansVerif.risque.consulte === false && sansVerif.risque.ok === null,
         JSON.stringify(sansVerif.risque));
 
-      const accepte = DE.decider(serieR, { symbol: 'T', timeframe: '15m' },
+      const accepte = deciderFixture(DE,serieR, { symbol: 'T', timeframe: '15m' },
         O({ verificateurRisque: () => ({ ok: true, refus: [] }) }));
       ok('un compte dans les plafonds laisse la décision intacte',
         accepte.decision === 'ACHAT' && accepte.risque.ok === true && accepte.risque.consulte === true,
         `${accepte.decision} / ${JSON.stringify(accepte.risque)}`);
 
-      const refuse = DE.decider(serieR, { symbol: 'T', timeframe: '15m' },
+      const refuse = deciderFixture(DE,serieR, { symbol: 'T', timeframe: '15m' },
         O({ verificateurRisque: () => ({ ok: false, refus: ['perte du jour 9.00 % pour un plafond de 3 %'] }) }));
       ok('un refus de risque TRANSFORME la décision en ATTENTE',
         refuse.decision === 'ATTENTE' && refuse.risque.ok === false
@@ -3504,7 +3519,7 @@ function tinyPng(W = 64, H = 40) {
       ok('la raison du refus est portée par la décision, pas seulement par la trace',
         /Risque refusé/.test(refuse.raison || ''), refuse.raison);
 
-      const panne = DE.decider(serieR, { symbol: 'T', timeframe: '15m' },
+      const panne = deciderFixture(DE,serieR, { symbol: 'T', timeframe: '15m' },
         O({ verificateurRisque: () => { throw new Error('journal illisible'); } }));
       // Ce test encodait le défaut relevé par l'audit : un vérificateur en panne
       // laissait la décision ACHAT intacte. Un contrôle de risque qui échoue ne
@@ -3587,12 +3602,12 @@ function tinyPng(W = 64, H = 40) {
         detail: [{ tf: '15m' }, { tf: '1h' }], motif: 'unités divisées'
       };
 
-      const ok4 = DEc.decider(serieC, { symbol: 'T', timeframe: '15m' }, O({}));
+      const ok4 = deciderFixture(DEc,serieC, { symbol: 'T', timeframe: '15m' }, O({}));
       ok('la série de test produit un exécutable quand rien ne le contredit',
-        ok4.trace.execution.executables === 1 && ok4.trace.confirmation.confirmes === 2,
+        ok4.trace.execution.executables === 1 && ok4.trace.confirmation.confirmes === 1,
         ok4.trace.confirmation.confirmes + ' confirmé(s) / ' + ok4.trace.execution.executables + ' exécutable(s)');
 
-      const ko4 = DEc.decider(serieC, { symbol: 'T', timeframe: '15m' }, O({ confluence: confKO }));
+      const ko4 = deciderFixture(DEc,serieC, { symbol: 'T', timeframe: '15m' }, O({ confluence: confKO }));
       ok('un signal rejeté en confirmation n\'est PLUS exécutable',
         ko4.trace.execution.executables === 0 && ko4.trace.confirmation.confirmes === 0,
         ko4.trace.confirmation.confirmes + ' confirmé(s) / ' + ko4.trace.execution.executables + ' exécutable(s)');
@@ -3680,7 +3695,7 @@ function tinyPng(W = 64, H = 40) {
           const p = i < 50 ? 100 + i * 0.05 : (i < 60 ? 108 - i * 0.35 : 105 + i * 0.2);
           return { t: 1700000000000 + i * 300000, o: p, h: p + 0.4, l: p - 0.4, c: p + 0.1, v: 100 };
         });
-        const enPanne = DE.decider(serie, { symbol: 'T', timeframe: '5m' }, {
+        const enPanne = deciderFixture(DE,serie, { symbol: 'T', timeframe: '5m' }, {
           optionsAnalyse: {}, verificateurRisque: () => { throw new Error('compte illisible'); }
         });
         ok('un contrôle de risque en ERREUR rend la décision non exécutable',
@@ -5109,28 +5124,17 @@ function tinyPng(W = 64, H = 40) {
     // pouvait donc arriver par le flux en « ACHAT ». Cet invariant empêche la
     // rechute : il refuse toute route qui décide sans MTF ni état de compte.
     {
-      const NL = String.fromCharCode(10);
-      const src = fs.readFileSync(path.join(__dirname, 'server.js'), 'utf8');
-      const lignes = src.split(NL);
-      const debuts = [];
-      lignes.forEach((l, i) => {
-        if (/app[.](get|post|put|delete|patch)[(]\s*'/.test(l)) debuts.push(i);
-      });
-      const blocDe = (d, k) => lignes.slice(d, debuts[k + 1] || lignes.length).join(NL);
-      const fautives = [];
-      debuts.forEach((d, k) => {
-        const blocRoute = blocDe(d, k);
-        if (!/DecisionEngine[.]decider[(]/.test(blocRoute)) return;
-        const nom = (lignes[d].match(/'([^']+)'/) || [])[1] || ('ligne ' + (d + 1));
-        const manque = [];
-        if (!/alignementMtf[(]/.test(blocRoute)) manque.push('MTF');
-        if (!/verificateurRisque/.test(blocRoute)) manque.push('risque');
-        if (manque.length) fautives.push(nom + ' (manque ' + manque.join(' + ') + ')');
-      });
-      const nbDecident = debuts.filter((d, k) => /DecisionEngine[.]decider[(]/.test(blocDe(d, k))).length;
+      const src=fs.readFileSync(path.join(__dirname,'server.js'),'utf8');
+      const helper=src.slice(src.indexOf('async function calculerDecisionDirecte('),src.indexOf("app.get('/api/decision'"));
+      const stream=src.slice(src.indexOf("app.get('/api/signals/stream'"),src.indexOf("app.get('/api/signaux'"));
+      const direct=src.slice(src.indexOf("app.get('/api/decision'"),src.indexOf("app.get('/api/zones'"));
       ok('toute route qui décide fournit MTF et garde-fou de compte',
-        fautives.length === 0, fautives.join(' · '));
-      ok('les routes qui décident sont rares et nommées', nbDecident === 2, String(nbDecident));
+        /confluencesDecision\(/.test(helper)&&/verificateurRisqueCompte\(/.test(helper)&&/exigerVerificateurRisque: true/.test(helper)
+        &&/calculerDecisionDirecte\(req.query\)/.test(stream)&&/calculerDecisionDirecte\(req.query\)/.test(direct));
+      ok('les routes qui décident sont rares et nommées',
+        (src.match(/DecisionEngine\.decider\(/g)||[]).length===1);
+      ok('flux de décision en lecture seule', !/JournalSignaux\.enregistrer|DecisionEngine\.decider\(/.test(stream));
+
     }
 
     // ── Scan et surveillance doivent juger le même marché sur la même unité ──

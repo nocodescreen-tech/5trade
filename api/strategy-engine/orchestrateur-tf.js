@@ -115,13 +115,17 @@ async function confluenceStrategie(fiche, deps = {}) {
     parTF.push({ tf: u.tf, role: u.role, verdict, erreur });
   }
 
+  return evaluerConfluence(parTF,unites,roles,deps);
+}
+
+function evaluerConfluence(parTF,unites,roles,deps={}) {
   const requises = parTF.filter(x => x.role !== 'surveillance');
   const detailComplet = parTF.map(x => ({tf:x.tf,role:x.role,direction:x.verdict?.direction || null,status:x.verdict?.status || null,erreur:x.erreur}));
-  const manquantes = requises.filter(x => !x.verdict || !['BUY','SELL'].includes(x.verdict.direction));
+  const manquantes = requises.filter(x => !x.verdict || !['BUY','SELL'].includes(x.verdict.direction) || (deps.exigerConfirmation === true && ['execution','confirmation'].includes(x.role) && x.verdict.status !== 'confirme'));
   if (!roles.execution.length || !requises.some(x=>x.role==='execution') || manquantes.length) {
     return {aligne:false,score:0,direction:'NEUTRE',detail:detailComplet,parRole:{},source:roles.source,
       unites:unites.map(u=>u.tf),manquantes:manquantes.map(x=>x.tf),
-      motif:!roles.execution.length?'unité d’exécution non déclarée':'unités requises absentes ou sans direction : '+manquantes.map(x=>x.tf).join(', ')};
+      motif:!roles.execution.length?'unité d’exécution non déclarée':'unités requises absentes, sans direction ou non confirmées : '+manquantes.map(x=>x.tf).join(', ')};
   }
   const exploitables = requises.filter(x => x.verdict);
   if (!exploitables.length) {
@@ -185,4 +189,101 @@ async function confluenceStrategie(fiche, deps = {}) {
   };
 }
 
-module.exports = { rolesDe, unitesOrdonnees, confluenceStrategie, minutes, ORDRE_ROLES };
+// Market timestamps denote the OPEN of each candle. Only completed intervals
+// at the decision instant can contribute, even if a provider marks them closed.
+function cloturesA(candles, tf, at) {
+  const ms = minutes(tf) * 60000;
+  if (!Number.isFinite(at) || !Number.isFinite(ms) || ms <= 0) return [];
+  return (candles || []).filter(c => c && c.closed === true && Number.isFinite(c.t) && c.t + ms <= at);
+}
+function tfCanonique(tf) {
+  const m = minutes(tf);
+  return ({1:'1m',5:'5m',15:'15m',30:'30m',60:'1h',240:'4h',1440:'1d'})[m] || null;
+}
+async function confluencesDecision(profils, docs, deps) {
+  const result = Object.create(null);
+  const cache = new Map();
+  const charger = tf => {
+    if (!cache.has(tf)) cache.set(tf, Promise.resolve().then(() => deps.chargerBougies(tf)));
+    return cache.get(tf);
+  };
+  for (const profil of profils || []) {
+    if (!profil || !profil.id) continue;
+    const key = 'strat:' + profil.id;
+    const doc = (docs || []).find(d => d.id === profil.id);
+    const declared = doc?.moteur?.timeframes ?? doc?.timeframes ?? doc?.structured?.rules?.timeframes;
+    const fiche = {timeframes: declared ?? profil.timeframesDeclares ?? profil.timeframes};
+    const {unites,roles} = unitesOrdonnees(fiche);
+    const refusal = motif => ({aligne:false,score:0,direction:'NEUTRE',detail:[],motif,at:deps.at});
+    if (profil.executable === false || profil.partiel || profil.timeframesRefusees?.length) {
+      result[key] = refusal('profil de stratégie non exécutable'); continue;
+    }
+    if (!Number.isFinite(deps.at) || !roles.execution.map(tfCanonique).includes(deps.tf)) {
+      result[key] = refusal('unité de décision hors exécution déclarée'); continue;
+    }
+    const rawUnits = ORDRE_ROLES.flatMap(role=>roles[role]);
+    const canonical = rawUnits.map(tfCanonique);
+    if (canonical.some(x=>!x) || new Set(canonical).size!==canonical.length) {
+      result[key] = refusal('unités invalides ou répétées sous plusieurs rôles'); continue;
+    }
+    try {
+      const conf = await confluenceStrategie(fiche, {
+        seuilAlignes: profil.seuilAlignes ?? undefined,
+        exigerConfirmation: true,
+        chargerUnite: async (tf,role) => {
+          const unit = tfCanonique(tf);
+          const feed = await charger(unit);
+          if (!feed || feed.offline || feed.source === 'cache' || feed.provider !== deps.provider) return null;
+          const bars = cloturesA(feed.candles, unit, deps.at).slice(-300);
+          if (bars.length < 20 || !deps.qualite(bars,unit,deps.at)) return null;
+          return deps.detecter(bars,unit,profil,role);
+        }
+      });
+      result[key] = {...conf,at:deps.at};
+    } catch (e) { result[key] = refusal('confluence indisponible : '+String(e.message).slice(0,160)); }
+  }
+  return result;
+}
+// Shared live adapter, with one timestamp and no generic strategy fallback.
+async function confluencesLive({profils,market,signals,quality,symbol,tf,provider,feed,docs=[]}) {
+  const base = cloturesA(feed?.candles,tf,Date.now());
+  const duration = minutes(tf)*60000;
+  const at = base.length ? base.at(-1).t+duration : NaN;
+  return confluencesDecision(profils,docs,{
+    tf,provider,at,
+    chargerBougies: unit=>unit===tf?feed:market.getCandles(symbol,unit,300,provider),
+    qualite:(bars,unit,time)=>quality.analyserClotures(bars,{timeframe:unit,maintenant:time}).ok,
+    detecter:(bars,unit,profil)=>signals.detect(bars,{symbol,timeframe:unit},{...profil,strict:true})
+  });
+}
+// Research uses the very same role evaluator. No fetch, live cache or future
+// candle is accessible from a historical step.
+function confluencesHistoriques(profils,{tf,at,provider,base,series,qualite,detecter}) {
+  const result=Object.create(null), missing=[];
+  for(const p of profils||[]) {
+    if(!p?.id)continue;
+    const key='strat:'+p.id;
+    const {unites,roles}=unitesOrdonnees({timeframes:p.timeframesDeclares??p.timeframes});
+    const units=ORDRE_ROLES.flatMap(role=>roles[role]).map(tfCanonique);
+    const refuse=motif=>({aligne:false,score:0,direction:'NEUTRE',detail:[],motif,at});
+    if(p.executable===false||p.partiel||p.timeframesRefusees?.length||!Number.isFinite(at)||
+      !roles.execution.map(tfCanonique).includes(tf)||units.some(x=>!x)||new Set(units).size!==units.length) {
+      result[key]=refuse('Contrat MTF historique invalide');missing.push(key+':contrat');continue;
+    }
+    const parTF=unites.map(u=>{
+      const unit=tfCanonique(u.tf);
+      const input=unit===tf?base:series[unit]?.candles;
+      const sameSource=unit===tf||series[unit]?.provider===provider;
+      const bars=sameSource?cloturesA(input,unit,at).slice(-300):[];
+      let verdict=null,erreur=null;
+      try{
+        if(bars.length<20||!qualite(bars,unit,at))throw Error('Historique insuffisant ou non fiable');
+        verdict=detecter(bars,unit,p,u.role);
+      }catch(e){erreur=String(e.message);if(u.role!=='surveillance')missing.push(key+':'+unit);}
+      return {...u,verdict,erreur};
+    });
+    result[key]={...evaluerConfluence(parTF,unites,roles,{seuilAlignes:p.seuilAlignes,exigerConfirmation:true}),at};
+  }
+  return {confluencesStrategie:result,manquantes:missing};
+}
+module.exports = { rolesDe, unitesOrdonnees, confluenceStrategie, minutes, ORDRE_ROLES, cloturesA, tfCanonique, confluencesDecision, confluencesLive, confluencesHistoriques };

@@ -688,7 +688,12 @@ async function verifierBrut(force = false) {
       // peut pas le calculer — elle ne reçoit qu'une série. Sans cette fourniture,
       // le contrôle restait inopérant et la surveillance confirmait sans lui.
       let confluenceSurveillance = null;
-      if (typeof deps.alignementMtf === 'function') {
+      let confluencesStrategie;
+      if (profil && deps.confluencesLive) {
+        try {
+          confluencesStrategie = await deps.confluencesLive({profils:[profil],symbol:m.symbol,tf:m.tf,provider:m.provider,feed:r});
+        } catch { confluencesStrategie = Object.create(null); }
+      } else if (typeof deps.alignementMtf === 'function') {
         try {
           const al = await deps.alignementMtf(m.symbol, m.tf, m.provider);
           confluenceSurveillance = (al && al.confluence) || null;
@@ -709,6 +714,8 @@ async function verifierBrut(force = false) {
             // passages réévaluaient les trois, et le signal retenu pouvait
             // appartenir à une autre fiche que celle qui signait l'alerte.
             profils: profil ? [profil] : undefined,
+            strategieStricte: Boolean(profil),
+            confluencesStrategie,
             rrMin: c.rrMin,
             exigerAlignement: c.exigerAlignement,
             refuserDesaccord: c.refuserDesaccord,

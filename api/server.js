@@ -1611,6 +1611,8 @@ app.post('/api/scan', requireAuth, async (req, res) => {
     const r = await Scan.scanComplet({
       market: Market,
       signals: Signals,
+      decisionEngine: DecisionEngine,
+      confluencesLive,
       tf,
       strategies: profils,
       mode: Scan.MODES_SCAN.TRADING_AUTORISE,
@@ -3902,7 +3904,8 @@ async function optionsAnalyse(src) {
   else if (typeof brut === 'string' && brut.trim()) ids = brut.split(',').map(x => x.trim());
   ids = [...new Set(ids.filter(Boolean))];
 
-  if (mode !== 'manuel' || !ids.length) return { mode: 'auto' };
+  if (mode !== 'manuel') return { mode: 'auto' };
+  if (!ids.length) return { mode:'manuel',profils:[],strict:true,selectionInvalide:true };
 
   const strategies = await loadAllStrategies().catch(() => []);
   const profils = ids
@@ -3933,6 +3936,7 @@ async function optionsAnalyse(src) {
 
   return {
     mode: 'manuel',
+    strategiesIntrouvables: ids.filter(id=>!profils.some(p=>p.id===id)),
     regles, seuilForce, seuilRegles, parametres,
     timeframes, seuilAlignes, style, filtres,
     // Les profils COMPLETS, dans l'ordre choisi. `regles` ci-dessus est leur
@@ -3968,6 +3972,9 @@ async function optionsAnalyse(src) {
  * afficher « 2/3 » pendant que la décision en lisait un autre. Passe par
  * `verdictAvecConfluence`, qui rend le verdict de synthèse ET l'alignement.
  */
+async function confluencesLive(args) {
+  return require('./strategy-engine/orchestrateur-tf').confluencesLive({...args,market:Market,signals:Signals,quality:Qualite});
+}
 async function alignementMtf(symbol, tfBase, provider, options = {}) {
   const tfs = ((options.timeframes && options.timeframes.length)
     ? options.timeframes
@@ -4044,75 +4051,52 @@ function verificateurRisqueCompte() {
   }
 }
 
-app.get('/api/signals/confluence', requireAuth, async (req, res) => {
+app.get('/api/signals/confluence', requireAuth, async (req,res)=>{
   try {
-    const symbol = String(req.query.symbol || '').trim();
-    const tfBase = String(req.query.tf || '5m').trim();
-    const provider = String(req.query.provider || '').trim() || undefined;
-    if (!symbol) return res.status(400).json({ error: 'Paramètre « symbol » requis' });
-
-    const options = await optionsAnalyse(req.query);
-    const { tfs, exploitables, resultat } = await alignementMtf(symbol, tfBase, provider, options);
-    if (!resultat) {
-      return res.json({
-        success: true, symbol, timeframes: tfs, mode: options.mode,
-        strategieAppliquee: options.strategie || null,
-        verdict: null, confluence: null,
-        note: 'Aucune unité de temps ne fournit assez de bougies (marché fermé ou historique trop court).'
-      });
-    }
-    if (resultat.verdict) {
-      resultat.verdict.strategies = await strategiesForSignal(resultat.verdict);
-    }
-
-    res.json({
-      success: true,
-      symbol,
-      mode: options.mode,
-      strategieAppliquee: options.strategie || null,
-      timeframes: tfs,
-      seuilAlignes: resultat.confluence.seuilAlignes,
-      verdict: resultat.verdict,
-      confluence: resultat.confluence,
-      parTimeframe: exploitables.map(x => ({
-        tf: x.tf,
-        status: x.verdict.status,
-        direction: x.verdict.direction,
-        strength: x.verdict.strength,
-        tendance: x.verdict.trend,
-        regles: (x.verdict.rules || []).map(r => r.rule)
-      })),
-      insuffisants: parTF.filter(x => !x.verdict).map(x => x.tf)
-    });
-  } catch (e) { res.status(500).json({ error: e.message }); }
+    const {status,body}=await calculerDecisionDirecte(req.query);
+    if(status!==200)return res.status(status).json(body);
+    const entries=Object.entries(body.confluencesStrategie||{});
+    const chosen=body.decision?.signal?.id;
+    const selected=entries.find(([id])=>id===chosen)||(entries.length===1?entries[0]:null);
+    const conf=selected?.[1]||null;
+    return res.json({success:true,symbol:body.symbol,provider:body.provider,mode:body.mode,
+      strategieAppliquee:body.strategieAppliquee,atDecision:body.atDecision,
+      confluencesStrategie:body.confluencesStrategie||{},strategieId:selected?.[0]||null,
+      confluence:conf,timeframes:conf?.unites||[],parTimeframe:conf?.detail||[],
+      insuffisants:(conf?.detail||[]).filter(x=>!x.direction).map(x=>x.tf),
+      note:conf?null:entries.length>1?'Plusieurs stratégies : consulter les alignements distincts.':'Aucun alignement disponible'});
+  }catch(e){return res.status(500).json({error:e.message});}
 });
 
 // NOUVELLE ROUTE : Decision Engine — verdict global arbitré avec traçabilité complète
 // 5 niveaux : Détection → Validation → Confirmation → Exécution → Arbitrage
-app.get('/api/decision', requireAuth, async (req, res) => {
-  try {
-    const symbol = String(req.query.symbol || '').trim();
-    const tf = String(req.query.tf || '5m').trim();
-    let provider = String(req.query.provider || '').trim() || undefined;
-    if (!symbol||!Object.hasOwn(Market.TF_MS,tf)) return res.status(400).json({ error: 'Symbole ou unité invalide' });
-    const options = await optionsAnalyse(req.query);
+async function calculerDecisionDirecte(query) {
+    const symbol = String(query.symbol || '').trim();
+    const tf = String(query.tf || '5m').trim();
+    let provider = String(query.provider || '').trim() || undefined;
+    if (!symbol||!Object.hasOwn(Market.TF_MS,tf)) return {status:400,body:{error:'Symbole ou unité invalide'}};
+    const options = await optionsAnalyse(query);
+    if (String(query.mode||'').toLowerCase()==='manuel' && (options.mode!=='manuel'||!options.profils?.length||options.strategiesIntrouvables?.length)) return {status:422,body:{success:false,error:'Sélection manuelle incomplète ou indisponible'}};
     const feed=await Market.getCandles(symbol,tf,300,provider);
-    if(feed.offline||feed.source==='cache'||!feed.provider||(provider&&feed.provider!==provider))return res.status(503).json({success:false,error:'Cotations source indisponibles',offline:true});
+    if(feed.offline||feed.source==='cache'||!feed.provider||(provider&&feed.provider!==provider))return {status:503,body:{success:false,error:'Cotations source indisponibles',offline:true}};
     provider=feed.provider;
-    const closed=(feed.candles||[]).filter(c=>c.closed!==false);
+    const Orchestrateur = require('./strategy-engine/orchestrateur-tf');
+    const closed=Orchestrateur.cloturesA(feed.candles,tf,Date.now());
     if (closed.length < 20) {
-      return res.json({
+      return {status:200,body:{
         success: true, provider, offline: false, dataPoints: closed.length,
         insufficient: true, decision: null,
         note: `Seulement ${closed.length} bougie(s) clôturée(s) : décision impossible (20 minimum).`
-      });
+      }};
     }
 
     // ALIGNEMENT MULTI-UNITÉS RÉEL — même fonction que l'écran, donc littéralement
     // le même chiffre des deux côtés. Sans ce bloc, le moteur exigeait un
     // alignement qu'il ne recevait jamais : le contrôle était inopérant alors que
     // l'écran affichait « 2/3 unités ».
-    const { confluence } = await alignementMtf(symbol, tf, provider, options);
+    const quality=Qualite.analyserClotures(closed,{timeframe:tf});
+    if(!quality.ok)return {status:422,body:{success:false,error:'Cotations non fiables',quality}};
+    const atDecision=closed.at(-1).t+Market.TF_MS[tf];
 
     // SÉLECTION RÉELLE EN MODE AUTO. Avant, `optionsAnalyse` renvoyait
     // `{ mode: 'auto' }` : le moteur analysait avec ses règles génériques sans
@@ -4153,56 +4137,35 @@ app.get('/api/decision', requireAuth, async (req, res) => {
     // propres unités et ses rôles (contexte, confirmation, exécution).
     // Coût maîtrisé : une seule fiche est orchestrée (la retenue n°1), sinon la
     // route repayerait un téléchargement par unité et par fiche.
-    let confluenceStrategie = null;
-    if (selection && selection.retenues && selection.retenues.length) {
-      try {
-        const Orchestrateur = require('./strategy-engine/orchestrateur-tf');
-        const fiches = await loadAllStrategies();
-        const fiche = (fiches || []).find(d => d.id === selection.retenues[0]);
-        if (fiche) {
-          // Les fiches ne déclarent AUCUNE unité (0 sur 12). On part donc des
-          // unités du profil — celles que le moteur emploie réellement — et on
-          // le dit (`unitesSource`), au lieu de laisser la confluence vide et
-          // de bloquer tous les signaux sur « 0/0 unité ».
-          const profil = Signals.profilDepuisStrategie(fiche);
-          const unitesFiche = (profil && (profil.timeframes || profil.tfs)) || [];
-          const fichePourMtf = (unitesFiche && unitesFiche.length)
-            ? { id: fiche.id, timeframes: unitesFiche } : fiche;
-          confluenceStrategie = await Orchestrateur.confluenceStrategie(fichePourMtf, {
-            chargerUnite: async (unite) => {
-              const r = await Market.getCandles(symbol, unite, 300, provider);
-              if(r.offline||r.source==='cache'||r.provider!==provider)return null;
-              const cl = (r.candles || []).filter(c => c.closed !== false);
-              if (cl.length < 20||!Qualite.analyser(cl,{timeframe:unite}).ok) return null;
-              return Signals.detect(cl, { symbol, timeframe: unite },
-                { ...profil, strict: true });
-            }
-          });
-          confluenceStrategie.unitesSource = (fichePourMtf !== fiche) ? 'profil (fiche non déclarante)' : 'fiche';
-          selection.parStrategie = { [fiche.id]: confluenceStrategie };
-        }
-      } catch (e) {
-        confluenceStrategie = {aligne:false,score:0,detail:[],motif:'confluence de stratégie indisponible'};
-        selection.parStrategie = { erreur: e.message };
-      }
-    }
-
+    const fichesMtf=await loadAllStrategies();
+    const Contracts=require('./strategy-engine/strategy-contract');
+    const Monitoring=require('./strategy-engine/monitoring-profile');
+    const profilesRefuses=[];
+    options.profils=(options.profils||[]).filter(p=>{
+      const doc=fichesMtf.find(d=>d.id===p.id);
+      const ok=doc&&doc.actif!==false&&Monitoring.executable(p)&&Contracts.filtrerParClasse([doc],symbol,{provider}).compatibles.length>0;
+      if(!ok)profilesRefuses.push({id:p.id,motif:'Profil inactif, incomplet ou marché incompatible'});
+      return ok;
+    });
+    const confluencesStrategie=await Orchestrateur.confluencesDecision(options.profils || [],fichesMtf,{
+      tf,provider,at:atDecision,
+      chargerBougies: unite=>unite===tf?feed:Market.getCandles(symbol,unite,300,provider),
+      qualite:(bars,unite,at)=>Qualite.analyserClotures(bars,{timeframe:unite,maintenant:at}).ok,
+      detecter:(bars,unite,profil)=>Signals.detect(bars,{symbol,timeframe:unite},{...profil,strict:true})
+    });
+    if(selection)selection.parStrategie=Object.fromEntries(Object.entries(confluencesStrategie).map(([k,v])=>[k.slice(6),v]));
     const verificateurRisque = verificateurRisqueCompte();
     const contexteMarche=await require('./moteurs/live-context').collect(closed,{symbol,provider,timeframe:tf},{calendar:filtreCalendrier});
 
     const decision = DecisionEngine.decider(closed, { symbol, provider,timeframe: tf }, {
       contexteMarche,
       profils: options.profils || [],
-      strategieStricte: options.mode === 'auto' || Boolean(options.strategie),
-      // La confluence par stratégie prime : c'est celle de la fiche retenue.
-      confluence: confluenceStrategie || confluence,
-      // …et elle est aussi fournie par signal : le contrôle MTF de chaque
-      // signal de stratégie doit lire SES unités, pas une confluence vide.
-      confluenceStrategie,
+      strategieStricte: options.mode === 'auto' || options.mode === 'manuel',
+      confluencesStrategie,
       verificateurRisque,
       exigerVerificateurRisque: true,
       verifierSession: true,
-      rrMin: Number.isFinite(Number(req.query.rrMin)) ? Number(req.query.rrMin) : undefined,
+      rrMin: Number.isFinite(Number(query.rrMin)) ? Number(query.rrMin) : undefined,
       exigerAlignement: true,
       refuserDesaccord: true,
       refuserContreTendance: true,
@@ -4212,8 +4175,10 @@ app.get('/api/decision', requireAuth, async (req, res) => {
       verifierModele: true
     });
 
-    res.json({
+    return {status:200,body:{
       success: true,
+      provider,
+      at_price:closed.at(-1).c,
       symbol,
       timeframe: tf,
       mode: options.mode,
@@ -4221,7 +4186,10 @@ app.get('/api/decision', requireAuth, async (req, res) => {
       // Qui a été comparé, qui est retenu, et pourquoi les autres sont écartées.
       // Sans ce bloc, la sélection restait invisible : l'écran affichait une
       // décision sans jamais dire sur quelle stratégie elle reposait.
-      confluenceSource: confluenceStrategie ? 'strategie' : 'globale',
+      confluenceSource: 'strategie',
+      profilesRefuses,
+      confluencesStrategie,
+      atDecision,
       selection: selection ? {
         motif: selection.motif,
         retenues: selection.retenues,
@@ -4237,8 +4205,11 @@ app.get('/api/decision', requireAuth, async (req, res) => {
         }))
       } : null,
       decision
-    });
-  } catch (e) { res.status(500).json({ error: e.message }); }
+    }};
+}
+app.get('/api/decision', requireAuth, async (req,res)=>{
+  try {const r=await calculerDecisionDirecte(req.query);return res.status(r.status).json(r.body);}
+  catch(e){return res.status(500).json({error:e.message});}
 });
 
 /**
@@ -4428,7 +4399,11 @@ app.get('/api/signals', requireAuth, async (req, res) => {
       });
     }
     const options = await optionsAnalyse(req.query);
-    const verdict = Signals.detect(closed, { symbol, timeframe: tf }, options);
+    if(options.mode==='manuel'&&(!options.profils?.length||options.strategiesIntrouvables?.length||options.profils.length!==1||options.profils[0].executable===false))
+      return res.json({success:true,diagnosticOnly:true,autorisationExecution:false,verdict:null,note:'Diagnostic unitaire : choisir une fiche exécutable ; utiliser la décision pour comparer plusieurs stratégies.'});
+    const verdict = Signals.detect(closed,{symbol,timeframe:tf},options.mode==='manuel'?{...options.profils[0],strict:true}:options);
+    verdict.diagnosticOnly=true; verdict.autorisationExecution=false;
+    if(verdict.status==='confirme')verdict.status='surveiller';
     verdict.strategies = await strategiesForSignal(verdict);
     verdict.mode = options.mode;
     verdict.strategieAppliquee = options.strategie || null;
@@ -4458,105 +4433,32 @@ app.get('/api/signals/stream', requireAuth, (req, res) => {
 
   let lastKey = null;
   let closed = true;
-  // Résolu une seule fois : la stratégie choisie ne change pas pendant le flux.
-  let optionsFlux = { mode: 'auto' };
-  optionsAnalyse(req.query).then(o => { optionsFlux = o; evaluate(); }).catch(() => {});
-
-  // Le flux se réévalue bien plus souvent qu'une route : l'alignement MTF et
-  // l'état de compte n'ont pas à être recalculés à chaque tick. MTF = 60 s
-  // (il ne bouge qu'à la clôture des grandes unités), compte = 15 s.
-  // Sans ce cache, brancher les deux garde-fous aurait multiplié les appels
-  // réseau par le nombre de ticks.
-  const cacheMtf = { at: 0, cle: '', conf: null };
-  const cacheRisque = { at: 0, verif: undefined };
-
-  let evaluate = async () => {
+  let busy = false;
+  // The SSE is a read-only consumer of the exact same decision pipeline.
+  // No alternate MTF cache, generic fallback or journal mutation.
+  const evaluate = async () => {
+    if (!closed || busy) return;
+    busy = true;
     try {
-      const { candles } = await Market.getCandles(symbol, tf, 300, provider);
-      // On n'analyse QUE des bougies terminées : sinon le verdict clignote
-      // à chaque tick et ne veut rien dire.
-      const done = candles.filter(c => c.closed !== false);
-      if (done.length < 20) {
-        if (lastKey !== 'insuffisant') {
-          lastKey = 'insuffisant';
-          res.write(`event: signal\ndata: ${JSON.stringify({ status: 'indisponible', direction: 'NEUTRE',
-            insufficient: true, candles: done.length, at: done.length ? done[done.length - 1].t : null,
-            summary: `Données insuffisantes (${done.length} bougie(s)) : marché fermé ou hors séance.` })}\n\n`);
-        }
-        return;
+      const {status,body} = await calculerDecisionDirecte(req.query);
+      if (!closed) return;
+      const decision=body.decision;
+      const payload= status===200 && decision
+        ? {...DecisionEngine.deciderStream(decision),provider:body.provider,
+           mode:body.mode,strategieAppliquee:body.strategieAppliquee,
+           selection:body.selection,confluencesStrategie:body.confluencesStrategie,
+           at:body.atDecision,at_price:body.at_price,
+           strategies:[]}
+        : {status:'indisponible',direction:'NEUTRE',decision:'NO_TRADE',
+           insufficient:!!body.insufficient,summary:body.error||body.note||'Décision indisponible'};
+      const key=JSON.stringify(payload);
+      if(key!==lastKey){lastKey=key;res.write(`event: signal\ndata: ${key}\n\n`);}
+    } catch(e) {
+      if(closed && lastKey!=='erreur'){
+        lastKey='erreur';
+        res.write(`event: signal\ndata: ${JSON.stringify({status:'indisponible',direction:'NEUTRE',decision:'NO_TRADE',summary:'Décision indisponible'})}\n\n`);
       }
-      const verdict = Signals.detect(done, { symbol, timeframe: tf }, optionsFlux);
-
-      // ── DECISION ENGINE ───────────────────────────────────────────────
-      // Remplace le verdict unique + multi-signaux par UN verdict global arbitré
-      // 6 niveaux : Détection → Validation → Confirmation → Exécution → Arbitrage → Risque
-      // ── GARDE-FOUS, IDENTIQUES À /api/decision ──────────────────────────
-      // Le flux décidait sans alignement MTF ni plafonds de compte : un signal
-      // refusé par /api/decision pouvait donc arriver par ici en « ACHAT ».
-      let confluence = cacheMtf.conf;
-      if (Date.now() - cacheMtf.at > 60_000 || cacheMtf.cle !== `${symbol}|${tf}`) {
-        try {
-          const al = await alignementMtf(symbol, tf, provider, optionsFlux);
-          confluence = al.confluence || null;
-        } catch { confluence = null; }
-        cacheMtf.at = Date.now();
-        cacheMtf.cle = `${symbol}|${tf}`;
-        cacheMtf.conf = confluence;
-      }
-
-      let verificateurRisque = cacheRisque.verif;
-      if (Date.now() - cacheRisque.at > 15_000) {
-        verificateurRisque = verificateurRisqueCompte();
-        cacheRisque.at = Date.now();
-        cacheRisque.verif = verificateurRisque;
-      }
-
-      let decision = null;
-      try {
-        decision = DecisionEngine.decider(done, { symbol, timeframe: tf }, {
-          profils: optionsFlux.profils || [],
-          confluence,
-          verificateurRisque,
-          exigerVerificateurRisque: true,
-          verifierSession: true,
-          rrMin: Number.isFinite(Number(req.query.rrMin)) ? Number(req.query.rrMin) : undefined,
-          exigerAlignement: true,
-          refuserDesaccord: true,
-          refuserContreTendance: true,
-          // Mode strict par défaut sur les chemins de production (refus des frais inconnus),
-      // sauf si explicitement désactivé par FRAIS_STRICT=0.
-      verifierFrais: process.env.FRAIS_STRICT === '0' ? true : 'strict',
-          verifierModele: true
-        });
-      } catch (e) { decision = null; }
-
-      // Journal : on persiste UNIQUEMENT les signaux RETENUS par l'arbitrage
-      if (decision && Array.isArray(decision.signauxRetenus) && decision.signauxRetenus.length) {
-        try {
-          JournalSignaux.enregistrer(
-            decision.signauxRetenus.filter(s => s.statusFinal === 'confirme' || s.status === 'confirme' || s.executable === true),
-            { symbol, timeframe: tf, provider, at: verdict.at }
-          );
-        } catch { /* le journal ne doit jamais casser le flux */ }
-      }
-
-      // Format pour le flux SSE : décision finale + traçabilité
-      const payload = decision ? DecisionEngine.deciderStream(decision) : {
-        status: 'indisponible', direction: 'NEUTRE',
-        summary: 'Decision Engine indisponible'
-      };
-
-      // La clé de rafraîchissement doit tenir compte de la DÉCISION FINALE
-      const key = decision ? [decision.decision, decision.biais, decision.signal?.id || '', decision.signal?.force || 0].join('|') : 'erreur';
-      if (key !== lastKey) {
-        lastKey = key;
-        payload.strategies = await strategiesForSignal(verdict);
-        payload.mode = optionsFlux.mode;
-        payload.strategieAppliquee = optionsFlux.strategie || null;
-        payload.at_price = candles[candles.length - 1].c;
-        if (closed) res.write(`event: signal\ndata: ${JSON.stringify(payload)}\n\n`);
-      }
-    } catch { /* bougie incomplète ou réseau : on retentera */ }
+    } finally {busy=false;}
   };
 
   evaluate();
@@ -4613,12 +4515,16 @@ app.get('/api/signaux', requireAuth, async (req, res) => {
     }
 
     const options = await optionsAnalyse(req.query);
-    const multi = Multi.detecterTout(done, { symbol, timeframe: tf }, {
-      profils: options.profils || []
-    });
+    if(options.mode==='manuel'&&(!options.profils?.length||options.strategiesIntrouvables?.length))
+      return res.status(422).json({success:false,error:'Sélection manuelle incomplète'});
+    const multi = Multi.detecterTout(done, { symbol, timeframe: tf }, {profils:options.profils||[],motifs:options.mode!=='manuel',structure:options.mode!=='manuel'});
+    // Diagnostic brut, jamais une autorisation d'exécution.
+    for(const sig of multi.signaux||[]){sig.executable=false;sig.diagnosticOnly=true;if(sig.status==='confirme')sig.status='surveiller';}
+    if(multi.synthese){multi.synthese.confirmes=0;multi.synthese.aSurveiller=(multi.signaux||[]).filter(x=>x.status==='surveiller').length;}
 
     res.json({
       ...multi,
+      diagnosticOnly:true,autorisationExecution:false,
       mode: options.mode,
       strategie: options.strategie || null,
       strategieAppliquee: options.strategie || null,
@@ -4793,43 +4699,58 @@ async function executerBacktest(src = {}) {
     ? Number(Backtest.MAX_BOUGIES) : 800;
   const demande = Math.round(Number(src.bougies) || 400);
   const bougies = Math.min(Math.max(demande, 80), plafond);
-  const pas = Math.min(Math.max(Number(src.pas) || 2, 1), 10);
+  const pas = Math.min(Math.max(Math.round(Number(src.pas) || 2), 1), 10);
   const initialCapital = Number(src.initialCapital) || 0;
   const riskPct = Number(src.riskPct) || 0;
 
-  const { candles } = await Market.getCandles(symbol, tf, bougies, provider);
+  const feed=await Market.getCandles(symbol,tf,bougies,provider);
+  if(feed.offline||feed.source==='cache'||!feed.provider||(provider&&feed.provider!==provider)){const e=new Error('Historique source indisponible');e.code=503;throw e;}
+  const candles=require('./strategy-engine/orchestrateur-tf').cloturesA(feed.candles,tf,Date.now());
   const options = await optionsAnalyse(src);
+  if(options.mode==='manuel'&&(!options.profils?.length||options.strategiesIntrouvables?.length)){const e=new Error('Sélection manuelle incomplète');e.code=422;throw e;}
 
   // Mode fidèle : utilise le rejeu direct engageant le moteur réel par défaut,
   // ou l'ancien simulateur si explicitement demandé (fidele: false).
   const estFidele = src.fidele !== false && src.fidele !== 'false';
   let r;
-  if (estFidele) {
+  if (estFidele && options.mode==='manuel') {
     // Ne pas injecter verificateurRisque ici : rejeu-direct.js reconstruit un
     // vérificateur historique à chaque pas (capital au fil de l'eau). Passer
     // l'état actuel du journal écraserait cette simulation et évaluerait chaque
     // décision passée avec le compte présent — ce qui n'est pas un backtest fidèle.
-    const rf = Backtest.lancerFidele(candles, { symbol, timeframe: tf }, {
-      moteur: { profils: options.profils || [] },
-      pas,
-      decision: {
-        exigerAlignement: src.exigerAlignement !== false && src.exigerAlignement !== 'false'
-      }
+    const docs=await loadAllStrategies(),Contracts=require('./strategy-engine/strategy-contract');
+    const profiles=options.profils.map(p=>{
+      const doc=docs.find(d=>d.id===p.id);
+      if(!doc||doc.actif===false||!Contracts.filtrerParClasse([doc],symbol,{provider:feed.provider}).compatibles.length)
+        throw Object.assign(new Error('Stratégie incompatible ou inactive : '+p.id),{code:422});
+      return p;
     });
+    const H=require('./strategy-engine/mtf-history');
+    const history=await H.prepare({candles,profiles,symbol,tf,provider:feed.provider,market:Market,quality:Qualite,signals:Signals});
+    const fees=require('./core/frais').configuration();
+    if(!require('./core/frais').fraisPour(symbol,1,fees).connu)throw Object.assign(new Error('Frais spécifiques à cet instrument requis'),{code:422});
+    const risk=require('./risk/risque').configuration();
+    const rf=require('./engine/rejeu-direct').rejouer(candles,{symbol,timeframe:tf,provider:feed.provider},
+      {profils:profiles,strategieStricte:true,frais:fees},{fenetre:60,pas,maxEtapes:Math.ceil(candles.length/pas),
+      compatibiliteStricte:true,initialCapital:initialCapital||risk.capital,riskPct:riskPct||risk.risquePct,
+      confluenceHistorique:history.confluenceHistorique,optionsDecision:{exigerAlignement:true,verifierSession:true,verifierFrais:'strict'}});
+    if(rf.ok===false||rf.etapes.some(e=>e.erreur))throw Object.assign(new Error(rf.error||'Rejeu MTF incomplet : preuves ou moteur indisponibles'),{code:422});
     const st = rf.stats || {};
-    const rParTrade = (rf.trades || []).map(t => Number(t.rNet || t.r || 0));
+    const rParTrade = (rf.trades || []).filter(t=>t.resultat!=='ouvert'&&t.fraisConnus===true&&Number.isFinite(t.rNet)).map(t=>t.rNet);
     let cumulR = 0;
     const courbeRCumulee = rParTrade.map(r => +(cumulR += r).toFixed(2));
     r = {
-      fidele: true,
-      mode: 'rejeu_fidele',
+      fidele: false,
+      mode: 'rejeu_mtf_exploratoire',
+      dataMtf:history.dataMtf,
+      avertissement:'Rejeu chronologique MTF, frais actuels déclarés ; calendrier historique et exécution réelle non validés.',
       trades: rf.trades || [],
       total: (rf.trades || []).length,
       gagnants: st.nbGagnants ?? st.gagnants ?? 0,
       perdants: st.nbPerdants ?? (st.avecR ? st.avecR - (st.gagnants || 0) : 0),
-      winRate: st.tauxReussite ?? 0,
-      rTotal: st.rTotal ?? st.rNet ?? 0,
-      expectancy: st.esperance ?? st.esperanceNette ?? 0,
+      winRate: st.tauxReussite ?? null,
+      rTotal: st.rTotal ?? st.rNet ?? null,
+      expectancy: st.esperance ?? st.esperanceNette ?? null,
       stats: st,
       rParTrade,
       courbeR: courbeRCumulee,
@@ -4844,19 +4765,22 @@ async function executerBacktest(src = {}) {
     });
     r.fidele = false;
     r.mode = 'exploratoire';
-    r.avertissement = "Résultats exploratoires (détection brute sans validation MTF ni moteur de décision complet). Pour un résultat fidèle à la production, utilisez le mode fidèle.";
+    r.avertissement = "Résultats exploratoires (détection brute sans validation MTF ni moteur de décision complet). Pour une recherche chronologique MTF, utilisez le laboratoire walk-forward.";
   }
 
   const resultat = {
     success: true,
     ...r,
+    methode:r.mode,
     mode: options.mode,
     strategie: options.strategie || null,
     strategies: options.strategies || []
   };
   // Le compte n'a de sens que s'il y a des prises et un capital de départ.
-  if (initialCapital > 0 && riskPct > 0 && Array.isArray(r.rParTrade || r.courbeR)) {
-    resultat.compte = compteDepuisR(r.rParTrade || r.courbeR, initialCapital, riskPct);
+  if (r.mode==='rejeu_mtf_exploratoire') {
+    resultat.compte={initial:r.stats.capitalInitial,final:r.stats.capitalFinal,maxDrawdownPct:r.stats.maxDrawdownPct,positionsNonCloturees:r.stats.positionsNonCloturees,simulation:true};
+  } else if (initialCapital > 0 && riskPct > 0 && Array.isArray(r.rParTrade)) {
+    resultat.compte = compteDepuisR(r.rParTrade, initialCapital, riskPct);
   }
   return resultat;
 }
@@ -4884,16 +4808,22 @@ app.post('/api/backtest/validation', requireAuth, async (req,res) => {
       return res.status(422).json({success:false,error:'Stratégie incomplète, inactive ou incompatible'});
     }
     const data=await Market.getCandles(symbol,tf,count,src.provider || undefined);
-    if (data.offline || data.source==='cache') return res.status(503).json({success:false,error:'Historique source indisponible'});
-    const r=require('./engine/validation-chronologique').valider(data.candles,{symbol,timeframe:tf},profil,{
+    if(data.offline||data.source==='cache'||!data.provider||(src.provider&&data.provider!==src.provider))return res.status(503).json({success:false,error:'Historique source indisponible'});
+    if(!require('./strategy-engine/strategy-contract').filtrerParClasse([doc],symbol,{provider:data.provider}).compatibles.length)return res.status(422).json({success:false,error:'Marché incompatible'});
+    const candles=require('./strategy-engine/orchestrateur-tf').cloturesA(data.candles,tf,Date.now());
+    const history=await require('./strategy-engine/mtf-history').prepare({candles,profiles:[profil],symbol,tf,provider:data.provider,market:Market,quality:Qualite,signals:Signals});
+    const fees=require('./core/frais').configuration();
+    if(!require('./core/frais').fraisPour(symbol,1,fees).connu)return res.status(422).json({success:false,error:'Frais spécifiques à cet instrument requis'});
+    const r=require('./engine/validation-chronologique').valider(candles,{symbol,timeframe:tf,provider:data.provider},profil,{
+      confluenceHistorique:history.confluenceHistorique,frais:fees,
       ratio:src.ratio===undefined?undefined:Number(src.ratio),
       pas:src.pas===undefined?undefined:Number(src.pas),
       initialCapital:src.initialCapital===undefined?undefined:Number(src.initialCapital),
       riskPct:src.riskPct===undefined?undefined:Number(src.riskPct)
     });
-    return res.json({success:true,...r});
+    return res.json({success:true,...r,dataMtf:history.dataMtf});
   } catch(e) {
-    return res.status(422).json({success:false,error:e.message});
+    return res.status(e.code===503?503:422).json({success:false,error:e.message});
   } finally {validationChronologiqueEnCours=false;}
 });
 
@@ -4909,12 +4839,15 @@ app.post('/api/backtest/walk-forward',requireAuth,limiteBacktest,async(req,res)=
     const Monitoring=require('./strategy-engine/monitoring-profile');
     const Contracts=require('./strategy-engine/strategy-contract');
     const docs=await loadAllStrategies(),profiles=[];
+    const O=require('./strategy-engine/orchestrateur-tf');
     for(const id of ids){
       const doc=docs.find(d=>d.id===id);
       if(!doc||doc.actif===false)return res.status(422).json({success:false,error:'Stratégie absente ou inactive : '+id});
       const p=Signals.profilDepuisStrategie(doc),c=Contracts.filtrerParClasse([doc],symbol,{provider});
-      const units=Array.isArray(p.timeframes)?p.timeframes:p.timeframes?.execution;
-      if(!Monitoring.executable(p)||!c.compatibles.length||(units?.length&&!units.includes(tf)))return res.status(422).json({success:false,error:'Stratégie incompatible ou incomplète : '+id});
+      const roles=O.rolesDe({timeframes:p.timeframesDeclares??p.timeframes});
+      const units=O.ORDRE_ROLES.flatMap(role=>roles[role]).map(O.tfCanonique);
+      if(!Monitoring.executable(p)||!c.compatibles.length||!roles.execution.map(O.tfCanonique).includes(tf)||units.some(x=>!x)||new Set(units).size!==units.length)
+        return res.status(422).json({success:false,error:'Contrat MTF incompatible ou incomplet : '+id});
       const version=await Registry.derniere(id);
       // Use the exact runtime profile hash in the report; a registry version
       // is only attributed if the current declared contract has the same hash.
@@ -4923,18 +4856,21 @@ app.post('/api/backtest/walk-forward',requireAuth,limiteBacktest,async(req,res)=
       if(version?.etat==='retiree')return res.status(422).json({success:false,error:'Stratégie retirée : '+id});
       profiles.push({...p,id,version:matched?version.version:'snapshot-non-publie'});
     }
-    let candles;
-    if(archived){const archive=require('./data-engine/provider-candles').repository();await archive.init();candles=await archive.read(symbol,tf,provider,{limite:count});}
-    else{const data=await Market.getCandles(symbol,tf,count,provider);if(data.offline||data.source==='cache'||data.provider!==provider)return res.status(503).json({success:false,error:'Historique fournisseur indisponible'});candles=(data.candles||[]).filter(c=>c.closed!==false);}
+    let candles,archive;
+    if(archived){archive=require('./data-engine/provider-candles').repository();await archive.init();candles=await archive.read(symbol,tf,provider,{limite:count});}
+    else{const data=await Market.getCandles(symbol,tf,count,provider);if(data.offline||data.source==='cache'||data.provider!==provider)return res.status(503).json({success:false,error:'Historique fournisseur indisponible'});candles=O.cloturesA(data.candles,tf,Date.now());}
     const quality=Qualite.analyser(candles,{timeframe:tf,historique:archived});
     if(!quality.ok)return res.status(422).json({success:false,error:'Historique non fiable',quality});
+    candles=O.cloturesA(candles,tf,Date.now());
+    if(candles.length<train+test)return res.status(422).json({success:false,error:'Historique insuffisant pour les fenêtres demandées'});
+    const {dataMtf,confluenceHistorique}=await require('./strategy-engine/mtf-history').prepare({candles,profiles,symbol,tf,provider,archive,market:Market,quality:Qualite,signals:Signals});
     const fees=require('./core/frais').configuration();
     if(!require('./core/frais').fraisPour(symbol,1,fees).connu)return res.status(422).json({success:false,error:'Frais spécifiques à cet instrument requis'});
     const Replay=require('./engine/rejeu-direct'),WF=require('./engine/walk-forward');
     const risk=require('./risk/risque').configuration();
     const result=await WF.walkForward({candles,candidates:profiles,train,test,maxFolds:3,
-      run:(window,p)=>Replay.rejouer(window,{symbol,timeframe:tf,provider},{profils:[p],strategieStricte:true,frais:fees},{fenetre:60,pas,maxEtapes:Math.ceil(window.length/pas),compatibiliteStricte:true,initialCapital:risk.capital,riskPct:risk.risquePct,optionsDecision:{exigerAlignement:false,verifierSession:true,verifierFrais:'strict'}})});
-    return res.status(result.ok?200:422).json({success:result.ok,...result,instrument:{symbol,provider,timeframe:tf},data:{source:archived?'archive':'provider',count:candles.length,first:candles[0]?.t,last:candles.at(-1)?.t,sha256:require('node:crypto').createHash('sha256').update(JSON.stringify(candles)).digest('hex')},fees,configurationRisque:{capital:risk.capital,risquePct:risk.risquePct},limite:'Rejeu mono-timeframe, coûts actuels déclarés et pas de calendrier historique. Aucun ordre ni changement live.'});
+      run:(window,p)=>Replay.rejouer(window,{symbol,timeframe:tf,provider},{profils:[p],strategieStricte:true,frais:fees},{fenetre:60,pas,maxEtapes:Math.ceil(window.length/pas),compatibiliteStricte:true,initialCapital:risk.capital,riskPct:risk.risquePct,confluenceHistorique,optionsDecision:{exigerAlignement:true,verifierSession:true,verifierFrais:'strict'}})});
+    return res.status(result.ok?200:422).json({success:result.ok,...result,instrument:{symbol,provider,timeframe:tf},data:{source:archived?'archive':'provider',count:candles.length,first:candles[0]?.t,last:candles.at(-1)?.t,sha256:require('node:crypto').createHash('sha256').update(JSON.stringify(candles)).digest('hex')},fees,configurationRisque:{capital:risk.capital,risquePct:risk.risquePct},dataMtf,limite:'Rejeu MTF chronologique avec 60 bougies de chauffe dans chaque fenêtre d’exécution et historique supérieur antérieur à chaque décision. Coûts actuels déclarés ; calendrier historique et parité complète avec le direct non validés. Aucun ordre ni changement live.'});
   }catch(e){return res.status(422).json({success:false,error:String(e.message).slice(0,200)});}
   finally{validationChronologiqueEnCours=false;}
 });
@@ -5357,6 +5293,7 @@ async function start() {
   Alerts.start({
     market: Market,
     signals: Signals,
+    confluencesLive,
     // Filtre économique : branché dans la boucle d'alertes (il ne l'était que
     // sur le chemin IA). Un signal ne doit pas partir pendant une publication.
     filtreNews: filtreCalendrier,
@@ -5400,6 +5337,8 @@ async function start() {
   await paperMonitor.init();
   paperMonitor.start();
   Scan.start({
+    confluencesLive,
+    decisionEngine: DecisionEngine,
     observer: paperMonitor.observe,
     calendar:filtreCalendrier,
     market: Market,
