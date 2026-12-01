@@ -7,7 +7,7 @@ const API_BASE = (window.location.port === '5173' || window.location.protocol ==
 
 // Version de l'interface (affichée en en-tête) : permet de voir d'un coup d'œil
 // si la page ouverte est bien la dernière, ou une version restée en cache.
-const UI_VERSION = 'r2026-12-01-broker-readonly';
+const UI_VERSION = 'r2026-12-01-operations';
 const api = (path, opts = {}) =>
   fetch(`${API_BASE}${path}`, { credentials: 'include', ...opts });
 async function lireJsonApi(response, contexte = 'Requête API') {
@@ -7735,6 +7735,71 @@ const OUTILS_GET = [
    reste une liste de signaux : ce que le MODÈLE attend de chaque trade (et s'il
    tient parole), et ce que le COMPTE risque vraiment (taille, exposition,
    plafonds). Un système de trading qui cache ses deux chiffres n'en est pas un. */
+function OperationsCenter({notificationsOnly=false}){
+  const h=React.createElement;
+  const [tab,setTab]=useState(notificationsOnly?'notifications':'health');
+  const [data,setData]=useState(null),[error,setError]=useState(''),[busy,setBusy]=useState(false);
+  const [note,setNote]=useState(''),[type,setType]=useState('correction_humaine'),[days,setDays]=useState(1);
+  const [pending,setPending]=useState(null),[review,setReview]=useState(null),[notice,setNotice]=useState('');
+  const seq=useRef(0);
+  const paths={health:'/system/operations',notifications:'/notifications/scheduled',memory:'/memoire/souvenirs',skills:'/skills',learning:'/apprentissage/candidats'};
+  const load=async(key=tab)=>{
+    const token=++seq.current;setBusy(true);setError('');setData(null);
+    try{
+      const r=await api(paths[key]);
+      const d=await r.json();
+      if(token!==seq.current)return;
+      if(!r.ok||d.success===false){if(key==='notifications'&&typeof d.ready==='boolean')setData(d);throw Error(d.error||d.lastError||'Service indisponible');}
+      setData(d);
+    }catch(e){if(token===seq.current)setError(e.message);}
+    finally{if(token===seq.current)setBusy(false);}
+  };
+  useEffect(()=>{setReview(null);setPending(null);setNotice('');load(tab);return()=>{seq.current++;};},[tab]);
+  const add=async()=>{
+    setBusy(true);setError('');setNotice('');
+    try{
+      const payload={type,contenu:note,portee:'globale',ttlMs:type==='fait_temporaire'?Number(days)*86400000:null};
+      const r=await lireJsonApi(await api('/memoire/souvenirs',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)}),'Enregistrement');
+      setNote('');setNotice('Note enregistrée : '+r.id+' · '+r.stockage);await load();
+    }catch(e){setError(e.message);setBusy(false);}
+  };
+  const deactivate=async id=>{
+    setBusy(true);setError('');
+    try{await lireJsonApi(await api('/memoire/souvenirs/'+encodeURIComponent(id),{method:'DELETE'}),'Désactivation');setPending(null);setNotice('Note désactivée.');await load();}
+    catch(e){setError(e.message);setBusy(false);}
+  };
+  const inspect=async id=>{
+    setBusy(true);setError('');setReview(null);
+    try{setReview(await lireJsonApi(await api('/skills/'+encodeURIComponent(id)+'/review'),'Examen du skill'));}
+    catch(e){setError(e.message);}finally{setBusy(false);}
+  };
+  const tabs=[['health','État système'],['memory','Mémoire'],['skills','Compétences'],['learning','Apprentissage'],['notifications','Notifications']];
+  const statuses={observed:'Observé',unavailable:'Indisponible',degraded:'Dégradé',stale:'Périmé',not_checked:'Non vérifié',pending:'En attente',sending:'Envoi',sent:'Confirmé',failed:'Échec',uncertain:'Incertain',expired:'Expiré'};
+  const dt=v=>v&&Number.isFinite(new Date(v).getTime())?new Date(v).toLocaleString():'—';
+  const val=v=>v===null||v===undefined?'—':String(v);
+  const table=(columns,rows)=>h('div',{className:'research-table-wrap'},h('table',{className:'research-table'},h('thead',null,h('tr',null,...columns.map(c=>h('th',{key:c},c)))),h('tbody',null,...rows.map((row,i)=>h('tr',{key:i},...row.map((c,j)=>h('td',{key:j},c)))))));
+  return h('section',{className:'panel operations-center','aria-label':notificationsOnly?'Centre de notifications':'Pilotage de l’agent'},
+    h('div',{className:'research-head'},h('div',null,h('div',{className:'research-eyebrow'},notificationsOnly?'LIVRAISON':'PILOTAGE'),h('h2',null,notificationsOnly?'Centre de notifications':'Centre opérationnel'),h('p',null,'États issus du serveur · aucune exécution courtier.')),h('button',{className:'btn sm',disabled:busy,onClick:()=>load()},busy?'Chargement…':'Actualiser')),
+    !notificationsOnly&&h('div',{className:'operations-tabs'},...tabs.map(([k,l])=>h('button',{type:'button',className:'strategy-filter'+(tab===k?' selected':''),key:k,disabled:busy,'aria-pressed':tab===k,onClick:()=>setTab(k)},l))),
+    error&&h('p',{role:'alert',className:'research-error'},error),notice&&h('p',{role:'status',className:'research-muted'},notice),
+    tab==='health'&&data&&h('div',null,h('p',{className:'research-muted'},'Mesure locale du '+dt(data.at)+' · livraison externe non vérifiée'),table(['Service','État','Dernière activité','Détail'],(data.checks||[]).map(c=>[c.name,statuses[c.state]||c.state,dt(c.lastRun),c.error||'—']))),
+    tab==='notifications'&&data&&h('div',null,h('p',{className:'research-muted'},'File Telegram programmée · dernière activité '+dt(data.lastRun)),
+      h('div',{className:'research-metrics'},...(data.summary||[]).map(s=>h('div',{key:s.state},h('small',null,statuses[s.state]||s.state),h('strong',null,s.count)))),
+      (data.recent||[]).length?table(['Événement','État','Tentatives','Création','Erreur'],data.recent.map(r=>[r.id,statuses[r.state]||r.state,val(r.attempts),dt(r.created_at),r.last_error||'—'])):h('p',null,'Aucun événement enregistré.'),
+      h('p',{className:'research-muted'},'Un envoi incertain n’est pas automatiquement répété. Ce tableau ne confirme pas la réception sur le téléphone.')),
+    tab==='memory'&&h('div',{className:'operations-stack'},
+      h('p',{className:'research-muted'},'Notes non exécutables. Les règles de trading permanentes restent gérées séparément.'),
+      h('label',null,'Type de note',h('select',{className:'fld',value:type,disabled:busy,onChange:e=>setType(e.target.value)},h('option',{value:'correction_humaine'},'Correction humaine'),h('option',{value:'fait_temporaire'},'Fait temporaire'))),
+      type==='fait_temporaire'&&h('label',null,'Durée en jours',h('input',{className:'fld',type:'number',min:1,max:30,value:days,disabled:busy,onChange:e=>setDays(e.target.value)})),
+      h('label',null,'Contenu',h('textarea',{className:'fld',rows:3,maxLength:8000,value:note,disabled:busy,onChange:e=>setNote(e.target.value)})),
+      h('button',{type:'button',className:'btn sm',disabled:busy||!note.trim()||(type==='fait_temporaire'&&(!Number.isInteger(Number(days))||Number(days)<1||Number(days)>30)),onClick:add},'Enregistrer la note'),
+      data&&h('div',null,h('h3',null,'Souvenirs actifs · '+data.total),...(data.items||[]).slice().reverse().map(m=>h('article',{className:'operations-item',key:m.id},h('div',{className:'broker-title'},h('strong',null,m.type),h('small',null,dt(m.creeLe))),h('p',null,m.contenu),h('small',null,m.portee+' · expiration : '+dt(m.expireLe)),pending===m.id?h('div',{className:'research-actions'},h('button',{type:'button',className:'btn sm',disabled:busy,onClick:()=>deactivate(m.id)},'Confirmer la désactivation'),h('button',{type:'button',className:'btn ghost sm',disabled:busy,onClick:()=>setPending(null)},'Annuler')):h('button',{type:'button',className:'btn ghost sm',disabled:busy,onClick:()=>setPending(m.id)},'Désactiver'))))),
+    tab==='skills'&&data&&h('div',{className:'operations-stack'},h('p',{className:'research-muted'},'Les compétences générées sont déclaratives. Leur activation reste soumise au mécanisme de confirmation existant.'),
+      ...(data.items||[]).map(s=>h('article',{key:s.id,className:'operations-item'},h('div',{className:'broker-title'},h('strong',null,s.nom),h('span',null,s.actif?'Actif':'Inactif')),h('p',null,s.description),h('small',null,'v'+s.version+' · '+(s.declaratif?'Déclaratif':'Natif')),h('button',{className:'btn ghost sm',disabled:busy,onClick:()=>inspect(s.id)},'Examiner'))),
+      review&&h('article',{className:'operations-item'},h('h3',null,'Examen · '+review.id),h('p',null,review.raison|| (review.tests?review.tests.passed+'/'+review.tests.total+' exemples réussis':'Aucun exemple déclaré')),review.fingerprint&&h('small',null,'Empreinte : '+review.fingerprint),review.specification&&h('pre',{className:'operations-code'},JSON.stringify(review.specification,null,2)),h('p',{className:'research-muted'},'Réussir des exemples ne prouve pas une rentabilité ni une validation indépendante.'))),
+    tab==='learning'&&data&&h('div',null,h('p',{className:'research-muted'},'Promotion automatique désactivée · '+data.total+' proposition(s)'),table(['Paramètre','Référence','Candidat','Statut','Date'],(data.items||[]).map(c=>[c.parametre,val(c.baselineValue),val(c.valeur),c.statut,dt(c.decide_at)]))));
+}
+
 function Systeme() {
   const [modele, setModele] = useState(null);
   const [risque, setRisque] = useState(null);
@@ -8792,9 +8857,9 @@ function Dashboard({ user, onLogout }) {
             {tab === 'history' && <History history={history} />}
             {tab === 'termes' && <Termes />}
             {tab === 'news' && <NewsPage />}
-            {tab === 'alerts' && <Alertes />}
+            {tab === 'alerts' && <><OperationsCenter notificationsOnly/><Alertes /></>}
             {tab === 'outils' && <Outils />}
-            {tab === 'systeme' && <Systeme />}
+            {tab === 'systeme' && <><OperationsCenter/><Systeme /></>}
           </Garde>
         </>)}
       </main>

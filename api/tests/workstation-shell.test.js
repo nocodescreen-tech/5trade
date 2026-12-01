@@ -29,6 +29,7 @@ test('source compiles; built shell keeps compact mode and protected briefing',()
  assert.equal(source.match(/const UI_VERSION = '([^']+)'/)[1],bundle.match(/const UI_VERSION = '([^']+)'/)[1]);
  for(const s of [source,bundle]){
   assert.match(s,/function DerivPortfolio\(/);assert.match(s,/\/deriv\/portfolio/);
+  assert.match(s,/function OperationsCenter\(/);assert.match(s,/\/system\/operations/);assert.match(s,/\/memoire\/souvenirs/);
   assert.match(s,/5trade_sidebar_compact/);assert.match(s,/workspace-compact/);assert.match(s,/const UI_VERSION = 'r\d{4}-\d{2}-\d{2}-[a-z0-9-]+'/);
   assert.doesNotMatch(s,/dangerouslySetInnerHTML/);
  }

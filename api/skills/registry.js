@@ -163,6 +163,28 @@ function obtenir(id) {
 
 function estActif(skill){return skill.declaratif?etatActif.get(skill.id)===skill.fingerprint:etatActif.get(skill.id)===true;}
 
+// Review the exact declarative specification and rerun stored examples.
+function examiner(id){
+  const skill=obtenir(id);
+  if(!skill)return null;
+  if(!skill.declaratif)return {id,mode:'native',fingerprint:null,tests:null,specification:null,reviewable:false};
+  const {compile,ID}=require('./declarative');
+  if(!ID.test(id))return null;
+  const dossier=[DOSSIER_GENERES,DOSSIER_INSTALLES].map(root=>path.join(root,id)).find(p=>fs.existsSync(p));
+  if(!dossier)return {id,reviewable:false,raison:'Spécification indisponible'};
+  try{
+    const st=fs.lstatSync(dossier);
+    if(!st.isDirectory()||st.isSymbolicLink())throw Error('Dossier non autorisé');
+    function read(name,max){const p=path.join(dossier,name),s=fs.lstatSync(p);if(!s.isFile()||s.isSymbolicLink()||s.size>max)throw Error('Document invalide');return JSON.parse(fs.readFileSync(p,'utf8'));}
+    const specification=read('skill.json',32768),compiled=compile(specification);
+    if(compiled.id!==id||compiled.fingerprint!==skill.fingerprint)throw Error('Empreinte modifiée : rechargement et nouvelle validation nécessaires');
+    let tests=null;
+    try{const cases=read('tests.json',262144);if(!Array.isArray(cases)||cases.length<1||cases.length>30)throw Error('Tests absents ou invalides');
+      tests={total:cases.length,passed:cases.filter(t=>{try{return JSON.stringify(compiled.executer(t.params||{}))===JSON.stringify(t.attendu);}catch{return false;}}).length};
+    }catch{tests=null;}
+    return {id,mode:'declarative',fingerprint:compiled.fingerprint,specification,tests,reviewable:!!tests&&tests.passed===tests.total,actif:estActif(skill)};
+  }catch(e){return {id,reviewable:false,raison:String(e.message).slice(0,160)};}
+}
 /**
  * Active une compétence.
  */
@@ -235,6 +257,7 @@ module.exports = {
   supprimer,
   lister,
   obtenir,
+  examiner,
   activer,
   desactiver,
   executer
