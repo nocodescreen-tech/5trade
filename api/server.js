@@ -4094,7 +4094,7 @@ async function calculerDecisionDirecte(query) {
     // le même chiffre des deux côtés. Sans ce bloc, le moteur exigeait un
     // alignement qu'il ne recevait jamais : le contrôle était inopérant alors que
     // l'écran affichait « 2/3 unités ».
-    const quality=Qualite.analyser(closed,{timeframe:tf});
+    const quality=Qualite.analyserClotures(closed,{timeframe:tf});
     if(!quality.ok)return {status:422,body:{success:false,error:'Cotations non fiables',quality}};
     const atDecision=closed.at(-1).t+Market.TF_MS[tf];
 
@@ -4150,7 +4150,7 @@ async function calculerDecisionDirecte(query) {
     const confluencesStrategie=await Orchestrateur.confluencesDecision(options.profils || [],fichesMtf,{
       tf,provider,at:atDecision,
       chargerBougies: unite=>unite===tf?feed:Market.getCandles(symbol,unite,300,provider),
-      qualite:(bars,unite,at)=>Qualite.analyser(bars,{timeframe:unite,maintenant:at}).ok,
+      qualite:(bars,unite,at)=>Qualite.analyserClotures(bars,{timeframe:unite,maintenant:at}).ok,
       detecter:(bars,unite,profil)=>Signals.detect(bars,{symbol,timeframe:unite},{...profil,strict:true})
     });
     if(selection)selection.parStrategie=Object.fromEntries(Object.entries(confluencesStrategie).map(([k,v])=>[k.slice(6),v]));
@@ -4865,7 +4865,7 @@ app.post('/api/backtest/walk-forward',requireAuth,limiteBacktest,async(req,res)=
     const Replay=require('./engine/rejeu-direct'),WF=require('./engine/walk-forward');
     const risk=require('./risk/risque').configuration();
     const result=await WF.walkForward({candles,candidates:profiles,train,test,maxFolds:3,
-      run:(window,p)=>Replay.rejouer(window,{symbol,timeframe:tf,provider},{profils:[p],strategieStricte:true,frais:fees},{fenetre:60,pas,maxEtapes:Math.ceil(window.length/pas),compatibiliteStricte:true,initialCapital:risk.capital,riskPct:risk.risquePct,confluenceHistorique:(base,at,ps)=>O.confluencesHistoriques(ps,{tf,at,provider,base,series,qualite:(bars,unit,time)=>Qualite.analyser(bars,{timeframe:unit,maintenant:time}).ok,detecter:(bars,unit,profil)=>Signals.detect(bars,{symbol,timeframe:unit},{...profil,strict:true})}),optionsDecision:{exigerAlignement:true,verifierSession:true,verifierFrais:'strict'}})});
+      run:(window,p)=>Replay.rejouer(window,{symbol,timeframe:tf,provider},{profils:[p],strategieStricte:true,frais:fees},{fenetre:60,pas,maxEtapes:Math.ceil(window.length/pas),compatibiliteStricte:true,initialCapital:risk.capital,riskPct:risk.risquePct,confluenceHistorique:(base,at,ps)=>O.confluencesHistoriques(ps,{tf,at,provider,base,series,qualite:(bars,unit,time)=>Qualite.analyserClotures(bars,{timeframe:unit,maintenant:time}).ok,detecter:(bars,unit,profil)=>Signals.detect(bars,{symbol,timeframe:unit},{...profil,strict:true})}),optionsDecision:{exigerAlignement:true,verifierSession:true,verifierFrais:'strict'}})});
     return res.status(result.ok?200:422).json({success:result.ok,...result,instrument:{symbol,provider,timeframe:tf},data:{source:archived?'archive':'provider',count:candles.length,first:candles[0]?.t,last:candles.at(-1)?.t,sha256:require('node:crypto').createHash('sha256').update(JSON.stringify(candles)).digest('hex')},fees,configurationRisque:{capital:risk.capital,risquePct:risk.risquePct},dataMtf,limite:'Rejeu MTF chronologique avec 60 bougies de chauffe dans chaque fenêtre d’exécution et historique supérieur antérieur à chaque décision. Coûts actuels déclarés ; calendrier historique et parité complète avec le direct non validés. Aucun ordre ni changement live.'});
   }catch(e){return res.status(422).json({success:false,error:String(e.message).slice(0,200)});}
   finally{validationChronologiqueEnCours=false;}

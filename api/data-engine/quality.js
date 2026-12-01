@@ -216,4 +216,28 @@ function synchroniser(series, options = {}) {
   };
 }
 
-module.exports = { analyser, synchroniser, TF_MS, GRAVITE };
+/**
+ * Strict evidence boundary: a closed OHLC candle must be finite, coherent,
+ * ordered and actually completed at the supplied decision instant.
+ * Legacy descriptive diagnostics retain analyser()'s warning semantics.
+ */
+function analyserClotures(bougies,options={}) {
+  const r=analyser(bougies,options);
+  const step=TF_MS[options.timeframe];
+  const at=options.maintenant??Date.now();
+  const input=Array.isArray(bougies)?bougies:[];
+  const errors=[];
+  if(!step||!Number.isFinite(at))errors.push('timeframe ou instant de décision invalide');
+  let previous=-Infinity;
+  for(const b of input){
+    if(!b||![b.t,b.o,b.h,b.l,b.c].every(Number.isFinite)||b.h<Math.max(b.o,b.c,b.l)||b.l>Math.min(b.o,b.c)){
+      errors.push('OHLC ou horodatage invalide');break;
+    }
+    if(b.closed!==true||b.t+step>at){errors.push('bougie ouverte ou future');break;}
+    if(b.t<=previous){errors.push('horodatage dupliqué ou désordonné');break;}
+    previous=b.t;
+  }
+  if(errors.length){r.ok=false;r.score=0;r.critiques+=errors.length;r.problemes.push(...errors.map(detail=>({type:'preuve-cloture',detail,gravite:GRAVITE.critique})));}
+  return r;
+}
+module.exports = { analyser, analyserClotures, synchroniser, TF_MS, GRAVITE };

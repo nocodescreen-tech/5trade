@@ -234,7 +234,7 @@ async function confluencesDecision(profils, docs, deps) {
           const unit = tfCanonique(tf);
           const feed = await charger(unit);
           if (!feed || feed.offline || feed.source === 'cache' || feed.provider !== deps.provider) return null;
-          const bars = cloturesA(feed.candles, unit, deps.at);
+          const bars = cloturesA(feed.candles, unit, deps.at).slice(-300);
           if (bars.length < 20 || !deps.qualite(bars,unit,deps.at)) return null;
           return deps.detecter(bars,unit,profil,role);
         }
@@ -252,7 +252,7 @@ async function confluencesLive({profils,market,signals,quality,symbol,tf,provide
   return confluencesDecision(profils,docs,{
     tf,provider,at,
     chargerBougies: unit=>unit===tf?feed:market.getCandles(symbol,unit,300,provider),
-    qualite:(bars,unit,time)=>quality.analyser(bars,{timeframe:unit,maintenant:time}).ok,
+    qualite:(bars,unit,time)=>quality.analyserClotures(bars,{timeframe:unit,maintenant:time}).ok,
     detecter:(bars,unit,profil)=>signals.detect(bars,{symbol,timeframe:unit},{...profil,strict:true})
   });
 }

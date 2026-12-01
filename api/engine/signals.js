@@ -1254,7 +1254,7 @@ function detect(candles, meta = {}, options = {}) {
     ? `[${options.strategie.titre}] ` : '';
   const summary = (status === 'neutre' || status === 'refuse')
     ? `${entete}${status === 'refuse' ? 'SIGNAL REFUSÉ' : 'Aucun signal confirmé'} : ${missing.join(' ; ') || 'conditions insuffisantes'}.`
-      + ` Biais ${sc.biais} (${sc.raisonBiais}).`
+      + ` ${independent} preuve(s) distincte(s). Biais ${sc.biais} (${sc.raisonBiais}).`
       + ` Scénarios : achat si ${sc.bullish.trigger}, vente si ${sc.bearish.trigger}.`
     : `${entete}${direction === 'BUY' ? 'ACHAT' : 'VENTE'} ${status === 'confirme' ? 'CONFIRMÉ' : 'à surveiller'}`
       // On annonce des PREUVES distinctes, pas des noms de regles : deux regles

@@ -118,3 +118,15 @@ test('MTF compatibility uses execution role rather than the whole timeframe list
   assert.equal(M.compatible(p,{timeframe:'5m'}).ok,true);
   assert.equal(M.compatible(p,{timeframe:'1h'}).ok,false);
 });
+
+test('strict market evidence rejects even one duplicate, malformed or future closed candle',()=>{
+  const Q=require('../data-engine/quality');
+  const at=6000000,tf='5m';
+  const bars=Array.from({length:20},(_,i)=>({t:i*300000,o:100,h:102,l:99,c:101,closed:true}));
+  const run=b=>Q.analyserClotures(b,{timeframe:tf,maintenant:at});
+  assert.equal(run(bars).ok,true);
+  assert.equal(run([...bars,{...bars.at(-1)}]).ok,false);
+  assert.equal(run(bars.map((x,i)=>i===3?{...x,h:99}:x)).ok,false);
+  assert.equal(run(bars.map((x,i)=>i===3?{...x,closed:false}:x)).ok,false);
+  assert.equal(run([...bars,{...bars.at(-1),t:at}]).ok,false);
+});
