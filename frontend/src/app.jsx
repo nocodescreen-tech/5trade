@@ -7,7 +7,7 @@ const API_BASE = (window.location.port === '5173' || window.location.protocol ==
 
 // Version de l'interface (affichée en en-tête) : permet de voir d'un coup d'œil
 // si la page ouverte est bien la dernière, ou une version restée en cache.
-const UI_VERSION = 'r2026-12-01-operations';
+const UI_VERSION = 'r2026-12-02-pro-shell';
 const api = (path, opts = {}) =>
   fetch(`${API_BASE}${path}`, { credentials: 'include', ...opts });
 async function lireJsonApi(response, contexte = 'Requête API') {
@@ -36,11 +36,11 @@ const REDUCED = () => window.matchMedia('(prefers-reduced-motion: reduce)').matc
 // Moteur Sonore Professionnel (Web Audio API natif - sans dépendance externe)
 const SoundEngine = {
   _ctx: null,
-  _muted: typeof window !== 'undefined' ? localStorage.getItem('5trade_muted') === '1' : false,
+  _muted: (()=>{try{return typeof window !== 'undefined' && localStorage.getItem('5trade_muted') === '1';}catch{return false;}})(),
   isMuted() { return this._muted; },
   toggleMute() {
     this._muted = !this._muted;
-    if (typeof window !== 'undefined') localStorage.setItem('5trade_muted', this._muted ? '1' : '0');
+    try { if (typeof window !== 'undefined') localStorage.setItem('5trade_muted', this._muted ? '1' : '0'); } catch {}
     return this._muted;
   },
   _getCtx() {
@@ -252,24 +252,11 @@ function ActionBadge({ action }) {
   );
 }
 
-function StatTile({ icon, label, value, decimals = 0, suffix = '', color = '#60a5fa', delay = 0 }) {
-  return (
-    <Reveal delay={delay}>
-      <Tilt max={7}>
-        <SpotlightCard className="panel" spotlightColor="rgba(37,99,235,.22)">
-          <div style={{ padding:'16px 18px' }}>
-            <div style={{ display:'flex', alignItems:'center', gap:9, color:'var(--muted)', fontSize:11.5,
-              fontWeight:700, letterSpacing:'.05em', textTransform:'uppercase' }}>
-              <i className={`fas ${icon}`} style={{ color }}></i>{label}
-            </div>
-            <div style={{ marginTop:6, color:'#fff', fontWeight:800, fontSize:30, letterSpacing:'-1px' }}>
-              {typeof value !== 'number' || !Number.isFinite(value) ? '—' : `${value.toFixed(decimals)}${suffix}`}
-            </div>
-          </div>
-        </SpotlightCard>
-      </Tilt>
-    </Reveal>
-  );
+function StatTile({ icon, label, value, decimals = 0, suffix = '', color = 'var(--accent)' }) {
+  return <div className="panel pro-stat-tile">
+    <div className="pro-stat-label"><span className="pro-stat-icon" style={{color}}><i className={`fas ${icon}`} aria-hidden="true"></i></span>{label}</div>
+    <strong>{typeof value !== 'number' || !Number.isFinite(value) ? '—' : `${value.toFixed(decimals)}${suffix}`}</strong>
+  </div>;
 }
 
 /* ══════════════ MASCOTTE ANIMÉE ══════════════ */
@@ -8698,6 +8685,8 @@ function Dashboard({ user, onLogout }) {
   const [history, setHistory] = useState([]);
   const [stats, setStats] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [loadErrors, setLoadErrors] = useState([]);
+  const [refreshing, setRefreshing] = useState(false);
   const [derivModalGlobal, setDerivModalGlobal] = useState(false);
   const [derivStatutGlobal, setDerivStatutGlobal] = useState(null);
   const [sonMuet, setSonMuet] = useState(() => SoundEngine.isMuted());
@@ -8722,17 +8711,21 @@ function Dashboard({ user, onLogout }) {
 
 
   const load = useCallback(async () => {
-    try {
-      const [k,h,st] = await Promise.all([
-        api('/knowledge').then(r=>r.ok?r.json():null),
-        api('/history').then(r=>r.ok?r.json():null),
-        api('/stats').then(r=>r.ok?r.json():null)
-      ]);
-      if (k?.success) setStrategies(k.strategies);
-      if (h?.success) setHistory(h.history);
-      if (st?.success) setStats(st);
-    } catch {}
-    finally { setLoading(false); }
+    setRefreshing(true);
+    const sources = [
+      {path:'/knowledge', label:'Stratégies', key:'strategies', setter:setStrategies, array:true},
+      {path:'/history', label:'Historique', key:'history', setter:setHistory, array:true},
+      {path:'/stats', label:'Statistiques', setter:setStats}
+    ];
+    const results = await Promise.allSettled(sources.map(async source => {
+      const data = await lireJsonApi(await api(source.path,{signal:AbortSignal.timeout(20000)}), source.label);
+      const value = source.key ? data[source.key] : data;
+      if (source.array && !Array.isArray(value)) throw Error('Format invalide');
+      source.setter(value);
+    }));
+    setLoadErrors(sources.filter((_,i)=>results[i].status==='rejected').map(source=>source.label));
+    setLoading(false);
+    setRefreshing(false);
   }, []);
 
   useEffect(() => { load(); }, [load]);
@@ -8756,8 +8749,8 @@ function Dashboard({ user, onLogout }) {
   }, [load]);
 
   const del = async (id) => {
-    await api(`/knowledge/${id}`, { method:'DELETE' });
-    load();
+    try { await lireJsonApi(await api(`/knowledge/${encodeURIComponent(id)}`, { method:'DELETE' }), 'Suppression'); await load(); }
+    catch { setLoadErrors(previous=>[...new Set([...previous,'Suppression de stratégie'])]); }
   };
 
   // Report d'un plan d'analyse vers le journal : on bascule d'onglet et on
@@ -8798,6 +8791,7 @@ function Dashboard({ user, onLogout }) {
 
     return (
     <div style={{ minHeight:'100vh' }} className={`pad-mobile${workspaceCompact?" workspace-compact":""}`}>
+      <a className="workspace-skip" href="#workspace-content">Aller au contenu principal</a>
 
       <header style={{ position:'sticky', top:0, zIndex:40, borderBottom:'1px solid var(--border)',
               background:'rgba(9,13,20,.82)', backdropFilter:'blur(16px)' }}>
@@ -8852,9 +8846,10 @@ function Dashboard({ user, onLogout }) {
               </div>
             </header>
 
-      <main className="wrap">
+      <main className="wrap" id="workspace-content" tabIndex={-1}>
               <WorkstationNav items={NAV} current={tab} onNavigate={setTab} compact={workspaceCompact} onToggle={toggleWorkspace} />
 
+        {loadErrors.length > 0 && <div className="workspace-notice" role="status"><i className="fas fa-triangle-exclamation" aria-hidden="true"></i><div><strong>Chargement partiel</strong><small>{loadErrors.join(' · ')} : données non actualisées.</small></div><button type="button" className="btn ghost sm" disabled={refreshing} onClick={load}>{refreshing?'Actualisation…':'Réessayer'}</button></div>}
         {loading ? (
           <div style={{ display:'grid', gap:14 }}>
             <div className="stat-grid">
@@ -8897,21 +8892,21 @@ function Dashboard({ user, onLogout }) {
 
       {/* Barre mobile : cinq cibles au maximum, la norme pour un pouce.
           Les onglets secondaires vivent dans « Plus » au lieu de s'entasser. */}
-      <nav className="mobile-nav">
+      <nav className="mobile-nav" aria-label="Navigation mobile">
         {NAV.filter(n => NAV_PRINCIPAL.includes(n.id)).map(n => (
-          <button key={n.id} className={`mnav-btn ${tab===n.id?'on':''}`}
+          <button key={n.id} className={`mnav-btn ${tab===n.id?'on':''}`} aria-current={tab===n.id?'page':undefined}
             onClick={()=>{setTab(n.id);setPlusOuvert(false);}}>
             <i className={`fas ${n.icon}`} style={{ fontSize:16 }}></i>{n.label}
           </button>
         ))}
         <button className={`mnav-btn ${plusOuvert || NAV_SECONDAIRE.includes(tab) ? 'on' : ''}`}
-          onClick={()=>setPlusOuvert(o=>!o)}>
+          aria-expanded={plusOuvert} aria-controls="workspace-mobile-menu" onClick={()=>setPlusOuvert(o=>!o)}>
           <i className={`fas ${plusOuvert ? 'fa-xmark' : 'fa-ellipsis'}`} style={{ fontSize:16 }}></i>
           {plusOuvert ? 'Fermer' : 'Plus'}
         </button>
       </nav>
       {plusOuvert && (
-        <div className="mobile-plus">
+        <div className="mobile-plus" id="workspace-mobile-menu">
           {NAV.filter(n => NAV_SECONDAIRE.includes(n.id)).map(n => (
             <button key={n.id} className={tab===n.id?'on':''}
               onClick={()=>{setTab(n.id);setPlusOuvert(false);}}>
