@@ -5439,7 +5439,7 @@ function tinyPng(W = 64, H = 40) {
     ok('les stratégies et le lexique sont copiés dans le volume',
       /seed-knowledge-base/.test(entry) && /seed-data/.test(entry) && /cp -a/.test(entry));
     ok('le mot de passe de la base n\'est jamais journalisé',
-      /sed -E 's#:\/\/\[\^@\]\*@/.test(entry) && !/echo "\[5trade\] stockage : \$DATABASE_URL/.test(entry));
+      !/^\s*echo .*\$DATABASE_URL/m.test(entry) && !/printf[^\n]*\$DATABASE_URL/.test(entry));
     ok('les caches lourds restent hors de l\'image',
       /data\/historique/.test(ignore) && /data\/dataset/.test(ignore));
     ok('le shebang des scripts conteneur est en LF',
@@ -7438,7 +7438,7 @@ function tinyPng(W = 64, H = 40) {
       relu.version === 1 && relu.at === paquet.sauvegarde.at && gainAttendu,
       `${paquet.octetsBruts} → ${paquet.octets} octets`);
     ok('le nom du fichier de sauvegarde est horodaté',
-      /\/db-\d{4}-\d{2}-\d{2}T\d{2}-\d{2}\.json\.gz$/.test(Backup.nomFichier(new Date('2026-11-02T10:30:00Z'))),
+      Backup.cleBackupValide(Backup.nomFichier(new Date('2026-11-02T10:30:00Z'))) && Backup.nomFichier(new Date('2026-11-02T10:30:00Z')) !== Backup.nomFichier(new Date('2026-11-02T10:30:00Z')),
       Backup.nomFichier(new Date('2026-11-02T10:30:00Z')));
 
     let erreurVersion = null;
@@ -7589,7 +7589,7 @@ function tinyPng(W = 64, H = 40) {
       let err = null;
       try { await fetchAvecReprise('https://exemple.test/x', {}, 3); } catch (e) { err = e; }
       ok('tous les essais échouent : l\'erreur dit pourquoi',
-        !!err && /Après\s*3 tentatives|après 3 tentatives|tentatives/i.test(err.message) && /ETIMEDOUT/.test(err.message),
+        !!err && /après 3 tentative/i.test(err.message) && !/ETIMEDOUT/.test(err.message) && /ETIMEDOUT/.test(String(err.cause?.message)+' '+String(err.cause?.cause?.message)),
         err ? err.message.slice(0, 100) : 'aucune erreur');
       ok('le nombre de tentatives est respecté', n === 3, `${n} tentatives`);
 
