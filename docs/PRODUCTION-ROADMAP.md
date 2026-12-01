@@ -68,8 +68,10 @@ Un module est terminé seulement après intégration, tests de non-régression, 
 
 ## Broker Center — 1 décembre 2026
 
-Lot proposé : lecture du portefeuille Options démo via OTP, vérification du type de compte auprès de Deriv, normalisation des contrats ouverts, affichage séparé du journal local, limites de lecture et refus des achats/ventes. Connexion réelle au compte démo et acceptation UI à valider.
+[PR #26](https://github.com/nocodescreen-tech/5trade/pull/26) intégrée après CI : lecture du portefeuille Options démo via OTP, vérification du type de compte auprès de Deriv, normalisation des contrats ouverts, affichage séparé du journal local, limites de lecture et refus des achats/ventes. Connexion réelle au compte démo et acceptation UI à valider.
 
 ## Centre opérationnel — 1 décembre 2026
 
-Lot proposé : état système local, file Telegram programmée, mémoire typée avec création/désactivation, examen des compétences déclaratives et de leurs exemples, registre des candidats d’apprentissage dans l’interface. Aucun test de livraison externe ni activation automatique d’un skill ou d’un candidat.
+[PR #28](https://github.com/nocodescreen-tech/5trade/pull/28) intégrée après CI : état système local, file Telegram programmée, mémoire typée avec création/désactivation, examen des compétences déclaratives et de leurs exemples, registre des candidats d’apprentissage dans l’interface. Aucun test de livraison externe ni activation automatique d’un skill ou d’un candidat.
+
+[PR #27](https://github.com/nocodescreen-tech/5trade/pull/27) intégrée après CI : risque cumulé conservateur, refus des montants inconnus, capital/plafonds serveur, valorisation par fournisseur et clôtures fraîches. Le modèle local n'est pas une mesure de risque courtier.
