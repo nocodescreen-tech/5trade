@@ -18,7 +18,9 @@ const { validerSkill } = require('./validator');
 const { executerMethodeSecurisee } = require('./sandbox');
 
 const DOSSIER_INSTALLES = path.join(__dirname, 'installed');
-const FICHIER_ETAT = path.join(__dirname, '..', '..', 'data', 'skills-registry.json');
+const DATA_DIR=require('../core/dossiers').DATA_DIR;
+const FICHIER_ETAT = path.join(DATA_DIR,'skills-registry.json');
+const DOSSIER_GENERES = path.join(DATA_DIR,'skills-generated');
 
 const competences = new Map();
 const etatActif = new Map(); // id -> boolean
@@ -33,7 +35,7 @@ function chargerEtat() {
         }
       }
     }
-  } catch {}
+  } catch {etatActif.clear();}
 }
 
 function sauvegarderEtat() {
@@ -43,8 +45,10 @@ function sauvegarderEtat() {
       obj[k] = v;
     }
     fs.mkdirSync(path.dirname(FICHIER_ETAT), { recursive: true });
-    fs.writeFileSync(FICHIER_ETAT, JSON.stringify(obj, null, 2));
-  } catch {}
+    const tmp=FICHIER_ETAT+'.'+crypto.randomUUID()+'.tmp';
+    try{fs.writeFileSync(tmp,JSON.stringify(obj,null,2),{flag:'wx',mode:0o600});fs.renameSync(tmp,FICHIER_ETAT);}finally{try{fs.unlinkSync(tmp);}catch(e){if(e.code!=='ENOENT')throw e;}}
+    return true;
+  } catch {return false;}
 }
 
 /**
@@ -106,16 +110,21 @@ function charger() {
     return competences.size;
   }
 
-  const entrees = fs.readdirSync(DOSSIER_INSTALLES, { withFileTypes: true });
+  for(const root of [DOSSIER_INSTALLES,DOSSIER_GENERES]){
+  if(!fs.existsSync(root))continue;
+  const entrees = fs.readdirSync(root, { withFileTypes: true });
   for (const ent of entrees) {
     if (ent.isDirectory()) {
-      const dossierSkill = path.join(DOSSIER_INSTALLES, ent.name);
+      if(root===DOSSIER_GENERES&&ent.name==='forex-session-monitor')continue;
+      if(root===DOSSIER_INSTALLES&&ent.name!=='forex-session-monitor'&&fs.existsSync(path.join(DOSSIER_GENERES,ent.name)))continue;
+      const dossierSkill = path.join(root, ent.name);
       try {
         chargerDossierSkill(dossierSkill, ent.name);
       } catch (e) {
         console.warn(`[Skills] Erreur chargement ${ent.name} : ${e.message}`);
       }
     }
+  }
   }
   return competences.size;
 }
@@ -154,8 +163,9 @@ function activer(id) {
   if (!competences.has(id)) {
     return { ok: false, raison: `Compétence « ${id} » inconnue` };
   }
+  const before=etatActif.get(id);
   etatActif.set(id, true);
-  sauvegarderEtat();
+  if(!sauvegarderEtat()){etatActif.set(id,before);return {ok:false,raison:'État du skill non persisté'};}
   return { ok: true, id, actif: true };
 }
 
@@ -166,8 +176,9 @@ function desactiver(id) {
   if (!competences.has(id)) {
     return { ok: false, raison: `Compétence « ${id} » inconnue` };
   }
+  const before=etatActif.get(id);
   etatActif.set(id, false);
-  sauvegarderEtat();
+  if(!sauvegarderEtat()){etatActif.set(id,before);return {ok:false,raison:'État du skill non persisté'};}
   return { ok: true, id, actif: false };
 }
 

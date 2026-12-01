@@ -3,7 +3,7 @@ const fs = require('fs');
 const path = require('path');
 const { compile, ID } = require('./declarative');
 const registry = require('./registry');
-const ROOT = path.join(__dirname,'installed');
+const ROOT = path.join(require('../core/dossiers').DATA_DIR,'skills-generated');
 const NATIVE = new Set(['forex-session-monitor']);
 
 // Legacy JS is never evaluated by the factory. Generated skills are JSON only.
@@ -34,10 +34,12 @@ async function installerNouveauSkill({ id, specification, codeSource, tests = []
     temp = fs.mkdtempSync(path.join(ROOT,'.draft-'));
     fs.writeFileSync(path.join(temp,'skill.json'),JSON.stringify(specification,null,2),{flag:'wx'});
     fs.writeFileSync(path.join(temp,'SKILL.md'),'# '+skill.nom+'\n\n'+skill.description+'\n',{flag:'wx'});
+    fs.writeFileSync(path.join(temp,'tests.json'),JSON.stringify(tests,null,2),{flag:'wx',mode:0o600});
     fs.renameSync(temp,target);
     temp = null;
     registry.enregistrer(skill);
-    registry.desactiver(id);
+    const state=registry.desactiver(id);
+    if(!state.ok)return {ok:false,erreurs:['Skill enregistré mais état inactif non confirmé : '+state.raison]};
     return {ok:true,id,version:skill.version,nom:skill.nom,actif:false};
   } catch(e) { return {ok:false,erreurs:[e.message]}; }
   finally { if(temp) fs.rmSync(temp,{recursive:true,force:true}); }

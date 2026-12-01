@@ -4322,6 +4322,32 @@ app.get('/api/alignement', requireAuth, async (req, res) => {
 });
 
 // Shadow runs et seuils courants : un mécanisme invisible ne se vérifie pas.
+// Typed notes never directly mutate risk or strategies.
+app.get('/api/memoire/souvenirs',requireAuth,async(req,res)=>{
+  try{
+    const M=require('./memoire/memory-manager');
+    const items=await M.obtenirSouvenirsActifs(req.query.type||null,{portee:req.query.portee||null});
+    res.json({success:true,items:items.slice(-200),total:items.length,executable:false});
+  }catch{res.status(503).json({success:false,error:'Mémoire indisponible'});}
+});
+app.post('/api/memoire/souvenirs',requireAuth,async(req,res)=>{
+  try{
+    const M=require('./memoire/memory-manager');
+    const {type,contenu,portee,ttlMs}=req.body||{};
+    if(![M.TYPES_MEMOIRE.FAIT_TEMPORAIRE,M.TYPES_MEMOIRE.CORRECTION_HUMAINE].includes(type))
+      return res.status(422).json({success:false,error:'Type de note non autorisé : utilisez les consignes explicites pour les règles'});
+    const r=await M.memoriser({type,contenu,portee,ttlMs,source:'utilisateur'});
+    res.status(201).json({success:true,...r});
+  }catch(e){res.status(422).json({success:false,error:e.message});}
+});
+app.delete('/api/memoire/souvenirs/:id',requireAuth,async(req,res)=>{
+  try{const r=await require('./memoire/memory-manager').desactiver(req.params.id);res.status(r.ok?200:404).json({success:r.ok,...r});}
+  catch{res.status(503).json({success:false,error:'Mémoire indisponible'});}
+});
+app.get('/api/apprentissage/candidats',requireAuth,async(req,res)=>{
+  try{const all=await require('./apprentissage/ajusteur-seuils').listerCandidats();res.json({success:true,items:all.slice(0,200),total:all.length,promotionAutomatique:false});}
+  catch{res.status(503).json({success:false,error:'Registre indisponible'});}
+});
 app.get('/api/apprentissage/shadow', requireAuth, async (req, res) => {
   try {
     const Ajusteur = require('./apprentissage/ajusteur-seuils');
