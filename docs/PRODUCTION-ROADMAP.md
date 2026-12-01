@@ -24,12 +24,12 @@ Mis à jour : 1 décembre 2026. Ce registre décrit les preuves disponibles, pas
 | 09 | Risque | PR #19 intégrée : CI réussie avant fusion | Validation réelle des contraintes de compte, coût, marge et plafonds |
 | 10 | Positions | À valider | TP/SL, cycle de vie, journal, cohérence avec courtier démo |
 | 11 | Courtiers | Exécution Deriv suspendue | Contrats, autorisations, démo, réconciliation et protection |
-| 12 | Agent IA | Partiel : diagnostic protégé #17 | Outils, permissions, budget, vérification et refus d'invention |
-| 13 | Mémoire | À valider | Persistance, édition, isolation et confirmation de sauvegarde |
-| 14 | Apprentissage | À valider | Données hors échantillon, promotion contrôlée, rollback |
-| 15 | Skills | Partiel | Spécifications déclaratives, tests, autorisations; code arbitraire interdit |
+| 12 | Agent IA | Partiel : diagnostic protégé #17, initialisation après DB #22 | Outils, permissions, budget, vérification et refus d'invention |
+| 13 | Mémoire | PR #22 intégrée : notes typées PostgreSQL/fichier, consultation/désactivation | Persistance, édition, isolation et confirmation de sauvegarde |
+| 14 | Apprentissage | PR #22 intégrée : propositions persistées et promotion automatique suspendue | Données hors échantillon, promotion contrôlée, rollback |
+| 15 | Skills | PR #22 intégrée : DATA_DIR, tests conservés, approbation par empreinte | Spécifications déclaratives, tests, autorisations; code arbitraire interdit |
 | 16 | Temps | PR #20 intégrée : notifications de session en file persistante | Horaires broker, jours fériés et livraison réelle |
-| 17 | Backtest | À valider | Mêmes règles que live, coûts et chronologie, walk-forward |
+| 17 | Backtest | PR #22 intégrée : format des bougies, clôture H1 et horizon complet dans le rejeu apprentissage | Mêmes règles que live, coûts et chronologie, walk-forward |
 | 18 | Statistiques | À valider | Calibration, biais de sélection, intervalles d'incertitude |
 | 19 | Paper trading | PR #17 et #21 intégrées : observations OHLC, suivi PostgreSQL, leases et issues indisponibles explicites | Tests réels de collecte/résolution; portefeuille démo et coûts de remplissage séparés |
 | 20 | Interface | PR #18 intégrée : sidebar, mode compact, indicateurs | Acceptation visuelle desktop/mobile, refonte des écrans métier |
@@ -54,6 +54,6 @@ Mis à jour : 1 décembre 2026. Ce registre décrit les preuves disponibles, pas
 ## Définition de terminé
 Un module est terminé seulement après intégration, tests de non-régression, vérification de ses dépendances et preuves d'acceptation pertinentes. Les branches historiques #2, #5, #6, #9 et #16 doivent être réconciliées avec les changements effectivement intégrés, et non fusionnées aveuglément.
 
-## Lot de développement en attente de validation — 1 décembre 2026
+## Lot intégré — 1 décembre 2026
 
-PR #22 (branche de travail, non fusionnée) : apprentissage avec propositions persistées et promotion automatique suspendue, mémoire typée PostgreSQL/fichier, stockage des skills générés dans DATA_DIR, démarrage de l'agent après DB.init et plans limités aux instruments actifs. Vérifications manuelles et revue CI reportées. Comparaison hors échantillon spécifique au candidat, approbation indépendante, historique vérifiable des skills et ordonnanceur durable restent à compléter.
+[PR #22](https://github.com/nocodescreen-tech/5trade/pull/22) (fusionnée après CI réussie) : apprentissage avec propositions persistées et promotion automatique suspendue, mémoire typée PostgreSQL/fichier, stockage des skills générés dans DATA_DIR, démarrage de l'agent après DB.init et plans limités aux instruments actifs. Vérifications CI réussies avant fusion ; acceptation manuelle reportée. Comparaison hors échantillon spécifique au candidat, approbation indépendante, historique vérifiable des skills et ordonnanceur durable restent à compléter.
