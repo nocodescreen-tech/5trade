@@ -1125,7 +1125,7 @@ function AddKnowledge({ refresh }) {
                 <div style={{ display:'grid', gap:7, fontSize:12.5 }}>
                   <div>
                     <b style={{ color:'#93c5fd' }}>Règles retenues : </b>
-                    {(fiche.moteur.regles || []).join(' + ') || 'toutes'}
+                    {(fiche.moteur.regles || []).join(' + ') || 'aucune règle native'}
                   </div>
                   <div>
                     <b style={{ color:'#93c5fd' }}>Alignement : </b>
@@ -1152,9 +1152,18 @@ function AddKnowledge({ refresh }) {
                     </div>
                   )}
                 </div>
+                {(fiche.fiches || [fiche]).map((r,i) => (
+                  <div key={r.strategy.id || i} style={{ marginTop:12, borderTop:'1px solid var(--border)', paddingTop:10, fontSize:12 }}>
+                    <b>{i+1}. {r.strategy.title} — {r.strategy.knowledgeReview ? 'À vérifier' : 'Fiche analysée'}</b>
+                    {r.strategy.knowledgeReview?.blocages?.map((b,j)=><div key={j} style={{color:'#fbbf24',marginTop:4}}>{b}</div>)}
+                    {r.fiche?.marches?.length > 0 && <div>Marchés déclarés : {r.fiche.marches.join(', ')}</div>}
+                    {r.fiche?.objectifs?.map((o,j)=><div key={'tp'+j}>Objectif {j+1} : {o}</div>)}
+                    {r.fiche?.risques?.map((o,j)=><div key={'risk'+j}>Risque : {o}</div>)}
+                    {r.fiche?.preuves?.map((p,j)=><div key={'p'+j} style={{marginTop:4}}>{p.condition} — « {p.extrait} »</div>)}
+                  </div>
+                ))}
                 <p style={{ fontSize:11.5, color:'var(--dim)', marginTop:11 }}>
-                  Utilisable tout de suite : onglet Direct → « Ma stratégie ».
-                  Tu peux l'ajuster ensuite depuis l'onglet Stratégies.
+                  Connaissance enregistrée. Une fiche à vérifier ne peut pas générer de signaux avant validation du contrat.
                 </p>
               </div>
             )}

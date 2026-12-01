@@ -67,3 +67,16 @@ test('knowledge can retry the same NVIDIA chain when a long deadline remains',as
   await run([],{route:'description-strategie',json:true,valider:validerFicheDescription,deadline:Date.now()+300000});
   assert.equal(calls,3);
 });
+
+test('deep analysis requires source evidence and preserves unsupported conditions',()=>{
+  const source='Balayage puis retour. TP au POC.';
+  const deep={...valid,regles:[],obligatoires:[],marches:['Deriv'],objectifs:['POC'],risques:[],conditionsNonImplementees:['POC'],incertitudes:[],preuves:[{extrait:'TP au POC.',condition:'Objectif POC'}]};
+  assert.deepEqual(JSON.parse(validerFicheDescription(JSON.stringify(deep),source)),deep);
+  assert.throws(()=>validerFicheDescription(JSON.stringify({...deep,preuves:[{extrait:'TP fictif',condition:'fake'}]}),source));
+  assert.throws(()=>validerFicheDescription(raw,source));
+  const {bilanExecutabilite}=require('../core/knowledge-description');
+  assert.equal(bilanExecutabilite(deep,{}).statut,'a_verifier');
+  const signals=require('../engine/signals');
+  const p=signals.profilDepuisStrategie({id:'review',actif:true,knowledgeReview:{statut:'a_verifier'},moteur:{regles:['R1'],seuilRegles:1,timeframes:['1m']}});
+  assert.equal(p.executable,false);
+});

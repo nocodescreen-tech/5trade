@@ -3696,7 +3696,7 @@ function decouperEnSections(texte, maxParFiche = 15000) {
  * Transforme UN texte de strategie en fiche exploitable, sans l'enregistrer.
  * Sortie de la route pour pouvoir traiter plusieurs sections d'un document.
  */
-const { validerFicheDescription } = require('./core/knowledge-description');
+const { validerFicheDescription, bilanExecutabilite } = require('./core/knowledge-description');
 async function structurerTexte(texte, deadline, tentative = 0) {
   try {
   const consigne = `Tu transformes la description d'un trader en FICHE DE STRATÉGIE exploitable par un moteur d'analyse.
@@ -3745,15 +3745,22 @@ Réponds en JSON strict, sans texte autour :
   "objectif": "où prendre le profit",
   "contexte": "quand NE PAS trader",
   "concepts": ["OB","FVG","Sweep"],
-  "motsCles": ["3 à 6 mots-clés pour retrouver la fiche"]
+  "motsCles": ["3 à 6 mots-clés pour retrouver la fiche"],
+  "marches": ["marchés explicitement cités"],
+  "objectifs": ["chaque objectif distinct, dans son ordre"],
+  "risques": ["chaque règle de risque, SL, taille ou gestion de position"],
+  "obligatoires": ["R1"],
+  "conditionsNonImplementees": ["conditions que les règles natives ne reproduisent pas exactement"],
+  "incertitudes": ["informations manquantes ou ambiguës"],
+  "preuves": [{"extrait":"citation exacte du texte source","condition":"condition comprise et expliquée"}]
 }
-Le JSON ci-dessus est un EXEMPLE de format, pas de valeurs à recopier. Le style doit être scalping, intraday, swing ou null. Utilise des timeframes en minuscules (M1 devient 1m, M5 devient 5m). Toutes les clés de l’exemple doivent être présentes. Pour les champs facultatifs inconnus, utilise null ou une liste vide. Choisis uniquement les règles décrites, notamment R1 pour une mèche de balayage. Si aucune règle native ne correspond, ne prétends pas qu’elle existe. N'invente rien : ni seuil, ni objectif, ni condition absente du texte. Réponds directement avec le JSON final, sans raisonnement.`;
+Le JSON ci-dessus est un EXEMPLE de format, pas de valeurs à recopier. Le style doit être scalping, intraday, swing ou null. Utilise des timeframes en minuscules (M1 devient 1m, M5 devient 5m). Toutes les clés de l’exemple doivent être présentes. Pour les champs facultatifs inconnus, utilise null ou une liste vide. Choisis uniquement les règles décrites, notamment R1 pour une mèche de balayage. Si aucune règle native ne correspond, ne prétends pas qu’elle existe. N'invente rien : ni seuil, ni objectif, ni condition absente du texte. Documente les conditions avec des citations exactes de la source, y compris les exceptions. Utilise des listes vides si rien n'est indiqué ; aucune valeur par défaut ne doit être présentée comme un choix du trader. La liste regles peut être vide pour un contenu non exécutable. Réponds directement avec le JSON final, sans raisonnement.`;
 
   let fiche;
   try {
     const out = await analyserIA([{ role: 'user', content: consigne }], {
-      maxTokens: 4000, json: true, route: 'description-strategie', deadline, tentative,
-      valider: validerFicheDescription
+      maxTokens: 6000, json: true, route: 'description-strategie', deadline, tentative,
+      valider: raw => validerFicheDescription(raw, texte)
     });
     fiche = JSON.parse(out);
   } catch (e) {
@@ -3763,15 +3770,11 @@ Le JSON ci-dessus est un EXEMPLE de format, pas de valeurs à recopier. Le style
   // Le moteur est normalisé : aucune valeur hors bornes n'entre en base.
   const reglesConnues = Array.isArray(fiche.regles)
     ? fiche.regles.map(r => String(r).toUpperCase()).filter(r => Signals.TOUTES_REGLES[r]) : [];
-  // Un style déclaré impose ses unités de temps si le trader n'en a pas donné
-  // assez : « scalping » sur une seule unité ne produirait aucun alignement,
-  // donc aucun signal fiable — exactement ce qu'on cherche à éviter.
-  const tfIA = Array.isArray(fiche.timeframes) ? fiche.timeframes.filter(t => /^\d+[mhd]$/.test(String(t))) : [];
-  const tfStyle = (fiche.style && Signals.STYLES[fiche.style])
-    ? Signals.STYLES[fiche.style].timeframes : [];
-  const timeframes = (tfIA.length >= 2 ? tfIA : (tfIA.length && tfStyle.length ? tfStyle : tfIA)) || null;
+  // Ne pas remplacer les unités explicitement choisies par le style générique.
+  const timeframes = fiche.timeframes;
   const moteur = Signals.normaliserMoteur({
     regles: reglesConnues,
+    obligatoires: fiche.obligatoires,
     // Filtres proposes par l'IA : conditions exigees par la strategie.
     filtres: Array.isArray(fiche.filtres) ? fiche.filtres : [],
     style: fiche.style || null,
@@ -3780,6 +3783,7 @@ Le JSON ci-dessus est un EXEMPLE de format, pas de valeurs à recopier. Le style
     seuilForce: fiche.seuilForce
   });
 
+  const knowledgeReview = bilanExecutabilite(fiche, moteur);
   const titre = String(fiche.titre || 'Stratégie décrite').slice(0, 90);
   const contenu = [
     fiche.resume || '',
@@ -3798,11 +3802,19 @@ Le JSON ci-dessus est un EXEMPLE de format, pas de valeurs à recopier. Le style
     content: contenu,
     type: 'strategy',
     source: 'decrite',
+    actif: false,
+    knowledgeReview,
+    sourceAnalysis: fiche,
     tags: (Array.isArray(fiche.motsCles) ? fiche.motsCles : []).map(String).slice(0, 12),
     structured: {
       summary: fiche.resume || '',
       concepts: Array.isArray(fiche.concepts) ? fiche.concepts.map(String).slice(0, 12) : [],
       conditions: fiche.contexte || '',
+      marchesDeclares: fiche.marches,
+      objectifs: fiche.objectifs,
+      risques: fiche.risques,
+      conditionsNonImplementees: fiche.conditionsNonImplementees,
+      preuves: fiche.preuves,
       rules: { entree: fiche.entree || null, invalidation: fiche.invalidation || null, objectif: fiche.objectif || null }
     },
     moteur,
@@ -3820,7 +3832,7 @@ Le JSON ci-dessus est un EXEMPLE de format, pas de valeurs à recopier. Le style
     moteur,
     profil,
     fiche,
-    lecture: `Règles ${(profil.regles || []).join(' + ') || 'toutes'}`
+    lecture: `Règles ${(profil.regles || []).join(' + ') || 'aucune règle native'} · fiche à vérifier`
       + (profil.style ? ` · style ${profil.style}` : '')
       + (profil.timeframes ? ` · unités ${profil.timeframes.join('/')}` : '')
       + (profil.seuilAlignes ? ` · alignement sur ${profil.seuilAlignes}` : '')

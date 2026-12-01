@@ -851,6 +851,7 @@ function profilDepuisStrategie(doc) {
     if (m.timeframesRefusees?.length) erreurs.push('timeframes inconnus : '+m.timeframesRefusees.join(', '));
     if (Array.isArray(doc.moteur.obligatoires) && doc.moteur.obligatoires.some(r=>!regles.includes(r))) erreurs.push('condition obligatoire non implémentée');
     if (m.seuilRegles > regles.length) erreurs.push('seuil supérieur au nombre de règles');
+    if (doc.knowledgeReview?.statut === 'a_verifier') erreurs.push('contrat de stratégie non vérifié');
     if (doc.actif === false) erreurs.push('stratégie désactivée');
     return {
       id: doc.id || null,
