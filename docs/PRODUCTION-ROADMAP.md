@@ -65,3 +65,7 @@ Un module est terminé seulement après intégration, tests de non-régression, 
 ## Contexte de marché et interface de recherche — 1 décembre 2026
 
 [PR #25](https://github.com/nocodescreen-tech/5trade/pull/25) intégrée après réussite des deux contrôles CI : diagnostic descriptif commun par classe, contrôle macro et qualité sur le parcours live, API contexte et interface walk-forward dans Journal > Backtests. Aucune calibration ni direction prédictive démontrée. Validation visuelle et réelle à effectuer.
+
+## Broker Center — 1 décembre 2026
+
+Lot proposé : lecture du portefeuille Options démo via OTP, vérification du type de compte auprès de Deriv, normalisation des contrats ouverts, affichage séparé du journal local, limites de lecture et refus des achats/ventes. Connexion réelle au compte démo et acceptation UI à valider.
