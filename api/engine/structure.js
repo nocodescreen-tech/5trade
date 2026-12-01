@@ -104,7 +104,7 @@ function marketStructure(candles, w = 2) {
     const highUp = lastH[1].price > lastH[0].price;
     const lowUp = lastL[1].price > lastL[0].price;
     if (highUp && lowUp) trend = 'bullish';
-    else if (!highUp && !lowUp) trend = 'bearish';
+    else if (lastH[1].price < lastH[0].price && lastL[1].price < lastL[0].price) trend = 'bearish';
   }
 
   // BOS / CHoCH : cassure de clôture au-delà du dernier swing, dans le sens
@@ -114,13 +114,20 @@ function marketStructure(candles, w = 2) {
   let event = null;
   const refHigh = lastH[lastH.length - 1];
   const refLow = lastL[lastL.length - 1];
-  const closedCandles = candles.filter(c => c && c.closed !== false);
-  const lastClosed = closedCandles.length ? closedCandles[closedCandles.length - 1] : null;
-  if (lastClosed) {
-    if (refHigh && lastClosed.c > refHigh.price) {
-      event = { type: trend === 'bullish' ? 'BOS' : 'CHoCH', direction: 'bullish', level: refHigh.price, at: refHigh.i };
-    } else if (refLow && lastClosed.c < refLow.price) {
-      event = { type: trend === 'bearish' ? 'BOS' : 'CHoCH', direction: 'bearish', level: refLow.price, at: refLow.i };
+  const lastIndex=candles.length-1;
+  const prev=candles[lastIndex-1];
+  const priorHighs=highs.filter(x=>x.i+w<lastIndex);
+  const priorLows=lows.filter(x=>x.i+w<lastIndex);
+  const h=priorHighs.at(-1),l=priorLows.at(-1);
+  const ph=priorHighs.at(-2),pl=priorLows.at(-2);
+  const priorTrend=h&&l&&ph&&pl
+    ? h.price>ph.price&&l.price>pl.price?'bullish':h.price<ph.price&&l.price<pl.price?'bearish':'range'
+    : 'range';
+  if(last&&prev&&last.closed!==false&&prev.closed!==false){
+    if(h&&prev.c<=h.price&&last.c>h.price){
+      event={type:priorTrend==='bullish'?'BOS':priorTrend==='bearish'?'CHoCH':'BOS',direction:'bullish',level:h.price,at:h.i,pivotAt:h.t,confirmedAt:last.t};
+    }else if(l&&prev.c>=l.price&&last.c<l.price){
+      event={type:priorTrend==='bearish'?'BOS':priorTrend==='bullish'?'CHoCH':'BOS',direction:'bearish',level:l.price,at:l.i,pivotAt:l.t,confirmedAt:last.t};
     }
   }
 
@@ -284,7 +291,7 @@ function sweeps(candles, w = 2) {
     // Un prix de swing nul rendrait la profondeur infinie : on l'écarte plutôt
     // que de publier « profondeur : Infinity % ».
     const ref = Math.max(Math.abs(s.price), 1e-9);
-    for (let i = s.i + 1; i < candles.length; i++) {
+    for (let i = s.i + w + 1; i < candles.length; i++) {
       const c = candles[i];
       if (s.type === 'high' && c.h > s.price && c.c < s.price) {
         out.push({ type: 'balayage haut', level: +s.price.toFixed(6), extreme: +c.h.toFixed(6),
@@ -298,7 +305,7 @@ function sweeps(candles, w = 2) {
       }
     }
   }
-  return out.slice(-4);
+  return out.sort((a,b)=>a.at-b.at).slice(-4);
 }
 
 /**
@@ -510,12 +517,12 @@ function analyze(candles, meta = {}, options = {}) {
   // cinquième aurait oublié. (`closed !== false` laisse passer les séries de test,
   // qui ne portent pas ce champ.)
   const closes = (candles || []).filter(c => c && c.closed !== false && isCandle(c));
-  const clean = closes.length >= 20 ? closes : (candles || []).filter(isCandle);
+  const clean = closes;
   if (clean.length < 20) throw new Error('Pas assez de bougies pour analyser (20 minimum)');
   // Vérification de l'ordre chronologique : des bougies désordonnées produisent
   // des swings, FVG, OB, etc. complètement faux.
   for (let i = 1; i < clean.length; i++) {
-    if (clean[i].t < clean[i - 1].t) {
+    if (clean[i].t <= clean[i - 1].t) {
       throw new Error('Bougies non triées par ordre chronologique');
     }
   }

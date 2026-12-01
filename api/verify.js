@@ -3446,7 +3446,7 @@ function tinyPng(W = 64, H = 40) {
         return /async function calculerDecisionDirecte\(/.test(src)
           && /confluencesDecision\(/.test(src)
           && /DecisionEngine\.decider\(closed[\s\S]{0,700}?confluencesStrategie/.test(src)
-          && (src.match(/await calculerDecisionDirecte\(req\.query\)/g)||[]).length === 2;
+          && (src.match(/await calculerDecisionDirecte\(req\.query\)/g)||[]).length === 3;
       })());
     // La surveillance exige aussi l'alignement : elle doit le RECEVOIR, sinon le
     // contrôle y est inopérant pour la troisième fois.

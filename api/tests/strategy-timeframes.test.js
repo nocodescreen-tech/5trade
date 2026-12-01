@@ -89,3 +89,32 @@ test('historical MTF never uses an unfinished higher candle and shares the live 
   assert.equal(missing.confluencesStrategie['strat:a'].aligne,false);
   assert.deepEqual(missing.manquantes,['strat:a:1h']);
 });
+
+test('SMC sweep must target correct liquidity side and reject ambiguous two-sided sweeps',()=>{
+  const S=require('../engine/signals');
+  const candles=[{c:100,o:100,h:101,l:99},{o:100,h:106,l:94,c:100,closed:true}];
+  const report=liquidity=>({liquidity,structure:{}});
+  assert.equal(S.ruleSweep(candles,report([{type:'EQL',price:95}])).direction,'BUY');
+  assert.equal(S.ruleSweep(candles,report([{type:'EQH',price:105}])).direction,'SELL');
+  assert.equal(S.ruleSweep(candles,report([{type:'EQH',price:95}])),null);
+  assert.equal(S.ruleSweep(candles,report([{type:'EQL',price:105}])),null);
+  assert.equal(S.ruleSweep(candles,report([{type:'EQL',price:95},{type:'EQH',price:105}])),null);
+});
+test('structure and signal engine never refill an insufficient series with open bars',()=>{
+  const S=require('../engine/signals'),St=require('../engine/structure');
+  const bars=Array.from({length:25},(_,i)=>({t:i*300000,o:100,h:101,l:99,c:100,closed:i<19}));
+  assert.throws(()=>S.detect(bars),/bougies/);
+  assert.throws(()=>St.analyze(bars),/bougies/);
+});
+test('BOS is a fresh crossing of a previously confirmed swing, not a repeated event',()=>{
+  const S=require('../engine/structure');
+  const bars=[100,102,105,102,101,103,106].map((c,i)=>({t:i*300000,o:c,h:c+.5,l:c-.5,c,closed:true}));
+  assert.equal(S.marketStructure(bars,1).event?.direction,'bullish');
+  assert.equal(S.marketStructure([...bars,{t:2100000,o:106,h:108,l:105,c:107,closed:true}],1).event,null);
+});
+test('MTF compatibility uses execution role rather than the whole timeframe list',()=>{
+  const M=require('../strategy-engine/monitoring-profile');
+  const p={id:'s',regles:['R1'],timeframes:['5m','30m','1h']};
+  assert.equal(M.compatible(p,{timeframe:'5m'}).ok,true);
+  assert.equal(M.compatible(p,{timeframe:'1h'}).ok,false);
+});
