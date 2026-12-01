@@ -14,11 +14,11 @@ Mis à jour : 1 décembre 2026. Ce registre décrit les preuves disponibles, pas
 | ID | Module | État / preuve | Critère restant |
 |---|---|---|---|
 | 01 | Décision | Partiel : moteur existant | Cohérence live/scan/chat/backtest, cycle de vie, refus expliqués |
-| 02 | Marchés adaptatifs | Partiel | Profils par classe, données et calibrations indépendantes |
+| 02 | Marchés adaptatifs | PR #23 intégrée : classement sans bonus historique non validé | Profils par classe, données et calibrations indépendantes |
 | 03 | Stratégies | PR #17 et #20 intégrées : compatibilité commune scanner/surveillance et sélection stricte | Exécution stricte partout, éditeur, versionnement et validation |
 | 04 | MTF | Partiel : PR #17 et #20 contrôlent le timeframe déclaré | Alignement et confirmation chronologique par stratégie |
 | 05 | SMC/ICT | Partiel | Définitions, détecteurs testés, absence de biais temporel |
-| 06 | Données live | Partiel : rejet des données hors ligne pour observations #17 et surveillance #20 | Fraîcheur, exactitude fournisseur, qualité, reprise, aucun proxy trompeur |
+| 06 | Données live | PR #24 intégrée : archive par fournisseur et contrôle des bougies clôturées | Ingestion réelle, reprise et mesure de la fraîcheur |
 | 07 | Macro | PR #20 intégrée : alertes macro programmées en file persistante | Calendrier réel, publication et livraison à valider |
 | 08 | Order flow | À qualifier | Distinguer vraies données transactionnelles et estimations |
 | 09 | Risque | PR #19 intégrée : CI réussie avant fusion | Validation réelle des contraintes de compte, coût, marge et plafonds |
@@ -30,7 +30,7 @@ Mis à jour : 1 décembre 2026. Ce registre décrit les preuves disponibles, pas
 | 15 | Skills | PR #22 intégrée : DATA_DIR, tests conservés, approbation par empreinte | Spécifications déclaratives, tests, autorisations; code arbitraire interdit |
 | 16 | Temps | PR #20 intégrée : notifications de session en file persistante | Horaires broker, jours fériés et livraison réelle |
 | 17 | Backtest | PR #22 intégrée : format des bougies, clôture H1 et horizon complet dans le rejeu apprentissage | Mêmes règles que live, coûts et chronologie, walk-forward |
-| 18 | Statistiques | À valider | Calibration, biais de sélection, intervalles d'incertitude |
+| 18 | Statistiques | PR #23 intégrée : walk-forward et bootstrap exploratoires | Validation indépendante, biais de sélection, intervalles d'incertitude |
 | 19 | Paper trading | PR #17 et #21 intégrées : observations OHLC, suivi PostgreSQL, leases et issues indisponibles explicites | Tests réels de collecte/résolution; portefeuille démo et coûts de remplissage séparés |
 | 20 | Interface | PR #18 intégrée : sidebar, mode compact, indicateurs | Acceptation visuelle desktop/mobile, refonte des écrans métier |
 | 21 | Pages | Partiel : routes existantes préservées #18 | Restructuration par module et tests E2E |
@@ -60,4 +60,4 @@ Un module est terminé seulement après intégration, tests de non-régression, 
 
 ## Recherche quantitative — 1 décembre 2026
 
-[PR #23](https://github.com/nocodescreen-tech/5trade/pull/23) intégrée après CI : walk-forward borné, coûts connus, empreintes des profils, compatibilité timeframe, suppression des bonus historiques non validés. Recherche exploratoire, mono-timeframe, sans promotion ni exécution réelle. Les archives historiques par fournisseur sont proposées dans le lot suivant ; les données historiques anciennes ne sont pas automatiquement considérées vérifiées.
+[PR #23](https://github.com/nocodescreen-tech/5trade/pull/23) intégrée après CI : walk-forward borné, coûts connus, empreintes des profils, compatibilité timeframe, suppression des bonus historiques non validés. Recherche exploratoire, mono-timeframe, sans promotion ni exécution réelle. [PR #24](https://github.com/nocodescreen-tech/5trade/pull/24) intégrée après CI : archives par fournisseur, contrôle de clôture et empreinte des données. Les données historiques anciennes sont conservées et doivent être réingérées depuis leur source pour entrer dans cette archive. Ingestion réelle, restauration des archives et validation MTF historique restent à vérifier.
