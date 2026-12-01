@@ -168,34 +168,20 @@ app.use('/api/backtest', limiteBacktest);
 app.use(express.urlencoded({ extended: true, limit: LIMITE_CORPS, inflate: false, parameterLimit: 1000 }));
 // Sonde de sante : permet de savoir si le serveur repond SANS traverser l'auth.
 // Sans elle, un simple controle de disponibilite devait deviner une route.
-app.get('/health', (req, res) => {
-  res.json({
-    ok: true,
-    uptime: Math.round(process.uptime()),
-    memoireMo: Math.round(process.memoryUsage().rss / 1048576),
-    at: new Date().toISOString()
-  });
+app.get('/health', (req,res)=>res.set('Cache-Control','no-store').json({ok:true}));
+
+// Readiness: public minimum, actual database probe.
+app.get('/healthz', async (req,res)=>{
+  res.set('Cache-Control','no-store');
+  try { await DB.ping();res.json({ok:true}); }
+  catch {res.status(503).json({ok:false});}
 });
 
-// Sonde de santé pour la plateforme (Northflank/Render/Koyeb) : elle touche
-// réellement la base. Un 200 sans requête SQL ne prouve rien.
-app.get('/healthz', async (req, res) => {
+app.get('/api/system/health',requireAuth,async(req,res)=>{
   try {
-    const stockage = await DB.ping();
-    res.json({
-      ok: true,
-      stockage,
-      ia: { nvidia: !!process.env.NVIDIA_API_KEY, modeles: NVIDIA_MODELS.length },
-      alertes: Alerts.diagnostic(), cycle: Alerts.etatCycle(),
-      // « inconnu » n'est pas « zéro » : on expose si les coûts sont saisis chez le
-      // courtier, seulement estimés par la table de références, ou absents.
-      frais: { actifs: Frais.actifs(), verifies: Frais.verifies() },
-      uptime: Math.round(process.uptime()),
-      at: new Date().toISOString()
-    });
-  } catch (e) {
-    res.status(503).json({ ok: false, stockage: 'injoignable', erreur: 'Stockage indisponible' });
-  }
+    const stockage=await DB.ping();
+    res.json({success:true,stockage,ia:{nvidia:!!process.env.NVIDIA_API_KEY,modeles:NVIDIA_MODELS.length},alertes:Alerts.diagnostic(),cycle:Alerts.etatCycle(),frais:{actifs:Frais.actifs(),verifies:Frais.verifies()},uptime:Math.round(process.uptime()),at:new Date().toISOString()});
+  }catch{res.status(503).json({success:false,error:'Stockage indisponible'});}
 });
 
 // Sonde de l'IA — montée UNIQUEMENT si IA_SELFTEST=1.
@@ -1665,7 +1651,7 @@ app.get('/api/me', async (req, res) => {
 
 app.get('/api/account-exists', async (req, res) => {
   const account = await DB.getAccount();
-  res.json({ exists: !!account, ownerEmail: OWNER_EMAIL, ownerHandle: OWNER_HANDLE });
+  res.json({ exists: !!account });
 });
 
 // ─────────────────────────────────────────────────────────────
