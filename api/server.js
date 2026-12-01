@@ -25,6 +25,12 @@ const crypto = require('crypto');
 // et risque : dotenv cherche alors dans le dossier courant et peut ecraser des
 // valeurs deja chargees par un fichier non prevu.
 require('dotenv').config({ path: path.join(__dirname, '..', '.env') });
+const configuration = require('./core/config-policy').inspect();
+if (configuration.errors.length) {
+  console.error('[Configuration] '+configuration.errors.join(' ; '));
+  process.exit(1);
+}
+for (const warning of configuration.warnings) console.warn('[Configuration] '+warning);
 const DB = require('./core/db');
 
 const app = express();
