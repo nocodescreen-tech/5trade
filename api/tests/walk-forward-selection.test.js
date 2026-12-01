@@ -1,0 +1,22 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict');
+const WF=require('../engine/walk-forward');
+const Sel=require('../strategy-engine/selector'),Signals=require('../engine/signals');
+const bars=Array.from({length:400},(_,i)=>({t:i*60000,o:100,h:101,l:99,c:100,closed:true}));
+test('walk-forward preserves disjoint windows, rejects unknown fees and never changes live settings',async()=>{
+ const res=await WF.walkForward({candles:bars,candidates:[{id:'a',version:'1'},{id:'b',version:'1'}],train:200,test:100,minTrades:10,run:async(window,p)=>({trades:Array.from({length:20},(_,i)=>({at:window[i].t,clotureAt:window[i+1].t,resultat:'tp1',rNet:p.id==='a'?1:10,fraisConnus:p.id==='a'}))})});
+ assert.equal(res.ok,true);assert.equal(res.folds.length,2);
+ assert.ok(res.folds.every(f=>f.trainTo<f.testFrom&&f.selected.id==='a'));
+ assert.equal(res.outOfSample.n,40);assert.equal(res.selectionAppliedToLive,false);
+ assert.equal(res.candidates[0].sha256.length,64);
+});
+test('historical aggregate does not change score; wrong timeframe cannot be selected',()=>{
+ const doc={id:'test',title:'Test',marches:['forex'],moteur:{regles:['R4'],seuilRegles:1,seuilForce:0.5,timeframes:['1h']}};
+ const original=Signals.detect;
+ try{Signals.detect=()=>({status:'confirme',strength:.9,reglesPour:['R4'],confirmations:1,direction:'BUY'});
+ const base={candles:bars,meta:{symbol:'EURUSD',timeframe:'1h'},strategies:[doc]};
+ const a=Sel.selectionner(base),b=Sel.selectionner({...base,performances:{test:{total:100,r:100}}});
+ assert.equal(a.candidates[0].score,b.candidates[0].score);
+ assert.deepEqual(Sel.selectionner({...base,meta:{symbol:'EURUSD',timeframe:'5m'}}).retenues,[]);
+ }finally{Signals.detect=original;}
+});

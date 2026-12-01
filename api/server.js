@@ -4118,7 +4118,7 @@ app.get('/api/decision', requireAuth, async (req, res) => {
         } catch {}
         selection = Selector.selectionner({
           candles: closed,
-          meta: { symbol, timeframe: tf },
+          meta: { symbol, timeframe: tf,provider },
           strategies: fiches || [],
           regime: regDetecte,
           performances: statsPerformances
@@ -4154,8 +4154,9 @@ app.get('/api/decision', requireAuth, async (req, res) => {
           confluenceStrategie = await Orchestrateur.confluenceStrategie(fichePourMtf, {
             chargerUnite: async (unite) => {
               const r = await Market.getCandles(symbol, unite, 300, provider);
+              if(r.offline||r.source==='cache'||r.provider!==provider)return null;
               const cl = (r.candles || []).filter(c => c.closed !== false);
-              if (cl.length < 20) return null;
+              if (cl.length < 20||!Qualite.analyser(cl,{timeframe:unite}).ok) return null;
               return Signals.detect(cl, { symbol, timeframe: unite },
                 { ...profil, strict: true });
             }
@@ -4865,6 +4866,46 @@ app.post('/api/backtest/validation', requireAuth, async (req,res) => {
   } finally {validationChronologiqueEnCours=false;}
 });
 
+// Research only: exact declared candidates, fixed configuration, no live promotion.
+app.post('/api/backtest/walk-forward',requireAuth,limiteBacktest,async(req,res)=>{
+  if(validationChronologiqueEnCours)return res.status(429).json({success:false,error:'Recherche déjà en cours'});
+  const b=req.body||{},symbol=typeof b.symbol==='string'?b.symbol.trim():'',provider=typeof b.provider==='string'?b.provider.trim():'',tf=typeof b.tf==='string'?b.tf:'5m';
+  const ids=b.strategyIds,count=b.bougies??800,train=b.train??400,test=b.test??200,pas=b.pas??5;
+  if(!symbol||!provider||!Market.TF_MS[tf]||!Array.isArray(ids)||ids.length<1||ids.length>4||ids.some(id=>typeof id!=='string'||!id||id.length>120)||new Set(ids).size!==ids.length||![count,train,test,pas].every(Number.isInteger)||count>800||train<200||test<150||train+test>count||pas<5||pas>10)return res.status(400).json({success:false,error:'Paramètres de recherche invalides (1–4 stratégies, 800 bougies maximum)'});
+  validationChronologiqueEnCours=true;
+  try{
+    const Monitoring=require('./strategy-engine/monitoring-profile');
+    const Contracts=require('./strategy-engine/strategy-contract');
+    const docs=await loadAllStrategies(),profiles=[];
+    for(const id of ids){
+      const doc=docs.find(d=>d.id===id);
+      if(!doc||doc.actif===false)return res.status(422).json({success:false,error:'Stratégie absente ou inactive : '+id});
+      const p=Signals.profilDepuisStrategie(doc),c=Contracts.filtrerParClasse([doc],symbol,{provider});
+      const units=Array.isArray(p.timeframes)?p.timeframes:p.timeframes?.execution;
+      if(!Monitoring.executable(p)||!c.compatibles.length||(units?.length&&!units.includes(tf)))return res.status(422).json({success:false,error:'Stratégie incompatible ou incomplète : '+id});
+      const version=await Registry.derniere(id);
+      // Use the exact runtime profile hash in the report; a registry version
+      // is only attributed if the current declared contract has the same hash.
+      const declared=version&&Contracts.valider(Registry.ficheDepuisDocument(doc,{version:version.version}));
+      const matched=declared?.ok&&Registry.empreinte(declared.fiche)===version.hash;
+      if(version?.etat==='retiree')return res.status(422).json({success:false,error:'Stratégie retirée : '+id});
+      profiles.push({...p,id,version:matched?version.version:'snapshot-non-publie'});
+    }
+    const data=await Market.getCandles(symbol,tf,count,provider);
+    if(data.offline||data.source==='cache'||data.provider!==provider)return res.status(503).json({success:false,error:'Historique fournisseur indisponible'});
+    const candles=(data.candles||[]).filter(c=>c.closed!==false);
+    const quality=Qualite.analyser(candles,{timeframe:tf});
+    if(!quality.ok)return res.status(422).json({success:false,error:'Historique non fiable',quality});
+    const fees=require('./core/frais').configuration();
+    if(!require('./core/frais').fraisPour(symbol,1,fees).connu)return res.status(422).json({success:false,error:'Frais spécifiques à cet instrument requis'});
+    const Replay=require('./engine/rejeu-direct'),WF=require('./engine/walk-forward');
+    const risk=require('./risk/risque').configuration();
+    const result=await WF.walkForward({candles,candidates:profiles,train,test,maxFolds:3,
+      run:(window,p)=>Replay.rejouer(window,{symbol,timeframe:tf,provider},{profils:[p],strategieStricte:true,frais:fees},{fenetre:60,pas,maxEtapes:Math.ceil(window.length/pas),compatibiliteStricte:true,initialCapital:risk.capital,riskPct:risk.risquePct,optionsDecision:{exigerAlignement:false,verifierSession:true,verifierFrais:'strict'}})});
+    return res.status(result.ok?200:422).json({success:result.ok,...result,instrument:{symbol,provider,timeframe:tf},fees,configurationRisque:{capital:risk.capital,risquePct:risk.risquePct},limite:'Rejeu mono-timeframe, coûts actuels déclarés et pas de calendrier historique. Aucun ordre ni changement live.'});
+  }catch(e){return res.status(422).json({success:false,error:String(e.message).slice(0,200)});}
+  finally{validationChronologiqueEnCours=false;}
+});
 app.get('/api/backtest', requireAuth, async (req, res) => {
   try { res.json(await executerBacktest(req.query)); }
   catch (e) { res.status(e.code || 500).json({ success: false, error: e.message }); }

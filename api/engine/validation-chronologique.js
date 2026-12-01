@@ -18,9 +18,9 @@ function valider(candles,meta,profil,options={}) {
   const reference=serie.slice(0,coupe);
   const test=serie.slice(coupe-fenetre+1);
   const run = options.replay || Replay.rejouer;
-  const reglages={fenetre,pas,maxEtapes:Math.ceil(serie.length/pas),initialCapital:options.initialCapital,riskPct:options.riskPct,
+  const reglages={fenetre,pas,maxEtapes:Math.ceil(serie.length/pas),initialCapital:options.initialCapital,riskPct:options.riskPct,compatibiliteStricte:true,
     optionsDecision:{exigerAlignement:false,verifierSession:true,verifierFrais:'strict'}};
-  const moteur={profils:[profilFige],strategieStricte:true};
+  const moteur={profils:[profilFige],strategieStricte:true,frais:options.frais||require('../core/frais').configuration()};
   const a=run(reference,meta,moteur,reglages);
   const b=run(test,meta,moteur,reglages);
   if (a.ok===false || b.ok===false) throw Error(a.error || b.error || 'Rejeu impossible');
