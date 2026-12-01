@@ -802,8 +802,7 @@ async function appelNvidia(modele, messages, { maxTokens = 2000, json = false, t
     let data = {};
     try { data = JSON.parse(brut); } catch { /* réponse non JSON */ }
     if (!res.ok) {
-      const msg = data.detail || data.error?.message || brut.slice(0, 200) || `HTTP ${res.status}`;
-      throw new Error(`NVIDIA ${modele} HTTP ${res.status} — ${msg}`);
+      throw new Error(`NVIDIA ${modele} HTTP ${res.status}`);
     }
     return data;
   }
@@ -811,7 +810,7 @@ async function appelNvidia(modele, messages, { maxTokens = 2000, json = false, t
   let data = await envoyer(budget());
   let choix = (data.choices || [])[0] || {};
   let msg = choix.message || {};
-  let contenu = msg.content || (json ? '' : msg.reasoning_content);
+  let contenu = msg.content;
 
   if ((!contenu || !String(contenu).trim()) && choix.finish_reason === 'length') {
     const elargi = budget() * 3;
@@ -819,14 +818,14 @@ async function appelNvidia(modele, messages, { maxTokens = 2000, json = false, t
     data = await envoyer(elargi);
     choix = (data.choices || [])[0] || {};
     msg = choix.message || {};
-    contenu = msg.content || (json ? '' : msg.reasoning_content);
+    contenu = msg.content;
   }
 
   if (!contenu || !String(contenu).trim()) {
     throw new Error(`NVIDIA ${modele} : réponse vide (finish=${choix.finish_reason || '?'})`);
   }
   contenu = String(contenu);
-  if (strictJson && choix.finish_reason === 'length') throw new Error('Réponse IA tronquée');
+  if (json && choix.finish_reason === 'length') throw new Error('Réponse IA tronquée');
   return {
     contenu: strictJson ? contenu : (json ? extraireJSON(contenu) : contenu),
     modele: `nim:${modele}`,
@@ -907,7 +906,7 @@ async function analyserIA(messages, { maxTokens = 2000, json = false, route = 'i
       }
       try {
         const r = await appelNvidia(modele, messages, { maxTokens, json, timeoutMs: restant, strictJson,
-          signal: deadline == null && !knowledgeRoute ? undefined : AbortSignal.timeout(Math.floor(restant)) });
+          signal: AbortSignal.timeout(Math.floor(restant)) });
         const contenuValide = verifier(r.contenu);
         try {
           Couts.enregistrer({
