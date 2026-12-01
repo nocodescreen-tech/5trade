@@ -7,7 +7,7 @@ const API_BASE = (window.location.port === '5173' || window.location.protocol ==
 
 // Version de l'interface (affichée en en-tête) : permet de voir d'un coup d'œil
 // si la page ouverte est bien la dernière, ou une version restée en cache.
-const UI_VERSION = 'r2026-12-02-pro-radar';
+const UI_VERSION = 'r2026-12-02-pro-rc';
 const api = (path, opts = {}) =>
   fetch(`${API_BASE}${path}`, { credentials: 'include', ...opts });
 async function lireJsonApi(response, contexte = 'Requête API') {
@@ -369,7 +369,7 @@ function Auth({ onLogin }) {
   useEffect(() => {
     api('/account-exists').then(r => r.json()).then(d => {
       if (d.exists) setMode('login');
-      else { setMode('signup'); setForm(f => ({ ...f, email: d.ownerEmail || '' })); }
+      else { setMode('signup'); }
     }).catch(() => {});
   }, []);
 
