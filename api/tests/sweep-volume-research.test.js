@@ -16,7 +16,7 @@ test('flat history does not manufacture trades or a win rate',()=>{
 });
 test('confirmed sweep uses only closed past candles and correct target side',()=>{
   const a=Array.from({length:20},(_,i)=>bar(i,13,14,12,13,100));
-  a.push(bar(20,11,14,8,11),bar(21,11,14,8,11),bar(22,11,14,8,11),bar(23,10,10.5,9,10),bar(24,10,10.5,9.5,10),bar(25,10,10.5,9.4,10),bar(26,9,11,8.5,10.8));
+  a.push(bar(20,11,14,8,11),bar(21,11,14,8,11),bar(22,11,14,9.6,11),bar(23,10,10.5,9,10),bar(24,10,10.5,9.5,10),bar(25,10,10.5,9.4,10),bar(26,9,11,8.5,10.8));
   const s=setup(a,p);
   assert.ok(s);assert.equal(s.side,1);assert.equal(s.swing.price,9);assert.ok(s.stop<8.5&&s.tp1>10.8&&s.tp2>s.tp1);
   const r=replay([...a,bar(27,10.8,16,8,12),bar(28,12,13,11,12)],p);
