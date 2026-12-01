@@ -109,6 +109,13 @@ function rejouer(candles, meta, opts = {}, reglages = {}) {
 
     // Vérificateur de risque dynamique recalculé sur l'état HISTORIQUE exact à l'instant t
     const optionsPas = {...optionsGlobales};
+    if(reglages.compatibiliteStricte===true&&profils.length===1){
+      const Monitoring=require('../strategy-engine/monitoring-profile');
+      const classe=require('../market-intelligence/instrument-classifier').classifier(meta.symbol,meta).classe;
+      const regime=require('../market-intelligence/regime-detector').detecter(fen,{classe}).regime;
+      const eligibility=Monitoring.compatible(profils[0],{classe,timeframe:meta.timeframe,regime});
+      if(!eligibility.ok){etapes.push({at:tempsActuel,decision:'NO TRADE',signaux:0,motif:eligibility.reason});i+=pas;continue;}
+    }
     if (!optionsPas.verificateurRisque && !optionsPas.sansRisqueCompte) {
       optionsPas.verificateurRisque = (contrat) => {
         const montantRisqueTrade = (capitalHistorique * risquePct) / 100;
@@ -173,7 +180,7 @@ function rejouer(candles, meta, opts = {}, reglages = {}) {
       };
       // La sortie est évaluée par la MÊME fonction que le suivi réel : pas de
       // second simulateur, donc pas de seconde vérité.
-      const evalue = JournalSignaux.evaluer(sig, serie);
+      const evalue = JournalSignaux.evaluer(sig, serie,{frais:optionsGlobales.frais});
       const bougiesSuivies = Math.max(1, Number(evalue.bougiesSuivies) || 1);
       const idxCloture = Math.min(serie.length - 1, i + bougiesSuivies);
       const clotureAt = evalue.resultat !== 'ouvert' && Number.isFinite(evalue.leveLe) ? evalue.leveLe : null;
@@ -202,6 +209,7 @@ function rejouer(candles, meta, opts = {}, reglages = {}) {
         rBrut: evalue.rBrut,
         rNet: evalue.r,
         coutR: evalue.cout ? evalue.cout.enR : 0,
+        fraisConnus:require('../core/frais').coutEnR(meta.symbol,sig.entree,Math.abs(sig.entree-sig.stop),optionsGlobales.frais).connu===true,
         bougiesSuivies: evalue.bougiesSuivies || 0,
         // Fidélité : ce trade vient du moteur, pas d'un détecteur parallèle.
         source: 'DecisionEngine.decider'

@@ -1,6 +1,7 @@
 'use strict';
 
 const Performance=require('./performance');
+const crypto=require('node:crypto');
 const {aleatoire}=require('./quantitative');
 
 const average=values=>values.reduce((a,b)=>a+b,0)/values.length;
@@ -43,17 +44,20 @@ async function walkForward({candles,candidates,run,train=600,test=400,minTrades=
   if(!Number.isInteger(train)||train<100||!Number.isInteger(test)||test<100||!Number.isInteger(minTrades)||minTrades<10)throw Error('Fenêtres invalides');
   if(candidates.length<1||candidates.length>8||new Set(candidates.map(c=>c.id)).size!==candidates.length||candidates.some(c=>!c.id||c.version==null))throw Error('1 à 8 candidats distincts et versionnés requis');
   const fixed=JSON.parse(JSON.stringify(candidates));
+  const fingerprints=fixed.map(p=>({id:p.id,version:p.version,sha256:crypto.createHash('sha256').update(JSON.stringify(p)).digest('hex')}));
   const series=candles.filter(c=>c?.closed!==false).slice().sort((a,b)=>a.t-b.t);
   if(series.some((c,i)=>!c||![c.t,c.o,c.h,c.l,c.c].every(Number.isFinite)||(i&&c.t<=series[i-1].t)||c.h<Math.max(c.o,c.l,c.c)||c.l>Math.min(c.o,c.c)))throw Error('Historique invalide');
   if(series.length<train+test)return {ok:false,reason:'Historique insuffisant',folds:[]};
   const folds=[],results=[];
   const limit=Math.min(20,Math.max(1,Math.floor(maxFolds)||10));
   async function assess(window,profile){
-    const r=await run(window.map(c=>({...c})),JSON.parse(JSON.stringify(profile)));
+    let r;try{r=await run(window.map(c=>({...c})),JSON.parse(JSON.stringify(profile)));}catch(e){return {metrics:Performance.metriques([]),trades:[],reason:'Rejeu échoué : '+String(e.message).slice(0,160)};}
     if(!r||r.ok===false||!Array.isArray(r.trades))return {metrics:Performance.metriques([]),trades:[],reason:r?.error||'Rejeu indisponible'};
     const valid=r.trades.filter(t=>['tp1','tp2','be','sl','expire'].includes(t.resultat)&&Number.isFinite(t.rNet)&&t.fraisConnus===true&&Number.isFinite(t.at)&&Number.isFinite(t.clotureAt)&&t.at>=window[0].t&&t.clotureAt>t.at&&t.clotureAt<=window.at(-1).t)
       .map(t=>({r:t.rNet,at:t.at,closAt:t.clotureAt}));
-    return {metrics:Performance.metriques(valid),trades:valid};
+    const errors=(r.etapes||[]).filter(e=>e.erreur).length;
+    if(errors)return {metrics:Performance.metriques([]),trades:[],reason:'Rejeu incomplet : '+errors+' erreur(s) moteur'};
+    return {metrics:Performance.metriques(valid),trades:valid,reason:valid.length?null:'Aucun résultat net clôturé avec frais connus'};
   }
   for(let offset=0;offset+train+test<=series.length&&folds.length<limit;offset+=test){
     const training=series.slice(offset,offset+train);
@@ -67,7 +71,8 @@ async function walkForward({candles,candidates,run,train=600,test=400,minTrades=
     else{fold.validation=null;fold.reason='Aucun candidat admissible sur entraînement';}
     folds.push(fold);
   }
-  return {ok:true,method:'rolling_selection_disjoint_test',folds,outOfSample:Performance.metriques(results),
+  return {ok:true,method:'rolling_selection_disjoint_test',candidates:fingerprints,folds,outOfSample:Performance.metriques(results),
+    independentValidationProven:false,selectionAppliedToLive:false,
     bootstrap:blockBootstrap(results),caveat:'Chaque fenêtre est rejouée isolément, avec coûts déclarés et période de chauffe interne. Aucun avantage futur garanti.'};
 }
 

@@ -39,7 +39,7 @@ function selectionner({ candles, meta, strategies, regime = null, max = 3, perfo
   }
 
   // Compatibilité de marché : le filtre existant, calculé UNE fois.
-  const parClasse = filtrerParClasse(fiches, symbole);
+  const parClasse = filtrerParClasse(fiches, symbole,meta||{});
   const compatibles = new Set((parClasse.compatibles || []).map(d => d.id));
   const nonDeclarees = new Set((parClasse.nonDeclarees || []).map(d => d.id));
   // `filtrerParClasse` renvoie `{ ...fiche, raison }` : l'identifiant est à la
@@ -88,6 +88,9 @@ function selectionner({ candles, meta, strategies, regime = null, max = 3, perfo
     const declare = compatibles.has(doc.id);
     const nonDeclare = nonDeclarees.has(doc.id);
 
+    const tf=profil.timeframes;
+    const declared=Array.isArray(tf)?tf:tf?.execution;
+    if(Array.isArray(declared)&&declared.length&&!declared.includes(meta?.timeframe))return {...base,compatible:false,retenue:false,score:0,statut:'incompatible',motif:'unité non déclarée par la stratégie'};
     // 4. Évaluation INDÉPENDANTE : cette fiche seule, ses règles seules.
     let verdict = null;
     try {
@@ -144,29 +147,14 @@ function selectionner({ candles, meta, strategies, regime = null, max = 3, perfo
       }
     }
 
-    // Apprentissage adaptatif basé sur les performances réelles hors échantillon (journal / stats).
-    // Règle de prudence statistique : AUCUNE adaptation si le nombre de trades réels fermés
-    // est inférieur à 15 (seuil de significativité minimale pour éviter le surapprentissage).
-    let multiplicateurPerformance = 1.0;
-    const statsStrat = performances && (performances[doc.id] || performances[doc.name] || performances[doc.title]);
-    if (statsStrat && Number.isFinite(statsStrat.total)) {
-      const SEUIL_MIN_TRADES = 15;
-      if (statsStrat.total < SEUIL_MIN_TRADES) {
-        motif += ` · données réelles insuffisantes pour adaptation (${statsStrat.total}/${SEUIL_MIN_TRADES} trades)`;
-      } else {
-        const esp = statsStrat.total > 0 ? ((Number(statsStrat.r) || 0) / statsStrat.total) : 0;
-        if (esp >= 0.15) {
-          multiplicateurPerformance = 1.20;
-          motif += ` · performance historique observée (validation hors échantillon non établie) (+${esp.toFixed(2)} R/trade sur ${statsStrat.total} prises)`;
-        } else if (esp < -0.10) {
-          multiplicateurPerformance = 0.50;
-          motif += ` · performance défavorable sur historique (${esp.toFixed(2)} R/trade sur ${statsStrat.total} prises)`;
-        } else {
-          motif += ` · performance neutre mesurée (${esp.toFixed(2)} R/trade)`;
-        }
-      }
+    // Historical aggregates are context only, not independent evidence tied
+    // to this exact provider, instrument, timeframe and strategy version.
+    const statsStrat=performances&&Object.hasOwn(performances,doc.id)?performances[doc.id]:null;
+    if(statsStrat&&Number.isInteger(statsStrat.total)&&statsStrat.total>0&&Number.isFinite(statsStrat.r)){
+      if(statsStrat.total<15)motif+=' · données réelles insuffisantes pour adaptation ('+statsStrat.total+'/15)';
+      else motif+=' · performance historique observée, validation hors échantillon non établie : aucun bonus de score';
     }
-
+    const multiplicateurPerformance=1;
     const score = +(force * (POIDS[statut] !== undefined ? POIDS[statut] : 0) * multiplicateurRegime * multiplicateurPerformance).toFixed(3);
     return {
       ...base,
