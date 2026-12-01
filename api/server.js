@@ -872,7 +872,7 @@ async function appelGeminiTexte(messages, { maxTokens = 2000, json = false, sign
  * Point d'entrée IA UNIQUE de l'app — NVIDIA NIM en cascade, avec repli Gemini ultra rapide.
  */
 let dernierFournisseur = 'aucun';
-async function analyserIA(messages, { maxTokens = 2000, json = false, route = 'ia', deadline, valider } = {}) {
+async function analyserIA(messages, { maxTokens = 2000, json = false, route = 'ia', deadline, valider, tentative = 0 } = {}) {
   const raisons = [];
   const debut = Date.now();
   const reste = () => deadline == null ? Infinity : deadline - Date.now();
@@ -883,10 +883,13 @@ async function analyserIA(messages, { maxTokens = 2000, json = false, route = 'i
   const verifier = contenu => strictJson ? valider(contenu) : contenu;
 
   // Les tâches de connaissance privilégient la qualité, indépendamment du chat.
-  const budgetConnaissance = Math.min(600000, Math.max(60000, Number(process.env.NVIDIA_KNOWLEDGE_BUDGET_MS) || 300000));
-  const essaiConnaissance = Math.min(180000, Math.max(15000, Number(process.env.NVIDIA_KNOWLEDGE_ATTEMPT_MS) || 75000));
+  const descriptionLongue = route === 'description-strategie';
+  const budgetConnaissance = Math.min(600000, Math.max(60000, Number(process.env.NVIDIA_KNOWLEDGE_BUDGET_MS) || (descriptionLongue ? 600000 : 300000)));
+  const essaiConnaissance = Math.min(180000, Math.max(15000, Number(process.env.NVIDIA_KNOWLEDGE_ATTEMPT_MS) || (descriptionLongue ? 150000 : 75000)));
   const budgetTotal = knowledgeRoute ? budgetConnaissance : NVIDIA_BUDGET_TOTAL_MS;
-  const modeles = knowledgeRoute && reste() > 60000 ? [...NVIDIA_MODELS, ...NVIDIA_MODELS] : NVIDIA_MODELS;
+  const decalage = descriptionLongue && NVIDIA_MODELS.length ? tentative % NVIDIA_MODELS.length : 0;
+  const ordre = [...NVIDIA_MODELS.slice(decalage), ...NVIDIA_MODELS.slice(0, decalage)];
+  const modeles = knowledgeRoute && reste() > 60000 ? [...ordre, ...ordre] : ordre;
   if (process.env.NVIDIA_API_KEY) {
     for (const modele of modeles) {
       const reserveGemini = deadline != null && geminiAutorise ? 7000 : 0;
@@ -3694,7 +3697,7 @@ function decouperEnSections(texte, maxParFiche = 15000) {
  * Sortie de la route pour pouvoir traiter plusieurs sections d'un document.
  */
 const { validerFicheDescription } = require('./core/knowledge-description');
-async function structurerTexte(texte, deadline) {
+async function structurerTexte(texte, deadline, tentative = 0) {
   try {
   const consigne = `Tu transformes la description d'un trader en FICHE DE STRATÉGIE exploitable par un moteur d'analyse.
 
@@ -3749,7 +3752,7 @@ Le JSON ci-dessus est un EXEMPLE de format, pas de valeurs à recopier. Le style
   let fiche;
   try {
     const out = await analyserIA([{ role: 'user', content: consigne }], {
-      maxTokens: 4000, json: true, route: 'description-strategie', deadline,
+      maxTokens: 4000, json: true, route: 'description-strategie', deadline, tentative,
       valider: validerFicheDescription
     });
     fiche = JSON.parse(out);
@@ -3826,10 +3829,10 @@ Le JSON ci-dessus est un EXEMPLE de format, pas de valeurs à recopier. Le style
 }
 
 const { createKnowledgeQueue, splitComplete } = require('./core/knowledge-queue');
-const budgetDescription = () => Math.min(600000, Math.max(60000, Number(process.env.NVIDIA_KNOWLEDGE_BUDGET_MS) || 300000));
+const budgetDescription = () => Math.min(600000, Math.max(60000, Number(process.env.NVIDIA_KNOWLEDGE_BUDGET_MS) || 600000));
 const fileDescription = createKnowledgeQueue({
   db: DB,
-  analyze: section => structurerTexte(section, Date.now() + budgetDescription()),
+  analyze: (section, tentative) => structurerTexte(section, Date.now() + budgetDescription(), tentative),
   save: saveStrategy
 });
 function demarrerFileDescription() {
