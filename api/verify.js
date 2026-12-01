@@ -5123,7 +5123,7 @@ function tinyPng(W = 64, H = 40) {
         if (!/DecisionEngine[.]decider[(]/.test(blocRoute)) return;
         const nom = (lignes[d].match(/'([^']+)'/) || [])[1] || ('ligne ' + (d + 1));
         const manque = [];
-        if (!/alignementMtf[(]/.test(blocRoute)) manque.push('MTF');
+        if (!/alignementMtf[(]|confluencesDecision[(]|confluencesLive[(]/.test(blocRoute)) manque.push('MTF');
         if (!/verificateurRisque/.test(blocRoute)) manque.push('risque');
         if (manque.length) fautives.push(nom + ' (manque ' + manque.join(' + ') + ')');
       });

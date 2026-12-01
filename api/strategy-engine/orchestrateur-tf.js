@@ -208,7 +208,7 @@ async function confluencesDecision(profils, docs, deps) {
     const key = 'strat:' + profil.id;
     const doc = (docs || []).find(d => d.id === profil.id);
     const declared = doc?.moteur?.timeframes ?? doc?.timeframes ?? doc?.structured?.rules?.timeframes;
-    const fiche = {timeframes: declared ?? profil.timeframes};
+    const fiche = {timeframes: declared ?? profil.timeframesDeclares ?? profil.timeframes};
     const {unites,roles} = unitesOrdonnees(fiche);
     const refusal = motif => ({aligne:false,score:0,direction:'NEUTRE',detail:[],motif,at:deps.at});
     if (profil.executable === false || profil.partiel || profil.timeframesRefusees?.length) {
@@ -217,7 +217,8 @@ async function confluencesDecision(profils, docs, deps) {
     if (!Number.isFinite(deps.at) || !roles.execution.map(tfCanonique).includes(deps.tf)) {
       result[key] = refusal('unité de décision hors exécution déclarée'); continue;
     }
-    const canonical = unites.map(x=>tfCanonique(x.tf));
+    const rawUnits = ORDRE_ROLES.flatMap(role=>roles[role]);
+    const canonical = rawUnits.map(tfCanonique);
     if (canonical.some(x=>!x) || new Set(canonical).size!==canonical.length) {
       result[key] = refusal('unités invalides ou répétées sous plusieurs rôles'); continue;
     }
@@ -239,4 +240,16 @@ async function confluencesDecision(profils, docs, deps) {
   }
   return result;
 }
-module.exports = { rolesDe, unitesOrdonnees, confluenceStrategie, minutes, ORDRE_ROLES, cloturesA, tfCanonique, confluencesDecision };
+// Shared live adapter, with one timestamp and no generic strategy fallback.
+async function confluencesLive({profils,market,signals,quality,symbol,tf,provider,feed,docs=[]}) {
+  const base = cloturesA(feed?.candles,tf,Date.now());
+  const duration = minutes(tf)*60000;
+  const at = base.length ? base.at(-1).t+duration : NaN;
+  return confluencesDecision(profils,docs,{
+    tf,provider,at,
+    chargerBougies: unit=>unit===tf?feed:market.getCandles(symbol,unit,300,provider),
+    qualite:(bars,unit,time)=>quality.analyser(bars,{timeframe:unit,maintenant:time}).ok,
+    detecter:(bars,unit,profil)=>signals.detect(bars,{symbol,timeframe:unit},{...profil,strict:true})
+  });
+}
+module.exports = { rolesDe, unitesOrdonnees, confluenceStrategie, minutes, ORDRE_ROLES, cloturesA, tfCanonique, confluencesDecision, confluencesLive };

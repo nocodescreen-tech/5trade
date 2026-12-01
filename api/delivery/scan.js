@@ -70,7 +70,7 @@ function unitesPour(symbole, tf, tfsPour, TF_MS) {
   return [...new Set([tf, ...sup])];
 }
 
-async function scanComplet({ market, signals, tf = '15m', intervalleMin = INTERVALLE_MIN, strategies = null, tfsPour = null, mode = MODES_SCAN.EXPLORATION, symbolesAutorises = null, observer = null, calendar = null } = {}) {
+async function scanComplet({ market, signals, tf = '15m', intervalleMin = INTERVALLE_MIN, strategies = null, tfsPour = null, mode = MODES_SCAN.EXPLORATION, symbolesAutorises = null, observer = null, calendar = null, confluencesLive = null, decisionEngine = null } = {}) {
   if (!market || !signals) throw new Error('scan complet : market et signals sont requis');
   const debut = Date.now();
   let symboles = market.listSymbols() || [];
@@ -183,6 +183,11 @@ async function scanComplet({ market, signals, tf = '15m', intervalleMin = INTERV
         // seuils — sinon le scan annoncerait des signaux que la stratégie refuse.
         // Les bougies, elles, ont été chargées une seule fois.
         const regime = Regime.detecter(closes, { classe }).regime;
+        let mtfParStrategie;
+        if (confluencesLive && profils.length) {
+          try { mtfParStrategie = await confluencesLive({profils,symbol:symbole,tf:unite,provider:r.provider||provider,feed:r}); }
+          catch { mtfParStrategie = Object.create(null); }
+        }
         for (const passe of passes) {
           const profil = passe.profil;
           const eligible = Monitoring.compatible(profil,{classe,timeframe:unite,regime});
@@ -190,8 +195,9 @@ async function scanComplet({ market, signals, tf = '15m', intervalleMin = INTERV
           let v = null;
           let refusMoteur = null;
           // Unification du moteur : le scan et le rejeu fidèle partagent le même cerveau décisionnel
-          if (typeof signals.decider === 'function' && passe.options.moteurBrut !== true) {
-            const dec = signals.decider(closes, { symbol: symbole, provider, timeframe: unite, verifierSession: true }, {...passe.options,contexteMarche:contexte});
+          const engine = decisionEngine || signals;
+          if (typeof engine.decider === 'function' && passe.options.moteurBrut !== true) {
+            const dec = engine.decider(closes, { symbol: symbole, provider:r.provider||provider, timeframe: unite, verifierSession: true }, {...passe.options,contexteMarche:contexte,confluencesStrategie:profil?mtfParStrategie:undefined,exigerAlignement:profil&&confluencesLive?true:undefined});
             if (dec) {
               if (dec.decision === 'ACHAT' || dec.decision === 'VENTE' || dec.decision === 'ATTENTE') {
                 const sig = dec.signal || dec.meilleurSignal || (dec.arbitrage && dec.arbitrage.signauxRetenus && dec.arbitrage.signauxRetenus[0]);
@@ -249,6 +255,7 @@ async function scanComplet({ market, signals, tf = '15m', intervalleMin = INTERV
             // Quelle stratégie a produit cette ligne : null = moteur générique.
             strategie: passe.profil ? (passe.profil.titre || passe.profil.id) : null,
             raison: v.raison || null,
+            confluenceStrategie: profil && mtfParStrategie ? mtfParStrategie['strat:'+profil.id] || null : null,
             // Qualité de la série qui a produit ce signal : 100 = rien à signaler.
             qualite: q.score,
             // D'où vient la lecture : classe, moteur, et s'il est réellement dédié.

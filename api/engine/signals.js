@@ -870,6 +870,7 @@ function profilDepuisStrategie(doc) {
       style: m.style,
       regimes,
       timeframes: m.timeframes,
+      timeframesDeclares: doc.moteur.timeframes ?? doc.timeframes ?? doc.structured?.rules?.timeframes ?? null,
       seuilAlignes: m.seuilAlignes,
       // Filtres exigés par la stratégie (volatilité, session, range).
       filtres: Array.isArray(m.filtres) ? m.filtres : [],
@@ -951,6 +952,7 @@ function profilDepuisStrategie(doc) {
     regimes,
     // La fiche fait foi ; le style n'est qu'un repli quand elle ne dit rien.
     timeframes: declareesFiche.length ? declareesFiche : (dStyle ? dStyle.timeframes : null),
+    timeframesDeclares: doc.timeframes ?? doc.structured?.rules?.timeframes ?? null,
     timeframesRefusees: refuseesFiche.length ? refuseesFiche : null,
     // Une stratégie qui ÉCRIT ses unités exige qu'elles s'alignent toutes.
     seuilAlignes: declareesFiche.length ? declareesFiche.length

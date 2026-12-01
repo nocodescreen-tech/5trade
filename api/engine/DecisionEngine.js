@@ -230,7 +230,8 @@ function niveauConfirmation(signaux, options = {}) {
     // H1+M15 restait jugée sur une confluence vide (« 0 unité »).
     const confSign = confluencePourSignal(s,options);
     alignementMTF = confSign ? (confSign.aligne ? 'aligné' : 'insuffisant') : null;
-    if (exigerAlignement && confSign) {
+    const alignementRequis = exigerAlignement || (s.source === 'strategie' && options.confluencesStrategie != null);
+    if (alignementRequis && confSign) {
       const conf = confSign;
       if (s.source === 'strategie' && options.confluencesStrategie && ((s.sens === 'long' && conf.direction !== 'BUY') || (s.sens === 'short' && conf.direction !== 'SELL'))) blocages.push('direction MTF incompatible avec le signal');
       if (!conf.aligne) {
@@ -249,7 +250,7 @@ function niveauConfirmation(signaux, options = {}) {
     // autres unités — donc la condition n'est PAS remplie. Laisser passer en
     // écrivant seulement « non vérifié » revenait à exiger pour la forme : un
     // signal confirmé restait exécutable sans qu'aucune vérification ait eu lieu.
-    if (exigerAlignement && !confSign) {
+    if (alignementRequis && !confSign) {
       alignementMTF = 'non vérifié';
       // Bloquant seulement si l'appelant a RÉELLEMENT exigé l'alignement.
       if (alignementImpose || (s.source === 'strategie' && options.confluencesStrategie)) {

@@ -51,3 +51,15 @@ test('decision cannot borrow alignment from a different strategy or opposite dir
     confluenceStrategie:{aligne:true,direction:'BUY'},confluencesStrategie:{'strat:a':{aligne:true,direction:'BUY'},'strat:b':{aligne:true,direction:'SELL'}}});
   assert.deepEqual(r.details.map(x=>x.ok),[true,false,false]);
 });
+
+test('explicit MTF map cannot be disabled by a legacy flag',()=>{
+  const D=require('../engine/DecisionEngine');
+  const s={id:'strat:a',source:'strategie',status:'confirme',sens:'long',confirmations:2,force:.8,seuils:{regles:2,force:.35}};
+  assert.equal(D.niveauConfirmation([s],{exigerAlignement:false,confluencesStrategie:{}}).details[0].ok,false);
+});
+test('duplicate timeframe roles cannot count twice',async()=>{
+  const p={id:'a',timeframesDeclares:{context:['5m'],execution:['5m']}};
+  const r=await O.confluencesDecision([p],[],{tf:'5m',provider:'test',at:600000,chargerBougies:()=>{throw Error('not called')}});
+  assert.equal(r['strat:a'].aligne,false);
+  assert.match(r['strat:a'].motif,/répétées/);
+});

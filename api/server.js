@@ -1611,6 +1611,8 @@ app.post('/api/scan', requireAuth, async (req, res) => {
     const r = await Scan.scanComplet({
       market: Market,
       signals: Signals,
+      decisionEngine: DecisionEngine,
+      confluencesLive,
       tf,
       strategies: profils,
       mode: Scan.MODES_SCAN.TRADING_AUTORISE,
@@ -3968,6 +3970,9 @@ async function optionsAnalyse(src) {
  * afficher « 2/3 » pendant que la décision en lisait un autre. Passe par
  * `verdictAvecConfluence`, qui rend le verdict de synthèse ET l'alignement.
  */
+async function confluencesLive(args) {
+  return require('./strategy-engine/orchestrateur-tf').confluencesLive({...args,market:Market,signals:Signals,quality:Qualite});
+}
 async function alignementMtf(symbol, tfBase, provider, options = {}) {
   const tfs = ((options.timeframes && options.timeframes.length)
     ? options.timeframes
@@ -5330,6 +5335,7 @@ async function start() {
   Alerts.start({
     market: Market,
     signals: Signals,
+    confluencesLive,
     // Filtre économique : branché dans la boucle d'alertes (il ne l'était que
     // sur le chemin IA). Un signal ne doit pas partir pendant une publication.
     filtreNews: filtreCalendrier,
@@ -5373,6 +5379,8 @@ async function start() {
   await paperMonitor.init();
   paperMonitor.start();
   Scan.start({
+    confluencesLive,
+    decisionEngine: DecisionEngine,
     observer: paperMonitor.observe,
     calendar:filtreCalendrier,
     market: Market,
