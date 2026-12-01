@@ -19,9 +19,10 @@ WORKDIR /app
 
 # Dépendances d'abord : cette couche reste en cache tant que le lockfile ne bouge pas.
 COPY api/package.json api/package-lock.json ./api/
-RUN cd api && (npm ci --omit=dev || npm install --omit=dev) && npm cache clean --force
+RUN cd api && npm ci --omit=dev && npm cache clean --force
 
 COPY . .
+RUN node frontend/build.js
 
 # Graines copiées dans le volume au premier démarrage : stratégies importées,
 # concepts, lexique, comptes, alertes, historique de signaux. Un volume neuf ne
