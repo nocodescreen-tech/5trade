@@ -684,6 +684,11 @@ function niveauRisque(arbitrage, options = {}) {
  * Prend la sortie de detecterTout() et renvoie le verdict global + traçabilité
  */
 function decider(candles, meta, options = {}) {
+  const contexte=options.contexteMarche;
+  if(contexte&&contexte.ok!==true){
+    const raison=(contexte.refus||[]).join(' · ')||'Contexte marché non vérifié';
+    return {decision:'NO_TRADE',raison,biais:'neutre',signal:null,signaux:[],signauxRetenus:[],contexteMarche:contexte,risque:{consulte:false,ok:false},arbitrage:{decision:'NO_TRADE',raison,signauxRetenus:[]}};
+  }
   // Garde-fou temporel de session : si la vérification de session est demandée (ou en direct),
   // refuser toute prise sur un marché fermé (ex: Forex le week-end, métaux en pause).
   if ((options.verifierSession === true || (meta && meta.verifierSession === true)) && meta && meta.symbol) {
@@ -875,6 +880,7 @@ function decider(candles, meta, options = {}) {
 
     // Contexte de marché (carte)
     carte: multi.carte,
+    contexteMarche:contexte||null,
 
     // Traçabilité complète niveau par niveau
     trace: {

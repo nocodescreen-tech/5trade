@@ -70,7 +70,7 @@ function unitesPour(symbole, tf, tfsPour, TF_MS) {
   return [...new Set([tf, ...sup])];
 }
 
-async function scanComplet({ market, signals, tf = '15m', intervalleMin = INTERVALLE_MIN, strategies = null, tfsPour = null, mode = MODES_SCAN.EXPLORATION, symbolesAutorises = null, observer = null } = {}) {
+async function scanComplet({ market, signals, tf = '15m', intervalleMin = INTERVALLE_MIN, strategies = null, tfsPour = null, mode = MODES_SCAN.EXPLORATION, symbolesAutorises = null, observer = null, calendar = null } = {}) {
   if (!market || !signals) throw new Error('scan complet : market et signals sont requis');
   const debut = Date.now();
   let symboles = market.listSymbols() || [];
@@ -137,6 +137,7 @@ async function scanComplet({ market, signals, tf = '15m', intervalleMin = INTERV
       try {
         const r = await market.getCandles(symbole, unite, BOUGIES, provider);
         if (r.offline === true || r.source === 'cache') { erreurs.push(symbole+' '+unite+' : historique hors ligne, signal non évalué'); continue; }
+        if(provider&&r.provider&&r.provider!==provider){erreurs.push(symbole+' '+unite+' : fournisseur incompatible');continue;}
         const closes = (r.candles || []).filter(c => c.closed !== false);
         const q = Qualite.analyser(r.candles || [], { timeframe: unite });
         if (!q.ok) {
@@ -164,7 +165,12 @@ async function scanComplet({ market, signals, tf = '15m', intervalleMin = INTERV
         const Calibration = require('../market-intelligence/calibration');
         const calib = Calibration.pour(symbole, { timeframe: unite, classe });
         let diagnostic = null;
-        if (moteur.analyser) {
+        let contexte=null;
+        if(calendar&&mode!==MODES_SCAN.EXPLORATION){
+          contexte=await require('../moteurs/live-context').collect(closes,{symbol:symbole,provider:r.provider||provider,timeframe:unite},{calendar});
+          if(!contexte.ok){erreurs.push(symbole+' '+unite+' : '+contexte.refus.join(' · '));continue;}
+          diagnostic=contexte.diagnostic;
+        } else if (moteur.analyser) {
           diagnostic = Moteurs.analyser(classe, closes.map(c => c.c), { symbol: symbole, classe, timeframe: unite });
           if (diagnostic && diagnostic.convient === false) {
             erreurs.push(`${symbole} ${unite} : lecture refusée par le moteur ${moteur.id} — `
@@ -185,7 +191,7 @@ async function scanComplet({ market, signals, tf = '15m', intervalleMin = INTERV
           let refusMoteur = null;
           // Unification du moteur : le scan et le rejeu fidèle partagent le même cerveau décisionnel
           if (typeof signals.decider === 'function' && passe.options.moteurBrut !== true) {
-            const dec = signals.decider(closes, { symbol: symbole, provider, timeframe: unite, verifierSession: true }, passe.options);
+            const dec = signals.decider(closes, { symbol: symbole, provider, timeframe: unite, verifierSession: true }, {...passe.options,contexteMarche:contexte});
             if (dec) {
               if (dec.decision === 'ACHAT' || dec.decision === 'VENTE' || dec.decision === 'ATTENTE') {
                 const sig = dec.signal || dec.meilleurSignal || (dec.arbitrage && dec.arbitrage.signauxRetenus && dec.arbitrage.signauxRetenus[0]);
@@ -256,7 +262,7 @@ async function scanComplet({ market, signals, tf = '15m', intervalleMin = INTERV
             // Le diagnostic du moteur quand il en produit un (synthétiques).
             diagnostic: diagnostic ? {
               famille: diagnostic.famille, regime: diagnostic.regime,
-              faits: diagnostic.faits, statistiques: diagnostic.statistiques
+              faits: diagnostic.faits, statistiques: diagnostic.statistiques,manquants:diagnostic.manquants||[],mode:diagnostic.mode||null
             } : null
           };
           ligne.contrat = Contrat.normaliser(ligne, { source: 'scan' });

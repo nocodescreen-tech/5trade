@@ -15,6 +15,8 @@
  */
 
 const Synthetique = require('./synthetique');
+const Context = require('./market-context');
+const Gold = require('./gold');
 
 const REGISTRE = {
   synthetique: {
@@ -68,8 +70,9 @@ function pour(classe) {
 /** Analyse par le moteur de la classe. Null si aucun moteur dédié n'existe. */
 function analyser(classe, closes, meta = {}) {
   const m = pour(classe);
-  if (!m.analyser) return null;
-  return { ...m.analyser(closes, meta), moteurId: m.id, moteurVersion: m.version };
+  if(classe==='inconnu'||m.id==='inconnu')return null;
+  const result=m.analyser?m.analyser(closes,meta):classe==='metaux'?Gold.analyse(closes,meta):Context.analyse(classe,closes,meta);
+  return {...result,moteurId:m.id,moteurVersion:m.version||'context-1.0.0',mode:m.specialise?'statistique':'contextuel',directionPredictive:false,calibre:false};
 }
 
 /** Vue pour l'écran : quelles classes sont réellement couvertes. */
@@ -77,7 +80,7 @@ function etat() {
   return Object.values(REGISTRE).map(m => ({
     classe: m.id, libelle: m.libelle, version: m.version,
     specialise: !!m.specialise, motif: m.motif || null,
-    apports: m.apports, limites: m.limites
+    apports: m.apports, limites: m.limites, diagnosticContextuel:m.id!=='inconnu',calibre:false
   }));
 }
 

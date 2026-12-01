@@ -96,7 +96,7 @@ function poidsDesSauts(r, k = 4) {
  */
 function analyser(closes, meta = {}) {
   const sym = String(meta.symbol || '');
-  const prix = (closes || []).map(Number).filter(x => Number.isFinite(x) && x > 0);
+  const prix = Array.isArray(closes)&&closes.every(x=>Number.isFinite(x)&&x>0)?closes:[];
   const faits = [];
   const refus = [];
 
@@ -121,7 +121,7 @@ function analyser(closes, meta = {}) {
   const sauts = partDeSauts(r);
   const poidsSauts = poidsDesSauts(r);
   const dernier = r[r.length - 1];
-  const z = vol > 0 ? dernier / vol : null;
+  const z = vol > 0 ? (dernier-MOYENNE(r))/vol : null;
 
   // Volatilité comparée à sa propre histoire : on coupe la série en deux.
   const moitie = Math.max(10, Math.floor(r.length / 2));

@@ -1607,6 +1607,7 @@ app.post('/api/scan', requireAuth, async (req, res) => {
       tf,
       strategies: profils,
       mode: Scan.MODES_SCAN.TRADING_AUTORISE,
+      calendar:filtreCalendrier,
       symbolesAutorises
     });
     res.json({
@@ -3176,6 +3177,16 @@ app.put('/api/risk/instruments/:symbol', requireAuth, async (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
+app.get('/api/market/context',requireAuth,limiteAnalyse,async(req,res)=>{
+  try{
+    const symbol=String(req.query.symbol||''),provider=String(req.query.provider||''),tf=String(req.query.tf||'1h');
+    if(!Object.hasOwn(Market.TF_MS,tf)||!Market.listSymbols().some(x=>x.symbol===symbol&&x.provider===provider))return res.status(400).json({success:false,error:'Instrument ou unité invalide'});
+    const r=await Market.getCandles(symbol,tf,300,provider);
+    if(r.offline||r.source==='cache'||r.provider!==provider)return res.status(503).json({success:false,error:'Cotations source indisponibles'});
+    const context=await require('./moteurs/live-context').collect((r.candles||[]).filter(c=>c.closed!==false),{symbol,provider,timeframe:tf},{calendar:filtreCalendrier});
+    res.json({success:true,...context});
+  }catch{res.status(503).json({success:false,error:'Contexte marché indisponible'});}
+});
 app.get('/api/market/gold-context', requireAuth, async (req,res) => {
   try {
     const symbol='frxXAUUSD';
@@ -3186,6 +3197,7 @@ app.get('/api/market/gold-context', requireAuth, async (req,res) => {
       filtreCalendrier(symbol,{strict:true}),
       require('./moteurs/gold').snapshot()
     ]);
+    if(r.offline||r.source==='cache'||r.provider!=='deriv')return res.status(503).json({success:false,error:'Cotations or indisponibles'});
     const candles=(r.candles||[]).filter(c=>c.closed!==false);
     const result=require('./moteurs/gold').analyse(candles.map(c=>c.c),{symbol,provider:'deriv',timeframe:tf,candles,macro,goldMacro,now:Date.now(),live:true});
     res.json({success:true,symbol,timeframe:tf,source:r.source,macro,goldMacro,diagnostic:result});
@@ -4077,12 +4089,13 @@ app.get('/api/decision', requireAuth, async (req, res) => {
   try {
     const symbol = String(req.query.symbol || '').trim();
     const tf = String(req.query.tf || '5m').trim();
-    const provider = String(req.query.provider || '').trim() || undefined;
-    if (!symbol) return res.status(400).json({ error: 'Paramètre « symbol » requis' });
-
+    let provider = String(req.query.provider || '').trim() || undefined;
+    if (!symbol||!Object.hasOwn(Market.TF_MS,tf)) return res.status(400).json({ error: 'Symbole ou unité invalide' });
     const options = await optionsAnalyse(req.query);
-    const { candles } = await Market.getCandles(symbol, tf, 300, provider);
-    const closed = candles.filter(c => c.closed !== false);
+    const feed=await Market.getCandles(symbol,tf,300,provider);
+    if(feed.offline||feed.source==='cache'||!feed.provider||(provider&&feed.provider!==provider))return res.status(503).json({success:false,error:'Cotations source indisponibles',offline:true});
+    provider=feed.provider;
+    const closed=(feed.candles||[]).filter(c=>c.closed!==false);
     if (closed.length < 20) {
       return res.json({
         success: true, provider, offline: false, dataPoints: closed.length,
@@ -4171,8 +4184,10 @@ app.get('/api/decision', requireAuth, async (req, res) => {
     }
 
     const verificateurRisque = verificateurRisqueCompte();
+    const contexteMarche=await require('./moteurs/live-context').collect(closed,{symbol,provider,timeframe:tf},{calendar:filtreCalendrier});
 
-    const decision = DecisionEngine.decider(closed, { symbol, timeframe: tf }, {
+    const decision = DecisionEngine.decider(closed, { symbol, provider,timeframe: tf }, {
+      contexteMarche,
       profils: options.profils || [],
       strategieStricte: options.mode === 'auto' || Boolean(options.strategie),
       // La confluence par stratégie prime : c'est celle de la fiche retenue.
@@ -5352,6 +5367,7 @@ async function start() {
   paperMonitor.start();
   Scan.start({
     observer: paperMonitor.observe,
+    calendar:filtreCalendrier,
     market: Market,
     signals: Signals,
     tf: '15m',
