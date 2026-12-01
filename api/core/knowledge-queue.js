@@ -120,6 +120,7 @@ function createKnowledgeQueue({db, analyze, save, now = Date.now, maxAttempts = 
           if (!r?.strategy || !r?.fiche || !r?.moteur) throw new Error('Fiche incomplète');
           // Deterministic id makes save retries idempotent.
           r.strategy.id='man_'+j.id.replace(/-/g,'')+'_'+i;
+          if (r.profil) r.profil.id=r.strategy.id;
           await checkpoint(j,k=>{
             k.sections[i].result=r;k.status='queued';k.nextAt=now();k.error=null;
           });
