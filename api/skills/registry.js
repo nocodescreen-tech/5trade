@@ -23,15 +23,16 @@ const FICHIER_ETAT = path.join(DATA_DIR,'skills-registry.json');
 const DOSSIER_GENERES = path.join(DATA_DIR,'skills-generated');
 
 const competences = new Map();
-const etatActif = new Map(); // id -> boolean
+const etatActif = new Map(); // native boolean or exact approved declarative fingerprint
 
 function chargerEtat() {
+  etatActif.clear();
   try {
     if (fs.existsSync(FICHIER_ETAT)) {
       const data = JSON.parse(fs.readFileSync(FICHIER_ETAT, 'utf8'));
       if (typeof data === 'object' && data !== null) {
         for (const [k, v] of Object.entries(data)) {
-          etatActif.set(k, v===true);
+          etatActif.set(k, v===true?true:typeof v==='string'&&/^[a-f0-9]{64}$/.test(v)?v:false);
         }
       }
     }
@@ -59,6 +60,7 @@ function enregistrer(skill) {
   if (!v.valide) {
     throw new Error(`Compétence non valide (${(skill && skill.id) || 'sans id'}) : ${v.erreurs.join(', ')}`);
   }
+  if(skill.declaratif&&(!skill.fingerprint||etatActif.get(skill.id)!==skill.fingerprint))etatActif.set(skill.id,false);
   competences.set(skill.id, skill);
   if (!etatActif.has(skill.id)) {
     etatActif.set(skill.id, skill.actif !== false);
@@ -104,6 +106,7 @@ function chargerDossierSkill(dossierSkill, nomDossier) {
  * Initialise le registre et charge toutes les compétences installées.
  */
 function charger() {
+  competences.clear();
   chargerEtat();
   if (!fs.existsSync(DOSSIER_INSTALLES)) {
     fs.mkdirSync(DOSSIER_INSTALLES, { recursive: true });
@@ -141,7 +144,9 @@ function lister() {
       nom: skill.nom,
       version: skill.version,
       description: skill.description,
-      actif: etatActif.get(id) !== false,
+      actif: estActif(skill),
+      declaratif:skill.declaratif===true,
+      fingerprint:skill.fingerprint||null,
       actions: Array.isArray(skill.actions) ? skill.actions : []
     });
   }
@@ -156,6 +161,8 @@ function obtenir(id) {
   return competences.get(id) || null;
 }
 
+function estActif(skill){return skill.declaratif?etatActif.get(skill.id)===skill.fingerprint:etatActif.get(skill.id)===true;}
+
 /**
  * Active une compétence.
  */
@@ -164,7 +171,8 @@ function activer(id) {
     return { ok: false, raison: `Compétence « ${id} » inconnue` };
   }
   const before=etatActif.get(id);
-  etatActif.set(id, true);
+  const skill=competences.get(id);
+  etatActif.set(id,skill.declaratif?skill.fingerprint:true);
   if(!sauvegarderEtat()){etatActif.set(id,before);return {ok:false,raison:'État du skill non persisté'};}
   return { ok: true, id, actif: true };
 }
@@ -190,7 +198,7 @@ async function executer(id, params = {}, ctx = {}) {
   if (!skill) {
     return { ok: false, raison: `Compétence « ${id} » introuvable` };
   }
-  if (etatActif.get(id) === false) {
+  if (!estActif(skill)) {
     return { ok: false, raison: `La compétence « ${id} » est désactivée` };
   }
 

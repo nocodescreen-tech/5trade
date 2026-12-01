@@ -161,8 +161,8 @@ async function boucleQuotidienne({ market, tradesVeille, metrics14j, jour } = {}
     try {
       const h1 = await market.getCandles(instrument, '1h', 400,provider);
       const m5 = await market.getCandles(instrument, '5m', 1500,provider);
-      if([h1,m5].some(r=>r.offline||r.source==='cache'||(r.provider&&r.provider!==provider)))throw new Error('Données hors ligne ou fournisseur incompatible');
-      const r = Cerveau.rejouer({ instrument, h1, m5, seuils });
+      if([h1,m5].some(r=>r.offline||r.source==='cache'||r.provider!==provider))throw new Error('Données hors ligne ou fournisseur incompatible');
+      const r = Cerveau.rejouer({ instrument, h1:h1.candles, m5:m5.candles, seuils });
       rejeux.push({ instrument, ...r });
       if(r.metrics?.fraisConnus===true)candidats.push(...Cerveau.candidatsDepuisMetrics(r.metrics, {
         minTrades: Ajusteur.LIMITES.tradesMinPourAjustement

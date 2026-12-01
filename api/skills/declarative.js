@@ -1,4 +1,5 @@
 'use strict';
+const crypto=require('node:crypto');
 // A generated skill is data, never JavaScript. Only bounded numeric operations.
 const ID = /^[a-z0-9_-]{3,50}$/;
 const KEY = /^[a-zA-Z][a-zA-Z0-9_]{0,49}$/;
@@ -50,7 +51,8 @@ function compile(spec) {
     });
     handlers.set(action,fields);
   }
-  return { id:spec.id, nom:spec.nom, version:spec.version, description:spec.description, actions, actif:false, declaratif:true,
+  const fingerprint=crypto.createHash('sha256').update(JSON.stringify(spec)).digest('hex');
+  return { id:spec.id, nom:spec.nom, version:spec.version, description:spec.description, actions, actif:false, declaratif:true,fingerprint,
     executer(params = {}) {
       const fields = handlers.get(params.action || actions[0]);
       if (!fields) throw new Error('Action non disponible');

@@ -30,7 +30,7 @@ async function installerNouveauSkill({ id, specification, codeSource, tests = []
   let temp;
   try {
     fs.mkdirSync(ROOT,{recursive:true});
-    if (fs.existsSync(target)) throw new Error('ID déjà installé');
+    if (fs.existsSync(target)||fs.existsSync(path.join(__dirname,'installed',id))) throw new Error('ID déjà installé');
     temp = fs.mkdtempSync(path.join(ROOT,'.draft-'));
     fs.writeFileSync(path.join(temp,'skill.json'),JSON.stringify(specification,null,2),{flag:'wx'});
     fs.writeFileSync(path.join(temp,'SKILL.md'),'# '+skill.nom+'\n\n'+skill.description+'\n',{flag:'wx'});
