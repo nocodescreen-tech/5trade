@@ -196,41 +196,37 @@ async function restaurer(sauvegarde, urlCible = null) {
 
 /** Importe les données JSON existantes si la base est encore vide. */
 async function migrateFromFiles() {
-  try {
-    const rows = await sql`select key from kv limit 1`;
-    const kbFiles = await fs.readdir(path.join(__dirname, '..', '..', 'knowledge-base')).catch(() => []);
-    if (rows.length && kbFiles.length) return; // base déjà alimentée
-
-    const importKv = async (key) => {
-      const existing = await sql`select 1 from kv where key = ${key}`;
-      if (existing.length) return;
-      const val = await readJSON(FILES[key], null);
-      if (val === null) return;
-      await sql`
-        insert into kv (key, data) values (${key}, ${sql.json(val)})
-        on conflict (key) do update set data = ${sql.json(val)}`;
-      console.log(`   Migration  : ${key} importé depuis les fichiers JSON`);
-    };
-
-    for (const key of ['account', 'sessions', 'otp', 'history']) await importKv(key);
-
-    const count = await sql`select count(*)::int as n from strategies`;
-    if (count[0].n === 0) {
-      let n = 0;
-      for (const f of kbFiles) {
-        if (!f.endsWith('.json')) continue;
-        const s = await readJSON(path.join(__dirname, '..', '..', 'knowledge-base', f), null);
-        if (!s || !s.id) continue;
-        await sql`
-          insert into strategies (id, data) values (${s.id}, ${sql.json(s)})
-          on conflict (id) do nothing`;
-        n++;
-      }
-      if (n) console.log(`   Migration  : ${n} stratégie(s) importée(s)`);
+  const seedDir = path.join(__dirname, '..', '..', 'knowledge-base');
+  const kbFiles = await fs.readdir(seedDir).catch(e => {
+    if (e.code === 'ENOENT') return [];
+    throw e;
+  });
+  await sql.begin(async tx => {
+    // Serialize initial imports across concurrent application instances.
+    await tx`select pg_advisory_xact_lock(53401203)`;
+    const rows = await tx`select key from kv limit 1`;
+    // Preserve the existing bootstrap policy: never re-seed an established DB.
+    if (rows.length && kbFiles.length) return;
+    for (const key of ['account', 'sessions', 'otp', 'history']) {
+      const existing = await tx`select 1 from kv where key = ${key}`;
+      if (existing.length) continue;
+      let val;
+      try { val = JSON.parse(await fs.readFile(FILES[key], 'utf8')); }
+      catch (e) { if (e.code === 'ENOENT') continue; throw e; }
+      if (val === null) continue;
+      await tx`insert into kv (key, data) values (${key}, ${tx.json(val)})
+        on conflict (key) do nothing`;
     }
-  } catch (e) {
-    console.error('   Migration  : échec (' + e.message + ')');
-  }
+    const count = await tx`select count(*)::int as n from strategies`;
+    if (count[0].n !== 0) return;
+    for (const f of kbFiles) {
+      if (!f.endsWith('.json')) continue;
+      const s = await readJSON(path.join(seedDir, f), null);
+      if (!s || !s.id) continue;
+      await tx`insert into strategies (id, data) values (${s.id}, ${tx.json(s)})
+        on conflict (id) do nothing`;
+    }
+  });
 }
 
 async function kvGet(key, fallback) {
