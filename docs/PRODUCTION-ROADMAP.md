@@ -14,12 +14,12 @@ Mis à jour : 1 décembre 2026. Ce registre décrit les preuves disponibles, pas
 | ID | Module | État / preuve | Critère restant |
 |---|---|---|---|
 | 01 | Décision | Partiel : moteur existant | Cohérence live/scan/chat/backtest, cycle de vie, refus expliqués |
-| 02 | Marchés adaptatifs | PR #23 intégrée : classement sans bonus historique non validé | Profils par classe, données et calibrations indépendantes |
+| 02 | Marchés adaptatifs | PR #23/#25 intégrées : classement et diagnostics contextuels par classe | Calibration indépendante et mesures complémentaires |
 | 03 | Stratégies | PR #17 et #20 intégrées : compatibilité commune scanner/surveillance et sélection stricte | Exécution stricte partout, éditeur, versionnement et validation |
 | 04 | MTF | Partiel : PR #17 et #20 contrôlent le timeframe déclaré | Alignement et confirmation chronologique par stratégie |
 | 05 | SMC/ICT | Partiel | Définitions, détecteurs testés, absence de biais temporel |
 | 06 | Données live | PR #24 intégrée : archive par fournisseur et contrôle des bougies clôturées | Ingestion réelle, reprise et mesure de la fraîcheur |
-| 07 | Macro | PR #20 intégrée : alertes macro programmées en file persistante | Calendrier réel, publication et livraison à valider |
+| 07 | Macro | PR #20/#25 intégrées : file persistante et contrôle strict sur décision/scan | Calendrier réel, publication et livraison à valider |
 | 08 | Order flow | À qualifier | Distinguer vraies données transactionnelles et estimations |
 | 09 | Risque | PR #19 intégrée : CI réussie avant fusion | Validation réelle des contraintes de compte, coût, marge et plafonds |
 | 10 | Positions | À valider | TP/SL, cycle de vie, journal, cohérence avec courtier démo |
@@ -33,7 +33,7 @@ Mis à jour : 1 décembre 2026. Ce registre décrit les preuves disponibles, pas
 | 18 | Statistiques | PR #23 intégrée : walk-forward et bootstrap exploratoires | Validation indépendante, biais de sélection, intervalles d'incertitude |
 | 19 | Paper trading | PR #17 et #21 intégrées : observations OHLC, suivi PostgreSQL, leases et issues indisponibles explicites | Tests réels de collecte/résolution; portefeuille démo et coûts de remplissage séparés |
 | 20 | Interface | PR #18 intégrée : sidebar, mode compact, indicateurs | Acceptation visuelle desktop/mobile, refonte des écrans métier |
-| 21 | Pages | Partiel : routes existantes préservées #18 | Restructuration par module et tests E2E |
+| 21 | Pages | PR #18/#25 intégrées : routes existantes et laboratoire de recherche | Refonte des autres écrans métier et tests E2E |
 | 22 | Notifications | Partiel : briefing sécurisé #14 et file PostgreSQL des alertes programmées #20 | Telegram réel, file d'attente, alertes, déduplication et livraison |
 | 23 | Backend | À améliorer | Découpage modulaire sans régression, API documentée |
 | 24 | Stockage | Partiel : observations PostgreSQL #17/#21 et outbox #20 | Migrations, transactions, sauvegarde et restauration testées |
@@ -64,4 +64,4 @@ Un module est terminé seulement après intégration, tests de non-régression, 
 
 ## Contexte de marché et interface de recherche — 1 décembre 2026
 
-Lot proposé : diagnostic descriptif commun par classe, contrôle macro et qualité sur le parcours live, API contexte et interface walk-forward dans Journal > Backtests. Aucune calibration ni direction prédictive démontrée. Validation visuelle et réelle à effectuer.
+[PR #25](https://github.com/nocodescreen-tech/5trade/pull/25) intégrée après réussite des deux contrôles CI : diagnostic descriptif commun par classe, contrôle macro et qualité sur le parcours live, API contexte et interface walk-forward dans Journal > Backtests. Aucune calibration ni direction prédictive démontrée. Validation visuelle et réelle à effectuer.
