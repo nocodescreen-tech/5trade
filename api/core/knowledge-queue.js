@@ -23,7 +23,7 @@ function splitComplete(text, max = 12000) {
   return out;
 }
 
-function createKnowledgeQueue({db, analyze, save, now = Date.now, maxAttempts = 3}) {
+function createKnowledgeQueue({db, analyze, save, now = Date.now, maxAttempts = Math.min(20, Math.max(1, Math.floor(Number(process.env.NVIDIA_KNOWLEDGE_RETRIES) || 8)))}) {
   let serial = Promise.resolve(), busy = false;
   // PostgreSQL serializes queue state across processes. Local JSON fallback is
   // serialized in-process; it requires a persistent disk for restart recovery.
@@ -81,6 +81,8 @@ function createKnowledgeQueue({db, analyze, save, now = Date.now, maxAttempts = 
     if (!j || j.owner !== owner) return null;
     const done = j.sections.filter(s=>s.result).length;
     return {status:j.status,done,total:j.sections.length,erreur:j.error,
+      attempts:j.sections.find(s=>!s.result)?.attempts ?? j.publishAttempts,
+      maxAttempts,nextRetryAt:j.status==='queued' && j.error ? j.nextAt : null,
       resultat:j.status==='completed'?j.result:null};
   }
   async function claim() {
@@ -103,7 +105,7 @@ function createKnowledgeQueue({db, analyze, save, now = Date.now, maxAttempts = 
   function retry(j, count, error) {
     j.error = error;
     j.status = count >= maxAttempts ? 'failed' : 'queued';
-    j.nextAt = now()+Math.min(60000,5000*2**count);
+    j.nextAt = now()+Math.min(300000,5000*2**Math.min(count, 6));
   }
   async function tick() {
     if (busy) return;
@@ -114,7 +116,7 @@ function createKnowledgeQueue({db, analyze, save, now = Date.now, maxAttempts = 
       const i=j.sections.findIndex(s=>!s.result);
       if (i>=0) {
         try {
-          const r=await analyze(j.sections[i].text);
+          const r=await analyze(j.sections[i].text, j.sections[i].attempts);
           if (!r?.strategy || !r?.fiche || !r?.moteur) throw new Error('Fiche incomplète');
           // Deterministic id makes save retries idempotent.
           r.strategy.id='man_'+j.id.replace(/-/g,'')+'_'+i;
@@ -124,7 +126,7 @@ function createKnowledgeQueue({db, analyze, save, now = Date.now, maxAttempts = 
         } catch(e) {
           await checkpoint(j,k=>{
             const section=k.sections[i];section.attempts++;
-            retry(k,section.attempts,'Section '+(i+1)+'/'+k.sections.length+' non validée. Les sections précédentes sont conservées. Renvoyer le même texte reprend les sections restantes.');
+            retry(k,section.attempts,'Section '+(i+1)+'/'+k.sections.length+' non validée. '+(section.attempts < maxAttempts ? 'Nouvelle tentative automatique prévue. ' : 'Renvoyer le même texte reprend les sections restantes. ')+'Les sections précédentes sont conservées.');
           });
         }
         return;
