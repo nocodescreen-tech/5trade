@@ -384,9 +384,13 @@ function niveauExecution(signaux, meta, options = {}) {
     const stop = c.stop;
     const target1 = c.objectifs[0];
     const target2 = c.objectifs[1];
+    const target3 = c.objectifs[2];
+    if (s.direction && s.direction !== (s.sens === 'long' ? 'BUY' : 'SELL')) blocages.push('direction et sens contradictoires');
+    if (c.objectifs.some(v => !Number.isFinite(v) || v <= 0)) blocages.push('objectif invalide');
+    if (c.objectifs.some((v,j,a)=>j>0 && (c.sens==='long'?v<=a[j-1]:v>=a[j-1]))) blocages.push('ordre des objectifs incohérent');
 
     // 1. Niveaux valides (entrée, stop, objectifs du bon côté et ordonnés)
-    if (!Number.isFinite(entry) || !Number.isFinite(stop)) {
+    if (!Number.isFinite(entry) || !Number.isFinite(stop) || entry <= 0 || stop <= 0) {
       blocages.push('niveaux absents ou invalides');
     } else {
       const long = c.sens === 'long';
@@ -454,7 +458,7 @@ function niveauExecution(signaux, meta, options = {}) {
     } else {
       executables++;
       executable = true;
-      details.push({ source, nom, ok: true, blocages: [], sens: s.sens, force: s.force, rr, levels: { entry, stop, target1, target2 } });
+      details.push({ source, nom, ok: true, blocages: [], sens: s.sens, force: s.force, rr, levels: { entry, stop, target1, target2, ...(target3 != null ? { target3 } : {}) } });
     }
   }
 
