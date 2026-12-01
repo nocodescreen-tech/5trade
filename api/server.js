@@ -553,9 +553,8 @@ const Apprentissage = require('./apprentissage');
 const ChatCrud = require('./chat-crud');
 
 // Initialise la mémoire persistante au démarrage (tables + seuils).
-(async () => {
+async function initialiserAgent() {
   try {
-    await Memoire.init();
     await Apprentissage.init();
     await Scenarios.init();
     console.log('   Mémoire      : initialisée (faits, croyances, exceptions)');
@@ -563,11 +562,14 @@ const ChatCrud = require('./chat-crud');
     console.log('   Scénarios    : table prête (plan d’attente, expiration 3 h)');
   } catch (e) {
     console.error('   Mémoire      : init échouée —', e.message);
+    return false;
   }
-})();
+  return true;
+}
 
 // Boucle d'apprentissage quotidienne à 02:00 UTC.
 // unref() : ce minuteur ne doit pas empêcher l'arrêt propre du process.
+function demarrerApprentissage() {
 const PROCHAINE_BOUCLE_MS = (function () {
   const now = new Date();
   const prochaine = new Date(now);
@@ -585,23 +587,28 @@ setTimeout(() => {
       .catch(e => console.error('[apprentissage] boucle échouée :', e.message));
   }, 24 * 3600 * 1000).unref();
 }, PROCHAINE_BOUCLE_MS).unref();
+}
 
 // ─── Plans d'attente : génération à chaque clôture H1 ───────────────────────
 // Le registre et le générateur existaient, mais RIEN ne les appelait : la table
 // restait vide et l'écran n'avait rien à montrer. Un plan d'attente qui n'est
 // jamais émis n'est pas un plan d'attente.
-const INSTRUMENTS_PLANS = ['frxEURUSD', 'frxGBPUSD', 'frxUSDJPY', 'frxXAUUSD'];
 let derniereHeurePlans = null;
+let plansEnCours=false;
 
 async function genererPlansAttente() {
-  let seuils = {};
-  try { seuils = await Apprentissage.Ajusteur.charger(); } catch { /* défauts */ }
-  for (const symbol of INSTRUMENTS_PLANS) {
+  if(plansEnCours)return;
+  plansEnCours=true;
+  try {
+  const seuils = await Apprentissage.Ajusteur.charger();
+  for (const {symbol,provider} of require('./core/instruments-actifs').obtenirActifs().filter(a=>a?.actif!==false&&a.symbol&&a.provider)) {
     try {
-      const { candles } = await Market.getCandles(symbol, '1h', 300);
-      const serie = (candles || []).filter(c => c.closed !== false);
-      if (serie.length < 60) continue;
-      const alignement = await Scenarios.alignement(symbol, Market);
+      const r = await Market.getCandles(symbol, '1h', 300,provider);
+      if(r.offline||r.source==='cache'||r.provider!==provider)continue;
+      const serie = (r.candles || []).filter(c => c.closed !== false);
+      if (serie.length < 60||!Qualite.analyser(serie,{timeframe:'1h'}).ok) continue;
+      const alignement = await Scenarios.alignement(symbol, Market,800,{provider});
+      if(!alignement.aligne)continue;
       await Scenarios.genererEtEnregistrer(serie, { symbol, timeframe: '1h' }, {
         alignement, tp1R: seuils.tp1_r, tp2R: seuils.tp2_r, dedupe: true
       });
@@ -609,10 +616,12 @@ async function genererPlansAttente() {
       console.error(`[scénarios] ${symbol} :`, e.message);
     }
   }
+  } finally {plansEnCours=false;}
 }
 
 // Première passe peu après le démarrage (l'écran ne doit pas attendre une heure),
 // puis une passe par heure UTC — la structure ne change qu'à la clôture H1.
+function demarrerPlansAttente(){
 setTimeout(() => { genererPlansAttente().catch(() => {}); }, 20 * 1000).unref();
 setInterval(() => {
   const h = new Date(); h.setUTCMinutes(0, 0, 0);
@@ -620,6 +629,7 @@ setInterval(() => {
   derniereHeurePlans = h.getTime();
   genererPlansAttente().catch(() => {});
 }, 10 * 60 * 1000).unref();
+}
 
 // Données de marché mises en cache sur disque : l'analyse doit rester
 // possible même sans réseau (et après un redémarrage).
@@ -5220,7 +5230,9 @@ app.get('/api/config', requireAuth, (req, res) => {
 async function start() {
   await ensureDirs();
   await DB.init();
+  const agentPret=await initialiserAgent();
   await loadSessions();
+  if(agentPret){demarrerApprentissage();demarrerPlansAttente();}
 
   // Registre des fiches de stratégie (schéma phase 2) : enregistre les fiches
   // exécutables pour que chaque trace cite la version exacte des règles. Ne bloque

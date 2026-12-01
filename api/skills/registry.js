@@ -31,7 +31,7 @@ function chargerEtat() {
       const data = JSON.parse(fs.readFileSync(FICHIER_ETAT, 'utf8'));
       if (typeof data === 'object' && data !== null) {
         for (const [k, v] of Object.entries(data)) {
-          etatActif.set(k, !!v);
+          etatActif.set(k, v===true);
         }
       }
     }
@@ -40,7 +40,7 @@ function chargerEtat() {
 
 function sauvegarderEtat() {
   try {
-    const obj = {};
+    const obj = Object.create(null);
     for (const [k, v] of etatActif.entries()) {
       obj[k] = v;
     }

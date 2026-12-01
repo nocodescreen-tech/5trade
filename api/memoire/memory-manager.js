@@ -19,7 +19,7 @@ async function init(){
 }
 async function chargerSouvenirs(){
  const sql=DB.client();
- return sql?(await sql`select record from agent_memories order by created_at desc,id`).map(r=>r.record):readFile();
+ return sql?(await sql`select record from agent_memories order by created_at asc,id`).map(r=>r.record):readFile();
 }
 async function memoriser({type,contenu,source='utilisateur',portee='globale',ttlMs=null,metadonnees={}}={}){
  if(!Object.values(TYPES_MEMOIRE).includes(type))throw Error('Type de mémoire inconnu');
