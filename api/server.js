@@ -40,7 +40,7 @@ const app = express();
 // tentatives, et huit échecs suffisent à bloquer la plateforme entière.
 // On ne fait confiance qu'au proxy local par défaut ; TRUST_PROXY permet de
 // déclarer le nombre de sauts en production (ex. TRUST_PROXY=1).
-app.set('trust proxy', process.env.TRUST_PROXY ? Number(process.env.TRUST_PROXY) || process.env.TRUST_PROXY : 'loopback');
+app.set('trust proxy', process.env.TRUST_PROXY?.trim()==='loopback'||!process.env.TRUST_PROXY ? 'loopback' : Number(process.env.TRUST_PROXY));
 const PORT = process.env.PORT || 3001;
 
 // ─── Analyse IA : NVIDIA NIM exclusivement (build.nvidia.com) ───
@@ -974,12 +974,13 @@ async function loadSessions() {
     if (!s.expires || s.expires < now) delete sessions[t];
   }
 }
-async function saveSessions() { await DB.saveSessions(sessions); }
+let sessionWrites=Promise.resolve();
+function saveSessions(){const snapshot=JSON.parse(JSON.stringify(sessions));const write=sessionWrites.then(()=>DB.saveSessions(snapshot));sessionWrites=write.catch(()=>{});return write;}
 
-function createSession(username) {
+async function createSession(username) {
   const token = crypto.randomBytes(32).toString('hex');
   sessions[token] = { username, expires: Date.now() + SESSION_TTL_MS };
-  saveSessions();
+  try{await saveSessions();}catch(error){delete sessions[token];throw error;}
   return token;
 }
 
@@ -1002,7 +1003,7 @@ function getSession(req) {
   if (typeof token !== 'string' || !/^[a-f0-9]{64}$/.test(token)) return null;
   const s = Object.hasOwn(sessions,token) ? sessions[token] : null;
   if (!s) return null;
-  if (s.expires < Date.now()) { delete sessions[token]; saveSessions(); return null; }
+  if (s.expires < Date.now()) { delete sessions[token]; saveSessions().catch(()=>console.error('[Session] Persistance indisponible')); return null; }
   return { token, ...s };
 }
 
@@ -1019,6 +1020,8 @@ function rateLimitLogin(req, res, next) {
   const ip = req.ip || req.connection.remoteAddress || 'x';
   const now = Date.now();
   const LIMIT = process.env.NODE_ENV === 'production' ? 8 : 100;
+  for(const key of Object.keys(loginAttempts))if(loginAttempts[key].until<=now)delete loginAttempts[key];
+  if(!Object.hasOwn(loginAttempts,ip)&&Object.keys(loginAttempts).length>=10000)return res.status(429).json({error:'Capacité de connexion atteinte'});
   const a = loginAttempts[ip] || { count: 0, until: 0 };
   if (a.until > now && a.count >= LIMIT) {
     return res.status(429).json({ error: 'Trop de tentatives. Réessayez dans quelques minutes.' });
@@ -1040,6 +1043,8 @@ function rateLimitAnalyse(req, res, next) {
   const now = Date.now();
   const FENETRE = 5 * 60 * 1000;
   const LIMIT = process.env.NODE_ENV === 'production' ? 15 : 60;
+  for(const key of Object.keys(analysesParCompte))if(analysesParCompte[key].until<=now)delete analysesParCompte[key];
+  if(!Object.hasOwn(analysesParCompte,compte)&&Object.keys(analysesParCompte).length>=10000)return res.status(429).json({error:'Capacité d’analyse atteinte'});
   const a = analysesParCompte[compte] || { count: 0, until: 0 };
   if (a.until > now && a.count >= LIMIT) {
     const s = Math.ceil((a.until - now) / 1000);
@@ -1436,7 +1441,7 @@ app.post('/api/verify-otp', rateLimitLogin, async (req, res) => {
       await DB.saveAccount(account);
     }
 
-    const token = createSession(account.username);
+    const token = await createSession(account.username);
     setSessionCookie(res, token);
 
     res.json({
@@ -1489,7 +1494,7 @@ app.post('/api/login', rateLimitLogin, async (req, res) => {
 
     // 2FA à la connexion
     if (account.verified !== false && String(process.env.OTP_ON_LOGIN) !== 'true') {
-      const token = createSession(account.username);
+      const token = await createSession(account.username);
       setSessionCookie(res, token);
       // Connexion réussie : la trace compte autant que l'échec — sans elle, on ne
       // peut pas distinguer « personne n'est entré » de « quelqu'un est entré ».
@@ -1528,9 +1533,9 @@ app.post('/api/login', rateLimitLogin, async (req, res) => {
   }
 });
 
-app.post('/api/logout', (req, res) => {
+app.post('/api/logout', async (req, res) => {
   const s = getSession(req);
-  if (s) { delete sessions[s.token]; saveSessions(); }
+  if (s) { delete sessions[s.token]; try{await saveSessions();}catch{clearSessionCookie(res);return res.status(503).json({success:false,error:'Révocation persistante non confirmée'});} }
   challenges.revoke(req);
   challenges.clear(res);
   clearSessionCookie(res);
