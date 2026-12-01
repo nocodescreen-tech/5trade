@@ -7,7 +7,7 @@ const API_BASE = (window.location.port === '5173' || window.location.protocol ==
 
 // Version de l'interface (affichée en en-tête) : permet de voir d'un coup d'œil
 // si la page ouverte est bien la dernière, ou une version restée en cache.
-const UI_VERSION = 'r2026-12-02-pro-monitoring';
+const UI_VERSION = 'r2026-12-02-pro-radar';
 const api = (path, opts = {}) =>
   fetch(`${API_BASE}${path}`, { credentials: 'include', ...opts });
 async function lireJsonApi(response, contexte = 'Requête API') {
@@ -2757,6 +2757,27 @@ function TradeSetupCard({ signal, decision, sens, onToJournal, symbol, tf, provi
 }
 
 // ── Poste d'Analyse de Structure de Marché & Flux Universel ──────────────
+function LiquidityRadar({report,price,symbol,tf,offline}) {
+  const [filter,setFilter]=useState('all');
+  const rows=useMemo(()=>{
+    if(!report)return [];
+    const list=v=>Array.isArray(v)?v:[];
+    const valid=v=>typeof v==='number'&&Number.isFinite(v)&&v>0;
+    const levels=list(report.liquidity).filter(l=>valid(l?.price)).map(l=>({kind:'liquidity',label:l.type||'Liquidité',low:l.price,high:l.price,note:Number.isFinite(l.touches)?l.touches+' touches':'Niveau détecté'}));
+    const sweeps=list(report.sweeps).map(l=>({kind:'sweep',label:'Sweep '+(l?.type||''),low:l?.level??l?.extreme,high:l?.level??l?.extreme,note:'Balayage observé'}));
+    const zones=(arr,kind,label)=>list(arr).map(z=>({kind,label:label+' '+(z?.type||''),low:z?.low,high:z?.high,note:z?.mitigated===true?'Mitigée':z?.mitigated===false?'Non mitigée':'Mitigation non renseignée'}));
+    return [...levels,...sweeps,...zones(report.orderBlocks,'ob','OB'),...zones(report.fvgs,'fvg','FVG')].filter(r=>valid(r.low)&&valid(r.high)&&r.high>=r.low).map(r=>({...r,distance:valid(price)?(price<r.low?r.low-price:price>r.high?price-r.high:0):null})).sort((a,b)=>(a.distance??Infinity)-(b.distance??Infinity));
+  },[report,price]);
+  const visible=rows.filter(r=>filter==='all'||r.kind===filter).slice(0,12);
+  return <section className="panel pro-radar"><div className="pro-radar-head"><div><div className="pro-kicker">MARKET INTELLIGENCE</div><h3>Liquidity Radar</h3><small>{symbol} · {tf} · {offline?'Données hors ligne ou non vérifiées':'Rapport du moteur'}</small></div><span className="badge">{rows.length} observations</span></div><div className="strategy-filter-row">{[['all','Tous'],['liquidity','Liquidité'],['sweep','Sweeps'],['ob','OB'],['fvg','FVG']].map(([id,label])=><button key={id} className={'strategy-filter'+(filter===id?' selected':'')} aria-pressed={filter===id} onClick={()=>setFilter(id)}>{label}</button>)}</div>{!report?<p className="research-muted">Rapport indisponible.</p>:!visible.length?<p className="research-muted">Aucune observation pour ce filtre.</p>:<div className="pro-radar-list">{visible.map((r,i)=><div key={r.kind+':'+r.low+':'+r.high+':'+i}><div><strong>{r.label}</strong><small>{r.note}</small></div><div><b>{ttFmt(r.low)}{r.high!==r.low?' – '+ttFmt(r.high):''}</b><small>{r.distance===null?'Distance inconnue':r.distance===0?'Prix dans la zone':'Distance '+ttFmt(r.distance)}</small></div></div>)}</div>}<p className="pro-radar-note">Tri par proximité du prix. Une zone détectée ne constitue pas un signal d'entrée.</p></section>;
+}
+
+function OpportunityRadar({statuts,actifs,onSelect}) {
+  const [onlyValid,setOnlyValid]=useState(false);
+  const rows=(Array.isArray(statuts)?statuts:[]).filter(s=>s&&s.frais===true&&actifs.some(a=>a.symbol===s.symbole&&a.provider===s.provider&&(!a.tf||a.tf===s.timeframe))).filter(s=>!onlyValid||s.statut==='VALID').sort((a,b)=>Number(b.statut==='VALID')-Number(a.statut==='VALID')||((Number.isFinite(b.score)?b.score:-1)-(Number.isFinite(a.score)?a.score:-1))).slice(0,10);
+  return <section className="panel pro-radar"><div className="pro-radar-head"><div><div className="pro-kicker">SCANNER</div><h3>Opportunités surveillées</h3><small>Marchés actifs · évaluations fraîches seulement</small></div><label className="pro-radar-toggle"><input type="checkbox" checked={onlyValid} onChange={e=>setOnlyValid(e.target.checked)}/> Validées</label></div>{rows.length?<div className="pro-radar-list">{rows.map((s,i)=><button key={i} className="pro-opportunity" onClick={()=>onSelect(s.symbole,s.provider,s.timeframe)}><div><strong>{s.symbole} · {s.timeframe}</strong><small>{s.strategie||'Évaluation moteur'} · {s.direction||'UNKNOWN'}</small></div><div><TtPill tone={s.statut==='VALID'?'ok':s.statut==='WAITING'?'warn':'neu'}>{s.statut||'—'}</TtPill><small>{Number.isFinite(s.score)?'Score '+s.score.toFixed(2):'Score non renseigné'}</small></div></button>)}</div>:<p className="research-muted">Aucune évaluation fraîche correspondant exactement à la sélection.</p>}<p className="pro-radar-note">Le score interne n'est pas une probabilité de réussite.</p></section>;
+}
+
 function MarketStructureCard({ decision, signal, report, price, symbol, tf }) {
   const st = report && report.structure ? report.structure : {};
   const ev = st.event || null;
@@ -2765,48 +2786,41 @@ function MarketStructureCard({ decision, signal, report, price, symbol, tf }) {
   const fvgs = (report && report.fvgs) || [];
 
   // 1. Sweep de liquidité
-  const sweepValide = sweeps.length > 0 || (decision && decision.signaux && decision.signaux.some(s => (s.regles || []).includes('R1')));
+  const sweepValide = sweeps.length > 0;
   const dernierSweep = sweeps.length ? sweeps[sweeps.length - 1] : null;
 
   // 2. CHoCH
-  const chochValide = (ev && ev.type === 'CHoCH') || (decision && decision.signaux && decision.signaux.some(s => (s.regles || []).includes('R2') && /choch/i.test(s.nom || '')));
+  const chochValide = ev?.type === 'CHoCH';
 
   // 3. Retest Order Block / FVG
-  const zoneValide = obs.length > 0 || fvgs.length > 0 || (decision && decision.signaux && decision.signaux.some(s => (s.regles || []).includes('R3')));
+  const zoneValide = obs.length > 0 || fvgs.length > 0;
   const derniereZone = obs.length ? obs[obs.length - 1] : (fvgs.length ? fvgs[fvgs.length - 1] : null);
 
   const lv = signal && signal.levels ? signal.levels : null;
   const sens = (signal && signal.sens) || (decision && decision.decision === 'ACHAT' ? 'long' : decision && decision.decision === 'VENTE' ? 'short' : null);
-  const executables = signal && signal.executable === true;
+  const executables = signal?.executable===true && decision?.risque?.ok===true && ['ACHAT','VENTE'].includes(decision.decision);
 
   // Phase globale
-  let phaseTitre = 'PHASE 1/4 : EN ATTENTE DE PURGE DE LIQUIDITÉ';
+  let phaseTitre = 'AUCUN PLAN EXÉCUTABLE CONFIRMÉ';
   let phaseSous = 'Le moteur surveille les sommets et creux pour identifier une prise de liquidité ou épuisement.';
   let phaseTone = 'warn';
 
   if (executables && lv) {
-    phaseTitre = `PHASE 4/4 : SETUP INSTITUTIONNEL PRÊT (${sens === 'long' ? 'ACHAT' : 'VENTE'})`;
-    phaseSous = 'Balayage, cassure structurelle et retest de zone validés. Les niveaux chiffrés et les frais respectent les règles strictes.';
+    phaseTitre = `PLAN VALIDÉ PAR LE MOTEUR (${sens === 'long' ? 'ACHAT' : 'VENTE'})`;
+    phaseSous = 'Le moteur indique un plan exécutable selon les contrôles disponibles. Consulter le détail des conditions et du risque.';
     phaseTone = 'ok';
   } else if (chochValide && zoneValide) {
-    phaseTitre = 'PHASE 3/4 : CASSURE CONFIRMÉE — ATTENTE DE RETEST DE ZONE (OB/FVG)';
-    phaseSous = 'La structure a cassé en clôture. Attente d\'un repli du prix dans la zone clé pour une entrée optimale.';
+    phaseTitre = 'STRUCTURE ET ZONE IDENTIFIÉES';
+    phaseSous = 'Une cassure et une zone sont présentes dans le rapport. Leur enchaînement et le retest restent à vérifier.';
     phaseTone = 'info';
   } else if (sweepValide) {
-    phaseTitre = 'PHASE 2/4 : BALAYAGE DÉTECTÉ — ATTENTE DE CONFIRMATION DE CASSURE';
+    phaseTitre = 'BALAYAGE OBSERVÉ — CONFIRMATION À VÉRIFIER';
     phaseSous = 'Prise de liquidité enregistrée. Une clôture au-delà de la structure opposée est requise pour valider le retournement.';
     phaseTone = 'warn';
   }
 
   const tTone = TT_TONE[phaseTone] || TT_TONE.warn;
 
-  // Calcul des frais
-  const distSL = lv && Number.isFinite(Number(lv.entry)) && Number.isFinite(Number(lv.stop))
-    ? Math.abs(Number(lv.entry) - Number(lv.stop)) : null;
-  const spreadFixe = 0.30;
-  const slipFixe = 0.04;
-  const coutTotal = spreadFixe + slipFixe;
-  const partRisque = distSL ? ((coutTotal / distSL) * 100).toFixed(1) : null;
 
   return (
     <div className="panel" style={{ padding: 0, marginBottom: 12, overflow: 'hidden', borderColor: 'rgba(56,189,248,.35)' }}>
@@ -2820,7 +2834,7 @@ function MarketStructureCard({ decision, signal, report, price, symbol, tf }) {
               POSTE DE STRUCTURE DE MARCHÉ & FLUX · {symbol || 'XAUUSD'} {tf || 'M5'}
             </div>
             <div style={{ fontSize: 10.5, color: '#94a3b8' }}>
-              Modèle Universel : Balayage Liquidité → Rupture Structurelle → Retest & Flux · R:R ≥ 2.0 après frais
+              Observations de structure · confirmation et risque selon la stratégie
             </div>
           </div>
         </div>
@@ -2843,11 +2857,11 @@ function MarketStructureCard({ decision, signal, report, price, symbol, tf }) {
             <span style={{ fontSize: 11, fontWeight: 800, textTransform: 'uppercase', color: 'var(--dim)' }}>
               1. Balayage (Liquidité R1)
             </span>
-            <TtPill tone={sweepValide ? 'ok' : 'neu'}>{sweepValide ? '✓ VALIDÉ' : '◷ EN ATTENTE'}</TtPill>
+            <TtPill tone={sweepValide ? 'ok' : 'neu'}>{sweepValide ? 'OBSERVÉ' : '◷ EN ATTENTE'}</TtPill>
           </div>
           <div style={{ fontSize: 12, color: '#e2e8f0' }}>
             {dernierSweep
-              ? `Mèche au-${dernierSweep.type === 'high' ? 'dessus du sommet' : 'dessous du creux'} à ${ttFmt(dernierSweep.price)}`
+              ? `Mèche au-${dernierSweep.type === 'high' ? 'dessus du sommet' : 'dessous du creux'} à ${ttFmt(dernierSweep.level ?? dernierSweep.extreme ?? dernierSweep.price)}`
               : 'Aucun balayage actif sur la fenêtre courante.'}
           </div>
           <div style={{ fontSize: 10, color: 'var(--dim)', marginTop: 4 }}>
@@ -2861,7 +2875,7 @@ function MarketStructureCard({ decision, signal, report, price, symbol, tf }) {
             <span style={{ fontSize: 11, fontWeight: 800, textTransform: 'uppercase', color: 'var(--dim)' }}>
               2. Rupture (Cassure R2)
             </span>
-            <TtPill tone={chochValide ? 'ok' : 'neu'}>{chochValide ? '✓ VALIDÉ' : '◷ EN ATTENTE'}</TtPill>
+            <TtPill tone={chochValide ? 'ok' : 'neu'}>{chochValide ? 'OBSERVÉ' : '◷ EN ATTENTE'}</TtPill>
           </div>
           <div style={{ fontSize: 12, color: '#e2e8f0' }}>
             {ev && ev.type === 'CHoCH'
@@ -2892,22 +2906,7 @@ function MarketStructureCard({ decision, signal, report, price, symbol, tf }) {
         </div>
       </div>
 
-      {/* Détail d'exécution chiffré & Frais réels */}
-      <div style={{ padding: '10px 16px', background: 'rgba(15,23,42,.6)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>
-          <span style={{ fontSize: 11, color: 'var(--dim)' }}>
-            Frais XAUUSD : <b>${spreadFixe.toFixed(2)}</b> (spread) + <b>${slipFixe.toFixed(2)}</b> (glissement) = <b>${coutTotal.toFixed(2)}</b>
-          </span>
-          {partRisque && (
-            <span style={{ fontSize: 11, color: Number(partRisque) > 15 ? '#f87171' : '#34d399' }}>
-              Impact frais / risque : <b>{partRisque}%</b> (Plafond max strict : 15%)
-            </span>
-          )}
-        </div>
-        <div style={{ fontSize: 11, color: 'var(--dim)' }}>
-          Gestion sorties partielles : <b>50% TP1</b> (passage à BE) · <b>50% TP2</b>
-        </div>
-      </div>
+      <div className="pro-radar-note">Frais et gestion des sorties : selon le profil de risque et les données vérifiées du moteur. Aucun montant fixe présumé.</div>
     </div>
   );
 }
@@ -5191,6 +5190,8 @@ function LiveMarket({ onToJournal }) {
             providerLabel={providerLabel} confluence={confluence} />
 
           {/* Validation de Structure & Flux (Épuisement -> Cassure -> Retest) */}
+          <LiquidityRadar report={report} price={prix} symbol={symbol} tf={tf} offline={offline}/>
+          <OpportunityRadar statuts={statuts} actifs={actifs} onSelect={(sym,prov,unit)=>{setSymbol(sym);setProvider(prov);setTf(unit);}}/>
           <MarketStructureCard decision={decision} signal={meilleurSetup} report={report} price={prix}
             symbol={symbol} tf={tf} />
 
