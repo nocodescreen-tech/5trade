@@ -26,33 +26,41 @@ function validateLevels({ direction, entry, stopLoss, tp1, tp2 = null, tp3 = nul
     return { ok: false, reason: 'Niveaux Entry/SL/TP1 non numériques ou <= 0', rr: null };
   }
 
+  if (tp2 !== null && (!Number.isFinite(Number(tp2)) || Number(tp2) <= 0)) {
+    return { ok: false, reason: 'TP2 non numérique ou <= 0', rr: null };
+  }
+  if (tp3 !== null && (!Number.isFinite(Number(tp3)) || Number(tp3) <= 0)) {
+    return { ok: false, reason: 'TP3 non numérique ou <= 0', rr: null };
+  }
+
   if (dir === 'BUY') {
     if (!(sl < e && e < t1)) return { ok: false, reason: 'Incohérence BUY : requis SL < Entry < TP1', rr: null };
     if (tp2 !== null && !(Number(tp2) > t1)) return { ok: false, reason: 'Incohérence BUY : TP2 doit être > TP1', rr: null };
-    if (tp3 !== null && tp2 !== null && !(Number(tp3) > Number(tp2))) return { ok: false, reason: 'Incohérence BUY : TP3 doit être > TP2', rr: null };
+    if (tp3 !== null && !(Number(tp3) > (tp2 !== null ? Number(tp2) : t1))) return { ok: false, reason: 'Incohérence BUY : TP3 doit être > TP2/TP1', rr: null };
   } else {
     if (!(sl > e && e > t1)) return { ok: false, reason: 'Incohérence SELL : requis SL > Entry > TP1', rr: null };
     if (tp2 !== null && !(Number(tp2) < t1)) return { ok: false, reason: 'Incohérence SELL : TP2 doit être < TP1', rr: null };
-    if (tp3 !== null && tp2 !== null && !(Number(tp3) < Number(tp2))) return { ok: false, reason: 'Incohérence SELL : TP3 doit être < TP2', rr: null };
+    if (tp3 !== null && !(Number(tp3) < (tp2 !== null ? Number(tp2) : t1))) return { ok: false, reason: 'Incohérence SELL : TP3 doit être < TP2/TP1', rr: null };
   }
 
   const risk = Math.abs(e - sl);
   const reward = Math.abs(t1 - e);
-  const rr = risk > 0 ? Number((reward / risk).toFixed(2)) : null;
-  if (!Number.isFinite(rr) || rr < minRR) {
-    return { ok: false, reason: `Ratio R:R insuffisant (${rr ?? 'N/A'} < ${minRR})`, rr };
+  const rawRR = risk > 0 ? (reward / risk) : null;
+  if (!Number.isFinite(rawRR) || rawRR < minRR) {
+    return { ok: false, reason: `Ratio R:R insuffisant (${Number.isFinite(rawRR) ? rawRR.toFixed(2) : 'N/A'} < ${minRR})`, rr: Number.isFinite(rawRR) ? Number(rawRR.toFixed(2)) : null };
   }
-  return { ok: true, reason: null, rr };
+  return { ok: true, reason: null, rr: Number(rawRR.toFixed(2)) };
 }
 
-function buildDeduplicationKey({ instrument, provider, timeframe, strategyId, direction, barTimestamp }) {
+function buildDeduplicationKey({ instrument, provider, timeframe, strategyId, strategyVersion = '1.0.0', direction, barTimestamp }) {
   return [
     String(instrument || '').toUpperCase(),
     String(provider || '').toLowerCase(),
     String(timeframe || '').toLowerCase(),
     String(strategyId || ''),
+    String(strategyVersion || '1.0.0'),
     String(direction || '').toUpperCase(),
-    String(barTimestamp || '')
+    String(barTimestamp ?? '')
   ].join(':');
 }
 
@@ -70,30 +78,36 @@ function createCanonicalSignal({
   tp2 = null,
   tp3 = null,
   minRR = 1.5,
+  barTimestamp = null,
   timestamp = Date.now(),
   ttlMs = 30 * 60_000,
   confirmedConditions = [],
   missingConditions = [],
   invalidation = null,
-  dataQualityOk = true,
-  riskDecision = { allowed: true, blocks: [] },
+  dataQualityOk = false,
+  riskDecision = { allowed: false, blocks: ['Décision de risque serveur requise'] },
   macroBlocked = false
 } = {}) {
+  const effectiveBarTs = Number.isFinite(Number(barTimestamp)) ? Number(barTimestamp) : timestamp;
   const dedupKey = buildDeduplicationKey({
     instrument,
     provider,
     timeframe,
     strategyId,
+    strategyVersion,
     direction: direction || bias,
-    barTimestamp: timestamp
+    barTimestamp: effectiveBarTs
   });
 
   const blocks = [];
-  if (!dataQualityOk) blocks.push('Qualité des données insuffisante ou périmée');
+  if (dataQualityOk !== true) blocks.push('Qualité des données non vérifiée ou périmée');
   if (macroBlocked) blocks.push('Restriction macroéconomique active');
-  if (riskDecision && riskDecision.allowed === false) {
-    blocks.push(...(Array.isArray(riskDecision.blocks) ? riskDecision.blocks : ['Refusé par le Risk Engine']));
+  if (!riskDecision || riskDecision.allowed !== true) {
+    blocks.push(...(Array.isArray(riskDecision?.blocks) && riskDecision.blocks.length ? riskDecision.blocks : ['Refusé ou non vérifié par le Risk Engine']));
   }
+
+  const confirmed = Array.isArray(confirmedConditions) ? confirmedConditions.filter(Boolean) : [];
+  const missing = Array.isArray(missingConditions) ? missingConditions.filter(Boolean) : [];
 
   let state = SIGNAL_STATES.WAITING;
   let rr = null;
@@ -101,7 +115,7 @@ function createCanonicalSignal({
 
   if (blocks.length > 0) {
     state = SIGNAL_STATES.BLOCKED;
-  } else if (missingConditions.length === 0 && ['BUY', 'SELL'].includes(String(direction || '').toUpperCase())) {
+  } else if (confirmed.length > 0 && missing.length === 0 && ['BUY', 'SELL'].includes(String(direction || '').toUpperCase())) {
     const lvl = validateLevels({ direction, entry, stopLoss, tp1, tp2, tp3, minRR });
     rr = lvl.rr;
     if (!lvl.ok) {

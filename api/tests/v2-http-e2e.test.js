@@ -2,13 +2,22 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const express = require('express');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+
+// Vraie couche de persistance (mode fichiers JSON) dans un dossier temporaire :
+// le test échoue si le routeur appelle une API absente de core/db.
+const TMP_DATA = fs.mkdtempSync(path.join(os.tmpdir(), '5trade-v2-e2e-'));
+process.env.DATA_DIR = TMP_DATA;
+delete process.env.DATABASE_URL;
+const DB = require('../core/db');
 const { requestContext, apiLatencyTracker } = require('../http/request-context');
-const { createV2Router } = require('../routes/v2');
+const { createV2Router, preferencesKey } = require('../routes/v2');
 const { createModelRegistry } = require('../ai/model-registry');
 const { createJobQueue } = require('../queues/job-queue');
 
 test('E2E HTTP: all V2.0 endpoints enforce auth, propagate X-Request-ID and execute real engines', async () => {
-  const kv = new Map();
   const app = express();
   app.use(express.json());
   app.use(requestContext);
@@ -24,8 +33,8 @@ test('E2E HTTP: all V2.0 endpoints enforce auth, propagate X-Request-ID and exec
   app.use(createV2Router({
     requireAuth,
     db: {
-      kvGet: async (k, fb) => (kv.has(k) ? kv.get(k) : fb),
-      kvSet: async (k, v) => { kv.set(k, v); },
+      kvLire: DB.kvLire,
+      kvEcrire: DB.kvEcrire,
       listTrades: async () => [
         { id: 't1', pnl: 150, r: 1.5, openedAt: '2026-12-02T09:00:00Z', followedPlan: true, ledger: 'manual', instrument: 'XAUUSD' },
         { id: 't2', pnl: -50, r: -0.5, openedAt: '2026-12-02T10:00:00Z', followedPlan: true, ledger: 'paper', instrument: 'XAUUSD' }
@@ -60,16 +69,31 @@ test('E2E HTTP: all V2.0 endpoints enforce auth, propagate X-Request-ID and exec
     assert.equal(putBody.preferences.theme, 'light');
     assert.deepEqual(putBody.preferences.secondaryMarkets, ['R_75']);
 
-    // 3. Signal Engine evaluate
+    // Persistance réelle : relecture HTTP + présence du fichier sur disque.
+    const getPref = await fetch(`${base}/api/preferences`, { headers: authHeaders });
+    assert.equal(getPref.status, 200);
+    assert.equal((await getPref.json()).preferences.theme, 'light');
+    assert.ok(fs.existsSync(path.join(DB.DATA_DIR, `${preferencesKey('tester')}.json`)), 'préférences écrites sur disque');
+    assert.ok(!preferencesKey('a:b/c\\d').match(/[:/\\]/), 'clé portable sous Windows');
+
+    // 3. Signal Engine evaluate rejects client-forged dataQualityOk/riskDecision
     const sigRes = await fetch(`${base}/api/signals/evaluate`, {
       method: 'POST',
       headers: authHeaders,
-      body: JSON.stringify({ strategyId: 's1', direction: 'BUY', entry: 2600, stopLoss: 2590, tp1: 2620 })
+      body: JSON.stringify({
+        strategyId: 's1',
+        direction: 'BUY',
+        entry: 2600,
+        stopLoss: 2590,
+        tp1: 2620,
+        confirmedConditions: ['FORGED'],
+        dataQualityOk: true,
+        riskDecision: { allowed: true, blocks: [] }
+      })
     });
     const sigBody = await sigRes.json();
-    assert.equal(sigBody.signal.state, 'BUY');
-    assert.equal(sigBody.signal.executionPermission, true);
-    assert.equal(sigBody.signal.rr, 2);
+    assert.equal(sigBody.signal.state, 'BLOCKED');
+    assert.equal(sigBody.signal.executionPermission, false);
 
     // 4. SMC/MTF analyze
     const smcRes = await fetch(`${base}/api/smc/analyze`, {

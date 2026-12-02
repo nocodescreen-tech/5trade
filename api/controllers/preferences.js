@@ -85,11 +85,17 @@ function sanitizePreferences(input = {}, current = DEFAULT_PREFERENCES) {
   return next;
 }
 
+function resolveAuthenticatedUser(req) {
+  const candidate = req?.session?.user || req?.session?.username || req?.user?.username;
+  return (typeof candidate === 'string' && candidate.trim()) ? candidate.trim() : null;
+}
+
 function createPreferencesController({ load, save }) {
   return {
     get: async (req, res) => {
       try {
-        const userId = req.user?.username || 'owner';
+        const userId = resolveAuthenticatedUser(req);
+        if (!userId) return res.status(401).json({ success: false, error: 'Session utilisateur requise' });
         const stored = await load(userId);
         res.json({ success: true, preferences: { ...DEFAULT_PREFERENCES, ...(stored || {}) } });
       } catch {
@@ -98,7 +104,8 @@ function createPreferencesController({ load, save }) {
     },
     update: async (req, res) => {
       try {
-        const userId = req.user?.username || 'owner';
+        const userId = resolveAuthenticatedUser(req);
+        if (!userId) return res.status(401).json({ success: false, error: 'Session utilisateur requise' });
         const current = (await load(userId)) || DEFAULT_PREFERENCES;
         const next = sanitizePreferences(req.body, current);
         await save(userId, next);

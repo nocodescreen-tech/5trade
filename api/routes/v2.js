@@ -23,12 +23,28 @@ const { rankOpportunities } = require('../engine/market-radar');
 const { shouldDeliverNotification, validateInteractiveButtons } = require('../delivery/notification-policy');
 const { createPreferencesController } = require('../controllers/preferences');
 
-function createV2Router({ requireAuth, db, news, apiLatencyTracker, aiModelRegistry, backgroundJobQueue }) {
+/**
+ * Clé KV des préférences. En mode fichiers JSON, la clé devient un nom de
+ * fichier : elle doit donc rester portable (pas de « : » interdit sous Windows,
+ * pas de séparateur de chemin). L'identifiant est encodé de façon réversible.
+ */
+function preferencesKey(userId) {
+  const safe = Buffer.from(String(userId || 'anonymous'), 'utf8').toString('hex').slice(0, 128);
+  return `user_preferences_${safe}`;
+}
+
+function createV2Router({ requireAuth, db, news, apiLatencyTracker, aiModelRegistry, backgroundJobQueue, getJobQueue, getJobWorker }) {
   const router = express.Router();
+  // La file persistante est créée APRÈS DB.init() : on la lit au moment de la requête.
+  const jobQueue = () => (typeof getJobQueue === 'function' ? getJobQueue() : backgroundJobQueue) || null;
+  const jobWorker = () => (typeof getJobWorker === 'function' ? getJobWorker() : null);
+  if (typeof db?.kvLire !== 'function' || typeof db?.kvEcrire !== 'function') {
+    throw new Error('createV2Router : db.kvLire et db.kvEcrire sont requis');
+  }
 
   const preferencesController = createPreferencesController({
-    load: async (userId) => db.kvGet(`user_preferences:${userId}`, null),
-    save: async (userId, prefs) => db.kvSet(`user_preferences:${userId}`, prefs)
+    load: async (userId) => db.kvLire(preferencesKey(userId), null),
+    save: async (userId, prefs) => db.kvEcrire(preferencesKey(userId), prefs)
   });
 
   router.get('/api/preferences', requireAuth, preferencesController.get);
@@ -39,7 +55,9 @@ function createV2Router({ requireAuth, db, news, apiLatencyTracker, aiModelRegis
       success: true,
       latency: apiLatencyTracker.snapshot(),
       aiModels: aiModelRegistry.status(),
-      jobQueueReady: !!backgroundJobQueue,
+      jobQueueReady: !!jobQueue(),
+      workerReady: !!jobWorker(),
+      jobQueue: jobQueue()?.describe ? jobQueue().describe() : null,
       uptime: Math.round(process.uptime()),
       at: new Date().toISOString()
     });
@@ -74,7 +92,25 @@ function createV2Router({ requireAuth, db, news, apiLatencyTracker, aiModelRegis
   });
 
   router.post('/api/signals/evaluate', requireAuth, (req, res) => {
-    const signal = createCanonicalSignal(req.body || {});
+    const body = (req.body && typeof req.body === 'object' && !Array.isArray(req.body)) ? req.body : {};
+    const instrument = String(body.instrument || 'XAUUSD').toUpperCase();
+    const events = typeof news?.calendrier === 'function' ? news.calendrier() : null;
+    const macro = evaluateMacroPolicy({ events: Array.isArray(events) ? events : null, instrument });
+    // Ne jamais faire confiance aux permissions/risques/qualité fournis par le client.
+    const {
+      dataQualityOk: _ignoredDq,
+      riskDecision: _ignoredRisk,
+      macroBlocked: _ignoredMacro,
+      executionPermission: _ignoredExec,
+      ...safeInput
+    } = body;
+    const signal = createCanonicalSignal({
+      ...safeInput,
+      instrument,
+      macroBlocked: macro.blocked,
+      dataQualityOk: false,
+      riskDecision: { allowed: false, blocks: ['Évaluation consultative : validation serveur marché et Risk Engine requise'] }
+    });
     res.json({ success: true, signal });
   });
 
@@ -101,4 +137,4 @@ function createV2Router({ requireAuth, db, news, apiLatencyTracker, aiModelRegis
   return router;
 }
 
-module.exports = { createV2Router };
+module.exports = { createV2Router, preferencesKey };

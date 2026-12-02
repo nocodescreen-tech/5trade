@@ -198,7 +198,7 @@ app.get('/api/system/health',requireAuth,async(req,res)=>{
   }catch{res.status(503).json({success:false,error:'Stockage indisponible'});}
 });
 
-app.use(createV2Router({ requireAuth, db: DB, news: News, apiLatencyTracker, aiModelRegistry, getJobQueue: () => backgroundJobQueue }));
+app.use(createV2Router({ requireAuth, db: DB, news: News, apiLatencyTracker, aiModelRegistry, getJobQueue: () => backgroundJobQueue, getJobWorker: () => backgroundJobWorker }));
 
 // Sonde de l'IA — montée UNIQUEMENT si IA_SELFTEST=1.
 // Elle prouve, en un appel, que la chaîne NVIDIA NIM répond, et dit QUEL modèle

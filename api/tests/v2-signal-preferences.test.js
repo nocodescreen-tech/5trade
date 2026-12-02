@@ -4,11 +4,25 @@ const assert = require('node:assert/strict');
 const { SIGNAL_STATES, validateLevels, createCanonicalSignal, expireIfStale } = require('../engine/signal-lifecycle');
 const { DEFAULT_PREFERENCES, sanitizePreferences } = require('../controllers/preferences');
 
-test('Signal Engine separates directional bias from execution permission and validates levels', () => {
+test('Signal Engine is fail-closed by default, requires confirmed conditions and validates levels', () => {
+  // Fail-closed by default (no implicit dataQualityOk or riskDecision.allowed)
+  const implicit = createCanonicalSignal({
+    strategyId: 'strat-1',
+    direction: 'BUY',
+    entry: 2600,
+    stopLoss: 2590,
+    tp1: 2620
+  });
+  assert.equal(implicit.state, SIGNAL_STATES.BLOCKED);
+  assert.equal(implicit.executionPermission, false);
+
   const waiting = createCanonicalSignal({
     strategyId: 'strat-1',
     bias: 'BULLISH',
     direction: 'BUY',
+    dataQualityOk: true,
+    riskDecision: { allowed: true, blocks: [] },
+    confirmedConditions: [],
     missingConditions: ['Confirmation clôture M5']
   });
   assert.equal(waiting.state, SIGNAL_STATES.WAITING);
@@ -19,18 +33,24 @@ test('Signal Engine separates directional bias from execution permission and val
 
   const validBuy = createCanonicalSignal({
     strategyId: 'strat-1',
+    strategyVersion: '2.1.0',
     bias: 'BULLISH',
     direction: 'BUY',
     entry: 2600,
     stopLoss: 2590,
     tp1: 2620,
     tp2: 2635,
+    confirmedConditions: ['H1_BULLISH', 'M5_BOS_CLOSED'],
+    dataQualityOk: true,
+    riskDecision: { allowed: true, blocks: [] },
+    barTimestamp: 1_700_000_000_000,
     timestamp: 1_700_000_000_000,
     ttlMs: 600_000
   });
   assert.equal(validBuy.state, SIGNAL_STATES.BUY);
   assert.equal(validBuy.executionPermission, true);
   assert.equal(validBuy.rr, 2);
+  assert.ok(validBuy.dedupKey.includes(':2.1.0:'));
 
   const expired = expireIfStale(validBuy, 1_700_000_700_000);
   assert.equal(expired.state, SIGNAL_STATES.EXPIRED);
@@ -49,7 +69,7 @@ test('Signal Engine blocks signal when risk, macro or data quality fails', () =>
   });
   assert.equal(blocked.state, SIGNAL_STATES.BLOCKED);
   assert.equal(blocked.executionPermission, false);
-  assert.equal(blocked.blocks.length, 2);
+  assert.equal(blocked.blocks.length, 3);
 });
 
 test('Preferences sanitizer enforces XAUUSD default, Kinshasa timezone and valid themes/locales', () => {
