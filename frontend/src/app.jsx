@@ -3511,10 +3511,8 @@ function DerivPortfolio({account,enabled}){
 }
 
 function DerivModal({ ouvert, onClose, onRefresh }) {
-  const [appId, setAppId] = useState('');
+  const [appId, setAppId] = useState('1089');
   const [token, setToken] = useState('');
-  const [accountId, setAccountId] = useState('');
-  const [accounts, setAccounts] = useState([]);
   const [showToken, setShowToken] = useState(false);
   const [chargement, setChargement] = useState(false);
   const [statut, setStatut] = useState(null);
@@ -3544,8 +3542,8 @@ function DerivModal({ ouvert, onClose, onRefresh }) {
 
   const handleConnecter = async (e) => {
     e.preventDefault();
-    if (!appId.trim() || !token.trim()) {
-      setErreur('Renseignez votre App ID PAT et votre token.');
+    if (!token.trim()) {
+      setErreur('Renseignez votre Token API Deriv.');
       return;
     }
     setChargement(true);
@@ -3555,7 +3553,7 @@ function DerivModal({ ouvert, onClose, onRefresh }) {
       const res = await (await api('/deriv/config', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ appId: appId.trim(), accountId: accountId.trim() || null, apiToken: token.trim() })
+        body: JSON.stringify({ appId: appId.trim() || '1089', apiToken: token.trim() })
       })).json();
 
       if (res.success) {
@@ -3563,7 +3561,6 @@ function DerivModal({ ouvert, onClose, onRefresh }) {
         setToken('');
         await rafraichirStatut();
       } else {
-        setAccounts(Array.isArray(res.accounts) ? res.accounts : []);
         setErreur(res.error || 'Échec de connexion à Deriv.');
       }
     } catch (err) {
@@ -3708,10 +3705,10 @@ function DerivModal({ ouvert, onClose, onRefresh }) {
                   1. Deriv App ID
                 </label>
                 <input className="fld" style={{ width: '100%', fontFamily: 'monospace' }}
-                  placeholder="Votre App ID PAT"
+                  placeholder="1089 (test) ou votre App ID Deriv"
                   value={appId} onChange={e => setAppId(e.target.value)} />
                 <div style={{ fontSize: 10.5, color: 'var(--dim)', marginTop: 4 }}>
-                  Utilisez l'App ID de votre application PAT enregistrée sur developers.deriv.com.
+                  Utilisez <b>1089</b> pour tester rapidement, ou votre App ID enregistré sur developers.deriv.com.
                 </div>
               </div>
 
@@ -3720,7 +3717,7 @@ function DerivModal({ ouvert, onClose, onRefresh }) {
                   <label style={{ fontSize: 11.5, fontWeight: 700, color: '#e2e8f0' }}>
                     2. Token API Deriv
                   </label>
-                  <a href="https://developers.deriv.com/" target="_blank" rel="noopener noreferrer"
+                  <a href="https://app.deriv.com/account/api-token" target="_blank" rel="noopener noreferrer"
                     style={{ fontSize: 11, color: '#38bdf8', textDecoration: 'none' }}>
                     <i className="fas fa-external-link-alt" style={{ marginRight: 4 }}></i>Créer mon Token Deriv
                   </a>
@@ -3737,15 +3734,10 @@ function DerivModal({ ouvert, onClose, onRefresh }) {
                   </button>
                 </div>
                 <div style={{ fontSize: 10.5, color: 'var(--dim)', marginTop: 4 }}>
-                  Créez un PAT avec la permission <b>trade</b> dans le portail développeur.
+                  Dans votre compte Deriv : <b>Paramètres &gt; API Token</b> (cochez Read / Trade). Compte Démo (VRTC) recommandé.
                 </div>
               </div>
 
-              <div>
-                <label htmlFor="deriv-account-id">Compte Options (facultatif)</label>
-                <input id="deriv-account-id" className="fld" style={{ width: '100%' }} value={accountId} onChange={e => setAccountId(e.target.value)} placeholder="Compte démo par défaut" />
-                {accounts.length > 0 && <select className="fld" value={accountId} onChange={e => setAccountId(e.target.value)}><option value="">Compte démo automatique</option>{accounts.map(a => <option key={a.loginid} value={a.loginid}>{a.typeCompte} — {a.loginid}</option>)}</select>}
-              </div>
               <div style={{ marginTop: 6 }}>
                 <button type="submit" className="btn primary" style={{ width: '100%', padding: '10px 16px', fontSize: 13, justifyContent: 'center' }}
                   disabled={chargement}>
@@ -3761,7 +3753,7 @@ function DerivModal({ ouvert, onClose, onRefresh }) {
             <b style={{ color: '#38bdf8', display: 'flex', alignItems: 'center', gap: 6, marginBottom: 4 }}>
               <i className="fas fa-shield-halved"></i>Sécurité & Confidentialité
             </b>
-            Le PAT est transmis au serveur 5TRADE. Les ordres sont suspendus pendant la migration. Ne partagez jamais votre token.
+            Votre API Token est chiffré côté serveur (AES-256-GCM) et utilisé via WebSocket Deriv v3. Ne partagez jamais votre token.
           </div>
         </div>
       </div>
@@ -8962,9 +8954,50 @@ function Dashboard({ user, onLogout }) {
 
 /* ══════════════ APP ══════════════ */
 
+function CommandPaletteOverlay({ open, onClose }) {
+  const [query, setQuery] = useState('');
+  if (!open) return null;
+  const results = typeof searchCommands === 'function' ? searchCommands(query) : [];
+  return (
+    <div onClick={onClose} style={{ position:'fixed', inset:0, zIndex:9999, background:'rgba(0,0,0,0.55)', display:'flex', alignItems:'flex-start', justifyContent:'center', paddingTop:'12vh' }}>
+      <div onClick={e => e.stopPropagation()} style={{ width:'min(560px, 92vw)', background:'var(--panel)', border:'1px solid var(--border2)', borderRadius:12, boxShadow:'var(--shadow-lg)', overflow:'hidden' }}>
+        <div style={{ display:'flex', alignItems:'center', gap:10, padding:'12px 14px', borderBottom:'1px solid var(--border)' }}>
+          <input
+            autoFocus
+            value={query}
+            onChange={e => setQuery(e.target.value)}
+            onKeyDown={e => { if (e.key === 'Escape') onClose(); }}
+            placeholder="Rechercher un écran, instrument (XAUUSD) ou action… (Échap pour fermer)"
+            style={{ width:'100%', background:'transparent', border:'none', outline:'none', color:'var(--txt)', fontSize:14 }}
+          />
+        </div>
+        <div style={{ maxHeight:320, overflowY:'auto', padding:6 }}>
+          {results.length === 0 ? (
+            <div style={{ padding:16, textAlign:'center', color:'var(--txt-muted)', fontSize:13 }}>Aucun résultat</div>
+          ) : results.map(cmd => (
+            <button
+              key={cmd.id}
+              type="button"
+              onClick={() => {
+                window.dispatchEvent(new CustomEvent('5trade:command', { detail: cmd }));
+                onClose();
+              }}
+              style={{ width:'100%', display:'flex', alignItems:'center', justifyContent:'space-between', padding:'9px 12px', background:'transparent', border:'none', borderRadius:8, color:'var(--txt)', cursor:'pointer', textAlign:'left', fontSize:13 }}
+            >
+              <span>{cmd.label}</span>
+              {cmd.shortcut && <kbd style={{ fontSize:11, color:'var(--txt-muted)', background:'var(--panel2)', padding:'2px 6px', borderRadius:4, border:'1px solid var(--border)' }}>{cmd.shortcut}</kbd>}
+            </button>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function App() {
   const [user, setUser] = useState(null);
   const [checking, setChecking] = useState(true);
+  const [paletteOpen, setPaletteOpen] = useState(false);
 
   useEffect(() => {
     api('/me')
@@ -8972,6 +9005,31 @@ function App() {
       .then(d => { if (d?.user) setUser(d.user); })
       .catch(() => {})
       .finally(() => setChecking(false));
+  }, []);
+
+  useEffect(() => {
+    if (!user) return;
+    api('/preferences')
+      .then(r => r.ok ? r.json() : null)
+      .then(d => {
+        if (d?.preferences) {
+          window.__5tradePrefs = d.preferences;
+          if (d.preferences.theme === 'light') document.documentElement.setAttribute('data-theme', 'light');
+          else if (d.preferences.theme === 'dark') document.documentElement.removeAttribute('data-theme');
+        }
+      })
+      .catch(() => {});
+  }, [user]);
+
+  useEffect(() => {
+    const onKey = (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setPaletteOpen(v => !v);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
   }, []);
 
   const logout = async () => {
@@ -8996,7 +9054,7 @@ function App() {
   }
   return (
     <>
-      
+      <CommandPaletteOverlay open={paletteOpen && !!user} onClose={() => setPaletteOpen(false)} />
       {user ? <Dashboard user={user} onLogout={logout} /> : <Auth onLogin={setUser} />}
     </>
   );
