@@ -160,6 +160,25 @@
         }
       }
     },
+    "/api/preferences": {
+      "get": {
+        "summary": "Préférences utilisateur (XAUUSD, marchés secondaires, MTF, thème, langue, Kinshasa)",
+        "security": [{ "session": [] }],
+        "responses": {
+          "200": { "description": "Préférences actives" },
+          "401": { "description": "Non authentifié" }
+        }
+      },
+      "put": {
+        "summary": "Mettre à jour les préférences utilisateur",
+        "security": [{ "session": [] }],
+        "responses": {
+          "200": { "description": "Préférences sauvegardées" },
+          "400": { "description": "Paramètres invalides" },
+          "401": { "description": "Non authentifié" }
+        }
+      }
+    },
     "/api/strategies": {
       "get": {
         "summary": "Liste des stratégies enregistrées",

@@ -1626,6 +1626,12 @@ const accountController=require('./controllers/account').create(DB,getSession);
 app.get('/api/me',accountController.me);
 app.get('/api/account-exists',accountController.accountExists);
 app.get('/api/openapi.json',requireAuth,(req,res)=>res.json(require('./http/openapi.json')));
+const preferencesController=require('./controllers/preferences').createPreferencesController({
+  load: async (userId) => DB.kvGet(`user_preferences:${userId}`, null),
+  save: async (userId, prefs) => DB.kvSet(`user_preferences:${userId}`, prefs)
+});
+app.get('/api/preferences',requireAuth,preferencesController.get);
+app.put('/api/preferences',requireAuth,preferencesController.update);
 
 // ─────────────────────────────────────────────────────────────
 // 1) UPLOAD de documents
