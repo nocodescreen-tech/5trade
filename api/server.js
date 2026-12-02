@@ -2089,66 +2089,11 @@ app.post('/api/scrape-forums', requireAuth, limiteImportWeb, async (req, res) =>
   }
 });
 
-app.get('/api/forums', (req, res) => {
-  res.json({ success: true, forums: Object.keys(FORUM_SOURCES) });
-});
-
-// ─────────────────────────────────────────────────────────────
-// LISTING / SUPPRESSION
-// ─────────────────────────────────────────────────────────────
-app.get('/api/knowledge', requireAuth, async (req, res) => {
-  try {
-    const strategies = await loadAllStrategies();
-    res.json({ success: true, strategies, count: strategies.length });
-  } catch (error) {
-    res.status(500).json({ error: error.message });
-  }
-});
-
-app.delete('/api/knowledge/:id', requireAuth, async (req, res) => {
-  try {
-    await DB.removeStrategyRecord(req.params.id);
-    await fs.unlink(path.join(KNOWLEDGE_BASE_DIR, `${req.params.id}.json`)).catch(() => {});
-    res.json({ success: true });
-  } catch (error) {
-    res.status(500).json({ error: error.message });
-  }
-});
-
-app.get('/api/documents', requireAuth, async (req, res) => {
-  try {
-    const files = await fs.readdir(DOCUMENTS_DIR).catch(() => []);
-    const documents = [];
-    for (const f of files) {
-      const st = await fs.stat(path.join(DOCUMENTS_DIR, f));
-      documents.push({
-        name: f,
-        size: st.size,
-        uploadDate: st.birthtime,
-        type: path.extname(f).toLowerCase()
-      });
-    }
-    res.json({ success: true, documents });
-  } catch (error) {
-    res.status(500).json({ error: error.message });
-  }
-});
-
-app.delete('/api/documents/:filename', requireAuth, async (req, res) => {
-  try {
-    // Le nom vient du client : « ../../.env » supprimait n'importe quoi.
-    // On résout le chemin et on refuse tout ce qui sort du dossier autorisé.
-    const cible = path.resolve(DOCUMENTS_DIR, req.params.filename);
-    const racine = path.resolve(DOCUMENTS_DIR) + path.sep;
-    if (!cible.startsWith(racine)) {
-      return res.status(400).json({ error: 'Nom de fichier invalide.' });
-    }
-    await fs.unlink(cible);
-    res.json({ success: true });
-  } catch (error) {
-    res.status(500).json({ error: error.message });
-  }
-});
+// ─── Forums, Knowledge (list/delete) & Documents (5 routes extraites) ───
+app.use(require('./routes/documents').createDocumentsRouter({
+  requireAuth, db: DB, loadAllStrategies, forumSources: FORUM_SOURCES,
+  knowledgeBaseDir: KNOWLEDGE_BASE_DIR, documentsDir: DOCUMENTS_DIR
+}));
 
 // ─────────────────────────────────────────────────────────────
 // ANALYSE MULTI-TIMEFRAME + COMBINAISON DE STRATÉGIES
