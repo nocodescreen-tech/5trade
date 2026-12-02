@@ -2437,63 +2437,11 @@ app.get('/api/history', requireAuth, async (req, res) => {
 // ─────────────────────────────────────────────────────────────
 // JOURNAL DE TRADES
 // ─────────────────────────────────────────────────────────────
-async function tradesWithStats() {
-  const list = await DB.listTrades();
-  const all = await loadAllStrategies();
-  const titles = Object.fromEntries(all.map(s => [s.id, s.title]));
-  return { trades: list, stats: Trades.computeStats(list, titles) };
-}
-
-app.get('/api/trades', requireAuth, async (req, res) => {
-  try { res.json({ success: true, ...(await tradesWithStats()) }); }
-  catch (e) { res.status(500).json({ error: e.message }); }
-});
-
-app.get('/api/trades/stats', requireAuth, async (req, res) => {
-  try { res.json({ success: true, stats: (await tradesWithStats()).stats }); }
-  catch (e) { res.status(500).json({ error: e.message }); }
-});
-
-app.post('/api/trades', requireAuth, async (req, res) => {
-  try {
-    const trade = { id: newId('trd_'), ...Trades.normalize(req.body) };
-
-    // Vérification du risque de portefeuille avant d'ouvrir la position
-    const riskConfig=require('./risk/risque').configuration();
-    const capital=riskConfig.capital;
-    const limitePct=riskConfig.maxRisqueTotalPct;
-    const positionsExistantes = (await DB.listTrades()).filter(t => t.status === 'open');
-    const nouvelleRisquePct = trade.risk && trade.size
-      ? (trade.risk * trade.size / capital) * 100
-      : null;
-    if(!Number.isFinite(nouvelleRisquePct)||nouvelleRisquePct>riskConfig.maxRisqueTradePct)return res.status(422).json({error:'Risque de la position inconnu ou supérieur au plafond configuré'});
-
-    const verification = peutOuvrirPosition({
-      positionsExistantes,
-      capital,
-      nouvelleRisquePct,
-      limitePct
-    });
-
-    if (!verification.ok) {
-      return res.status(400).json({ error: verification.raison, risqueTotalPct: verification.risqueTotalPct });
-    }
-
-    // Vérification de la protection drawdown
-    const allTrades = await DB.listTrades();
-    const closedTrades = allTrades.filter(t => t.status === 'closed');
-    const equityCurve = courbeEquity(closedTrades, capital);
-    const { drawdownPct } = calculerDrawdown(equityCurve);
-    const ajustement = ajusterRisque({ trades: allTrades, drawdownPct });
-
-    if (ajustement.bloque) {
-      return res.status(400).json({ error: ajustement.raison, drawdownPct, niveau: ajustement.niveau });
-    }
-
-    await DB.saveTradeRecord(trade);
-    res.json({ success: true, trade, risquePortefeuille: verification });
-  } catch (e) { res.status(400).json({ error: e.message }); }
-});
+const journalService=require('./services/trade-journal').create({db:DB,configuration:()=>require('./risk/risque').configuration(),listStrategies:loadAllStrategies});
+const journalController=require('./controllers/trade-journal').create(journalService);
+app.get('/api/trades', requireAuth, journalController.list);
+app.get('/api/trades/stats', requireAuth, journalController.stats);
+app.post('/api/trades', requireAuth, journalController.open);
 
 // ─── Connecteur Broker Deriv (REST PAT + WebSocket OTP) ───
 const DerivBroker = require('./deriv/client');
@@ -2553,33 +2501,7 @@ app.post('/api/deriv/disconnect', requireAuth, async (req, res) => {
   }
 });
 
-app.post('/api/deriv/trade', requireAuth, async (req, res) => {
-  try {
-    const { symbol, direction, amount, type, duration, durationUnit } = req.body || {};
-    if (!symbol) return res.status(400).json({ success: false, error: 'Symbole requis' });
-    const r = await DerivBroker.executerTrade({ symbol, direction, amount, type, duration, durationUnit });
-    if (!r.success) {
-      return res.status(400).json(r);
-    }
-    // Enregistre aussi le trade dans le journal interne 5TRADE
-    try {
-      const tradeInterne = {
-        id: 'deriv-' + r.contractId,
-        pair: symbol,
-        direction: (direction === 'BUY' || direction === 'long') ? 'BUY' : 'SELL',
-        entry: r.buyPrice,
-        status: 'open',
-        notes: `Ordre direct Deriv (Contrat #${r.contractId})`,
-        openedAt: new Date().toISOString()
-      };
-      await DB.saveTradeRecord(tradeInterne);
-    } catch {}
-
-    res.json(r);
-  } catch (e) {
-    res.status(500).json({ success: false, error: e.message });
-  }
-});
+app.post('/api/deriv/trade', requireAuth, (req,res)=>res.status(403).json({success:false,ordersEnabled:false,error:'Exécution courtier désactivée'}));
 
 // ─── Dashboard temps réel ───
 app.get('/api/dashboard', requireAuth, async (req, res) => {
@@ -2916,45 +2838,8 @@ app.delete('/api/push/subscribe', requireAuth, async (req, res) => {
   } catch (e) { res.status(400).json({ error: e.message }); }
 });
 
-app.patch('/api/trades/:id', requireAuth, async (req, res) => {
-  try {
-    const list = await DB.listTrades();
-    const current = list.find(t => t.id === req.params.id);
-    if (!current) return res.status(404).json({ error: 'Trade introuvable' });
-
-    const action = String(req.body.action || 'close').toLowerCase();
-    let updated;
-
-    if (action === 'close') {
-      updated = Trades.close(current, req.body);
-    } else {
-      // mise à jour de champs sûrs uniquement (statut/identité intouchables)
-      updated = { ...current };
-      for (const k of ['notes', 'size', 'strategyIds']) {
-        if (k in req.body) updated[k] = req.body[k];
-      }
-      if ('sl' in req.body || 'tp' in req.body) {
-        const sl = Trades.num(req.body.sl !== undefined ? req.body.sl : current.sl);
-        const tp = Trades.num(req.body.tp !== undefined ? req.body.tp : current.tp);
-        updated.sl = sl; updated.tp = tp;
-        updated.risk = sl !== null ? Math.abs(current.entry - sl) : null;
-        updated.reward = tp !== null ? Math.abs(tp - current.entry) : null;
-        updated.plannedRR = updated.risk && updated.reward
-          ? +(updated.reward / updated.risk).toFixed(2) : null;
-      }
-    }
-
-    await DB.saveTradeRecord(updated);
-    res.json({ success: true, trade: updated });
-  } catch (e) { res.status(400).json({ error: e.message }); }
-});
-
-app.delete('/api/trades/:id', requireAuth, async (req, res) => {
-  try {
-    await DB.removeTradeRecord(req.params.id);
-    res.json({ success: true });
-  } catch (e) { res.status(500).json({ error: e.message }); }
-});
+app.patch('/api/trades/:id', requireAuth, journalController.update);
+app.delete('/api/trades/:id', requireAuth, journalController.remove);
 
 // Téléchargement du journal (le navigateur envoie le cookie HttpOnly)
 app.get('/api/trades/export', requireAuth, async (req, res) => {
