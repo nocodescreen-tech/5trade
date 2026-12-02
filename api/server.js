@@ -34,6 +34,8 @@ for (const warning of configuration.warnings) console.warn('[Configuration] '+wa
 const DB = require('./core/db');
 
 const app = express();
+const lifecycle=require('./core/lifecycle').create();
+app.use((req,res,next)=>lifecycle.stopping()?res.status(503).json({success:false,error:'Arrêt du service en cours'}):next());
 
 // Derrière Render/Cloudflare/Nginx, `req.ip` est l'IP du proxy si on ne le dit
 // pas à Express : tous les visiteurs partagent alors le MÊME compteur de
@@ -568,12 +570,12 @@ const PROCHAINE_BOUCLE_MS = (function () {
   if (prochaine <= now) prochaine.setUTCDate(prochaine.getUTCDate() + 1);
   return prochaine - now;
 })();
-setTimeout(() => {
+lifecycle.timeout(() => {
   // Les dépendances ne sont plus des constantes vides : la boucle lit elle-même
   // les trades réels du journal des signaux et recalcule les métriques 14 j.
   Apprentissage.boucleQuotidienne({ market: Market })
     .catch(e => console.error('[apprentissage] boucle échouée :', e.message));
-  setInterval(() => {
+  lifecycle.interval(() => {
     Apprentissage.boucleQuotidienne({ market: Market })
       .catch(e => console.error('[apprentissage] boucle échouée :', e.message));
   }, 24 * 3600 * 1000).unref();
@@ -613,8 +615,8 @@ async function genererPlansAttente() {
 // Première passe peu après le démarrage (l'écran ne doit pas attendre une heure),
 // puis une passe par heure UTC — la structure ne change qu'à la clôture H1.
 function demarrerPlansAttente(){
-setTimeout(() => { genererPlansAttente().catch(() => {}); }, 20 * 1000).unref();
-setInterval(() => {
+lifecycle.timeout(() => { genererPlansAttente().catch(() => {}); }, 20 * 1000).unref();
+lifecycle.interval(() => {
   const h = new Date(); h.setUTCMinutes(0, 0, 0);
   if (h.getTime() === derniereHeurePlans) return;
   derniereHeurePlans = h.getTime();
@@ -1620,21 +1622,10 @@ app.post('/api/sauvegarde', requireAuth, async (req, res) => {
 });
 
 // Restaure la session au rechargement (remplace localStorage)
-app.get('/api/me', async (req, res) => {
-  const s = getSession(req);
-  if (!s) return res.status(401).json({ error: 'Non authentifié' });
-  const account = await DB.getAccount();
-  if (!account) return res.status(401).json({ error: 'Compte introuvable' });
-  res.json({
-    success: true,
-    user: { username: account.username, email: account.email, handle: account.handle }
-  });
-});
-
-app.get('/api/account-exists', async (req, res) => {
-  const account = await DB.getAccount();
-  res.json({ exists: !!account });
-});
+const accountController=require('./controllers/account').create(DB,getSession);
+app.get('/api/me',accountController.me);
+app.get('/api/account-exists',accountController.accountExists);
+app.get('/api/openapi.json',requireAuth,(req,res)=>res.json(require('./http/openapi.json')));
 
 // ─────────────────────────────────────────────────────────────
 // 1) UPLOAD de documents
@@ -3831,7 +3822,7 @@ const fileDescription = createKnowledgeQueue({
 function demarrerFileDescription() {
   const tour = () => fileDescription.tick().catch(e => console.warn('[Knowledge queue]', e.message));
   void tour();
-  setInterval(tour, 3000).unref();
+  lifecycle.interval(tour, 3000).unref();
 }
 app.post('/api/strategies/decrire', requireAuth, async (req, res) => {
   try {
@@ -5338,7 +5329,7 @@ async function start() {
   // est revenu au point d'entrée. `unref()` : ce minuteur ne doit pas empêcher
   // l'arrêt propre du process.
   const JOURNAL_INTERVALLE_MS = Math.max(60, Number(process.env.JOURNAL_INTERVALLE_SEC || 120)) * 1000;
-  const minuteurJournal = setInterval(() => {
+  const minuteurJournal = lifecycle.interval(() => {
     JournalSignaux.mettreAJour((symbol, tf, provider) => Market.getCandles(symbol, tf, 300, provider))
       .catch(() => { /* un marché en échec ne bloque pas les autres */ });
   }, JOURNAL_INTERVALLE_MS);
@@ -5355,8 +5346,8 @@ async function start() {
   try {
     const Veille = require('./chat-crud/veille-marches');
     const tourVeille = () => Veille.tick().catch(e => console.error('veille :', e.message));
-    setTimeout(tourVeille, 90 * 1000);
-    const minuteurVeille = setInterval(tourVeille, VEILLE_INTERVALLE_MS);
+    lifecycle.timeout(tourVeille, 90 * 1000);
+    const minuteurVeille = lifecycle.interval(tourVeille, VEILLE_INTERVALLE_MS);
     if (typeof minuteurVeille.unref === 'function') minuteurVeille.unref();
   } catch (e) {
     console.error('veille : démarrage impossible —', e.message);
@@ -5555,7 +5546,7 @@ async function start() {
     } catch (e) { console.warn('[Scheduler] Surveillance temporelle indisponible'); }
     finally { surveillanceTemporelleEnCours = false; }
   };
-  const minuterieTemporelle = setInterval(surveillanceTemporelle, 30000);
+  const minuterieTemporelle = lifecycle.interval(surveillanceTemporelle, 30000);
   minuterieTemporelle.unref();
   void surveillanceTemporelle();
 
@@ -5571,7 +5562,7 @@ async function start() {
   // Mounted after all API routes (including those registered during startup).
   require('./security/http-errors').mount(app);
   const HOST = process.env.HOST || (process.env.NODE_ENV === 'production' ? '0.0.0.0' : '127.0.0.1');
-  app.listen(PORT, HOST, () => {
+  const httpServer=app.listen(PORT, HOST, () => {
     console.log('═══════════════════════════════════════');
     console.log('  5trade — plateforme de trading IA');
     console.log('═══════════════════════════════════════');
@@ -5594,6 +5585,7 @@ async function start() {
     }
     console.log('═══════════════════════════════════════');
   });
+  lifecycle.attach(httpServer,{stop:[()=>Alerts.stop(),()=>Scan.stop(),()=>Backup.stop(),()=>paperMonitor.stop(),()=>scheduledTelegram.stop(),()=>Market.closeStream()],drain:[()=>sessionWrites,()=>DB.close()]});
 }
 
 start().catch(() => {
