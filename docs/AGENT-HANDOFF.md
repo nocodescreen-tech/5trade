@@ -1,11 +1,21 @@
-# 5TRADE PRO V2.0 — Agent Handoff
+# 5TRADE PRO V2.0 — Agent Handoff (Release Candidate)
 
-- **Branche active** : `refactor/5trade-pro-v2`
-- **Dernier commit** : `b9ff515` (+ OpenAPI 142 paths)
-- **Dernier bloc terminé** : Extraction des routeurs `api/routes/deriv.js` et `api/routes/accounts.js` (-90 lignes dans `server.js`), défaut `XAUUSD` sur `order-flow`/`anomalies`, et couverture OpenAPI complète (142 chemins actifs).
-- **Lot actuellement traité** : Lot 01 (Modularisation backend) & Lot 17/19 (Intégration frontend réelle).
-- **Tâche exacte en cours** : Extraction des groupes de routes de `api/server.js` (`deriv`, `accounts`, `analytics`, `exports`) vers `api/routes/`, enrichissement OpenAPI et câblage frontend `Command Palette` / `Preferences` / `i18n`.
-- **Fichiers concernés** : `api/server.js`, `api/routes/`, `api/http/openapi.json`, `frontend/src/app.jsx`.
-- **Résultats des tests** : `v2-http-e2e.test.js` PASS, `job-queue.test.js` 6/6 PASS, `knowledge-description.test.js` 10/10 PASS, `npm --prefix api audit --omit=dev` 0 vulnérabilité.
-- **Prochaine action concrète** : Extraire les routes Deriv & Multi-Accounts de `api/server.js` vers `api/routes/deriv.js` et `api/routes/accounts.js`, puis générer la couverture OpenAPI complète.
-- **Blocages externes** : Voir `docs/BLOCKERS.md` (PostgreSQL distant inaccessible depuis l'environnement local, clés staging non exposées localement).
+- **Branche active** : `refactor/5trade-pro-v2` (PR #31)
+- **Production (`main`)** : **NON TOUCHÉE** (aucune fusion, aucun déploiement, `.env` préservé, ordres réels Deriv bloqués `403`).
+- **État des 3 pipelines CI** :
+  - `container-integration` (Docker) : **VERT** (après `d382414` + `e731734` + `0b5d1cb`).
+  - `dependency-security` : **VERT** (`0 vulnérabilité`).
+  - `verifier` : **1 760/1 760 vérifications** corrigées sur `2737743`.
+- **Routeurs modulaires extraits hors de `api/server.js` (10 routeurs, `server.js` < 5 000 lignes)** :
+  - `api/routes/v2.js`, `api/routes/deriv.js`, `api/routes/accounts.js`, `api/routes/exports.js`, `api/routes/analytics.js`, `api/routes/instruments.js`, `api/routes/push.js`, `api/routes/documents.js`, `api/routes/backup-scan.js`, `api/routes/search.js`.
+- **Moteurs V2.0 câblés dans le runtime réel** :
+  - Migrations PostgreSQL versionnées (`001` + `002`) dans `DB.init()`
+  - File persistante + `createJobWorker` + `lease_token` fencing + `reapExpired` démarré post-`DB.init()` et arrêté dans `lifecycle.attach`
+  - Signal Engine fail-closed (`POST /api/signals/evaluate` sans confiance aux flags client)
+  - Module 05 SMC/ICT consolidé (BOS/CHoCH, BSL/SSL sweeps, Order Blocks, FVG/Inverse FVG, OTE sans look-ahead)
+  - Risk Guard (`manual_journal` vs `broker_execution`) dans `trade-journal.js`
+  - AI Model Registry & Circuit Breaker câblés dans `appelNvidia()` et `analyserIA()`
+  - Télémétrie P50/P95/P99 dans `request-context.js` + benchmark 100 requêtes concurrentes (0 erreur, P95 ≤ 300 ms)
+  - Pentest contrôlé HTTP (`v2-security-pentest.test.js`) + test de démarrage réel (`v2-server-boot.test.js`)
+  - Frontend : Design System V2.0 Dark/Light, Command Palette `Ctrl+K` raccordée au `Dashboard`, toggle thème persistant (`PUT /api/preferences`).
+- **Blocages externes restants (hors périmètre local)** : voir `docs/BLOCKERS.md` (PostgreSQL distant/staging, sondes live NVIDIA/Deriv démo/Telegram avec secrets staging, autorisation humaine de fusion PR #31).
