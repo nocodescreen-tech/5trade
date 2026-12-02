@@ -12,6 +12,7 @@
  */
 
 function evaluateRiskGuard({
+  mode = 'broker_execution',
   killSwitch = false,
   dataFresh = true,
   contract = null,
@@ -31,15 +32,18 @@ function evaluateRiskGuard({
   if (killSwitch) {
     blocks.push('Kill switch actif : toute nouvelle exécution est bloquée');
   }
-  if (!dataFresh) {
-    blocks.push('Données de marché périmées ou invalides');
-  }
 
-  const tickSize = Number(contract?.tickSize);
-  const tickValue = Number(contract?.tickValue);
-  const contractSize = Number(contract?.contractSize);
-  if (!contract || !Number.isFinite(tickSize) || tickSize <= 0 || !Number.isFinite(tickValue) || tickValue <= 0 || !Number.isFinite(contractSize) || contractSize <= 0) {
-    blocks.push('Paramètres de contrat inconnus ou invalides (tickSize, tickValue, contractSize requis)');
+  if (mode !== 'manual_journal') {
+    if (!dataFresh) {
+      blocks.push('Données de marché périmées ou invalides');
+    }
+
+    const tickSize = Number(contract?.tickSize);
+    const tickValue = Number(contract?.tickValue);
+    const contractSize = Number(contract?.contractSize);
+    if (!contract || !Number.isFinite(tickSize) || tickSize <= 0 || !Number.isFinite(tickValue) || tickValue <= 0 || !Number.isFinite(contractSize) || contractSize <= 0) {
+      blocks.push('Paramètres de contrat inconnus ou invalides (tickSize, tickValue, contractSize requis)');
+    }
   }
 
   if (Number(openPositionsCount) >= Number(maxOpenPositions)) {

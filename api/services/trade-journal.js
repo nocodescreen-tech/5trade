@@ -18,9 +18,8 @@ function create({db,configuration,listStrategies}){
   if(adjustment.bloque)fail(422,adjustment.raison);
   const openPositions=all.filter(t=>t.status==='open'&&t.id!==trade.id);
   const guard=evaluateRiskGuard({
+    mode:'manual_journal',
     killSwitch:Boolean(c.killSwitch),
-    dataFresh:true,
-    contract:{tickSize:1,tickValue:1,contractSize:1},
     openPositionsCount:openPositions.length,
     maxOpenPositions:Number.isFinite(c.maxPositionsOuvertes)?c.maxPositionsOuvertes:20
   });

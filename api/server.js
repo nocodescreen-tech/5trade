@@ -799,6 +799,7 @@ async function appelNvidia(modele, messages, { maxTokens = 2000, json = false, t
     let data = {};
     try { data = JSON.parse(brut); } catch { /* réponse non JSON */ }
     if (!res.ok) {
+      aiModelRegistry.recordFailure(modele);
       throw new Error(`NVIDIA ${modele} HTTP ${res.status}`);
     }
     return data;
@@ -819,10 +820,15 @@ async function appelNvidia(modele, messages, { maxTokens = 2000, json = false, t
   }
 
   if (!contenu || !String(contenu).trim()) {
+    aiModelRegistry.recordFailure(modele);
     throw new Error(`NVIDIA ${modele} : réponse vide (finish=${choix.finish_reason || '?'})`);
   }
   contenu = String(contenu);
-  if (json && choix.finish_reason === 'length') throw new Error('Réponse IA tronquée');
+  if (json && choix.finish_reason === 'length') {
+    aiModelRegistry.recordFailure(modele);
+    throw new Error('Réponse IA tronquée');
+  }
+  aiModelRegistry.recordSuccess(modele);
   return {
     contenu: strictJson ? contenu : (json ? extraireJSON(contenu) : contenu),
     modele: `nim:${modele}`,
