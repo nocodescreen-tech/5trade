@@ -130,7 +130,13 @@ const { DATA_DIR, KNOWLEDGE_BASE_DIR, DOCUMENTS_DIR, UPLOADS_DIR } = require('./
 // (CORS_LIBRE=1), pour une session de travail assumée.
 const BrowserSecurity = require('./security/browser-origin');
 app.disable('x-powered-by');
-app.use(require('./http/request-context').requestContext);
+const { requestContext, apiLatencyTracker } = require('./http/request-context');
+const { createModelRegistry } = require('./ai/model-registry');
+const { auditStrategy } = require('./strategy-engine/quarantine');
+const aiModelRegistry = createModelRegistry({
+  models: NVIDIA_MODELS.map(id => ({ id, provider: 'nvidia', capabilities: ['reasoning', 'fast', 'structured_json'] }))
+});
+app.use(requestContext);
 app.use('/api', BrowserSecurity.guard);
 app.use(cors({
   credentials: true,
@@ -184,8 +190,12 @@ app.get('/healthz', async (req,res)=>{
 app.get('/api/system/health',requireAuth,async(req,res)=>{
   try {
     const stockage=await DB.ping();
-    res.json({success:true,stockage,ia:{nvidia:!!process.env.NVIDIA_API_KEY,modeles:NVIDIA_MODELS.length},alertes:Alerts.diagnostic(),cycle:Alerts.etatCycle(),frais:{actifs:Frais.actifs(),verifies:Frais.verifies()},uptime:Math.round(process.uptime()),at:new Date().toISOString()});
+    res.json({success:true,stockage,ia:{nvidia:!!process.env.NVIDIA_API_KEY,modeles:NVIDIA_MODELS.length,circuitBreakers:aiModelRegistry.status()},alertes:Alerts.diagnostic(),cycle:Alerts.etatCycle(),frais:{actifs:Frais.actifs(),verifies:Frais.verifies()},latency:apiLatencyTracker.snapshot(),uptime:Math.round(process.uptime()),at:new Date().toISOString()});
   }catch{res.status(503).json({success:false,error:'Stockage indisponible'});}
+});
+
+app.get('/api/system/metrics',requireAuth,(req,res)=>{
+  res.json({success:true,latency:apiLatencyTracker.snapshot(),aiModels:aiModelRegistry.status(),uptime:Math.round(process.uptime()),at:new Date().toISOString()});
 });
 
 // Sonde de l'IA — montée UNIQUEMENT si IA_SELFTEST=1.
@@ -1753,6 +1763,10 @@ app.put('/api/knowledge/:id', requireAuth, async (req, res) => {
     if (!titreFinal || !contenuFinal) {
       return res.status(400).json({ error: 'Le titre et le contenu ne peuvent pas être vides' });
     }
+    const quarantineCheck = auditStrategy({ title: titreFinal, content: contenuFinal, rules: existante.moteur?.regles || ['R1'], timeframes: existante.moteur?.timeframes || ['5m'] });
+    if (quarantineCheck.reasons.some(r => r.includes('code exécutable'))) {
+      return res.status(400).json({ error: 'Contenu rejeté par la quarantaine : motif de code exécutable interdit' });
+    }
 
     const maj = {
       ...existante,
@@ -2449,7 +2463,7 @@ app.get('/api/trades', requireAuth, journalController.list);
 app.get('/api/trades/stats', requireAuth, journalController.stats);
 app.post('/api/trades', requireAuth, journalController.open);
 
-// ─── Connecteur Broker Deriv (REST PAT + WebSocket OTP) ───
+// ─── Connecteur Broker Deriv (WebSocket API v3 + API Token) ───
 const DerivBroker = require('./deriv/client');
 
 app.get('/api/deriv/status', requireAuth, async (req, res) => {
@@ -2464,15 +2478,13 @@ app.get('/api/deriv/status', requireAuth, async (req, res) => {
 
 app.post('/api/deriv/config', requireAuth, async (req, res) => {
   try {
-    const { appId, apiToken, accountId } = req.body || {};
-    if (typeof appId !== 'string' || !appId.trim() || appId.length > 128 || typeof apiToken !== 'string' || !apiToken.trim() || apiToken.length > 8192 || (accountId != null && (typeof accountId !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(accountId)))) {
-      return res.status(400).json({ success: false, error: 'App ID PAT, token ou identifiant de compte invalide' });
+    const { appId, apiToken } = req.body || {};
+    const effectiveAppId = (typeof appId === 'string' && appId.trim()) ? appId.trim() : (process.env.DERIV_APP_ID || '1089');
+    if (effectiveAppId.length > 128 || typeof apiToken !== 'string' || !apiToken.trim() || apiToken.length > 8192) {
+      return res.status(400).json({ success: false, error: 'App ID ou token API Deriv invalide' });
     }
     res.set('Cache-Control', 'no-store');
-    if (!apiToken) {
-      return res.status(400).json({ success: false, error: 'Token API Deriv requis' });
-    }
-    const r = await DerivBroker.enregistrer(appId.trim(), apiToken.trim(), accountId || null);
+    const r = await DerivBroker.enregistrer(effectiveAppId, apiToken.trim());
     if (!r.success) {
       return res.status(400).json(r);
     }

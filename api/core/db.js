@@ -102,6 +102,7 @@ async function init() {
           data       jsonb not null,
           created_at timestamptz default now()
         )`;
+      await require('../db/migrator').runMigrations(sql);
       usePg = true;
       const host = (url.match(/@([^/:]+)/) || [])[1] || '?';
       console.log(`   Stockage   : PostgreSQL (${host})`);

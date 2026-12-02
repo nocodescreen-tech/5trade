@@ -3,9 +3,17 @@
 Dernière mise à jour : 2026-12-02  
 Branche : `refactor/5trade-pro-v2`
 
-## Progression globale
+## Progression globale (recalculée strictement après audit de contrôle)
 
-- **Tâches validées** : 20 / 26 blocs (77 % — tous les moteurs cœur V2.0, PostgreSQL versionné, Market Data, SMC/ICT, MTF, Quarantaine, Signal Engine, Risk Guard, IA Model Registry, Quant Lab Metrics, Market Radar, Macro Kinshasa, Notifications, Journal Analytics, i18n FR/EN, API Client, Command Palette, Design System V2.0, Télémétrie P95 et QA automatisée validés)
+- **Modules câblés dans le runtime réel (`server.js` / `db.js` / `request-context.js`)** :
+  - `api/db/migrator.js` → exécuté automatiquement dans `DB.init()` sur PostgreSQL (`api/core/db.js`)
+  - `api/http/metrics.js` → câblé sur chaque requête API non-IA dans `api/http/request-context.js` et exposé via `GET /api/system/metrics` & `GET /api/system/health`
+  - `api/ai/model-registry.js` → instancié depuis `NVIDIA_MODELS` dans `api/server.js` et exposé sur `/api/system/metrics` & `/api/system/health`
+  - `api/strategy-engine/quarantine.js` → câblé dans `PUT /api/knowledge/:id` (`api/server.js`) pour bloquer tout contenu contenant du code exécutable arbitraire
+  - `api/controllers/preferences.js` → câblé sur `GET/PUT /api/preferences` (`api/server.js`) et documenté dans `api/http/openapi.json`
+- **Modules implémentés et testés unitairement (câblage runtime complet encore en cours)** :
+  - `api/data-engine/provider-interface.js`, `api/engine/signal-lifecycle.js`, `api/risk/risk-guard.js`, `api/queues/job-queue.js`, `api/engine/smc-zones.js`, `api/engine/mtf-alignment.js`, `api/engine/quant-metrics.js`, `api/engine/market-radar.js`, `api/market-intelligence/macro-policy.js`, `api/delivery/notification-policy.js`, `api/services/journal-analytics.js`, `frontend/src/i18n/translations.js`, `frontend/src/services/api-client.js`, `frontend/src/features/command-palette.js`
+- **Avancement réel honnête (critères d'acceptation intégrés + validés)** : **~28 %** (fondations, 5 intégrations runtime actives, 27 nouveaux tests V2.0 verts ; extraction complète de `server.js`, couverture OpenAPI complète, câblage des 14 autres modules et refonte complète des pages frontend restent à terminer).
 - **Ordres réels Deriv** : DÉSACTIVÉS (bloqué explicitement)
 - **Production (`main`)** : NON TOUCHÉE
 
