@@ -6,7 +6,7 @@ permissions:
   contents: read
 jobs:
   smoke:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -64,6 +64,26 @@ jobs:
       - name: Browser smoke and bounded local performance probe
         env:
           NODE_PATH: ${{ runner.temp }}/5trade-browser/node_modules
+        run: node tools/rc-browser-smoke.cjs
+      - name: Seed disposable verified owner and session
+        run: |
+          # CI-only fixture inserted directly in the disposable database. No production bypass.
+          docker exec -i rc-db psql -v ON_ERROR_STOP=1 -U rc -d rc <<'SQL'
+          INSERT INTO kv(key,data) VALUES
+            ('account','{"id":"owner","username":"rcfixture","email":"rcfixture@example.invalid","handle":"","role":"owner","verified":true}'::jsonb),
+            ('sessions',jsonb_build_object(repeat('a',64),jsonb_build_object('username','rcfixture','expires',extract(epoch from now())*1000+900000)))
+          ON CONFLICT(key) DO UPDATE SET data=excluded.data;
+          SQL
+          docker restart rc-app
+          for i in $(seq 1 60); do
+            if curl --max-time 5 -fsS http://127.0.0.1:3001/healthz; then break; fi
+            sleep 2
+          done
+          curl --max-time 5 -fsS http://127.0.0.1:3001/healthz
+      - name: Authenticated workspace browser smoke
+        env:
+          NODE_PATH: ${{ runner.temp }}/5trade-browser/node_modules
+          RC_AUTHENTICATED: '1'
         run: node tools/rc-browser-smoke.cjs
       - name: Upload browser screenshots
         if: always()
