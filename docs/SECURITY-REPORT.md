@@ -12,8 +12,9 @@ Branche : `refactor/5trade-pro-v2`
 - **Telegram** : webhook protégé par secret et contrôle d'expéditeur (`api/tests/telegram-access.test.js`).
 - **Stockage production** : PostgreSQL obligatoire en production, aucun repli silencieux vers JSON (`api/tests/production-storage-policy.test.js`).
 
+- **Dépendances production** : `npm --prefix api audit --omit=dev` → **0 vulnérabilité** (vérifié le 2026-12-02).
+
 ## 2. Points à auditer / durcir (Lot 22)
 
-- Audit complet des dépendances (`npm --prefix api audit`).
 - Vérification CSP, headers HTTP et rate limiting sur toutes les routes coûteuses (IA, backtest, uploads).
 - Pentest contrôlé sur environnement de test (SQLi, XSS, SSRF, Path Traversal).

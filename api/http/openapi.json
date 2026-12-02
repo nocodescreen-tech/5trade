@@ -149,6 +149,84 @@
           }
         }
       }
+    },
+    "/api/openapi.json": {
+      "get": {
+        "summary": "Spécification OpenAPI active",
+        "security": [{ "session": [] }],
+        "responses": {
+          "200": { "description": "Document OpenAPI 3.0.3" },
+          "401": { "description": "Non authentifié" }
+        }
+      }
+    },
+    "/api/strategies": {
+      "get": {
+        "summary": "Liste des stratégies enregistrées",
+        "security": [{ "session": [] }],
+        "responses": {
+          "200": { "description": "Liste triée des stratégies" },
+          "401": { "description": "Non authentifié" }
+        }
+      }
+    },
+    "/api/trades": {
+      "get": {
+        "summary": "Journal des trades et statistiques agrégées",
+        "security": [{ "session": [] }],
+        "responses": {
+          "200": { "description": "Trades et statistiques" },
+          "401": { "description": "Non authentifié" },
+          "503": { "description": "Journal indisponible" }
+        }
+      },
+      "post": {
+        "summary": "Ouvrir une entrée transactionnelle dans le journal (avec contrôle de risque sérialisé)",
+        "security": [{ "session": [] }],
+        "responses": {
+          "200": { "description": "Trade créé et risque portefeuille vérifié" },
+          "400": { "description": "Paramètres invalides" },
+          "401": { "description": "Non authentifié" },
+          "422": { "description": "Refusé par le Risk Engine" },
+          "503": { "description": "Journal indisponible" }
+        }
+      }
+    },
+    "/api/trades/stats": {
+      "get": {
+        "summary": "Statistiques du journal de trading",
+        "security": [{ "session": [] }],
+        "responses": {
+          "200": { "description": "Statistiques calculées" },
+          "401": { "description": "Non authentifié" }
+        }
+      }
+    },
+    "/api/trades/{id}": {
+      "patch": {
+        "summary": "Clôturer ou modifier un trade (action: close | update | edit)",
+        "security": [{ "session": [] }],
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": { "description": "Trade mis à jour" },
+          "400": { "description": "Action ou paramètres invalides" },
+          "404": { "description": "Trade introuvable" },
+          "422": { "description": "Niveaux historiques non modifiables ou risque dépassé" }
+        }
+      },
+      "delete": {
+        "summary": "Supprimer une entrée du journal",
+        "security": [{ "session": [] }],
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": { "description": "Trade supprimé" },
+          "401": { "description": "Non authentifié" }
+        }
+      }
     }
   }
 }
