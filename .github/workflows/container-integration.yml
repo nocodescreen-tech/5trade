@@ -41,11 +41,15 @@ jobs:
           assert.deepEqual(await health.json(),{ok:true});
           assert.equal(health.headers.get('cache-control'),'no-store');
           assert.equal(health.headers.get('x-content-type-options'),'nosniff');
-          for(const path of ['/api/me','/api/system/health','/api/market/symbols','/api/trades','/api/config']) await check(path,401);
+          for(const path of ['/api/me','/api/system/health','/api/market/symbols','/api/trades','/api/config','/api/scan','/api/knowledge','/api/deriv/status','/api/deriv/portfolio','/api/backtest','/api/signals','/api/signals/stream','/api/trades/export']) await check(path,401);
+          for(const path of ['/api/trades','/api/knowledge','/api/deriv/trade','/api/deriv/config','/api/scan','/api/backtest/walk-forward']) await check(path,401,{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
           const account=await check('/api/account-exists',200);
           assert.deepEqual(Object.keys(await account.json()),['exists']);
           await check('/api/logout',403,{method:'POST',headers:{Origin:'https://untrusted.invalid','Sec-Fetch-Site':'cross-site'}});
           await check('/api/does-not-exist',404);
+          await check('/api/me',401,{headers:{Cookie:'s5_session='+ '0'.repeat(64)}});
+          await check('/api/login',400,{method:'POST',headers:{'Content-Type':'application/json'},body:'{"username":null,"password":null}'});
+          await check('/api/signup',403,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:'rcowner',email:'unconfigured@example.invalid',password:'RcSmoke!2026Long'})});
           const home=await check('/',200);
           assert.match(await home.text(),/build\/app\.js/);
           const asset=await check('/build/app.js',200);
