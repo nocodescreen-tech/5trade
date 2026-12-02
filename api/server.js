@@ -1765,7 +1765,10 @@ app.put('/api/knowledge/:id', requireAuth, async (req, res) => {
     if (!titreFinal || !contenuFinal) {
       return res.status(400).json({ error: 'Le titre et le contenu ne peuvent pas être vides' });
     }
-    const quarantineCheck = auditStrategy({ title: titreFinal, content: contenuFinal, rules: existante.moteur?.regles || ['R1'], timeframes: existante.moteur?.timeframes || ['5m'] });
+    const moteurAudit = 'moteur' in (req.body || {})
+      ? (req.body.moteur ? Signals.normaliserMoteur(req.body.moteur) : null)
+      : (existante.moteur || null);
+    const quarantineCheck = auditStrategy({ title: titreFinal, content: contenuFinal, moteur: moteurAudit });
     if (quarantineCheck.reasons.some(r => r.includes('code exécutable'))) {
       return res.status(400).json({ error: 'Contenu rejeté par la quarantaine : motif de code exécutable interdit' });
     }
