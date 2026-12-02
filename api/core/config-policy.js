@@ -23,6 +23,7 @@ function inspect(env = process.env) {
     try { const u=new URL(env.DATABASE_URL); if (!['postgres:','postgresql:'].includes(u.protocol)||!u.hostname||u.pathname.length<2) throw Error(); }
     catch { errors.push('DATABASE_URL : URL PostgreSQL invalide'); }
   }
+  if(env.NODE_ENV==='production'&&!present('OWNER_EMAIL'))warnings.push('OWNER_EMAIL : première inscription désactivée tant que non configuré');
   if (!present('NVIDIA_API_KEY')) warnings.push('NVIDIA : non configuré');
   if (!(present('BREVO_API_KEY')||present('RESEND_API_KEY')||(present('SMTP_HOST')&&present('SMTP_USER')&&present('SMTP_PASS')))) warnings.push('E-mail : configuration à vérifier');
   if (present('DERIV_API_TOKEN')&&!present('DERIV_APP_ID')) warnings.push('Deriv : APP ID absent');
