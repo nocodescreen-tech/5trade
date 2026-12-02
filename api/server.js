@@ -2602,57 +2602,8 @@ app.get('/api/search', requireAuth, async (req, res) => {
 // MARCHÉ TEMPS RÉEL + ANALYSE SUR DONNÉES EXACTES
 // ─────────────────────────────────────────────────────────────
 
-// État du fournisseur de données (disponibilité réelle, pas déclarative)
-app.get('/api/market/status', requireAuth, async (req, res) => {
-  try {
-    const status = Market.providerStatus();
-    const probe = await Market.probe(status.provider);
-    res.json({ success: true, ...status, ready: probe.ok, probe });
-  } catch (e) { res.status(500).json({ error: e.message }); }
-});
-
-app.get('/api/market/symbols', requireAuth, (req, res) => {
-  res.json({ success: true, symbols: Market.listSymbols(), timeframes: Market.TIMEFRAMES });
-});
-
-// ── Instruments actifs persistants (sélection utilisateur / serveur) ───────
-app.get('/api/instruments/actifs', requireAuth, (req, res) => {
-  try {
-    const InstrumentsActifs = require('./core/instruments-actifs');
-    const instruments = InstrumentsActifs.obtenirActifs();
-    res.json({ success: true, instruments });
-  } catch (e) {
-    res.status(500).json({ success: false, error: e.message });
-  }
-});
-
-app.post('/api/instruments/actifs', requireAuth, (req, res) => {
-  try {
-    const InstrumentsActifs = require('./core/instruments-actifs');
-    const liste = req.body && req.body.instruments;
-    const instruments = InstrumentsActifs.definirActifs(liste || []);
-    res.json({ success: true, instruments });
-  } catch (e) {
-    res.status(400).json({ success: false, error: e.message });
-  }
-});
-
-app.post('/api/instruments/actifs/toggle', requireAuth, (req, res) => {
-  try {
-    const InstrumentsActifs = require('./core/instruments-actifs');
-    const { symbol, provider, tf, label, tv, actif } = req.body || {};
-    if (!symbol) return res.status(400).json({ success: false, error: 'symbol requis' });
-    let instruments;
-    if (actif === false) {
-      instruments = InstrumentsActifs.retirerInstrument(symbol);
-    } else {
-      instruments = InstrumentsActifs.ajouterInstrument({ symbol, provider, tf, label, tv });
-    }
-    res.json({ success: true, instruments });
-  } catch (e) {
-    res.status(400).json({ success: false, error: e.message });
-  }
-});
+// ─── Statut marché & instruments actifs (5 routes extraites) ───
+app.use(require('./routes/instruments').createInstrumentsRouter({ requireAuth, market: Market }));
 
 // Bougies OHLCV exactes (REST puis buffer live)
 /**
