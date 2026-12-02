@@ -32,7 +32,7 @@ Branche : `refactor/5trade-pro-v2`
 - **Tâches terminées** :
   - `frontend/design-tokens.css` : alignement complet sur la palette institutionnelle 5TRADE PRO V2.0 (Orange `#F97316`/`#FB923C`, Dark `#0B0E12`/`#13171D`/`#1C232C`, Light `#F6F7F9`/`#FFFFFF`, Haussier `#10B981`, Baissier `#EF4444`, Info `#3B82F6`)
   - `node frontend/build.js` : compilation vérifiée sans régression
-  - `node --test api/tests/*.test.js` : **169 PASS / 0 FAIL / 4 SKIP** (173 tests)
+  - `node --test api/tests/*.test.js` : **193+ PASS / 0 FAIL / 1 SKIP en CI** (incluant `v2-server-boot.test.js`, `v2-http-e2e.test.js`, `v2-security-pentest.test.js`, `v2-smc-mtf.test.js`, `job-queue.test.js`)
   - `npm --prefix api audit --omit=dev` : **0 vulnérabilité**
 - **Tâches restantes (staging / E2E / refonte pages)** :
   - Smoke tests navigateur desktop/mobile (thèmes clair/sombre) et E2E sur staging

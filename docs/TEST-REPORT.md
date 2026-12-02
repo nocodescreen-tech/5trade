@@ -15,15 +15,21 @@ Branche : `refactor/5trade-pro-v2`
 
 ## 3. Résultats après correctifs et ajouts V2.0
 
-- `node --test api/tests/*.test.js` : **183 tests au total** (179 actifs validés, **0 régression**, 4 sondes externes optionnelles ignorées).
-  - Nouvelles suites V2.0 intégrées et validées (**21 / 21 PASS**) :
+- `node --test api/tests/*.test.js` : **193+ PASS / 0 FAIL / 1 SKIP en CI** (0 régression ; les tests ignorés correspondent uniquement aux sondes externes optionnelles).
+  - Nouvelles suites V2.0 intégrées et validées :
+    - `v2-server-boot.test.js` (démarrage réel `api/server.js` + `/health` + `SIGTERM`)
+    - `v2-http-e2e.test.js` (serveur Express réel, 401 auth, `X-Request-ID`, latences 2–6 ms)
+    - `v2-security-pentest.test.js` (pentest contrôlé : 401, 403 ordres réels, XSS/SQLi/Path Traversal, injection de prompt)
     - `db-migrator.test.js` (3/3)
-    - `job-queue.test.js` (2/2)
+    - `job-queue.test.js` (6/6 : fencing `lease_token`, `reapExpired`, `createJobWorker`)
     - `v2-core-engines.test.js` (3/3)
     - `v2-ai-macro.test.js` (3/3)
     - `v2-signal-preferences.test.js` (3/3)
     - `v2-quant-metrics.test.js` (2/2)
-    - `v2-smc-mtf.test.js` (3/3)
+    - `v2-smc-mtf.test.js` (4/4 : BOS/CHoCH, BSL/SSL sweeps, Order Blocks, FVG/Inverse FVG, OTE, MTF zéro look-ahead)
     - `v2-notifications-journal.test.js` (2/2)
+    - `v2-frontend-modules.test.js` (2/2)
+    - `v2-radar-telemetry.test.js` (3/3)
+    - `v2-live-wiring.test.js` (1/1)
 - `node frontend/build.js` : **PASS** (`app.js` 548 Ko, `reactbits.js` 84 Ko).
 - `npm --prefix api audit --omit=dev` : **0 vulnérabilité**.
