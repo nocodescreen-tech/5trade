@@ -16,7 +16,7 @@ const API_BASE = window.location.port === '5173' || window.location.protocol ===
 
 // Version de l'interface (affichée en en-tête) : permet de voir d'un coup d'œil
 // si la page ouverte est bien la dernière, ou une version restée en cache.
-const UI_VERSION = 'r2026-12-01-operations';
+const UI_VERSION = 'r2026-12-02-pro-rc';
 const api = (path, opts = {}) => fetch(`${API_BASE}${path}`, {
   credentials: 'include',
   ...opts
@@ -46,13 +46,21 @@ const REDUCED = () => window.matchMedia('(prefers-reduced-motion: reduce)').matc
 // Moteur Sonore Professionnel (Web Audio API natif - sans dépendance externe)
 const SoundEngine = {
   _ctx: null,
-  _muted: typeof window !== 'undefined' ? localStorage.getItem('5trade_muted') === '1' : false,
+  _muted: (() => {
+    try {
+      return typeof window !== 'undefined' && localStorage.getItem('5trade_muted') === '1';
+    } catch {
+      return false;
+    }
+  })(),
   isMuted() {
     return this._muted;
   },
   toggleMute() {
     this._muted = !this._muted;
-    if (typeof window !== 'undefined') localStorage.setItem('5trade_muted', this._muted ? '1' : '0');
+    try {
+      if (typeof window !== 'undefined') localStorage.setItem('5trade_muted', this._muted ? '1' : '0');
+    } catch {}
     return this._muted;
   },
   _getCtx() {
@@ -376,45 +384,21 @@ function StatTile({
   value,
   decimals = 0,
   suffix = '',
-  color = '#60a5fa',
-  delay = 0
+  color = 'var(--accent)'
 }) {
-  return /*#__PURE__*/React.createElement(Reveal, {
-    delay: delay
-  }, /*#__PURE__*/React.createElement(Tilt, {
-    max: 7
-  }, /*#__PURE__*/React.createElement(SpotlightCard, {
-    className: "panel",
-    spotlightColor: "rgba(37,99,235,.22)"
+  return /*#__PURE__*/React.createElement("div", {
+    className: "panel pro-stat-tile"
   }, /*#__PURE__*/React.createElement("div", {
-    style: {
-      padding: '16px 18px'
-    }
-  }, /*#__PURE__*/React.createElement("div", {
-    style: {
-      display: 'flex',
-      alignItems: 'center',
-      gap: 9,
-      color: 'var(--muted)',
-      fontSize: 11.5,
-      fontWeight: 700,
-      letterSpacing: '.05em',
-      textTransform: 'uppercase'
-    }
-  }, /*#__PURE__*/React.createElement("i", {
-    className: `fas ${icon}`,
+    className: "pro-stat-label"
+  }, /*#__PURE__*/React.createElement("span", {
+    className: "pro-stat-icon",
     style: {
       color
     }
-  }), label), /*#__PURE__*/React.createElement("div", {
-    style: {
-      marginTop: 6,
-      color: '#fff',
-      fontWeight: 800,
-      fontSize: 30,
-      letterSpacing: '-1px'
-    }
-  }, typeof value !== 'number' || !Number.isFinite(value) ? '—' : `${value.toFixed(decimals)}${suffix}`)))));
+  }, /*#__PURE__*/React.createElement("i", {
+    className: `fas ${icon}`,
+    "aria-hidden": "true"
+  })), label), /*#__PURE__*/React.createElement("strong", null, typeof value !== 'number' || !Number.isFinite(value) ? '—' : `${value.toFixed(decimals)}${suffix}`));
 }
 
 /* ══════════════ MASCOTTE ANIMÉE ══════════════ */
@@ -630,10 +614,6 @@ function Auth({
     api('/account-exists').then(r => r.json()).then(d => {
       if (d.exists) setMode('login');else {
         setMode('signup');
-        setForm(f => ({
-          ...f,
-          email: d.ownerEmail || ''
-        }));
       }
     }).catch(() => {});
   }, []);
@@ -765,24 +745,29 @@ function Auth({
   const pwd = form.password || '';
   const strength = (pwd.length >= 8 ? 1 : 0) + (/[A-Z]/.test(pwd) ? 1 : 0) + (/[a-z]/.test(pwd) ? 1 : 0) + (/[0-9]/.test(pwd) ? 1 : 0) + (/[^A-Za-z0-9]/.test(pwd) ? 1 : 0);
   return /*#__PURE__*/React.createElement("div", {
-    style: {
-      minHeight: '100vh',
-      display: 'flex',
-      alignItems: 'center',
-      justifyContent: 'center',
-      padding: 20
-    }
+    className: "pro-auth"
+  }, /*#__PURE__*/React.createElement("aside", {
+    className: "pro-auth-editorial",
+    "aria-label": "Pr\xE9sentation de 5TRADE"
   }, /*#__PURE__*/React.createElement("div", {
-    style: {
-      width: '100%',
-      maxWidth: 440
-    }
-  }, /*#__PURE__*/React.createElement(Reveal, null, /*#__PURE__*/React.createElement(Tilt, {
-    max: 6,
-    scale: 1
-  }, /*#__PURE__*/React.createElement(SpotlightCard, {
-    className: "panel glow-ring",
-    spotlightColor: "rgba(37,99,235,.25)"
+    className: "pro-auth-brand"
+  }, /*#__PURE__*/React.createElement("span", null, "5"), "TRADE ", /*#__PURE__*/React.createElement("small", null, "WORKSTATION")), /*#__PURE__*/React.createElement("div", {
+    className: "pro-auth-copy"
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "pro-kicker"
+  }, "RECHERCHE \xB7 DISCIPLINE \xB7 EX\xC9CUTION"), /*#__PURE__*/React.createElement("h1", null, "Comprendre le march\xE9.", /*#__PURE__*/React.createElement("br", null), /*#__PURE__*/React.createElement("span", null, "Ma\xEEtriser le risque.")), /*#__PURE__*/React.createElement("p", null, "Un espace de travail pour r\xE9unir l'analyse des march\xE9s, les strat\xE9gies, les observations et la gestion du risque."), /*#__PURE__*/React.createElement("div", {
+    className: "pro-auth-features"
+  }, [['fa-chart-line', 'Analyse multi-timeframe', 'Structure et données de marché'], ['fa-book-open', 'Recherche stratégique', 'Règles, preuves et historique'], ['fa-shield-halved', 'Contrôle du risque', 'Décisions documentées, sans promesse de rendement']].map(([icon, title, detail]) => /*#__PURE__*/React.createElement("div", {
+    key: title
+  }, /*#__PURE__*/React.createElement("i", {
+    className: 'fas ' + icon,
+    "aria-hidden": "true"
+  }), /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("strong", null, title), /*#__PURE__*/React.createElement("small", null, detail)))))), /*#__PURE__*/React.createElement("footer", null, "5TRADE \xB7 Observation et recherche de march\xE9")), /*#__PURE__*/React.createElement("main", {
+    className: "pro-auth-main"
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "pro-auth-form"
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "panel pro-auth-panel"
   }, /*#__PURE__*/React.createElement("div", {
     className: "auth-card",
     style: {
@@ -827,12 +812,12 @@ function Auth({
       color: 'var(--muted)',
       lineHeight: 1.45
     }
-  }, "Plateforme d'analyse de trading assist\xE9e par IA")), step === 'creds' && /*#__PURE__*/React.createElement("div", {
-    className: "mascot-wrap"
-  }, /*#__PURE__*/React.createElement(AuthMascot, {
-    mode: mode,
-    focus: focus
-  })), step === 'creds' && /*#__PURE__*/React.createElement("div", {
+  }, "Plateforme d'analyse de trading assist\xE9e par IA")), /*#__PURE__*/React.createElement("div", {
+    className: "pro-auth-step"
+  }, /*#__PURE__*/React.createElement("i", {
+    className: "fas fa-lock",
+    "aria-hidden": "true"
+  }), step === 'otp' ? 'Vérification de sécurité' : mode === 'login' ? 'Accéder à votre espace' : 'Créer votre espace'), step === 'creds' && /*#__PURE__*/React.createElement("div", {
     className: "authpane",
     key: mode
   }, /*#__PURE__*/React.createElement("div", {
@@ -859,8 +844,11 @@ function Auth({
   }), m === 'login' ? 'Connexion' : 'Inscription'))), /*#__PURE__*/React.createElement("form", {
     onSubmit: submitCreds
   }, /*#__PURE__*/React.createElement("label", {
-    className: "lbl"
+    className: "lbl",
+    htmlFor: "auth-user"
   }, "Nom d'utilisateur"), /*#__PURE__*/React.createElement("input", {
+    id: "auth-user",
+    autoComplete: "username",
     className: "fld",
     value: form.username,
     autoFocus: true,
@@ -872,10 +860,14 @@ function Auth({
       username: e.target.value
     })
   }), mode === 'signup' && /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("label", {
-    className: "lbl"
+    className: "lbl",
+    htmlFor: "auth-email"
   }, "Email de v\xE9rification"), /*#__PURE__*/React.createElement("input", {
+    id: "auth-email",
+    autoComplete: "email",
     className: "fld",
     type: "email",
+    required: true,
     value: form.email,
     onFocus: () => setFocus('email'),
     onBlur: () => setFocus(null),
@@ -884,8 +876,11 @@ function Auth({
       email: e.target.value
     })
   })), /*#__PURE__*/React.createElement("label", {
-    className: "lbl"
+    className: "lbl",
+    htmlFor: "auth-password"
   }, "Mot de passe"), /*#__PURE__*/React.createElement("input", {
+    id: "auth-password",
+    autoComplete: mode === 'login' ? 'current-password' : 'new-password',
     className: "fld",
     type: "password",
     value: form.password,
@@ -1010,6 +1005,7 @@ function Auth({
       animationDelay: `${i * 55}ms`
     },
     value: d,
+    "aria-label": 'Chiffre ' + (i + 1) + ' du code',
     inputMode: "numeric",
     maxLength: 6,
     autoComplete: i === 0 ? 'one-time-code' : 'off',
@@ -1082,7 +1078,7 @@ function Auth({
     disabled: cooldown > 0
   }, /*#__PURE__*/React.createElement("i", {
     className: "fas fa-rotate-right"
-  }), cooldown > 0 ? `Renvoyer (${cooldown}s)` : 'Renvoyer le code'))))))), /*#__PURE__*/React.createElement("p", {
+  }), cooldown > 0 ? `Renvoyer (${cooldown}s)` : 'Renvoyer le code'))))), /*#__PURE__*/React.createElement("p", {
     style: {
       textAlign: 'center',
       color: 'var(--dim)',
@@ -1094,7 +1090,7 @@ function Auth({
     style: {
       marginRight: 6
     }
-  }), "Connexion s\xE9curis\xE9e \xB7 session httpOnly \xB7 validation par code \xE0 usage unique")));
+  }), "Connexion s\xE9curis\xE9e \xB7 session httpOnly \xB7 validation par code \xE0 usage unique"))));
 }
 
 /* ══════════════ ANALYSE ══════════════ */
@@ -1112,59 +1108,56 @@ function Analyzer({
   const [hot, setHot] = useState(false);
   const [err, setErr] = useState('');
   const [phase, setPhase] = useState('');
-  const timer = useRef(null);
+  const [previews, setPreviews] = useState([]);
+  const active = useRef(null);
+  useEffect(() => {
+    const urls = files.map(file => URL.createObjectURL(file));
+    setPreviews(urls);
+    return () => urls.forEach(url => URL.revokeObjectURL(url));
+  }, [files]);
+  useEffect(() => () => active.current?.abort(), []);
   const add = fl => {
     const arr = Array.from(fl).filter(f => f.type.startsWith('image/'));
     setFiles(prev => [...prev, ...arr].slice(0, 4));
   };
-  const stepLabels = ['Analyse des graphiques…', 'Recherche dans la base…', 'Combinaison des stratégies…', 'Génération du plan…'];
   const run = async () => {
+    if (active.current) return;
     if (!files.length) {
       setErr('Ajoutez au moins une capture.');
       return;
     }
+    const units = tfs.split(',').map(x => x.trim().toUpperCase()).filter(Boolean);
+    if (units.length !== files.length || units.some(x => !['M1', 'M5', 'M15', 'M30', 'H1', 'H4', 'D1'].includes(x))) {
+      setErr('Indiquez une unité de temps valide par capture.');
+      return;
+    }
+    const controller = new AbortController();
+    active.current = controller;
     setBusy(true);
     setErr('');
-    setProg(8);
-    setPhase(stepLabels[0]);
-    let i = 0;
-    timer.current = setInterval(() => {
-      i = Math.min(i + 1, stepLabels.length - 1);
-      setPhase(stepLabels[i]);
-      setProg(p => Math.min(p + 22, 88));
-    }, 2200);
+    setPhase('Analyse envoyée au serveur');
     const fd = new FormData();
     files.forEach(f => fd.append('charts', f));
     fd.append('pair', pair);
-    fd.append('timeframes', tfs);
+    fd.append('timeframes', units.join(', '));
     fd.append('notes', notes);
     fd.append('maxStrategies', String(maxStrat));
     try {
-      const r = await api('/analyze', {
+      const d = await lireJsonApi(await api('/analyze', {
         method: 'POST',
-        body: fd
-      });
-      const d = await r.json();
-      if (d.success) {
-        setProg(100);
-        setPhase('Terminé');
-        setTimeout(() => {
-          onDone(d);
-          setBusy(false);
-          setProg(0);
-          setPhase('');
-        }, 420);
-      } else {
-        setErr(d.error || 'Erreur d\'analyse');
-        setBusy(false);
-        setProg(0);
-      }
+        body: fd,
+        signal: controller.signal
+      }), 'Analyse');
+      if (!d.success) throw Error('Analyse non confirmée');
+      onDone(d);
     } catch (e) {
-      setErr('Erreur: ' + e.message);
-      setBusy(false);
-      setProg(0);
+      if (!controller.signal.aborted) setErr(e.message);
     } finally {
-      clearInterval(timer.current);
+      if (active.current === controller) {
+        active.current = null;
+        setBusy(false);
+        setPhase('');
+      }
     }
   };
   return /*#__PURE__*/React.createElement(Reveal, null, /*#__PURE__*/React.createElement(SpotlightCard, {
@@ -1255,6 +1248,15 @@ function Analyzer({
     style: {
       marginTop: 16
     },
+    role: "button",
+    tabIndex: 0,
+    "aria-label": "Ajouter des captures de graphique",
+    onKeyDown: e => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        document.getElementById('f-charts').click();
+      }
+    },
     onClick: () => document.getElementById('f-charts').click(),
     onDragOver: e => {
       e.preventDefault();
@@ -1274,7 +1276,10 @@ function Analyzer({
     style: {
       display: 'none'
     },
-    onChange: e => add(e.target.files)
+    onChange: e => {
+      add(e.target.files);
+      e.target.value = '';
+    }
   }), /*#__PURE__*/React.createElement("div", {
     className: "floaty",
     style: {
@@ -1316,7 +1321,7 @@ function Analyzer({
     key: i,
     className: "thumb"
   }, /*#__PURE__*/React.createElement("img", {
-    src: URL.createObjectURL(f),
+    src: previews[i],
     alt: f.name
   }), /*#__PURE__*/React.createElement("div", {
     style: {
@@ -1353,12 +1358,10 @@ function Analyzer({
       marginTop: 16
     }
   }, /*#__PURE__*/React.createElement("div", {
-    className: "bar"
-  }, /*#__PURE__*/React.createElement("i", {
-    style: {
-      width: `${prog}%`
-    }
-  })), /*#__PURE__*/React.createElement("div", {
+    className: "pro-indeterminate",
+    role: "progressbar",
+    "aria-label": "Analyse en cours"
+  }, /*#__PURE__*/React.createElement("i", null)), /*#__PURE__*/React.createElement("div", {
     style: {
       display: 'flex',
       alignItems: 'center',
@@ -1370,12 +1373,14 @@ function Analyzer({
   }, /*#__PURE__*/React.createElement(Spinner, {
     size: 15,
     color: "#60a5fa"
-  }), /*#__PURE__*/React.createElement("span", null, phase), /*#__PURE__*/React.createElement("span", {
+  }), /*#__PURE__*/React.createElement("span", null, phase), /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    className: "btn ghost sm",
     style: {
-      marginLeft: 'auto',
-      color: 'var(--dim)'
-    }
-  }, prog, "%"))), err && /*#__PURE__*/React.createElement("div", {
+      marginLeft: 'auto'
+    },
+    onClick: () => active.current?.abort()
+  }, "Annuler l'attente"))), err && /*#__PURE__*/React.createElement("div", {
     style: {
       background: 'rgba(239,68,68,.12)',
       border: '1px solid rgba(239,68,68,.35)',
@@ -1849,7 +1854,8 @@ function AddKnowledge({
 
   /** Envoie la description au moteur, qui la structure et l'enregistre. */
   const analyserDescription = async () => {
-    setDecrireBusy(true); setDecrireProgress('En file d’analyse…');
+    setDecrireBusy(true);
+    setDecrireProgress('En file d’analyse…');
     setDecrireErr('');
     setFiche(null);
     try {
@@ -1859,7 +1865,8 @@ function AddKnowledge({
           'Content-Type': 'application/json'
         },
         body: JSON.stringify({
-          texte: decrire, asynchrone: true
+          texte: decrire,
+          asynchrone: true
         })
       });
       let d = await lireJsonApi(r, 'Analyse de strategie');
@@ -1870,7 +1877,9 @@ function AddKnowledge({
           await new Promise(resolve => setTimeout(resolve, 2500));
           let response;
           try {
-            response = await api('/strategies/decrire/jobs/' + encodeURIComponent(id), { cache: 'no-store' });
+            response = await api('/strategies/decrire/jobs/' + encodeURIComponent(id), {
+              cache: 'no-store'
+            });
             if (response.status >= 500) throw new Error('Serveur temporairement indisponible');
             erreursReseau = 0;
           } catch (e) {
@@ -1880,8 +1889,11 @@ function AddKnowledge({
           const etat = await lireJsonApi(response, 'Suivi de l’analyse');
           setDecrireProgress('Analyse : ' + etat.done + '/' + etat.total + ' section(s) validée(s)');
           if (etat.status === 'failed') throw new Error(etat.erreur || 'Analyse non terminée.');
-          if (etat.status === 'completed') { d = etat.resultat; break; }
-          if (!['queued','running'].includes(etat.status)) throw new Error('État d’analyse inattendu.');
+          if (etat.status === 'completed') {
+            d = etat.resultat;
+            break;
+          }
+          if (!['queued', 'running'].includes(etat.status)) throw new Error('État d’analyse inattendu.');
         }
       }
       if (!d.strategy || !d.moteur) throw new Error('Analyse reçue sans fiche complète. Vérifie la bibliothèque avant de réessayer.');
@@ -2033,7 +2045,7 @@ function AddKnowledge({
     onClick: analyserDescription
   }, decrireBusy ? /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("i", {
     className: "fas fa-spinner fa-spin"
-  }), " ", decrireProgress || "Analyse en profondeur…") : /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("i", {
+  }), " ", decrireProgress || 'Analyse en profondeur…') : /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("i", {
     className: "fas fa-wand-magic-sparkles"
   }), " Analyser et enregistrer")), /*#__PURE__*/React.createElement("span", {
     style: {
@@ -2130,13 +2142,36 @@ function AddKnowledge({
     style: {
       color: '#93c5fd'
     }
-  }, "Concepts : "), fiche.strategy.structured.concepts.join(', '))), /*#__PURE__*/React.createElement("p", {
+  }, "Concepts : "), fiche.strategy.structured.concepts.join(', '))), (fiche.fiches || [fiche]).map((r, i) => /*#__PURE__*/React.createElement("div", {
+    key: r.strategy.id || i,
+    style: {
+      marginTop: 12,
+      borderTop: '1px solid var(--border)',
+      paddingTop: 10,
+      fontSize: 12
+    }
+  }, /*#__PURE__*/React.createElement("b", null, i + 1, ". ", r.strategy.title, " \u2014 ", r.strategy.knowledgeReview ? 'À vérifier' : 'Fiche analysée'), r.strategy.knowledgeReview?.blocages?.map((b, j) => /*#__PURE__*/React.createElement("div", {
+    key: j,
+    style: {
+      color: '#fbbf24',
+      marginTop: 4
+    }
+  }, b)), r.fiche?.marches?.length > 0 && /*#__PURE__*/React.createElement("div", null, "March\xE9s d\xE9clar\xE9s : ", r.fiche.marches.join(', ')), r.fiche?.objectifs?.map((o, j) => /*#__PURE__*/React.createElement("div", {
+    key: 'tp' + j
+  }, "Objectif ", j + 1, " : ", o)), r.fiche?.risques?.map((o, j) => /*#__PURE__*/React.createElement("div", {
+    key: 'risk' + j
+  }, "Risque : ", o)), r.fiche?.preuves?.map((p, j) => /*#__PURE__*/React.createElement("div", {
+    key: 'p' + j,
+    style: {
+      marginTop: 4
+    }
+  }, p.condition, " \u2014 \xAB ", p.extrait, " \xBB")))), /*#__PURE__*/React.createElement("p", {
     style: {
       fontSize: 11.5,
       color: 'var(--dim)',
       marginTop: 11
     }
-  }, "Connaissance enregistrée. Une fiche à vérifier ne peut pas générer de signaux avant validation du contrat."), (fiche.fiches || [fiche]).map((r,i)=>React.createElement("div",{key:r.strategy.id||i,style:{marginTop:12,borderTop:'1px solid var(--border)',paddingTop:10,fontSize:12}},React.createElement("b",null,(i+1)+". "+r.strategy.title+" — "+(r.strategy.knowledgeReview?"À vérifier":"Fiche analysée")),(r.strategy.knowledgeReview?.blocages||[]).map((v,j)=>React.createElement("div",{key:j,style:{color:'#fbbf24',marginTop:4}},v)),r.fiche?.marches?.length>0&&React.createElement("div",null,"Marchés déclarés : "+r.fiche.marches.join(", ")),(r.fiche?.objectifs||[]).map((v,j)=>React.createElement("div",{key:"tp"+j},"Objectif "+(j+1)+" : "+v)),(r.fiche?.risques||[]).map((v,j)=>React.createElement("div",{key:"risk"+j},"Risque : "+v)),(r.fiche?.preuves||[]).map((v,j)=>React.createElement("div",{key:"p"+j,style:{marginTop:4}},v.condition+" — « "+v.extrait+" »")))))), tab === 'upload' && /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("p", {
+  }, "Connaissance enregistr\xE9e. Une fiche \xE0 v\xE9rifier ne peut pas g\xE9n\xE9rer de signaux avant validation du contrat."))), tab === 'upload' && /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("p", {
     style: {
       fontSize: 13,
       color: 'var(--muted)',
@@ -2382,6 +2417,9 @@ function Strategies({
   const [q, setQ] = useState('');
   const [remote, setRemote] = useState(null); // résultats du moteur plein-texte
   const [searching, setSearching] = useState(false);
+  const [searchError, setSearchError] = useState('');
+  const [sortMode, setSortMode] = useState('relevance');
+  const [page, setPage] = useState(1);
   // Édition en place : on modifie une stratégie sans quitter la liste.
   const [editing, setEditing] = useState(null);
   const [form, setForm] = useState({
@@ -2394,38 +2432,65 @@ function Strategies({
   const [moteur, setMoteur] = useState(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
-  const [profilsReels,setProfilsReels]=useState(null);
-  const [etatFiltre,setEtatFiltre]=useState('all');
-  useEffect(()=>{
-    let alive=true;
+  const [profilsReels, setProfilsReels] = useState(null);
+  const [etatFiltre, setEtatFiltre] = useState('all');
+  useEffect(() => {
+    let alive = true;
     setProfilsReels(null);
-    api('/strategies/profiles').then(async r=>{
-      const d=await r.json();
-      if(alive && r.ok && d.success && Array.isArray(d.profils))setProfilsReels(new Map(d.profils.map(p=>[p.id,p])));
-    }).catch(()=>{});
-    return()=>{alive=false;};
-  },[strategies]);
-  const readiness=s=>profilsReels?.get(s.id)?.executabilite || 'unknown';
-  const labels={all:'Toutes',executable:'Contrat exécutable',incomplete:'Incomplète',inactive:'Inactive',documentation:'Documentation',unknown:'Non vérifiée'};
-  const readinessPanel=s=>{
-    const p=profilsReels?.get(s.id);
-    const statut=readiness(s);
-    return React.createElement('div',{className:'strategy-readiness'},
-      React.createElement('div',{className:'strategy-readiness-heading'},
-        React.createElement('span',{className:'strategy-state', 'data-state':statut},labels[statut]),
-        React.createElement('span',{className:'strategy-version'},p?.version ? 'v'+p.version : 'Version non renseignée')),
-      React.createElement('div',{className:'strategy-meta'},p?.regles?.length ? 'Règles : '+p.regles.join(' · ') : 'Règles non vérifiées'),
-      p?.obligatoires?.length ? React.createElement('div',{className:'strategy-meta'},'Obligatoires : '+p.obligatoires.join(' · ')):null,
-      p?.marches?.length ? React.createElement('div',{className:'strategy-meta'},'Marchés : '+p.marches.join(' · ')):null,
-      React.createElement('div',{className:'strategy-meta'},p?.motif || 'Profil non disponible'),
-      React.createElement('div',{className:'strategy-evidence'},'Rentabilité indépendante non démontrée'));
+    api('/strategies/profiles').then(async r => {
+      const d = await r.json();
+      if (alive && r.ok && d.success && Array.isArray(d.profils)) setProfilsReels(new Map(d.profils.map(p => [p.id, p])));
+    }).catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [strategies]);
+  const readiness = s => profilsReels?.get(s.id)?.executabilite || 'unknown';
+  const labels = {
+    all: 'Toutes',
+    executable: 'Contrat exécutable',
+    incomplete: 'Incomplète',
+    inactive: 'Inactive',
+    documentation: 'Documentation',
+    unknown: 'Non vérifiée'
   };
-  const readinessToolbar=()=>React.createElement('div',{className:'strategy-toolbar'},
-    React.createElement('div',{className:'strategy-filter-heading'},'État des contrats'),
-    React.createElement('div',{className:'strategy-filter-row'},
-      ...Object.entries(labels).map(([k,label])=>React.createElement('button',{key:k,type:'button',className:'strategy-filter'+(etatFiltre===k?' selected':''),'aria-pressed':etatFiltre===k,onClick:()=>setEtatFiltre(k)},label+' · '+(k==='all'?strategies.length:strategies.filter(s=>readiness(s)===k).length)))),
-    React.createElement('p',null,profilsReels?'Un contrat exécutable ne garantit ni signal valide ni rentabilité.':'Profils en attente ou indisponibles : aucun état exécutable présumé.'));
-
+  const readinessPanel = s => {
+    const p = profilsReels?.get(s.id);
+    const statut = readiness(s);
+    return React.createElement('div', {
+      className: 'strategy-readiness'
+    }, React.createElement('div', {
+      className: 'strategy-readiness-heading'
+    }, React.createElement('span', {
+      className: 'strategy-state',
+      'data-state': statut
+    }, labels[statut]), React.createElement('span', {
+      className: 'strategy-version'
+    }, p?.version ? 'v' + p.version : 'Version non renseignée')), React.createElement('div', {
+      className: 'strategy-meta'
+    }, p?.regles?.length ? 'Règles : ' + p.regles.join(' · ') : 'Règles non vérifiées'), p?.obligatoires?.length ? React.createElement('div', {
+      className: 'strategy-meta'
+    }, 'Obligatoires : ' + p.obligatoires.join(' · ')) : null, p?.marches?.length ? React.createElement('div', {
+      className: 'strategy-meta'
+    }, 'Marchés : ' + p.marches.join(' · ')) : null, React.createElement('div', {
+      className: 'strategy-meta'
+    }, p?.motif || 'Profil non disponible'), React.createElement('div', {
+      className: 'strategy-evidence'
+    }, 'Rentabilité indépendante non démontrée'));
+  };
+  const readinessToolbar = () => React.createElement('div', {
+    className: 'strategy-toolbar'
+  }, React.createElement('div', {
+    className: 'strategy-filter-heading'
+  }, 'État des contrats'), React.createElement('div', {
+    className: 'strategy-filter-row'
+  }, ...Object.entries(labels).map(([k, label]) => React.createElement('button', {
+    key: k,
+    type: 'button',
+    className: 'strategy-filter' + (etatFiltre === k ? ' selected' : ''),
+    'aria-pressed': etatFiltre === k,
+    onClick: () => setEtatFiltre(k)
+  }, label + ' · ' + (k === 'all' ? strategies.length : strategies.filter(s => readiness(s) === k).length)))), React.createElement('p', null, profilsReels ? 'Un contrat exécutable ne garantit ni signal valide ni rentabilité.' : 'Profils en attente ou indisponibles : aucun état exécutable présumé.'));
   const MOTEUR_VIDE = {
     style: '',
     regles: ['R1', 'R2', 'R3', 'R4'],
@@ -2507,6 +2572,8 @@ function Strategies({
   // En dessous de 2 caractères on affiche la liste complète.
   useEffect(() => {
     const query = q.trim();
+    setSearchError('');
+    setRemote(null);
     if (query.length < 2) {
       setRemote(null);
       setSearching(false);
@@ -2518,9 +2585,13 @@ function Strategies({
       try {
         const r = await api('/search?q=' + encodeURIComponent(query));
         const d = await r.json();
-        if (alive) setRemote(r.ok ? d.results : []);
+        if (!r.ok || !Array.isArray(d.results)) throw Error('Recherche indisponible');
+        if (alive) setRemote(d.results);
       } catch {
-        if (alive) setRemote([]);
+        if (alive) {
+          setRemote(null);
+          setSearchError('Recherche serveur indisponible. Filtrage local sur les titres et les tags.');
+        }
       } finally {
         if (alive) setSearching(false);
       }
@@ -2531,7 +2602,10 @@ function Strategies({
     };
   }, [q]);
   const listeRecherche = useMemo(() => {
-    if (!remote) return strategies;
+    if (!remote) {
+      const terms = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+      return strategies.filter(s => terms.every(t => [s.title, ...(Array.isArray(s.tags) ? s.tags : [])].join(' ').toLowerCase().includes(t)));
+    }
     const byId = new Map(strategies.map(s => [s.id, s]));
     return remote.map(r => {
       const s = byId.get(r.id);
@@ -2541,8 +2615,15 @@ function Strategies({
         _score: r.score
       } : null;
     }).filter(Boolean);
-  }, [strategies, remote]);
-  const list=listeRecherche.filter(s=>etatFiltre==='all' || readiness(s)===etatFiltre);
+  }, [strategies, remote, q]);
+  const list = listeRecherche.filter(s => etatFiltre === 'all' || readiness(s) === etatFiltre).slice();
+  if (sortMode === 'title') list.sort((a, b) => String(a.title || '').localeCompare(String(b.title || ''), 'fr'));
+  if (sortMode === 'recent') list.sort((a, b) => (Date.parse(b.createdAt) || 0) - (Date.parse(a.createdAt) || 0));
+  const pageSize = 18,
+    pages = Math.max(1, Math.ceil(list.length / pageSize)),
+    currentPage = Math.min(page, pages);
+  const visible = list.slice((currentPage - 1) * pageSize, currentPage * pageSize);
+  useEffect(() => setPage(1), [q, etatFiltre, sortMode]);
   return /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement(Reveal, null, /*#__PURE__*/React.createElement("div", {
     style: {
       display: 'flex',
@@ -2598,7 +2679,22 @@ function Strategies({
     placeholder: "Rechercher (accents ignor\xE9s)\u2026",
     value: q,
     onChange: e => setQ(e.target.value)
-  })))), readinessToolbar(), list.length === 0 && /*#__PURE__*/React.createElement("div", {
+  })))), readinessToolbar(), searchError && /*#__PURE__*/React.createElement("div", {
+    className: "workspace-notice",
+    role: "status"
+  }, searchError), /*#__PURE__*/React.createElement("div", {
+    className: "pro-library-toolbar"
+  }, /*#__PURE__*/React.createElement("span", null, list.length, " r\xE9sultat(s) \xB7 ", strategies.length, " documents"), /*#__PURE__*/React.createElement("label", null, "Tri ", /*#__PURE__*/React.createElement("select", {
+    className: "fld",
+    value: sortMode,
+    onChange: e => setSortMode(e.target.value)
+  }, /*#__PURE__*/React.createElement("option", {
+    value: "relevance"
+  }, "Pertinence"), /*#__PURE__*/React.createElement("option", {
+    value: "recent"
+  }, "Plus r\xE9cents"), /*#__PURE__*/React.createElement("option", {
+    value: "title"
+  }, "Titre A\u2013Z")))), list.length === 0 && /*#__PURE__*/React.createElement("div", {
     className: "panel",
     style: {
       padding: 34,
@@ -2614,9 +2710,9 @@ function Strategies({
       display: 'block',
       marginBottom: 10
     }
-  }), remote ? /*#__PURE__*/React.createElement(React.Fragment, null, "Aucune strat\xE9gie ne correspond \xE0 \xAB ", q.trim(), " \xBB \u2014 tous les termes doivent \xEAtre pr\xE9sents.") : /*#__PURE__*/React.createElement(React.Fragment, null, "Aucune strat\xE9gie pour l'instant \u2014 utilisez l'onglet \xAB Ajouter \xBB.")), /*#__PURE__*/React.createElement("div", {
+  }), q.trim() || etatFiltre !== 'all' ? /*#__PURE__*/React.createElement(React.Fragment, null, "Aucune strat\xE9gie ne correspond aux filtres actuels.") : /*#__PURE__*/React.createElement(React.Fragment, null, "Aucune strat\xE9gie pour l'instant \u2014 utilisez l'onglet \xAB Ajouter \xBB.")), /*#__PURE__*/React.createElement("div", {
     className: "grid-auto"
-  }, list.map((s, i) => /*#__PURE__*/React.createElement(Reveal, {
+  }, visible.map((s, i) => /*#__PURE__*/React.createElement(Reveal, {
     key: s.id,
     delay: Math.min(i * 45, 360)
   }, /*#__PURE__*/React.createElement("div", {
@@ -2953,7 +3049,7 @@ function Strategies({
       display: 'flex',
       gap: 8
     }
-  }, s.sourceUrl && /*#__PURE__*/React.createElement("a", {
+  }, typeof s.sourceUrl === 'string' && /^https?:\/\//i.test(s.sourceUrl) && /*#__PURE__*/React.createElement("a", {
     href: s.sourceUrl,
     target: "_blank",
     rel: "noreferrer",
@@ -2999,7 +3095,10 @@ function Strategies({
   }, /*#__PURE__*/React.createElement("i", {
     className: "fas fa-pen"
   })), /*#__PURE__*/React.createElement("button", {
-    onClick: () => onDelete(s.id),
+    "aria-label": 'Supprimer ' + (s.title || 'la stratégie'),
+    onClick: () => {
+      if (window.confirm('Supprimer cette stratégie de la base de connaissance ?')) onDelete(s.id);
+    },
     style: {
       background: 'none',
       border: 'none',
@@ -3009,7 +3108,17 @@ function Strategies({
     }
   }, /*#__PURE__*/React.createElement("i", {
     className: "fas fa-trash"
-  }))))))))));
+  }))))))))), pages > 1 && /*#__PURE__*/React.createElement("div", {
+    className: "pro-pagination"
+  }, /*#__PURE__*/React.createElement("button", {
+    className: "btn ghost sm",
+    disabled: currentPage <= 1,
+    onClick: () => setPage(currentPage - 1)
+  }, "Pr\xE9c\xE9dent"), /*#__PURE__*/React.createElement("span", null, "Page ", currentPage, " / ", pages), /*#__PURE__*/React.createElement("button", {
+    className: "btn ghost sm",
+    disabled: currentPage >= pages,
+    onClick: () => setPage(currentPage + 1)
+  }, "Suivant")));
 }
 
 /* ══════════════ HISTORIQUE ══════════════ */
@@ -4151,34 +4260,47 @@ function LatenceCotation({
 }
 
 // ── Statut de la session métaux (XAUUSD / spot gold) ───────────────────────
-function SessionMarcheMetaux({symbol}) {
-  const [result,setResult]=React.useState(null);
-  React.useEffect(()=>{
-    let actif=true, busy=false;
+function SessionMarcheMetaux({
+  symbol
+}) {
+  const [result, setResult] = React.useState(null);
+  React.useEffect(() => {
+    let actif = true,
+      busy = false;
     setResult(null);
-    const refresh=async()=>{
-      if(busy || !actif)return;
-      busy=true;
+    const refresh = async () => {
+      if (busy || !actif) return;
+      busy = true;
       try {
-        const response=await api('/market/session-status?symbol='+encodeURIComponent(symbol));
-        const d=await response.json();
-        if(actif)setResult(response.ok && d.success && d.symbol===symbol ? d : null);
-      } catch { if(actif)setResult(null); }
-      finally {busy=false;}
+        const response = await api('/market/session-status?symbol=' + encodeURIComponent(symbol));
+        const d = await response.json();
+        if (actif) setResult(response.ok && d.success && d.symbol === symbol ? d : null);
+      } catch {
+        if (actif) setResult(null);
+      } finally {
+        busy = false;
+      }
     };
     refresh();
-    const timer=setInterval(refresh,30000);
-    return()=>{actif=false;clearInterval(timer);};
-  },[symbol]);
-  const data=result?.symbol===symbol ? result : null;
-  const session=data?.session;
-  const news=data?.news;
-  const known=session?.horaireConnu===true;
-  const label=!known?'Session non vérifiée':session.statut==='pre_fermeture'?'Pré-fermeture théorique':session.ouvert?'Ouverture théorique':'Fermeture théorique';
-  const newsLabel=news?.applicable===false?'Macro : non applicable':news?.verifie!==true?'Macro : non vérifiée':news.bloque?'Macro : blocage':'Macro : vérifiée';
-  return React.createElement(React.Fragment,null,
-    React.createElement(TtPill,{tone:known?(session.ouvert?'info':'bad'):'warn',title:session?.raison || 'Horaires courtier non confirmés'},label),
-    React.createElement(TtPill,{tone:news?.applicable===false?'neu':news?.verifie!==true?'warn':news.bloque?'bad':'ok',title:news?.detail || 'Calendrier non vérifié'},newsLabel));
+    const timer = setInterval(refresh, 30000);
+    return () => {
+      actif = false;
+      clearInterval(timer);
+    };
+  }, [symbol]);
+  const data = result?.symbol === symbol ? result : null;
+  const session = data?.session;
+  const news = data?.news;
+  const known = session?.horaireConnu === true;
+  const label = !known ? 'Session non vérifiée' : session.statut === 'pre_fermeture' ? 'Pré-fermeture théorique' : session.ouvert ? 'Ouverture théorique' : 'Fermeture théorique';
+  const newsLabel = news?.applicable === false ? 'Macro : non applicable' : news?.verifie !== true ? 'Macro : non vérifiée' : news.bloque ? 'Macro : blocage' : 'Macro : vérifiée';
+  return React.createElement(React.Fragment, null, React.createElement(TtPill, {
+    tone: known ? session.ouvert ? 'info' : 'bad' : 'warn',
+    title: session?.raison || 'Horaires courtier non confirmés'
+  }, label), React.createElement(TtPill, {
+    tone: news?.applicable === false ? 'neu' : news?.verifie !== true ? 'warn' : news.bloque ? 'bad' : 'ok',
+    title: news?.detail || 'Calendrier non vérifié'
+  }, newsLabel));
 }
 
 // ── NIVEAU 03 : Live Decision Center — l'état global, en un coup d'œil ────
@@ -4449,24 +4571,22 @@ function TradeSetupCard({
   providerLabel
 }) {
   const [copie, setCopie] = useState(false);
+  const [copyError, setCopyError] = useState(false);
+  const simulationLock = useRef(false);
   const [demoStatus, setDemoStatus] = useState('');
   const [derivTradeMsg, setDerivTradeMsg] = useState('');
   const [stake, setStake] = useState(10);
   const [durationVal, setDurationVal] = useState(5);
   const [optionsDeriv, setOptionsDeriv] = useState(false);
   const lv = signal && signal.levels ? signal.levels : null;
-  const prixValide = x => x != null && x !== '' && Number.isFinite(Number(x)) && Number(x)>0;
+  const prixValide = x => x != null && x !== '' && Number.isFinite(Number(x)) && Number(x) > 0;
   const long = signal?.sens === 'long' || signal?.direction === 'BUY' || signal?.direction === 'long';
   const short = signal?.sens === 'short' || signal?.direction === 'SELL' || signal?.direction === 'short';
-  const ok = lv && [lv.entry,lv.stop,lv.target1,lv.target2].every(prixValide)
-    && ((long && !short && +lv.stop < +lv.entry && +lv.entry < +lv.target1 && +lv.target1 < +lv.target2)
-      || (short && !long && +lv.stop > +lv.entry && +lv.entry > +lv.target1 && +lv.target1 > +lv.target2));
-  const autoriseSimulation = !!(ok && signal?.id && decision?.signal?.id === signal.id && decision.risque?.ok === true
-    && (long ? decision.decision === 'ACHAT' : decision.decision === 'VENTE')
-    && decision.signauxRetenus?.some(x=>x.id === signal.id && x.executable === true));
+  const ok = lv && [lv.entry, lv.stop, lv.target1, lv.target2].every(prixValide) && (long && !short && +lv.stop < +lv.entry && +lv.entry < +lv.target1 && +lv.target1 < +lv.target2 || short && !long && +lv.stop > +lv.entry && +lv.entry > +lv.target1 && +lv.target1 > +lv.target2);
+  const autoriseSimulation = !!(ok && signal?.id && decision?.signal?.id === signal.id && decision.risque?.ok === true && (long ? decision.decision === 'ACHAT' : decision.decision === 'VENTE') && decision.signauxRetenus?.some(x => x.id === signal.id && x.executable === true));
   if (!ok) {
     const enCours = !decision;
-    const motifMoteur = decision ? signal && signal.levels ? null : decision.raison || decision.decision || 'aucun setup exécutable' : null;
+    const motifMoteur = decision ? signal && signal.levels ? 'Niveaux incomplets ou incohérents' : decision.raison || decision.decision || 'aucun setup exécutable' : null;
     return /*#__PURE__*/React.createElement("div", {
       className: "panel",
       style: {
@@ -4515,7 +4635,8 @@ function TradeSetupCard({
   const distSL = Math.abs(Number(lv.entry) - Number(lv.stop));
   const distTP1 = Number.isFinite(Number(lv.target1)) ? Math.abs(Number(lv.target1) - Number(lv.entry)) : null;
   const distTP2 = Number.isFinite(Number(lv.target2)) ? Math.abs(Number(lv.target2) - Number(lv.entry)) : null;
-  const rr = Number.isFinite(Number(signal.rr)) && Number(signal.rr) > 0 ? Number(signal.rr) : distTP1 && distSL > 0 ? distTP1 / distSL : null;
+  const rr = distTP1 && distSL > 0 ? distTP1 / distSL : null;
+  const tp3 = prixValide(lv.target3) && (achat ? +lv.target3 > +lv.target2 : +lv.target3 < +lv.target2) ? +lv.target3 : null;
   const cardNiveau = (titre, valeur, sousTitre, couleur, badge) => /*#__PURE__*/React.createElement("div", {
     style: {
       background: 'rgba(15,23,42,.65)',
@@ -4617,7 +4738,7 @@ function TradeSetupCard({
       color: col,
       letterSpacing: '.02em'
     }
-  }, autoriseSimulation ? "SETUP VALIDÉ" : "PLAN À VÉRIFIER", " · ", achat ? "BUY" : "SELL"), rr && /*#__PURE__*/React.createElement("span", {
+  }, autoriseSimulation ? 'SETUP VALIDÉ' : 'PLAN À VÉRIFIER', " \xB7 ", achat ? 'BUY' : 'SELL'), rr && /*#__PURE__*/React.createElement("span", {
     style: {
       fontSize: 11,
       fontWeight: 800,
@@ -4648,11 +4769,17 @@ function TradeSetupCard({
       color: '#38bdf8',
       border: '1px solid rgba(56,189,248,.4)'
     },
-    onClick: () => {
-      const texte = `${symbol} ${achat ? 'BUY' : 'SELL'} @ ${lv.entry} | SL: ${lv.stop} | TP1: ${lv.target1} | TP2: ${lv.target2 || '—'}`;
-      navigator.clipboard.writeText(texte);
-      setCopie(true);
-      setTimeout(() => setCopie(false), 2500);
+    onClick: async () => {
+      setCopyError(false);
+      const texte = `${symbol} ${achat ? 'BUY' : 'SELL'} @ ${lv.entry} | SL: ${lv.stop} | TP1: ${lv.target1} | TP2: ${lv.target2 || '—'}${tp3 !== null ? ' | TP3: ' + tp3 : ''}`;
+      try {
+        await navigator.clipboard.writeText(texte);
+        setCopie(true);
+        setTimeout(() => setCopie(false), 2500);
+      } catch {
+        setCopie(false);
+        setCopyError(true);
+      }
     },
     title: "Copier les param\xE8tres du trade pour MetaTrader 5"
   }, /*#__PURE__*/React.createElement("i", {
@@ -4660,7 +4787,7 @@ function TradeSetupCard({
     style: {
       marginRight: 5
     }
-  }), copie ? 'Copié MT5 !' : 'Copier MT5'), /*#__PURE__*/React.createElement("button", {
+  }), copie ? 'Copié MT5 !' : copyError ? 'Copie impossible · Réessayer' : 'Copier MT5'), /*#__PURE__*/React.createElement("button", {
     className: "btn sm",
     style: {
       padding: '5px 10px',
@@ -4670,6 +4797,8 @@ function TradeSetupCard({
       border: '1px solid rgba(16,185,129,.4)'
     },
     onClick: async () => {
+      if (simulationLock.current || !autoriseSimulation) return;
+      simulationLock.current = true;
       try {
         setDemoStatus('En cours…');
         const res = await (await api('/trades', {
@@ -4694,11 +4823,12 @@ function TradeSetupCard({
       } catch {
         setDemoStatus('❌ Erreur');
       } finally {
+        simulationLock.current = false;
         setTimeout(() => setDemoStatus(''), 3000);
       }
     },
     disabled: !autoriseSimulation || demoStatus === 'En cours…',
-    title: "Enregistrer une simulation locale après validation du moteur"
+    title: "Enregistrer une simulation locale apr\xE8s validation du moteur"
   }, /*#__PURE__*/React.createElement("i", {
     className: "fas fa-play",
     style: {
@@ -4742,7 +4872,7 @@ function TradeSetupCard({
       }
     },
     disabled: true,
-    title: "Exécution Deriv suspendue : intégration courtier non validée"
+    title: "Ex\xE9cution Deriv suspendue : int\xE9gration courtier non valid\xE9e"
   }, /*#__PURE__*/React.createElement("i", {
     className: "fas fa-bolt",
     style: {
@@ -4754,8 +4884,9 @@ function TradeSetupCard({
       padding: '5px 8px',
       fontSize: 11
     },
+    disabled: true,
     onClick: () => setOptionsDeriv(!optionsDeriv),
-    disabled: true, title: "R\xE9glages de mise et dur\xE9e Deriv"
+    title: "R\xE9glages de mise et dur\xE9e Deriv"
   }, /*#__PURE__*/React.createElement("i", {
     className: "fas fa-gear"
   })), onToJournal && /*#__PURE__*/React.createElement("button", {
@@ -4856,7 +4987,7 @@ function TradeSetupCard({
       gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))',
       gap: 10
     }
-  }, cardNiveau('1. Entrée', ttFmt(lv.entry), 'Déclenchement précis', '#38bdf8', 'ORDRE'), cardNiveau('2. Stop Loss', ttFmt(lv.stop), `Risque : -${distSL.toFixed(2)} pts`, '#f43f5e', 'INVALIDATION'), cardNiveau('3. Objectif 1', ttFmt(lv.target1), distTP1 ? `Gain : +${distTP1.toFixed(2)} pts` : 'Objectif direct', '#10b981', 'TP1 (50%)'), lv.target2 ? cardNiveau('4. Objectif 2', ttFmt(lv.target2), distTP2 ? `Gain : +${distTP2.toFixed(2)} pts` : 'Extension de tendance', '#059669', 'TP2 (50%)') : null), /*#__PURE__*/React.createElement("div", {
+  }, cardNiveau('1. Entrée', ttFmt(lv.entry), 'Déclenchement précis', '#38bdf8', 'ORDRE'), cardNiveau('2. Stop Loss', ttFmt(lv.stop), `Risque : -${distSL.toFixed(2)} pts`, '#f43f5e', 'INVALIDATION'), cardNiveau('3. Objectif 1', ttFmt(lv.target1), distTP1 ? `Gain : +${distTP1.toFixed(2)} pts` : 'Objectif direct', '#10b981', 'TP1'), lv.target2 ? cardNiveau('4. Objectif 2', ttFmt(lv.target2), distTP2 ? `Gain : +${distTP2.toFixed(2)} pts` : 'Extension de tendance', '#059669', 'TP2') : null, tp3 !== null && cardNiveau('5. Objectif 3', ttFmt(tp3), 'Extension fournie par le moteur', '#059669', 'TP3')), /*#__PURE__*/React.createElement("div", {
     style: {
       padding: '8px 16px',
       background: 'rgba(15,23,42,.4)',
@@ -4869,10 +5000,109 @@ function TradeSetupCard({
       fontSize: 11,
       color: '#94a3b8'
     }
-  }, /*#__PURE__*/React.createElement("span", null, "S\xE9curisation : passage du stop \xE0 ", /*#__PURE__*/React.createElement("b", null, "Break-Even (BE)"), " d\xE8s l'atteinte du TP1."), /*#__PURE__*/React.createElement("span", null, "Visualisation : niveaux trac\xE9s en direct sur le graphique ci-contre.")));
+  }, /*#__PURE__*/React.createElement("span", null, "Gestion partielle et Break-Even : selon les r\xE8gles de la strat\xE9gie."), /*#__PURE__*/React.createElement("span", null, "Visualisation : niveaux trac\xE9s en direct sur le graphique ci-contre.")));
 }
 
 // ── Poste d'Analyse de Structure de Marché & Flux Universel ──────────────
+function LiquidityRadar({
+  report,
+  price,
+  symbol,
+  tf,
+  offline
+}) {
+  const [filter, setFilter] = useState('all');
+  const rows = useMemo(() => {
+    if (!report) return [];
+    const list = v => Array.isArray(v) ? v : [];
+    const valid = v => typeof v === 'number' && Number.isFinite(v) && v > 0;
+    const levels = list(report.liquidity).filter(l => valid(l?.price)).map(l => ({
+      kind: 'liquidity',
+      label: l.type || 'Liquidité',
+      low: l.price,
+      high: l.price,
+      note: Number.isFinite(l.touches) ? l.touches + ' touches' : 'Niveau détecté'
+    }));
+    const sweeps = list(report.sweeps).map(l => ({
+      kind: 'sweep',
+      label: 'Sweep ' + (l?.type || ''),
+      low: l?.level ?? l?.extreme,
+      high: l?.level ?? l?.extreme,
+      note: 'Balayage observé'
+    }));
+    const zones = (arr, kind, label) => list(arr).map(z => ({
+      kind,
+      label: label + ' ' + (z?.type || ''),
+      low: z?.low,
+      high: z?.high,
+      note: z?.mitigated === true ? 'Mitigée' : z?.mitigated === false ? 'Non mitigée' : 'Mitigation non renseignée'
+    }));
+    return [...levels, ...sweeps, ...zones(report.orderBlocks, 'ob', 'OB'), ...zones(report.fvgs, 'fvg', 'FVG')].filter(r => valid(r.low) && valid(r.high) && r.high >= r.low).map(r => ({
+      ...r,
+      distance: valid(price) ? price < r.low ? r.low - price : price > r.high ? price - r.high : 0 : null
+    })).sort((a, b) => (a.distance ?? Infinity) - (b.distance ?? Infinity));
+  }, [report, price]);
+  const visible = rows.filter(r => filter === 'all' || r.kind === filter).slice(0, 12);
+  return /*#__PURE__*/React.createElement("section", {
+    className: "panel pro-radar"
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "pro-radar-head"
+  }, /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("div", {
+    className: "pro-kicker"
+  }, "MARKET INTELLIGENCE"), /*#__PURE__*/React.createElement("h3", null, "Liquidity Radar"), /*#__PURE__*/React.createElement("small", null, symbol, " \xB7 ", tf, " \xB7 ", offline ? 'Données hors ligne ou non vérifiées' : 'Rapport du moteur')), /*#__PURE__*/React.createElement("span", {
+    className: "badge"
+  }, rows.length, " observations")), /*#__PURE__*/React.createElement("div", {
+    className: "strategy-filter-row"
+  }, [['all', 'Tous'], ['liquidity', 'Liquidité'], ['sweep', 'Sweeps'], ['ob', 'OB'], ['fvg', 'FVG']].map(([id, label]) => /*#__PURE__*/React.createElement("button", {
+    key: id,
+    className: 'strategy-filter' + (filter === id ? ' selected' : ''),
+    "aria-pressed": filter === id,
+    onClick: () => setFilter(id)
+  }, label))), !report ? /*#__PURE__*/React.createElement("p", {
+    className: "research-muted"
+  }, "Rapport indisponible.") : !visible.length ? /*#__PURE__*/React.createElement("p", {
+    className: "research-muted"
+  }, "Aucune observation pour ce filtre.") : /*#__PURE__*/React.createElement("div", {
+    className: "pro-radar-list"
+  }, visible.map((r, i) => /*#__PURE__*/React.createElement("div", {
+    key: r.kind + ':' + r.low + ':' + r.high + ':' + i
+  }, /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("strong", null, r.label), /*#__PURE__*/React.createElement("small", null, r.note)), /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("b", null, ttFmt(r.low), r.high !== r.low ? ' – ' + ttFmt(r.high) : ''), /*#__PURE__*/React.createElement("small", null, r.distance === null ? 'Distance inconnue' : r.distance === 0 ? 'Prix dans la zone' : 'Distance ' + ttFmt(r.distance)))))), /*#__PURE__*/React.createElement("p", {
+    className: "pro-radar-note"
+  }, "Tri par proximit\xE9 du prix. Une zone d\xE9tect\xE9e ne constitue pas un signal d'entr\xE9e."));
+}
+function OpportunityRadar({
+  statuts,
+  actifs,
+  onSelect
+}) {
+  const [onlyValid, setOnlyValid] = useState(false);
+  const rows = (Array.isArray(statuts) ? statuts : []).filter(s => s && s.frais === true && actifs.some(a => a.symbol === s.symbole && a.provider === s.provider && (!a.tf || a.tf === s.timeframe))).filter(s => !onlyValid || s.statut === 'VALID').sort((a, b) => Number(b.statut === 'VALID') - Number(a.statut === 'VALID') || (Number.isFinite(b.score) ? b.score : -1) - (Number.isFinite(a.score) ? a.score : -1)).slice(0, 10);
+  return /*#__PURE__*/React.createElement("section", {
+    className: "panel pro-radar"
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "pro-radar-head"
+  }, /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("div", {
+    className: "pro-kicker"
+  }, "SCANNER"), /*#__PURE__*/React.createElement("h3", null, "Opportunit\xE9s surveill\xE9es"), /*#__PURE__*/React.createElement("small", null, "March\xE9s actifs \xB7 \xE9valuations fra\xEEches seulement")), /*#__PURE__*/React.createElement("label", {
+    className: "pro-radar-toggle"
+  }, /*#__PURE__*/React.createElement("input", {
+    type: "checkbox",
+    checked: onlyValid,
+    onChange: e => setOnlyValid(e.target.checked)
+  }), " Valid\xE9es")), rows.length ? /*#__PURE__*/React.createElement("div", {
+    className: "pro-radar-list"
+  }, rows.map((s, i) => /*#__PURE__*/React.createElement("button", {
+    key: i,
+    className: "pro-opportunity",
+    onClick: () => onSelect(s.symbole, s.provider, s.timeframe)
+  }, /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("strong", null, s.symbole, " \xB7 ", s.timeframe), /*#__PURE__*/React.createElement("small", null, s.strategie || 'Évaluation moteur', " \xB7 ", s.direction || 'UNKNOWN')), /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement(TtPill, {
+    tone: s.statut === 'VALID' ? 'ok' : s.statut === 'WAITING' ? 'warn' : 'neu'
+  }, s.statut || '—'), /*#__PURE__*/React.createElement("small", null, Number.isFinite(s.score) ? 'Score ' + s.score.toFixed(2) : 'Score non renseigné'))))) : /*#__PURE__*/React.createElement("p", {
+    className: "research-muted"
+  }, "Aucune \xE9valuation fra\xEEche correspondant exactement \xE0 la s\xE9lection."), /*#__PURE__*/React.createElement("p", {
+    className: "pro-radar-note"
+  }, "Le score interne n'est pas une probabilit\xE9 de r\xE9ussite."));
+}
 function MarketStructureCard({
   decision,
   signal,
@@ -4888,44 +5118,37 @@ function MarketStructureCard({
   const fvgs = report && report.fvgs || [];
 
   // 1. Sweep de liquidité
-  const sweepValide = sweeps.length > 0 || decision && decision.signaux && decision.signaux.some(s => (s.regles || []).includes('R1'));
+  const sweepValide = sweeps.length > 0;
   const dernierSweep = sweeps.length ? sweeps[sweeps.length - 1] : null;
 
   // 2. CHoCH
-  const chochValide = ev && ev.type === 'CHoCH' || decision && decision.signaux && decision.signaux.some(s => (s.regles || []).includes('R2') && /choch/i.test(s.nom || ''));
+  const chochValide = ev?.type === 'CHoCH';
 
   // 3. Retest Order Block / FVG
-  const zoneValide = obs.length > 0 || fvgs.length > 0 || decision && decision.signaux && decision.signaux.some(s => (s.regles || []).includes('R3'));
+  const zoneValide = obs.length > 0 || fvgs.length > 0;
   const derniereZone = obs.length ? obs[obs.length - 1] : fvgs.length ? fvgs[fvgs.length - 1] : null;
   const lv = signal && signal.levels ? signal.levels : null;
   const sens = signal && signal.sens || (decision && decision.decision === 'ACHAT' ? 'long' : decision && decision.decision === 'VENTE' ? 'short' : null);
-  const executables = signal && signal.executable === true;
+  const executables = signal?.executable === true && decision?.risque?.ok === true && ['ACHAT', 'VENTE'].includes(decision.decision);
 
   // Phase globale
-  let phaseTitre = 'PHASE 1/4 : EN ATTENTE DE PURGE DE LIQUIDITÉ';
+  let phaseTitre = 'AUCUN PLAN EXÉCUTABLE CONFIRMÉ';
   let phaseSous = 'Le moteur surveille les sommets et creux pour identifier une prise de liquidité ou épuisement.';
   let phaseTone = 'warn';
   if (executables && lv) {
-    phaseTitre = `PHASE 4/4 : SETUP INSTITUTIONNEL PRÊT (${sens === 'long' ? 'ACHAT' : 'VENTE'})`;
-    phaseSous = 'Balayage, cassure structurelle et retest de zone validés. Les niveaux chiffrés et les frais respectent les règles strictes.';
+    phaseTitre = `PLAN VALIDÉ PAR LE MOTEUR (${sens === 'long' ? 'ACHAT' : 'VENTE'})`;
+    phaseSous = 'Le moteur indique un plan exécutable selon les contrôles disponibles. Consulter le détail des conditions et du risque.';
     phaseTone = 'ok';
   } else if (chochValide && zoneValide) {
-    phaseTitre = 'PHASE 3/4 : CASSURE CONFIRMÉE — ATTENTE DE RETEST DE ZONE (OB/FVG)';
-    phaseSous = 'La structure a cassé en clôture. Attente d\'un repli du prix dans la zone clé pour une entrée optimale.';
+    phaseTitre = 'STRUCTURE ET ZONE IDENTIFIÉES';
+    phaseSous = 'Une cassure et une zone sont présentes dans le rapport. Leur enchaînement et le retest restent à vérifier.';
     phaseTone = 'info';
   } else if (sweepValide) {
-    phaseTitre = 'PHASE 2/4 : BALAYAGE DÉTECTÉ — ATTENTE DE CONFIRMATION DE CASSURE';
+    phaseTitre = 'BALAYAGE OBSERVÉ — CONFIRMATION À VÉRIFIER';
     phaseSous = 'Prise de liquidité enregistrée. Une clôture au-delà de la structure opposée est requise pour valider le retournement.';
     phaseTone = 'warn';
   }
   const tTone = TT_TONE[phaseTone] || TT_TONE.warn;
-
-  // Calcul des frais
-  const distSL = lv && Number.isFinite(Number(lv.entry)) && Number.isFinite(Number(lv.stop)) ? Math.abs(Number(lv.entry) - Number(lv.stop)) : null;
-  const spreadFixe = 0.30;
-  const slipFixe = 0.04;
-  const coutTotal = spreadFixe + slipFixe;
-  const partRisque = distSL ? (coutTotal / distSL * 100).toFixed(1) : null;
   return /*#__PURE__*/React.createElement("div", {
     className: "panel",
     style: {
@@ -4969,7 +5192,7 @@ function MarketStructureCard({
       fontSize: 10.5,
       color: '#94a3b8'
     }
-  }, "Mod\xE8le Universel : Balayage Liquidit\xE9 \u2192 Rupture Structurelle \u2192 Retest & Flux \xB7 R:R \u2265 2.0 apr\xE8s frais"))), /*#__PURE__*/React.createElement("div", {
+  }, "Observations de structure \xB7 confirmation et risque selon la strat\xE9gie"))), /*#__PURE__*/React.createElement("div", {
     style: {
       display: 'flex',
       alignItems: 'center',
@@ -5022,12 +5245,12 @@ function MarketStructureCard({
     }
   }, "1. Balayage (Liquidit\xE9 R1)"), /*#__PURE__*/React.createElement(TtPill, {
     tone: sweepValide ? 'ok' : 'neu'
-  }, sweepValide ? '✓ VALIDÉ' : '◷ EN ATTENTE')), /*#__PURE__*/React.createElement("div", {
+  }, sweepValide ? 'OBSERVÉ' : '◷ EN ATTENTE')), /*#__PURE__*/React.createElement("div", {
     style: {
       fontSize: 12,
       color: '#e2e8f0'
     }
-  }, dernierSweep ? `Mèche au-${dernierSweep.type === 'high' ? 'dessus du sommet' : 'dessous du creux'} à ${ttFmt(dernierSweep.price)}` : 'Aucun balayage actif sur la fenêtre courante.'), /*#__PURE__*/React.createElement("div", {
+  }, dernierSweep ? `Mèche au-${dernierSweep.type === 'high' ? 'dessus du sommet' : 'dessous du creux'} à ${ttFmt(dernierSweep.level ?? dernierSweep.extreme ?? dernierSweep.price)}` : 'Aucun balayage actif sur la fenêtre courante.'), /*#__PURE__*/React.createElement("div", {
     style: {
       fontSize: 10,
       color: 'var(--dim)',
@@ -5054,7 +5277,7 @@ function MarketStructureCard({
     }
   }, "2. Rupture (Cassure R2)"), /*#__PURE__*/React.createElement(TtPill, {
     tone: chochValide ? 'ok' : 'neu'
-  }, chochValide ? '✓ VALIDÉ' : '◷ EN ATTENTE')), /*#__PURE__*/React.createElement("div", {
+  }, chochValide ? 'OBSERVÉ' : '◷ EN ATTENTE')), /*#__PURE__*/React.createElement("div", {
     style: {
       fontSize: 12,
       color: '#e2e8f0'
@@ -5097,38 +5320,8 @@ function MarketStructureCard({
       marginTop: 4
     }
   }, "Zone d\\'\xE9quilibre pour entr\xE9e avec ratio R:R \xE9lev\xE9."))), /*#__PURE__*/React.createElement("div", {
-    style: {
-      padding: '10px 16px',
-      background: 'rgba(15,23,42,.6)',
-      display: 'flex',
-      alignItems: 'center',
-      justifyContent: 'space-between',
-      flexWrap: 'wrap',
-      gap: 10
-    }
-  }, /*#__PURE__*/React.createElement("div", {
-    style: {
-      display: 'flex',
-      alignItems: 'center',
-      gap: 16,
-      flexWrap: 'wrap'
-    }
-  }, /*#__PURE__*/React.createElement("span", {
-    style: {
-      fontSize: 11,
-      color: 'var(--dim)'
-    }
-  }, "Frais XAUUSD : ", /*#__PURE__*/React.createElement("b", null, "$", spreadFixe.toFixed(2)), " (spread) + ", /*#__PURE__*/React.createElement("b", null, "$", slipFixe.toFixed(2)), " (glissement) = ", /*#__PURE__*/React.createElement("b", null, "$", coutTotal.toFixed(2))), partRisque && /*#__PURE__*/React.createElement("span", {
-    style: {
-      fontSize: 11,
-      color: Number(partRisque) > 15 ? '#f87171' : '#34d399'
-    }
-  }, "Impact frais / risque : ", /*#__PURE__*/React.createElement("b", null, partRisque, "%"), " (Plafond max strict : 15%)")), /*#__PURE__*/React.createElement("div", {
-    style: {
-      fontSize: 11,
-      color: 'var(--dim)'
-    }
-  }, "Gestion sorties partielles : ", /*#__PURE__*/React.createElement("b", null, "50% TP1"), " (passage \xE0 BE) \xB7 ", /*#__PURE__*/React.createElement("b", null, "50% TP2"))));
+    className: "pro-radar-note"
+  }, "Frais et gestion des sorties : selon le profil de risque et les donn\xE9es v\xE9rifi\xE9es du moteur. Aucun montant fixe pr\xE9sum\xE9."));
 }
 
 // ── Condition Tracker : ✓ REMPLIE / ◷ EN ATTENTE / ✕ MANQUANTE ────────────
@@ -6152,42 +6345,67 @@ function OrderFlowPanel({
 }
 
 // ── Modale de Connexion Broker Deriv (API Token + App ID) ───────────────
-function DerivPortfolio({account,enabled}){
-  const h=React.createElement;
-  const [snapshot,setSnapshot]=useState(null),[busy,setBusy]=useState(false),[err,setErr]=useState('');
-  const mounted=useRef(true);
-  useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;};},[]);
-  const load=async()=>{
-    setBusy(true);setErr('');setSnapshot(null);
-    try{
-      const r=await lireJsonApi(await api('/deriv/portfolio'),'Portefeuille Deriv');
-      if(r.account?.loginid!==account.loginid||r.account?.isVirtual!==true)throw Error('Compte démo incohérent');
-      if(mounted.current)setSnapshot(r);
-    }catch(e){if(mounted.current)setErr(e.message);}
-    finally{if(mounted.current)setBusy(false);}
+function DerivPortfolio({
+  account,
+  enabled
+}) {
+  const h = React.createElement;
+  const [snapshot, setSnapshot] = useState(null),
+    [busy, setBusy] = useState(false),
+    [err, setErr] = useState('');
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  const load = async () => {
+    setBusy(true);
+    setErr('');
+    setSnapshot(null);
+    try {
+      const r = await lireJsonApi(await api('/deriv/portfolio'), 'Portefeuille Deriv');
+      if (r.account?.loginid !== account.loginid || r.account?.isVirtual !== true) throw Error('Compte démo incohérent');
+      if (mounted.current) setSnapshot(r);
+    } catch (e) {
+      if (mounted.current) setErr(e.message);
+    } finally {
+      if (mounted.current) setBusy(false);
+    }
   };
-  const format=(n,c)=>Number.isFinite(n)?n.toFixed(2)+' '+c:'—';
-  return h('section',{className:'broker-portfolio'},
-    h('div',{className:'broker-title'},h('strong',null,'Portefeuille du courtier'),h('span',null,'LECTURE SEULE')),
-    h('p',null,'Positions Options ouvertes sur le compte démo. Aucun achat, vente ou ordre automatique.'),
-    h('button',{className:'btn sm',type:'button',disabled:busy||!enabled||account?.isVirtual!==true,onClick:load},busy?'Vérification…':'Lire les positions démo'),
-    account?.isVirtual!==true&&h('p',null,'Associez un compte démo pour consulter son portefeuille.'),
-    err&&h('p',{role:'alert',className:'research-error'},err),
-    snapshot&&h('div',null,
-      h('div',{className:'broker-summary'},h('strong',null,format(snapshot.account.balance,snapshot.account.currency)),h('span',null,snapshot.contracts.length+' position(s) ouverte(s)')),
-      h('small',null,'Vérifié : '+new Date(snapshot.verifiedAt).toLocaleString()),
-      snapshot.contracts.length?h('div',{className:'research-table-wrap'},h('table',{className:'research-table'},h('thead',null,h('tr',null,...['Instrument','Type','Prix acheté','Payout'].map(x=>h('th',{key:x},x)))),h('tbody',null,...snapshot.contracts.map(c=>h('tr',{key:c.id},h('td',null,c.symbol),h('td',null,c.type),h('td',null,format(c.buyPrice,c.currency)),h('td',null,format(c.payout,c.currency))))))):h('p',null,'Aucune position ouverte.')));
+  const format = (n, c) => Number.isFinite(n) ? n.toFixed(2) + ' ' + c : '—';
+  return h('section', {
+    className: 'broker-portfolio'
+  }, h('div', {
+    className: 'broker-title'
+  }, h('strong', null, 'Portefeuille du courtier'), h('span', null, 'LECTURE SEULE')), h('p', null, 'Positions Options ouvertes sur le compte démo. Aucun achat, vente ou ordre automatique.'), h('button', {
+    className: 'btn sm',
+    type: 'button',
+    disabled: busy || !enabled || account?.isVirtual !== true,
+    onClick: load
+  }, busy ? 'Vérification…' : 'Lire les positions démo'), account?.isVirtual !== true && h('p', null, 'Associez un compte démo pour consulter son portefeuille.'), err && h('p', {
+    role: 'alert',
+    className: 'research-error'
+  }, err), snapshot && h('div', null, h('div', {
+    className: 'broker-summary'
+  }, h('strong', null, format(snapshot.account.balance, snapshot.account.currency)), h('span', null, snapshot.contracts.length + ' position(s) ouverte(s)')), h('small', null, 'Vérifié : ' + new Date(snapshot.verifiedAt).toLocaleString()), snapshot.contracts.length ? h('div', {
+    className: 'research-table-wrap'
+  }, h('table', {
+    className: 'research-table'
+  }, h('thead', null, h('tr', null, ...['Instrument', 'Type', 'Prix acheté', 'Payout'].map(x => h('th', {
+    key: x
+  }, x)))), h('tbody', null, ...snapshot.contracts.map(c => h('tr', {
+    key: c.id
+  }, h('td', null, c.symbol), h('td', null, c.type), h('td', null, format(c.buyPrice, c.currency)), h('td', null, format(c.payout, c.currency))))))) : h('p', null, 'Aucune position ouverte.')));
 }
-
 function DerivModal({
   ouvert,
   onClose,
   onRefresh
 }) {
-  const [appId, setAppId] = useState('');
+  const [appId, setAppId] = useState('1089');
   const [token, setToken] = useState('');
-  const [accountId, setAccountId] = useState('');
-  const [accounts, setAccounts] = useState([]);
   const [showToken, setShowToken] = useState(false);
   const [chargement, setChargement] = useState(false);
   const [statut, setStatut] = useState(null);
@@ -6213,8 +6431,8 @@ function DerivModal({
   if (!ouvert) return null;
   const handleConnecter = async e => {
     e.preventDefault();
-    if (!appId.trim() || !token.trim()) {
-      setErreur('Renseignez votre App ID PAT et votre token.');
+    if (!token.trim()) {
+      setErreur('Renseignez votre Token API Deriv.');
       return;
     }
     setChargement(true);
@@ -6227,7 +6445,7 @@ function DerivModal({
           'Content-Type': 'application/json'
         },
         body: JSON.stringify({
-          appId: appId.trim(), accountId: accountId.trim() || null,
+          appId: appId.trim() || '1089',
           apiToken: token.trim()
         })
       })).json();
@@ -6236,7 +6454,6 @@ function DerivModal({
         setToken('');
         await rafraichirStatut();
       } else {
-        setAccounts(Array.isArray(res.accounts) ? res.accounts : []);
         setErreur(res.error || 'Échec de connexion à Deriv.');
       }
     } catch (err) {
@@ -6248,7 +6465,9 @@ function DerivModal({
   const handleDeconnecter = async () => {
     setChargement(true);
     try {
-      await lireJsonApi(await api('/deriv/disconnect',{method:'POST'}),'Déconnexion Deriv');
+      await lireJsonApi(await api('/deriv/disconnect', {
+        method: 'POST'
+      }), 'Déconnexion Deriv');
       setStatut(null);
       setMessage('Compte Deriv déconnecté.');
       await rafraichirStatut();
@@ -6346,7 +6565,7 @@ function DerivModal({
       fontSize: 11,
       color: 'var(--muted)'
     }
-  }, "Indices synthétiques et Forex · horaires selon instrument"))), /*#__PURE__*/React.createElement("button", {
+  }, "Indices synth\xE9tiques et Forex \xB7 horaires selon instrument"))), /*#__PURE__*/React.createElement("button", {
     className: "btn ghost sm",
     onClick: onClose
   }, /*#__PURE__*/React.createElement("i", {
@@ -6433,7 +6652,7 @@ function DerivModal({
       textTransform: 'uppercase',
       letterSpacing: '.04em'
     }
-  }, "Dernier solde vérifié"), /*#__PURE__*/React.createElement("div", {
+  }, "Dernier solde v\xE9rifi\xE9"), /*#__PURE__*/React.createElement("div", {
     style: {
       fontSize: 26,
       fontWeight: 900,
@@ -6480,7 +6699,11 @@ function DerivModal({
       fontFamily: 'monospace',
       color: '#94a3b8'
     }
-  }, statut.appId))), React.createElement(DerivPortfolio,{key:acc.loginid,account:acc,enabled:!chargement}), /*#__PURE__*/React.createElement("div", {
+  }, statut.appId))), /*#__PURE__*/React.createElement(DerivPortfolio, {
+    key: acc.loginid,
+    account: acc,
+    enabled: !chargement
+  }), /*#__PURE__*/React.createElement("div", {
     style: {
       display: 'flex',
       justifyContent: 'flex-end',
@@ -6522,7 +6745,7 @@ function DerivModal({
       width: '100%',
       fontFamily: 'monospace'
     },
-    placeholder: "Votre App ID PAT",
+    placeholder: "1089 (test) ou votre App ID Deriv",
     value: appId,
     onChange: e => setAppId(e.target.value)
   }), /*#__PURE__*/React.createElement("div", {
@@ -6531,7 +6754,7 @@ function DerivModal({
       color: 'var(--dim)',
       marginTop: 4
     }
-  }, "Utilisez l’App ID de votre application PAT enregistrée sur developers.deriv.com.")), /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("div", {
+  }, "Utilisez ", /*#__PURE__*/React.createElement("b", null, "1089"), " pour tester rapidement, ou votre App ID enregistr\xE9 sur developers.deriv.com.")), /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("div", {
     style: {
       display: 'flex',
       justifyContent: 'space-between',
@@ -6545,7 +6768,7 @@ function DerivModal({
       color: '#e2e8f0'
     }
   }, "2. Token API Deriv"), /*#__PURE__*/React.createElement("a", {
-    href: "https://developers.deriv.com/",
+    href: "https://app.deriv.com/account/api-token",
     target: "_blank",
     rel: "noopener noreferrer",
     style: {
@@ -6592,7 +6815,7 @@ function DerivModal({
       color: 'var(--dim)',
       marginTop: 4
     }
-  }, "Créez un PAT avec la permission trade dans le portail développeur.")), React.createElement("div", null, React.createElement("label", {htmlFor:"deriv-account-id"}, "Compte Options (facultatif)"), React.createElement("input", {id:"deriv-account-id", className:"fld", style:{width:"100%"}, value:accountId, onChange:e=>setAccountId(e.target.value), placeholder:"Compte démo par défaut"}), accounts.length > 0 && React.createElement("select", {className:"fld", value:accountId, onChange:e=>setAccountId(e.target.value)}, React.createElement("option",{value:""},"Compte démo automatique"), accounts.map(a=>React.createElement("option",{key:a.loginid,value:a.loginid},a.typeCompte+" — "+a.loginid)))), /*#__PURE__*/React.createElement("div", {
+  }, "Dans votre compte Deriv : ", /*#__PURE__*/React.createElement("b", null, "Param\xE8tres > API Token"), " (cochez Read / Trade). Compte D\xE9mo (VRTC) recommand\xE9.")), /*#__PURE__*/React.createElement("div", {
     style: {
       marginTop: 6
     }
@@ -6630,7 +6853,7 @@ function DerivModal({
     }
   }, /*#__PURE__*/React.createElement("i", {
     className: "fas fa-shield-halved"
-  }), "S\xE9curit\xE9 & Confidentialit\xE9"), "Le PAT est transmis au serveur 5TRADE. Les ordres sont suspendus pendant la migration. Ne partagez jamais votre token."))));
+  }), "S\xE9curit\xE9 & Confidentialit\xE9"), "Votre API Token est chiffr\xE9 c\xF4t\xE9 serveur (AES-256-GCM) et utilis\xE9 via WebSocket Deriv v3. Ne partagez jamais votre token."))));
 }
 
 // ── Historique des signaux (confirmés / rejetés / expirés) ───────────────
@@ -7384,9 +7607,16 @@ function AgentBriefingCard() {
       background: 'rgba(0,0,0,.35)',
       padding: '12px 14px',
       borderRadius: 8,
-      border: '1px solid rgba(148,163,184,.15)', whiteSpace: 'pre-wrap'
+      border: '1px solid rgba(148,163,184,.15)',
+      whiteSpace: 'pre-wrap'
     }
-  }, String(briefing.texte || '').replace(/<\/?(?:b|i|code)>/g, '').replace(/&(amp|lt|gt|quot|#39);/g, (_, k) => ({amp:'&',lt:'<',gt:'>',quot:'"','#39':"'"})[k])));
+  }, String(briefing.texte || '').replace(/<\/?(?:b|i|code)>/g, '').replace(/&(amp|lt|gt|quot|#39);/g, (_, k) => ({
+    amp: '&',
+    lt: '<',
+    gt: '>',
+    quot: '"',
+    '#39': "'"
+  })[k])));
 }
 
 // ── Modale des Raccourcis Clavier Pro ──────────────────────────────────
@@ -7892,12 +8122,30 @@ function LiveMarket({
   }, [symbol, tf, provider]);
 
   // Bougies + structure (playbooks, vocabulaire) — rafraîchi régulièrement.
+  const marketRequest = useRef(null);
+  const marketKey = JSON.stringify([symbol, tf, provider, profondeur]);
+  const marketKeyRef = useRef(marketKey);
+  marketKeyRef.current = marketKey;
   const load = useCallback(async () => {
+    if (marketRequest.current?.key === marketKey) return;
+    marketRequest.current?.controller.abort();
+    const controller = new AbortController();
+    const request = {
+      key: marketKey,
+      controller
+    };
+    marketRequest.current = request;
+    const valid = () => marketRequest.current === request && marketKeyRef.current === marketKey && !controller.signal.aborted;
     setErr('');
     try {
-      const [cb, st] = await Promise.all([api(`/market/candles?symbol=${encodeURIComponent(symbol)}&tf=${tf}&count=${profondeur}&provider=${provider}`).then(r => r.json()).catch(() => null), api(`/market/structure?symbol=${encodeURIComponent(symbol)}&tf=${tf}&provider=${provider}`).then(r => r.json()).catch(() => null)]);
+      const [cb, st] = await Promise.all([api(`/market/candles?symbol=${encodeURIComponent(symbol)}&tf=${tf}&count=${profondeur}&provider=${provider}`, {
+        signal: controller.signal
+      }).then(r => r.ok ? r.json() : null).catch(() => null), api(`/market/structure?symbol=${encodeURIComponent(symbol)}&tf=${tf}&provider=${provider}`, {
+        signal: controller.signal
+      }).then(r => r.ok ? r.json() : null).catch(() => null)]);
+      if (!valid()) return;
       if (cb && cb.success && Array.isArray(cb.candles) && cb.candles.length) setCandles(cb.candles);
-      if (cb && cb.offline) setOffline(true);
+      if (cb && cb.success) setOffline(!!cb.offline);else setOffline(true);
       if (st && st.success && st.report) {
         setReport(st.report);
         if (st.vocabulaire) setVocabulaire(st.vocabulaire);
@@ -7907,19 +8155,30 @@ function LiveMarket({
         setErr(cb && cb.error || 'chargement des bougies impossible');
       }
     } catch (e) {
-      setErr(String(e.message || e));
+      if (valid()) setErr(String(e.message || e));
+    } finally {
+      if (marketRequest.current === request) marketRequest.current = null;
     }
-  }, [symbol, tf, provider, profondeur]);
+  }, [symbol, tf, provider, profondeur, marketKey]);
   useEffect(() => {
     let vivant = true;
     const recharger = () => {
       if (vivant) load();
     };
+    setCandles([]);
+    setReport(null);
+    setVocabulaire(null);
+    setPlaybooks(null);
+    setLastUpdate(null);
+    setOffline(true);
+    setResult(null);
     recharger();
     const it = setInterval(recharger, 5000);
     return () => {
       vivant = false;
       clearInterval(it);
+      marketRequest.current?.controller.abort();
+      marketRequest.current = null;
     };
   }, [load]);
 
@@ -7937,38 +8196,59 @@ function LiveMarket({
   // Décision complète du moteur (arbitrage 5 niveaux) — et alignement MTF.
   useEffect(() => {
     let vivant = true;
-    const chargerDecision = async () => {
+    const inflight = new Set();
+    const controller = new AbortController();
+    const once = (key, fn) => async () => {
+      if (inflight.has(key) || !vivant) return;
+      inflight.add(key);
       try {
-        const d = await (await api(`/decision?${paramsCommuns()}`)).json();
+        await fn();
+      } finally {
+        inflight.delete(key);
+      }
+    };
+    const chargerDecision = once('decision', async () => {
+      try {
+        const d = await (await api(`/decision?${paramsCommuns()}`, {
+          signal: controller.signal
+        })).json();
         if (vivant && d.success && d.decision) {
           setDecision(d.decision);
         }
       } catch (e) {/* repli : le flux SSE garde le dernier verdict */}
-    };
-    const chargerVerdict = async () => {
+    });
+    const chargerVerdict = once('verdict', async () => {
       try {
-        const d = await (await api(`/signals?${paramsCommuns()}`)).json();
+        const d = await (await api(`/signals?${paramsCommuns()}`, {
+          signal: controller.signal
+        })).json();
         if (vivant && d.success && d.verdict) setVerdict(d.verdict);
       } catch (e) {/* verdict détaillé absent : on n'affiche rien plutôt qu'un faux */}
-    };
-    const chargerConfluence = async () => {
+    });
+    const chargerConfluence = once('confluence', async () => {
       try {
-        const d = await (await api(`/signals/confluence?${paramsCommuns()}`)).json();
+        const d = await (await api(`/signals/confluence?${paramsCommuns()}`, {
+          signal: controller.signal
+        })).json();
         if (vivant && d.success) setConfluence(d);
       } catch (e) {/* pas d'alignement : on n'affiche rien plutôt qu'un faux */}
-    };
-    const chargerStatuts = async () => {
+    });
+    const chargerStatuts = once('statuts', async () => {
       try {
-        const d = await (await api('/live/statuts')).json();
+        const d = await (await api('/live/statuts', {
+          signal: controller.signal
+        })).json();
         if (vivant && d.success) setStatuts(Array.isArray(d.statuts) ? d.statuts : []);
       } catch (e) {/* table absente : liste vide, jamais inventée */}
-    };
-    const chargerJournal = async () => {
+    });
+    const chargerJournal = once('journal', async () => {
       try {
-        const d = await (await api('/journal-signaux?limite=40')).json();
+        const d = await (await api('/journal-signaux?limite=40', {
+          signal: controller.signal
+        })).json();
         if (vivant && d.success) setJournal(Array.isArray(d.signaux) ? d.signaux : []);
       } catch (e) {/* journal absent : section vide */}
-    };
+    });
     setDecision(null);
     setConfluence(null);
     setVerdict(null);
@@ -7994,6 +8274,7 @@ function LiveMarket({
     }, 60000);
     return () => {
       vivant = false;
+      controller.abort();
       clearInterval(iDec);
       clearInterval(iVer);
       clearInterval(iConf);
@@ -8112,11 +8393,20 @@ function LiveMarket({
         entry: plein.entree,
         stop: plein.stop,
         target1: (plein.objectifs || [])[0],
-        target2: (plein.objectifs || [])[1]
+        target2: (plein.objectifs || [])[1],
+        target3: (plein.objectifs || [])[2]
       }
     } : s;
   })();
-  return /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement(WorkstationMetrics,{activeCount:actifs.length,price:prix,live,offline,tickRate,decision,symbol}), /*#__PURE__*/React.createElement(MarketScreenerBar, {
+  return /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement(WorkstationMetrics, {
+    activeCount: actifs.length,
+    price: prix,
+    live: live,
+    offline: offline,
+    tickRate: tickRate,
+    decision: decision,
+    symbol: symbol
+  }), /*#__PURE__*/React.createElement(MarketScreenerBar, {
     actifs: actifs,
     currentSymbol: symbol,
     onSelect: (sym, prov, timeframe) => {
@@ -8158,9 +8448,9 @@ function LiveMarket({
       color: '#94a3b8'
     }
   }, "Instruments actifs (", actifs.length, ") :")), actifs.map(act => {
-    const estSelectionne = act.symbol === symbol;
+    const estSelectionne = act.symbol === symbol && act.provider === provider && (!act.tf || act.tf === tf);
     return /*#__PURE__*/React.createElement("div", {
-      key: act.symbol,
+      key: JSON.stringify([act.provider, act.symbol, act.tf]),
       style: {
         display: 'inline-flex',
         alignItems: 'center',
@@ -8764,35 +9054,35 @@ function LiveMarket({
     title: "BOS (Break of Structure) & CHoCH (Change of Character)"
   }, /*#__PURE__*/React.createElement("i", {
     className: "fas fa-draw-polygon"
-  }), " \uD83D\uDCD0 Structure BOS/CHoCH"), /*#__PURE__*/React.createElement("button", {
+  }), " BOS / CHoCH"), /*#__PURE__*/React.createElement("button", {
     type: "button",
     className: `layer-btn ${calqueSweeps ? 'active' : ''}`,
     onClick: () => setCalqueSweeps(!calqueSweeps),
     title: "Prises de liquidit\xE9s (High/Low sweeps & BSL/SSL)"
   }, /*#__PURE__*/React.createElement("i", {
     className: "fas fa-water"
-  }), " \uD83C\uDF0A Sweeps Liquidit\xE9"), /*#__PURE__*/React.createElement("button", {
+  }), " Liquidity sweeps"), /*#__PURE__*/React.createElement("button", {
     type: "button",
     className: `layer-btn ${calqueZones ? 'active' : ''}`,
     onClick: () => setCalqueZones(!calqueZones),
     title: "Order Blocks (OB) & Imbalances Fair Value Gaps (FVG)"
   }, /*#__PURE__*/React.createElement("i", {
     className: "fas fa-cube"
-  }), " \uD83D\uDCE6 Order Blocks & FVG"), /*#__PURE__*/React.createElement("button", {
+  }), " Order blocks / FVG"), /*#__PURE__*/React.createElement("button", {
     type: "button",
     className: `layer-btn ${calqueNiveaux ? 'active' : ''}`,
     onClick: () => setCalqueNiveaux(!calqueNiveaux),
     title: "Niveaux cl\xE9s d'ex\xE9cution (Entr\xE9e, SL, TP1, TP2)"
   }, /*#__PURE__*/React.createElement("i", {
     className: "fas fa-crosshairs"
-  }), " \uD83C\uDFAF Niveaux Signal"), /*#__PURE__*/React.createElement("button", {
+  }), " Niveaux du signal"), /*#__PURE__*/React.createElement("button", {
     type: "button",
     className: `layer-btn ${calqueOrderFlow ? 'active' : ''}`,
     onClick: () => setCalqueOrderFlow(!calqueOrderFlow),
     title: "Flux d'ordres institutionnel : POC (Point of Control) & Value Area VAH/VAL"
   }, /*#__PURE__*/React.createElement("i", {
     className: "fas fa-chart-simple"
-  }), " \uD83D\uDCCA Order Flow & POC")), /*#__PURE__*/React.createElement("div", {
+  }), " Order flow / POC")), /*#__PURE__*/React.createElement("div", {
     style: {
       display: 'flex',
       justifyContent: 'space-between',
@@ -8864,6 +9154,20 @@ function LiveMarket({
     tf: tf,
     providerLabel: providerLabel,
     confluence: confluence
+  }), /*#__PURE__*/React.createElement(LiquidityRadar, {
+    report: report,
+    price: prix,
+    symbol: symbol,
+    tf: tf,
+    offline: offline
+  }), /*#__PURE__*/React.createElement(OpportunityRadar, {
+    statuts: statuts,
+    actifs: actifs,
+    onSelect: (sym, prov, unit) => {
+      setSymbol(sym);
+      setProvider(prov);
+      setTf(unit);
+    }
   }), /*#__PURE__*/React.createElement(MarketStructureCard, {
     decision: decision,
     signal: meilleurSetup,
@@ -8944,7 +9248,7 @@ function LiveMarket({
       flex: 1,
       color: 'var(--muted)'
     }
-  }, t.valeur || t.lecture))))), React.createElement(AgentBriefingCard,null), result && /*#__PURE__*/React.createElement(Result, {
+  }, t.valeur || t.lecture))))), /*#__PURE__*/React.createElement(AgentBriefingCard, null), result && /*#__PURE__*/React.createElement(Result, {
     result: result
   }));
 }
@@ -9709,59 +10013,253 @@ function JournalSignauxPanel() {
 // seule réponse honnête à « est-ce que ça gagne ? » : le journal ne dit que ce
 // qui s'est passé depuis qu'on l'écoute.
 function ResearchWorkbench() {
-  const h=React.createElement;
-  const [markets,setMarkets]=useState([]),[profiles,setProfiles]=useState([]);
-  const [market,setMarket]=useState(''),[tf,setTf]=useState('1h'),[ids,setIds]=useState([]);
-  const [source,setSource]=useState('provider'),[busy,setBusy]=useState(''),[loading,setLoading]=useState(true);
-  const [error,setError]=useState(''),[context,setContext]=useState(null),[result,setResult]=useState(null);
-  useEffect(()=>{let alive=true;(async()=>{try{
-    const [m,p]=await Promise.all([api('/market/symbols').then(r=>lireJsonApi(r,'Marchés')),api('/strategies/profiles').then(r=>lireJsonApi(r,'Stratégies'))]);
-    if(!alive)return;
-    const list=m.symbols||[],gold=list.find(x=>x.provider==='deriv'&&/^frxXAUUSD$/i.test(x.symbol))||list[0];
-    setMarkets(list);setProfiles((p.profils||[]).filter(x=>x.executabilite==='executable'&&x.id));
-    if(gold)setMarket(gold.provider+'|'+gold.symbol);
-  }catch(e){if(alive)setError(e.message);}finally{if(alive)setLoading(false);}})();return()=>{alive=false;};},[]);
-  const selected=markets.find(m=>m.provider+'|'+m.symbol===market);
-  const reset=()=>{setContext(null);setResult(null);setError('');};
-  const chooseMarket=v=>{setMarket(v);setIds([]);reset();};
-  const toggle=id=>{setResult(null);setError('');setIds(old=>old.includes(id)?old.filter(x=>x!==id):old.length<4?[...old,id]:old);};
-  const run=async(kind)=>{if(!selected||busy)return;setBusy(kind);setError('');if(kind==='research')setResult(null);else setContext(null);
-    try{
-      if(kind==='context'){
-        const q=new URLSearchParams({symbol:selected.symbol,provider:selected.provider,tf});
-        setContext(await lireJsonApi(await api('/market/context?'+q.toString()),'Contexte marché'));
-      }else{
-        const archived=source==='archive';
-        const payload={symbol:selected.symbol,provider:selected.provider,tf,strategyIds:ids,source,bougies:archived?2400:800,train:archived?1200:400,test:archived?400:200,pas:archived?10:5};
-        setResult(await lireJsonApi(await api('/backtest/walk-forward',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)}),'Walk-forward'));
+  const h = React.createElement;
+  const [markets, setMarkets] = useState([]),
+    [profiles, setProfiles] = useState([]);
+  const [market, setMarket] = useState(''),
+    [tf, setTf] = useState('1h'),
+    [ids, setIds] = useState([]);
+  const [source, setSource] = useState('provider'),
+    [busy, setBusy] = useState(''),
+    [loading, setLoading] = useState(true);
+  const [error, setError] = useState(''),
+    [context, setContext] = useState(null),
+    [result, setResult] = useState(null);
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      try {
+        const [m, p] = await Promise.all([api('/market/symbols').then(r => lireJsonApi(r, 'Marchés')), api('/strategies/profiles').then(r => lireJsonApi(r, 'Stratégies'))]);
+        if (!alive) return;
+        const list = m.symbols || [],
+          gold = list.find(x => x.provider === 'deriv' && /^frxXAUUSD$/i.test(x.symbol)) || list[0];
+        setMarkets(list);
+        setProfiles((p.profils || []).filter(x => x.executabilite === 'executable' && x.id));
+        if (gold) setMarket(gold.provider + '|' + gold.symbol);
+      } catch (e) {
+        if (alive) setError(e.message);
+      } finally {
+        if (alive) setLoading(false);
       }
-    }catch(e){setError(e.message);}finally{setBusy('');}
+    })();
+    return () => {
+      alive = false;
+    };
+  }, []);
+  const selected = markets.find(m => m.provider + '|' + m.symbol === market);
+  const reset = () => {
+    setContext(null);
+    setResult(null);
+    setError('');
   };
-  const num=(n,d=2)=>Number.isFinite(n)?n.toFixed(d):'—';
-  const date=t=>Number.isFinite(t)?new Date(t).toISOString().slice(0,16).replace('T',' ')+' UTC':'—';
-  const stats=result?.outOfSample;
-  return h('section',{className:'panel research-workbench','aria-label':'Laboratoire de recherche'},
-    h('div',{className:'research-head'},h('div',null,h('div',{className:'research-eyebrow'},'RECHERCHE QUANTITATIVE'),h('h2',null,'Laboratoire de stratégies'),h('p',null,'Comparer sans modifier le moteur live. Les résultats restent exploratoires.')),h('span',{className:'research-state'},'OBSERVATION UNIQUEMENT')),
-    h('div',{className:'research-controls'},
-      h('label',null,'Instrument',h('select',{className:'fld',value:market,disabled:!!busy||loading,onChange:e=>chooseMarket(e.target.value)},h('option',{value:''},'Choisir un marché'),markets.map(m=>h('option',{key:m.provider+'|'+m.symbol,value:m.provider+'|'+m.symbol},(m.label||m.symbol)+' · '+m.provider)))),
-      h('label',null,'Unité',h('select',{className:'fld',value:tf,disabled:!!busy,onChange:e=>{setTf(e.target.value);reset();}},['1m','5m','15m','30m','1h','4h','1d'].map(t=>h('option',{key:t,value:t},t)))),
-      h('label',null,'Historique',h('select',{className:'fld',value:source,disabled:!!busy,onChange:e=>{setSource(e.target.value);setResult(null);}},h('option',{value:'provider'},'Fournisseur · 800'),h('option',{value:'archive'},'Archive PostgreSQL · 2 400')))),
-    h('div',{className:'research-actions'},h('button',{type:'button',className:'btn sm',disabled:!selected||!!busy,onClick:()=>run('context')},busy==='context'?'Analyse…':'Vérifier le marché'),h('button',{type:'button',className:'btn sm',disabled:!selected||!ids.length||!!busy,onClick:()=>run('research')},busy==='research'?'Simulation…':'Lancer walk-forward')),
-    h('div',{className:'research-strategies'},h('strong',null,'Stratégies · '+ids.length+'/4'),loading?h('p',null,'Chargement…'):profiles.length?profiles.map(p=>h('label',{key:p.id,className:'research-strategy'},h('input',{type:'checkbox',checked:ids.includes(p.id),disabled:!!busy||(!ids.includes(p.id)&&ids.length>=4),onChange:()=>toggle(p.id)}),h('span',null,p.titre||p.id,h('small',null,(p.marches||[]).join(', ')||'Marchés non déclarés')))):h('p',null,'Aucune stratégie exécutable.')),
-    error&&h('p',{role:'alert',className:'research-error'},error),
-    context&&h('div',{className:'research-result'},h('h3',null,'Diagnostic marché'),h('p',null,context.instrument?.libelle+' · '+(context.diagnostic?.regime||'Régime inconnu')+' · '+(context.ok?'Données admissibles':'Analyse refusée')),h('p',null,'Qualité : '+num(context.quality?.score*100,0)+' % · Calibration : non démontrée'),...(context.refus||[]).map((v,i)=>h('p',{key:'r'+i,className:'research-error'},v)),...(context.diagnostic?.manquants||[]).map((v,i)=>h('p',{key:'m'+i,className:'research-muted'},'Non mesuré : '+v))),
-    result&&h('div',{className:'research-result'},h('h3',null,'Résultats hors échantillon'),h('div',{className:'research-metrics'},...[['Trades nets',stats?.n],['Espérance R',num(stats?.expectancyR)],['Profit factor',num(stats?.profitFactor)],['Drawdown R',num(stats?.maxDrawdownR)]].map(([label,v])=>h('div',{key:label},h('small',null,label),h('strong',null,v??'—')))),
-      h('p',{className:'research-muted'},result.data?.count+' bougies · '+date(result.data?.first)+' → '+date(result.data?.last)),
-      h('div',{className:'research-table-wrap'},h('table',{className:'research-table'},h('thead',null,h('tr',null,...['Période de validation','Candidat','Trades','Espérance R'].map(v=>h('th',{key:v},v)))),h('tbody',null,...(result.folds||[]).map((fold,i)=>h('tr',{key:i},h('td',null,date(fold.testFrom)+' — '+date(fold.testTo)),h('td',null,fold.selected?.id||fold.reason||'Aucun'),h('td',null,fold.validation?.n??'—'),h('td',null,num(fold.validation?.expectancyR))))))),
-      h('p',{className:'research-muted'},result.limite||'Simulation historique sans preuve de rentabilité. Aucun ordre exécuté.')));
+  const chooseMarket = v => {
+    setMarket(v);
+    setIds([]);
+    reset();
+  };
+  const toggle = id => {
+    setResult(null);
+    setError('');
+    setIds(old => old.includes(id) ? old.filter(x => x !== id) : old.length < 4 ? [...old, id] : old);
+  };
+  const run = async kind => {
+    if (!selected || busy) return;
+    setBusy(kind);
+    setError('');
+    if (kind === 'research') setResult(null);else setContext(null);
+    try {
+      if (kind === 'context') {
+        const q = new URLSearchParams({
+          symbol: selected.symbol,
+          provider: selected.provider,
+          tf
+        });
+        setContext(await lireJsonApi(await api('/market/context?' + q.toString()), 'Contexte marché'));
+      } else {
+        const archived = source === 'archive';
+        const payload = {
+          symbol: selected.symbol,
+          provider: selected.provider,
+          tf,
+          strategyIds: ids,
+          source,
+          bougies: archived ? 2400 : 800,
+          train: archived ? 1200 : 400,
+          test: archived ? 400 : 200,
+          pas: archived ? 10 : 5
+        };
+        setResult(await lireJsonApi(await api('/backtest/walk-forward', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify(payload)
+        }), 'Walk-forward'));
+      }
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy('');
+    }
+  };
+  const num = (n, d = 2) => Number.isFinite(n) ? n.toFixed(d) : '—';
+  const date = t => Number.isFinite(t) ? new Date(t).toISOString().slice(0, 16).replace('T', ' ') + ' UTC' : '—';
+  const stats = result?.outOfSample;
+  return h('section', {
+    className: 'panel research-workbench',
+    'aria-label': 'Laboratoire de recherche'
+  }, h('div', {
+    className: 'research-head'
+  }, h('div', null, h('div', {
+    className: 'research-eyebrow'
+  }, 'RECHERCHE QUANTITATIVE'), h('h2', null, 'Laboratoire de stratégies'), h('p', null, 'Comparer sans modifier le moteur live. Les résultats restent exploratoires.')), h('span', {
+    className: 'research-state'
+  }, 'OBSERVATION UNIQUEMENT')), h('div', {
+    className: 'research-controls'
+  }, h('label', null, 'Instrument', h('select', {
+    className: 'fld',
+    value: market,
+    disabled: !!busy || loading,
+    onChange: e => chooseMarket(e.target.value)
+  }, h('option', {
+    value: ''
+  }, 'Choisir un marché'), markets.map(m => h('option', {
+    key: m.provider + '|' + m.symbol,
+    value: m.provider + '|' + m.symbol
+  }, (m.label || m.symbol) + ' · ' + m.provider)))), h('label', null, 'Unité', h('select', {
+    className: 'fld',
+    value: tf,
+    disabled: !!busy,
+    onChange: e => {
+      setTf(e.target.value);
+      reset();
+    }
+  }, ['1m', '5m', '15m', '30m', '1h', '4h', '1d'].map(t => h('option', {
+    key: t,
+    value: t
+  }, t)))), h('label', null, 'Historique', h('select', {
+    className: 'fld',
+    value: source,
+    disabled: !!busy,
+    onChange: e => {
+      setSource(e.target.value);
+      setResult(null);
+    }
+  }, h('option', {
+    value: 'provider'
+  }, 'Fournisseur · 800'), h('option', {
+    value: 'archive'
+  }, 'Archive PostgreSQL · 2 400')))), h('div', {
+    className: 'research-actions'
+  }, h('button', {
+    type: 'button',
+    className: 'btn sm',
+    disabled: !selected || !!busy,
+    onClick: () => run('context')
+  }, busy === 'context' ? 'Analyse…' : 'Vérifier le marché'), h('button', {
+    type: 'button',
+    className: 'btn sm',
+    disabled: !selected || !ids.length || !!busy,
+    onClick: () => run('research')
+  }, busy === 'research' ? 'Simulation…' : 'Lancer walk-forward')), h('div', {
+    className: 'research-strategies'
+  }, h('strong', null, 'Stratégies · ' + ids.length + '/4'), loading ? h('p', null, 'Chargement…') : profiles.length ? profiles.map(p => h('label', {
+    key: p.id,
+    className: 'research-strategy'
+  }, h('input', {
+    type: 'checkbox',
+    checked: ids.includes(p.id),
+    disabled: !!busy || !ids.includes(p.id) && ids.length >= 4,
+    onChange: () => toggle(p.id)
+  }), h('span', null, p.titre || p.id, h('small', null, (p.marches || []).join(', ') || 'Marchés non déclarés')))) : h('p', null, 'Aucune stratégie exécutable.')), error && h('p', {
+    role: 'alert',
+    className: 'research-error'
+  }, error), context && h('div', {
+    className: 'research-result'
+  }, h('h3', null, 'Diagnostic marché'), h('p', null, context.instrument?.libelle + ' · ' + (context.diagnostic?.regime || 'Régime inconnu') + ' · ' + (context.ok ? 'Données admissibles' : 'Analyse refusée')), h('p', null, 'Qualité : ' + num(context.quality?.score * 100, 0) + ' % · Calibration : non démontrée'), ...(context.refus || []).map((v, i) => h('p', {
+    key: 'r' + i,
+    className: 'research-error'
+  }, v)), ...(context.diagnostic?.manquants || []).map((v, i) => h('p', {
+    key: 'm' + i,
+    className: 'research-muted'
+  }, 'Non mesuré : ' + v))), result && h('div', {
+    className: 'research-result'
+  }, h('h3', null, 'Résultats hors échantillon'), h('div', {
+    className: 'research-metrics'
+  }, ...[['Trades nets', stats?.n], ['Espérance R', num(stats?.expectancyR)], ['Profit factor', num(stats?.profitFactor)], ['Drawdown R', num(stats?.maxDrawdownR)]].map(([label, v]) => h('div', {
+    key: label
+  }, h('small', null, label), h('strong', null, v ?? '—')))), h('p', {
+    className: 'research-muted'
+  }, result.data?.count + ' bougies · ' + date(result.data?.first) + ' → ' + date(result.data?.last)), h('div', {
+    className: 'research-table-wrap'
+  }, h('table', {
+    className: 'research-table'
+  }, h('thead', null, h('tr', null, ...['Période de validation', 'Candidat', 'Trades', 'Espérance R'].map(v => h('th', {
+    key: v
+  }, v)))), h('tbody', null, ...(result.folds || []).map((fold, i) => h('tr', {
+    key: i
+  }, h('td', null, date(fold.testFrom) + ' — ' + date(fold.testTo)), h('td', null, fold.selected?.id || fold.reason || 'Aucun'), h('td', null, fold.validation?.n ?? '—'), h('td', null, num(fold.validation?.expectancyR))))))), h('p', {
+    className: 'research-muted'
+  }, result.limite || 'Simulation historique sans preuve de rentabilité. Aucun ordre exécuté.')));
 }
-
+function EquityCurve({
+  values
+}) {
+  const width = 760,
+    height = 200,
+    pad = 24;
+  const min = Math.min(0, ...values),
+    max = Math.max(0, ...values);
+  const span = max - min || 1;
+  const x = i => pad + i / (values.length - 1) * (width - 2 * pad),
+    y = v => height - pad - (v - min) / span * (height - 2 * pad);
+  const line = values.map((v, i) => [x(i), y(v)].join(',')).join(' ');
+  const peak = values.reduce((a, v) => Math.max(a, v), 0);
+  let high = 0,
+    drawdown = 0;
+  for (const v of values) {
+    high = Math.max(high, v);
+    drawdown = Math.max(drawdown, high - v);
+  }
+  return /*#__PURE__*/React.createElement("figure", {
+    className: "pro-equity"
+  }, /*#__PURE__*/React.createElement("figcaption", null, /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("strong", null, "Performance cumul\xE9e"), /*#__PURE__*/React.createElement("small", null, "Simulation historique \xB7 unit\xE9 R, pas un solde r\xE9el")), /*#__PURE__*/React.createElement("b", null, values[values.length - 1].toFixed(2), " R")), /*#__PURE__*/React.createElement("svg", {
+    viewBox: `0 0 ${width} ${height}`,
+    role: "img",
+    "aria-label": "Courbe des r\xE9sultats cumul\xE9s du backtest"
+  }, [0, .25, .5, .75, 1].map(v => /*#__PURE__*/React.createElement("line", {
+    key: v,
+    x1: pad,
+    x2: width - pad,
+    y1: pad + v * (height - 2 * pad),
+    y2: pad + v * (height - 2 * pad),
+    stroke: "var(--border)",
+    strokeWidth: "1"
+  })), /*#__PURE__*/React.createElement("line", {
+    x1: pad,
+    x2: width - pad,
+    y1: y(0),
+    y2: y(0),
+    stroke: "var(--muted)",
+    strokeDasharray: "5 5",
+    strokeWidth: "1"
+  }), /*#__PURE__*/React.createElement("polyline", {
+    points: line,
+    stroke: "var(--accent)",
+    strokeWidth: "2.5",
+    fill: "none",
+    strokeLinejoin: "round",
+    vectorEffect: "non-scaling-stroke"
+  })), /*#__PURE__*/React.createElement("div", {
+    className: "pro-equity-footer"
+  }, /*#__PURE__*/React.createElement("span", null, "Minimum ", min.toFixed(2), " R"), /*#__PURE__*/React.createElement("span", null, "Pic ", peak.toFixed(2), " R"), /*#__PURE__*/React.createElement("span", null, "Repli max. ", drawdown.toFixed(2), " R")));
+}
 function BacktestPanel() {
   const [marches, setMarches] = useState([]);
   const [tf, setTf] = useState('5m');
   const [cles, setCles] = useState({
-    symbol: 'BTCUSDT',
-    provider: 'binance'
+    symbol: 'frxXAUUSD',
+    provider: 'deriv'
   });
   const [pas, setPas] = useState(2);
   const [res, setRes] = useState(null);
@@ -9776,20 +10274,27 @@ function BacktestPanel() {
         if (!d.success) return;
         const s = d.symbols || [];
         setMarches(s);
-        const crypto = s.find(x => x.provider === 'binance') || s[0];
-        if (crypto) setCles({
-          symbol: crypto.symbol,
-          provider: crypto.provider
+        const gold = s.find(x => x.provider === 'deriv' && /^frxXAUUSD$/i.test(x.symbol));
+        if (gold) setCles({
+          symbol: gold.symbol,
+          provider: gold.provider
+        });else setCles({
+          symbol: '',
+          provider: ''
         });
-      } catch (e) {}
+      } catch (e) {
+        setErr('Catalogue des marchés indisponible');
+      }
     })();
   }, []);
   const lancer = async () => {
+    if (busy || !marches.some(m => m.provider === cles.provider && m.symbol === cles.symbol)) return;
     setBusy(true);
     setErr('');
+    setRes(null);
     try {
       const q = `symbol=${encodeURIComponent(cles.symbol)}&tf=${tf}&provider=${encodeURIComponent(cles.provider)}&pas=${pas}&bougies=800&mode=auto`;
-      const d = await (await api('/backtest?' + q)).json();
+      const d = await lireJsonApi(await api('/backtest?' + q), 'Backtest');
       if (!d.success) throw new Error(d.error || 'backtest impossible');
       setRes(d);
     } catch (e) {
@@ -9914,19 +10419,19 @@ function BacktestPanel() {
       fontSize: 12
     },
     value: `${cles.provider}|${cles.symbol}`,
+    disabled: busy,
     onChange: e => {
       const [provider, symbol] = e.target.value.split('|');
       setCles({
         provider,
         symbol
       });
+      setRes(null);
+      setErr('');
     }
-  }, (marches.length ? marches : [{
-    symbol: 'BTCUSDT',
-    provider: 'binance',
-    label: 'BTC / USD',
-    providerLabel: 'Binance'
-  }]).map(m => /*#__PURE__*/React.createElement("option", {
+  }, /*#__PURE__*/React.createElement("option", {
+    value: "|"
+  }, "Choisir un march\xE9"), marches.map(m => /*#__PURE__*/React.createElement("option", {
     key: `${m.provider}|${m.symbol}`,
     value: `${m.provider}|${m.symbol}`
   }, m.providerLabel ? `${m.providerLabel} · ` : '', m.label || m.symbol))), /*#__PURE__*/React.createElement("select", {
@@ -9937,7 +10442,11 @@ function BacktestPanel() {
       fontSize: 12
     },
     value: tf,
-    onChange: e => setTf(e.target.value)
+    disabled: busy,
+    onChange: e => {
+      setTf(e.target.value);
+      setRes(null);
+    }
   }, ['1m', '5m', '15m', '30m', '1h', '4h', '1d'].map(t => /*#__PURE__*/React.createElement("option", {
     key: t,
     value: t
@@ -9949,7 +10458,11 @@ function BacktestPanel() {
       fontSize: 12
     },
     value: pas,
-    onChange: e => setPas(Number(e.target.value))
+    disabled: busy,
+    onChange: e => {
+      setPas(Number(e.target.value));
+      setRes(null);
+    }
   }, /*#__PURE__*/React.createElement("option", {
     value: 1
   }, "pas 1 (pr\xE9cis, lent)"), /*#__PURE__*/React.createElement("option", {
@@ -9959,7 +10472,7 @@ function BacktestPanel() {
   }, "pas 3 (rapide)")), /*#__PURE__*/React.createElement("button", {
     className: "btn sm",
     onClick: lancer,
-    disabled: busy
+    disabled: busy || !marches.some(m => m.provider === cles.provider && m.symbol === cles.symbol)
   }, busy ? /*#__PURE__*/React.createElement(Spinner, null) : /*#__PURE__*/React.createElement("i", {
     className: "fas fa-play"
   }), " Lancer le backtest"), res && /*#__PURE__*/React.createElement("span", {
@@ -10102,50 +10615,9 @@ function BacktestPanel() {
     style: {
       marginRight: 7
     }
-  }), res.gestionPartielle ? /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("b", null, "Gestion partielle activ\xE9e."), " Un BE (objectif 1 touch\xE9 puis retour \xE0 l'entr\xE9e) est cr\xE9dit\xE9 de la moiti\xE9 du premier objectif : ", /*#__PURE__*/React.createElement("b", null, "+", r2(res.beSomme), " R"), " sur", ' ', res.be || 0, " trade(s). Sans cette hypoth\xE8se : ", /*#__PURE__*/React.createElement("b", null, r2(res.rTotalSansGestion), " R"), ".") : /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("b", null, "Gestion partielle d\xE9sactiv\xE9e"), " \u2014 un BE vaut 0 R. Si on cr\xE9ditait la moiti\xE9 du premier objectif, le total passerait \xE0 ", /*#__PURE__*/React.createElement("b", null, r2(res.rTotal + res.beTheorique), " R"), ' ', "(soit +", r2(res.beTheorique), " R d'hypoth\xE8se). Ce n'est pas une mesure : aucune sortie partielle n'est simul\xE9e dans les frais.")), res.courbeR && res.courbeR.length > 1 && (() => {
-    const max = Math.max(...res.courbeR.map(Math.abs), 1);
-    const pts = res.courbeR;
-    const pasE = Math.max(1, Math.floor(pts.length / 60));
-    return /*#__PURE__*/React.createElement("div", {
-      style: {
-        marginTop: 12
-      }
-    }, /*#__PURE__*/React.createElement("div", {
-      style: {
-        fontSize: 12,
-        color: 'var(--muted)',
-        marginBottom: 5
-      }
-    }, "Capital cumul\xE9 en R"), /*#__PURE__*/React.createElement("div", {
-      style: {
-        display: 'flex',
-        alignItems: 'flex-end',
-        gap: 1,
-        height: 44,
-        padding: '0 2px',
-        background: 'rgba(148,163,184,.05)',
-        borderRadius: 6
-      }
-    }, pts.filter((_, i) => i % pasE === 0 || i === pts.length - 1).map((v, i) => /*#__PURE__*/React.createElement("span", {
-      key: i,
-      title: `${v} R`,
-      style: {
-        flex: '1 1 auto',
-        minWidth: 1,
-        height: `${Math.max(2, Math.abs(v) / max * 100)}%`,
-        background: v >= 0 ? 'rgba(52,211,153,.75)' : 'rgba(248,113,113,.75)',
-        alignSelf: v >= 0 ? 'flex-end' : 'flex-start'
-      }
-    }))), /*#__PURE__*/React.createElement("div", {
-      style: {
-        display: 'flex',
-        justifyContent: 'space-between',
-        fontSize: 10.5,
-        color: 'var(--dim)',
-        marginTop: 3
-      }
-    }, /*#__PURE__*/React.createElement("span", null, "d\xE9but"), /*#__PURE__*/React.createElement("span", null, r2(res.courbeR[res.courbeR.length - 1]), " R"), /*#__PURE__*/React.createElement("span", null, "fin")));
-  })(), bloc('Par source', res.parSource), bloc('Par stratégie / concept', res.parStrategie), /*#__PURE__*/React.createElement("div", {
+  }), res.gestionPartielle ? /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("b", null, "Gestion partielle activ\xE9e."), " Un BE (objectif 1 touch\xE9 puis retour \xE0 l'entr\xE9e) est cr\xE9dit\xE9 de la moiti\xE9 du premier objectif : ", /*#__PURE__*/React.createElement("b", null, "+", r2(res.beSomme), " R"), " sur", ' ', res.be || 0, " trade(s). Sans cette hypoth\xE8se : ", /*#__PURE__*/React.createElement("b", null, r2(res.rTotalSansGestion), " R"), ".") : /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("b", null, "Gestion partielle d\xE9sactiv\xE9e"), " \u2014 un BE vaut 0 R. Si on cr\xE9ditait la moiti\xE9 du premier objectif, le total passerait \xE0 ", /*#__PURE__*/React.createElement("b", null, r2(res.rTotal + res.beTheorique), " R"), ' ', "(soit +", r2(res.beTheorique), " R d'hypoth\xE8se). Ce n'est pas une mesure : aucune sortie partielle n'est simul\xE9e dans les frais.")), Array.isArray(res.courbeR) && res.courbeR.length > 1 && res.courbeR.every(Number.isFinite) && /*#__PURE__*/React.createElement(EquityCurve, {
+    values: res.courbeR
+  }), bloc('Par source', res.parSource), bloc('Par stratégie / concept', res.parStrategie), /*#__PURE__*/React.createElement("div", {
     style: {
       marginTop: 10,
       fontSize: 11,
@@ -10169,6 +10641,7 @@ function NewsPage() {
   // normalisé. Vient du cache serveur : aucune dépêche n'est réanalysée.
   const [impacts, setImpacts] = useState({});
   const [busyImpact, setBusyImpact] = useState(false);
+  const newsSeq = useRef(0);
   const chargerImpactCache = async () => {
     try {
       const d = await (await api('/news/impact')).json();
@@ -10220,6 +10693,7 @@ function NewsPage() {
     }
   };
   const charger = async (force = false) => {
+    const seq = ++newsSeq.current;
     setBusy(true);
     setErr('');
     try {
@@ -10227,15 +10701,19 @@ function NewsPage() {
       const res = await api('/news/panorama' + q);
       const d = await lireJsonSur(res);
       if (!d.success) throw new Error(d.error || 'flux indisponible');
-      setData(d);
+      if (seq === newsSeq.current) setData(d);
     } catch (e) {
-      setErr(e.message);
+      if (seq === newsSeq.current) setErr(e.message);
     } finally {
-      setBusy(false);
+      if (seq === newsSeq.current) setBusy(false);
     }
   };
   useEffect(() => {
+    setData(null);
     charger();
+    return () => {
+      newsSeq.current++;
+    };
   }, [marche, impact]);
   const ilYA = ts => {
     if (!Number.isFinite(ts)) return '';
@@ -10248,13 +10726,15 @@ function NewsPage() {
   };
   const heure = ts => Number.isFinite(ts) ? new Date(ts).toLocaleTimeString('fr-FR', {
     hour: '2-digit',
-    minute: '2-digit'
+    minute: '2-digit',
+    timeZone: 'Africa/Kinshasa'
   }) : '—';
   const jourLisible = j => {
     const d = new Date(j + 'T12:00:00');
-    const auj = new Date().toISOString().slice(0, 10);
+    const dateKin = t => new Date(t + 3600000).toISOString().slice(0, 10);
+    const auj = dateKin(Date.now());
     if (j === auj) return "Aujourd'hui";
-    const demain = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
+    const demain = dateKin(Date.now() + 86400000);
     if (j === demain) return 'Demain';
     return d.toLocaleDateString('fr-FR', {
       weekday: 'long',
@@ -10295,6 +10775,8 @@ function NewsPage() {
       color: '#fff'
     }
   }, "Actualit\xE9s et calendrier \xE9conomique"), /*#__PURE__*/React.createElement("span", {
+    className: "badge"
+  }, "Kinshasa \xB7 UTC+1"), /*#__PURE__*/React.createElement("span", {
     className: "badge",
     style: {
       fontSize: 10,
@@ -10629,16 +11111,20 @@ function Journal({
   strategies = []
 }) {
   const [trades, setTrades] = useState([]);
-  const [vueJournal,setVueJournal]=useState('registre');
-  const ongletsJournal=[['registre','Journal manuel'],['signaux','Signaux du moteur'],['backtest','Backtests']];
-  const navigationJournal=()=>React.createElement('section',{className:'journal-navigation'},
-    React.createElement('h2',null,'Journal & recherche'),
-    React.createElement('p',null,'Les saisies manuelles, le suivi automatique et les simulations historiques sont des registres distincts. Aucun ordre courtier n’est exécuté ici.'),
-    React.createElement('div',{className:'strategy-filter-row'},...ongletsJournal.map(([k,label])=>React.createElement('button',{key:k,type:'button',className:'strategy-filter'+(vueJournal===k?' selected':''),'aria-pressed':vueJournal===k,onClick:()=>setVueJournal(k)},label))));
-  const vueRecherche=()=>React.createElement(React.Fragment,null,navigationJournal(),vueJournal==='signaux'?
-    React.createElement(React.Fragment,null,React.createElement(StatutDirectPanel),React.createElement(JournalSignauxPanel)):
-    React.createElement(React.Fragment,null,React.createElement(ResearchWorkbench),React.createElement(BacktestPanel)));
-
+  const [vueJournal, setVueJournal] = useState('registre');
+  const ongletsJournal = [['registre', 'Journal manuel'], ['signaux', 'Signaux du moteur'], ['backtest', 'Backtests']];
+  const navigationJournal = () => React.createElement('section', {
+    className: 'journal-navigation'
+  }, React.createElement('h2', null, 'Journal & recherche'), React.createElement('p', null, 'Les saisies manuelles, le suivi automatique et les simulations historiques sont des registres distincts. Aucun ordre courtier n’est exécuté ici.'), React.createElement('div', {
+    className: 'strategy-filter-row'
+  }, ...ongletsJournal.map(([k, label]) => React.createElement('button', {
+    key: k,
+    type: 'button',
+    className: 'strategy-filter' + (vueJournal === k ? ' selected' : ''),
+    'aria-pressed': vueJournal === k,
+    onClick: () => setVueJournal(k)
+  }, label))));
+  const vueRecherche = () => React.createElement(React.Fragment, null, navigationJournal(), vueJournal === 'signaux' ? React.createElement(React.Fragment, null, React.createElement(StatutDirectPanel), React.createElement(JournalSignauxPanel)) : React.createElement(React.Fragment, null, React.createElement(ResearchWorkbench), React.createElement(BacktestPanel)));
   const [stats, setStats] = useState(null);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState('');
@@ -10744,7 +11230,7 @@ function Journal({
     try {
       const r = await api('/trades');
       const d = await r.json();
-      if (!r.ok) throw new Error(d.error || 'Chargement impossible');
+      if (!r.ok || d.success === false || !Array.isArray(d.trades)) throw new Error(d.error || 'Chargement impossible');
       setTrades(d.trades || []);
       setStats(d.stats || null);
       setErr('');
@@ -10779,7 +11265,7 @@ function Journal({
         })
       });
       const d = await r.json();
-      if (!r.ok) throw new Error(d.error || 'Création refusée');
+      if (!r.ok || d.success !== true) throw new Error(d.error || 'Création refusée');
       setForm({
         pair: '',
         direction: 'BUY',
@@ -10827,7 +11313,7 @@ function Journal({
         body: JSON.stringify(payload)
       });
       const d = await r.json();
-      if (!r.ok) throw new Error(d.error || 'Clôture refusée');
+      if (!r.ok || d.success !== true) throw new Error(d.error || 'Clôture refusée');
       setClosing(s => {
         const n = {
           ...s
@@ -10843,18 +11329,28 @@ function Journal({
     }
   };
   const del = async id => {
-    await api(`/trades/${id}`, {
-      method: 'DELETE'
-    });
-    load();
+    if (busy || !window.confirm('Supprimer cette entrée du journal ?')) return;
+    setBusy(true);
+    setErr('');
+    try {
+      await lireJsonApi(await api('/trades/' + encodeURIComponent(id), {
+        method: 'DELETE'
+      }), 'Suppression');
+      await load();
+    } catch (e) {
+      setErr(e.message);
+    } finally {
+      setBusy(false);
+    }
   };
-  const n2 = v => v === null || v === undefined ? '—' : Number(v).toFixed(2);
-  const n6 = v => v === null || v === undefined ? '—' : Number(v).toFixed(v % 1 === 0 ? 0 : 4);
+  const validNum = v => v !== null && v !== undefined && v !== '' && typeof v !== 'boolean' && Number.isFinite(Number(v));
+  const n2 = v => validNum(v) ? Number(v).toFixed(2) : '—';
+  const n6 = v => validNum(v) ? Number(v).toFixed(Number(v) % 1 === 0 ? 0 : 4) : '—';
 
   // Filtre local : recherche par paire/notes + résultat
   const matches = t => {
     const q = filter.q.trim().toLowerCase();
-    if (q && !`${t.pair} ${t.notes || ''}`.toLowerCase().includes(q)) return false;
+    if (q && !`${t.pair} ${t.notes || ''} ${t.provider || ''} ${t.timeframe || ''} ${(t.strategyIds || []).join(' ')}`.toLowerCase().includes(q)) return false;
     if (filter.result === 'all') return true;
     if (filter.result === 'open') return t.status === 'open';
     return t.status === 'closed' && t.result === filter.result;
@@ -10880,7 +11376,7 @@ function Journal({
   }, /*#__PURE__*/React.createElement(StatTile, {
     icon: "fa-receipt",
     label: "Trades enregistr\xE9s",
-    value: stats?.total || 0,
+    value: stats?.total ?? '—',
     color: "#60a5fa",
     delay: 0
   }), /*#__PURE__*/React.createElement(StatTile, {
@@ -10893,7 +11389,7 @@ function Journal({
     delay: 70
   }), /*#__PURE__*/React.createElement(StatTile, {
     icon: "fa-scale-balanced",
-    label: "PnL déclaré",
+    label: "PnL d\xE9clar\xE9",
     value: stats?.pnlTotal ?? '—',
     decimals: 2,
     color: "#f59e0b",
@@ -11063,7 +11559,7 @@ function Journal({
       color: 'var(--muted)',
       fontSize: 12.5
     }
-  }, "Saisie manuelle ou simulation locale. Aucun ordre n’est envoyé au courtier."), /*#__PURE__*/React.createElement("form", {
+  }, "Saisie manuelle ou simulation locale. Aucun ordre n\u2019est envoy\xE9 au courtier."), /*#__PURE__*/React.createElement("form", {
     onSubmit: create,
     style: {
       display: 'grid',
@@ -11259,7 +11755,7 @@ function Journal({
     const t0 = parseFloat(String(form.tp).replace(',', '.'));
     if (!isFinite(e0) || !isFinite(s0)) return null;
     const risk = Math.abs(e0 - s0);
-    const rr = isFinite(t0) && risk>0 ? Math.abs(t0 - e0) / risk : null;
+    const rr = isFinite(t0) && risk > 0 ? Math.abs(t0 - e0) / risk : null;
     return /*#__PURE__*/React.createElement("p", {
       style: {
         margin: '12px 0 0',
@@ -13774,71 +14270,251 @@ const OUTILS_GET = [{
    reste une liste de signaux : ce que le MODÈLE attend de chaque trade (et s'il
    tient parole), et ce que le COMPTE risque vraiment (taille, exposition,
    plafonds). Un système de trading qui cache ses deux chiffres n'en est pas un. */
-function OperationsCenter({notificationsOnly=false}){
-  const h=React.createElement;
-  const [tab,setTab]=useState(notificationsOnly?'notifications':'health');
-  const [data,setData]=useState(null),[error,setError]=useState(''),[busy,setBusy]=useState(false);
-  const [note,setNote]=useState(''),[type,setType]=useState('correction_humaine'),[days,setDays]=useState(1);
-  const [pending,setPending]=useState(null),[review,setReview]=useState(null),[notice,setNotice]=useState('');
-  const seq=useRef(0);
-  const paths={health:'/system/operations',notifications:'/notifications/scheduled',memory:'/memoire/souvenirs',skills:'/skills',learning:'/apprentissage/candidats'};
-  const load=async(key=tab)=>{
-    const token=++seq.current;setBusy(true);setError('');setData(null);
-    try{
-      const r=await api(paths[key]);
-      const d=await r.json();
-      if(token!==seq.current)return;
-      if(!r.ok||d.success===false){if(key==='notifications'&&typeof d.ready==='boolean')setData(d);throw Error(d.error||d.lastError||'Service indisponible');}
+function OperationsCenter({
+  notificationsOnly = false
+}) {
+  const h = React.createElement;
+  const [tab, setTab] = useState(notificationsOnly ? 'notifications' : 'health');
+  const [data, setData] = useState(null),
+    [error, setError] = useState(''),
+    [busy, setBusy] = useState(false);
+  const [note, setNote] = useState(''),
+    [type, setType] = useState('correction_humaine'),
+    [days, setDays] = useState(1);
+  const [pending, setPending] = useState(null),
+    [review, setReview] = useState(null),
+    [notice, setNotice] = useState('');
+  const seq = useRef(0);
+  const paths = {
+    health: '/system/operations',
+    notifications: '/notifications/scheduled',
+    memory: '/memoire/souvenirs',
+    skills: '/skills',
+    learning: '/apprentissage/candidats'
+  };
+  const load = async (key = tab) => {
+    const token = ++seq.current;
+    setBusy(true);
+    setError('');
+    setData(null);
+    try {
+      const r = await api(paths[key]);
+      const d = await r.json();
+      if (token !== seq.current) return;
+      if (!r.ok || d.success === false) {
+        if (key === 'notifications' && typeof d.ready === 'boolean') setData(d);
+        throw Error(d.error || d.lastError || 'Service indisponible');
+      }
       setData(d);
-    }catch(e){if(token===seq.current)setError(e.message);}
-    finally{if(token===seq.current)setBusy(false);}
+    } catch (e) {
+      if (token === seq.current) setError(e.message);
+    } finally {
+      if (token === seq.current) setBusy(false);
+    }
   };
-  useEffect(()=>{setReview(null);setPending(null);setNotice('');load(tab);return()=>{seq.current++;};},[tab]);
-  const add=async()=>{
-    setBusy(true);setError('');setNotice('');
-    try{
-      const payload={type,contenu:note,portee:'globale',ttlMs:type==='fait_temporaire'?Number(days)*86400000:null};
-      const r=await lireJsonApi(await api('/memoire/souvenirs',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)}),'Enregistrement');
-      setNote('');setNotice('Note enregistrée : '+r.id+' · '+r.stockage);await load();
-    }catch(e){setError(e.message);setBusy(false);}
+  useEffect(() => {
+    setReview(null);
+    setPending(null);
+    setNotice('');
+    load(tab);
+    return () => {
+      seq.current++;
+    };
+  }, [tab]);
+  const add = async () => {
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      const payload = {
+        type,
+        contenu: note,
+        portee: 'globale',
+        ttlMs: type === 'fait_temporaire' ? Number(days) * 86400000 : null
+      };
+      const r = await lireJsonApi(await api('/memoire/souvenirs', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify(payload)
+      }), 'Enregistrement');
+      setNote('');
+      setNotice('Note enregistrée : ' + r.id + ' · ' + r.stockage);
+      await load();
+    } catch (e) {
+      setError(e.message);
+      setBusy(false);
+    }
   };
-  const deactivate=async id=>{
-    setBusy(true);setError('');
-    try{await lireJsonApi(await api('/memoire/souvenirs/'+encodeURIComponent(id),{method:'DELETE'}),'Désactivation');setPending(null);setNotice('Note désactivée.');await load();}
-    catch(e){setError(e.message);setBusy(false);}
+  const deactivate = async id => {
+    setBusy(true);
+    setError('');
+    try {
+      await lireJsonApi(await api('/memoire/souvenirs/' + encodeURIComponent(id), {
+        method: 'DELETE'
+      }), 'Désactivation');
+      setPending(null);
+      setNotice('Note désactivée.');
+      await load();
+    } catch (e) {
+      setError(e.message);
+      setBusy(false);
+    }
   };
-  const inspect=async id=>{
-    setBusy(true);setError('');setReview(null);
-    try{setReview(await lireJsonApi(await api('/skills/'+encodeURIComponent(id)+'/review'),'Examen du skill'));}
-    catch(e){setError(e.message);}finally{setBusy(false);}
+  const inspect = async id => {
+    setBusy(true);
+    setError('');
+    setReview(null);
+    try {
+      setReview(await lireJsonApi(await api('/skills/' + encodeURIComponent(id) + '/review'), 'Examen du skill'));
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
   };
-  const tabs=[['health','État système'],['memory','Mémoire'],['skills','Compétences'],['learning','Apprentissage'],['notifications','Notifications']];
-  const statuses={observed:'Observé',unavailable:'Indisponible',degraded:'Dégradé',stale:'Périmé',not_checked:'Non vérifié',pending:'En attente',sending:'Envoi',sent:'Confirmé',failed:'Échec',uncertain:'Incertain',expired:'Expiré'};
-  const dt=v=>v&&Number.isFinite(new Date(v).getTime())?new Date(v).toLocaleString():'—';
-  const val=v=>v===null||v===undefined?'—':String(v);
-  const table=(columns,rows)=>h('div',{className:'research-table-wrap'},h('table',{className:'research-table'},h('thead',null,h('tr',null,...columns.map(c=>h('th',{key:c},c)))),h('tbody',null,...rows.map((row,i)=>h('tr',{key:i},...row.map((c,j)=>h('td',{key:j},c)))))));
-  return h('section',{className:'panel operations-center','aria-label':notificationsOnly?'Centre de notifications':'Pilotage de l’agent'},
-    h('div',{className:'research-head'},h('div',null,h('div',{className:'research-eyebrow'},notificationsOnly?'LIVRAISON':'PILOTAGE'),h('h2',null,notificationsOnly?'Centre de notifications':'Centre opérationnel'),h('p',null,'États issus du serveur · aucune exécution courtier.')),h('button',{className:'btn sm',disabled:busy,onClick:()=>load()},busy?'Chargement…':'Actualiser')),
-    !notificationsOnly&&h('div',{className:'operations-tabs'},...tabs.map(([k,l])=>h('button',{type:'button',className:'strategy-filter'+(tab===k?' selected':''),key:k,disabled:busy,'aria-pressed':tab===k,onClick:()=>setTab(k)},l))),
-    error&&h('p',{role:'alert',className:'research-error'},error),notice&&h('p',{role:'status',className:'research-muted'},notice),
-    tab==='health'&&data&&h('div',null,h('p',{className:'research-muted'},'Mesure locale du '+dt(data.at)+' · livraison externe non vérifiée'),table(['Service','État','Dernière activité','Détail'],(data.checks||[]).map(c=>[c.name,statuses[c.state]||c.state,dt(c.lastRun),c.error||'—']))),
-    tab==='notifications'&&data&&h('div',null,h('p',{className:'research-muted'},'File Telegram programmée · dernière activité '+dt(data.lastRun)),
-      h('div',{className:'research-metrics'},...(data.summary||[]).map(s=>h('div',{key:s.state},h('small',null,statuses[s.state]||s.state),h('strong',null,s.count)))),
-      (data.recent||[]).length?table(['Événement','État','Tentatives','Création','Erreur'],data.recent.map(r=>[r.id,statuses[r.state]||r.state,val(r.attempts),dt(r.created_at),r.last_error||'—'])):h('p',null,'Aucun événement enregistré.'),
-      h('p',{className:'research-muted'},'Un envoi incertain n’est pas automatiquement répété. Ce tableau ne confirme pas la réception sur le téléphone.')),
-    tab==='memory'&&h('div',{className:'operations-stack'},
-      h('p',{className:'research-muted'},'Notes non exécutables. Les règles de trading permanentes restent gérées séparément.'),
-      h('label',null,'Type de note',h('select',{className:'fld',value:type,disabled:busy,onChange:e=>setType(e.target.value)},h('option',{value:'correction_humaine'},'Correction humaine'),h('option',{value:'fait_temporaire'},'Fait temporaire'))),
-      type==='fait_temporaire'&&h('label',null,'Durée en jours',h('input',{className:'fld',type:'number',min:1,max:30,value:days,disabled:busy,onChange:e=>setDays(e.target.value)})),
-      h('label',null,'Contenu',h('textarea',{className:'fld',rows:3,maxLength:8000,value:note,disabled:busy,onChange:e=>setNote(e.target.value)})),
-      h('button',{type:'button',className:'btn sm',disabled:busy||!note.trim()||(type==='fait_temporaire'&&(!Number.isInteger(Number(days))||Number(days)<1||Number(days)>30)),onClick:add},'Enregistrer la note'),
-      data&&h('div',null,h('h3',null,'Souvenirs actifs · '+data.total),...(data.items||[]).slice().reverse().map(m=>h('article',{className:'operations-item',key:m.id},h('div',{className:'broker-title'},h('strong',null,m.type),h('small',null,dt(m.creeLe))),h('p',null,m.contenu),h('small',null,m.portee+' · expiration : '+dt(m.expireLe)),pending===m.id?h('div',{className:'research-actions'},h('button',{type:'button',className:'btn sm',disabled:busy,onClick:()=>deactivate(m.id)},'Confirmer la désactivation'),h('button',{type:'button',className:'btn ghost sm',disabled:busy,onClick:()=>setPending(null)},'Annuler')):h('button',{type:'button',className:'btn ghost sm',disabled:busy,onClick:()=>setPending(m.id)},'Désactiver'))))),
-    tab==='skills'&&data&&h('div',{className:'operations-stack'},h('p',{className:'research-muted'},'Les compétences générées sont déclaratives. Leur activation reste soumise au mécanisme de confirmation existant.'),
-      ...(data.items||[]).map(s=>h('article',{key:s.id,className:'operations-item'},h('div',{className:'broker-title'},h('strong',null,s.nom),h('span',null,s.actif?'Actif':'Inactif')),h('p',null,s.description),h('small',null,'v'+s.version+' · '+(s.declaratif?'Déclaratif':'Natif')),h('button',{className:'btn ghost sm',disabled:busy,onClick:()=>inspect(s.id)},'Examiner'))),
-      review&&h('article',{className:'operations-item'},h('h3',null,'Examen · '+review.id),h('p',null,review.raison|| (review.tests?review.tests.passed+'/'+review.tests.total+' exemples réussis':'Aucun exemple déclaré')),review.fingerprint&&h('small',null,'Empreinte : '+review.fingerprint),review.specification&&h('pre',{className:'operations-code'},JSON.stringify(review.specification,null,2)),h('p',{className:'research-muted'},'Réussir des exemples ne prouve pas une rentabilité ni une validation indépendante.'))),
-    tab==='learning'&&data&&h('div',null,h('p',{className:'research-muted'},'Promotion automatique désactivée · '+data.total+' proposition(s)'),table(['Paramètre','Référence','Candidat','Statut','Date'],(data.items||[]).map(c=>[c.parametre,val(c.baselineValue),val(c.valeur),c.statut,dt(c.decide_at)]))));
+  const tabs = [['health', 'État système'], ['memory', 'Mémoire'], ['skills', 'Compétences'], ['learning', 'Apprentissage'], ['notifications', 'Notifications']];
+  const statuses = {
+    observed: 'Observé',
+    unavailable: 'Indisponible',
+    degraded: 'Dégradé',
+    stale: 'Périmé',
+    not_checked: 'Non vérifié',
+    pending: 'En attente',
+    sending: 'Envoi',
+    sent: 'Confirmé',
+    failed: 'Échec',
+    uncertain: 'Incertain',
+    expired: 'Expiré'
+  };
+  const dt = v => v && Number.isFinite(new Date(v).getTime()) ? new Date(v).toLocaleString() : '—';
+  const val = v => v === null || v === undefined ? '—' : String(v);
+  const table = (columns, rows) => h('div', {
+    className: 'research-table-wrap'
+  }, h('table', {
+    className: 'research-table'
+  }, h('thead', null, h('tr', null, ...columns.map(c => h('th', {
+    key: c
+  }, c)))), h('tbody', null, ...rows.map((row, i) => h('tr', {
+    key: i
+  }, ...row.map((c, j) => h('td', {
+    key: j
+  }, c)))))));
+  return h('section', {
+    className: 'panel operations-center',
+    'aria-label': notificationsOnly ? 'Centre de notifications' : 'Pilotage de l’agent'
+  }, h('div', {
+    className: 'research-head'
+  }, h('div', null, h('div', {
+    className: 'research-eyebrow'
+  }, notificationsOnly ? 'LIVRAISON' : 'PILOTAGE'), h('h2', null, notificationsOnly ? 'Centre de notifications' : 'Centre opérationnel'), h('p', null, 'États issus du serveur · aucune exécution courtier.')), h('button', {
+    className: 'btn sm',
+    disabled: busy,
+    onClick: () => load()
+  }, busy ? 'Chargement…' : 'Actualiser')), !notificationsOnly && h('div', {
+    className: 'operations-tabs'
+  }, ...tabs.map(([k, l]) => h('button', {
+    type: 'button',
+    className: 'strategy-filter' + (tab === k ? ' selected' : ''),
+    key: k,
+    disabled: busy,
+    'aria-pressed': tab === k,
+    onClick: () => setTab(k)
+  }, l))), error && h('p', {
+    role: 'alert',
+    className: 'research-error'
+  }, error), notice && h('p', {
+    role: 'status',
+    className: 'research-muted'
+  }, notice), tab === 'health' && data && h('div', null, h('p', {
+    className: 'research-muted'
+  }, 'Mesure locale du ' + dt(data.at) + ' · livraison externe non vérifiée'), table(['Service', 'État', 'Dernière activité', 'Détail'], (data.checks || []).map(c => [c.name, statuses[c.state] || c.state, dt(c.lastRun), c.error || '—']))), tab === 'notifications' && data && h('div', null, h('p', {
+    className: 'research-muted'
+  }, 'File Telegram programmée · dernière activité ' + dt(data.lastRun)), h('div', {
+    className: 'research-metrics'
+  }, ...(data.summary || []).map(s => h('div', {
+    key: s.state
+  }, h('small', null, statuses[s.state] || s.state), h('strong', null, s.count)))), (data.recent || []).length ? table(['Événement', 'État', 'Tentatives', 'Création', 'Erreur'], data.recent.map(r => [r.id, statuses[r.state] || r.state, val(r.attempts), dt(r.created_at), r.last_error || '—'])) : h('p', null, 'Aucun événement enregistré.'), h('p', {
+    className: 'research-muted'
+  }, 'Un envoi incertain n’est pas automatiquement répété. Ce tableau ne confirme pas la réception sur le téléphone.')), tab === 'memory' && h('div', {
+    className: 'operations-stack'
+  }, h('p', {
+    className: 'research-muted'
+  }, 'Notes non exécutables. Les règles de trading permanentes restent gérées séparément.'), h('label', null, 'Type de note', h('select', {
+    className: 'fld',
+    value: type,
+    disabled: busy,
+    onChange: e => setType(e.target.value)
+  }, h('option', {
+    value: 'correction_humaine'
+  }, 'Correction humaine'), h('option', {
+    value: 'fait_temporaire'
+  }, 'Fait temporaire'))), type === 'fait_temporaire' && h('label', null, 'Durée en jours', h('input', {
+    className: 'fld',
+    type: 'number',
+    min: 1,
+    max: 30,
+    value: days,
+    disabled: busy,
+    onChange: e => setDays(e.target.value)
+  })), h('label', null, 'Contenu', h('textarea', {
+    className: 'fld',
+    rows: 3,
+    maxLength: 8000,
+    value: note,
+    disabled: busy,
+    onChange: e => setNote(e.target.value)
+  })), h('button', {
+    type: 'button',
+    className: 'btn sm',
+    disabled: busy || !note.trim() || type === 'fait_temporaire' && (!Number.isInteger(Number(days)) || Number(days) < 1 || Number(days) > 30),
+    onClick: add
+  }, 'Enregistrer la note'), data && h('div', null, h('h3', null, 'Souvenirs actifs · ' + data.total), ...(data.items || []).slice().reverse().map(m => h('article', {
+    className: 'operations-item',
+    key: m.id
+  }, h('div', {
+    className: 'broker-title'
+  }, h('strong', null, m.type), h('small', null, dt(m.creeLe))), h('p', null, m.contenu), h('small', null, m.portee + ' · expiration : ' + dt(m.expireLe)), pending === m.id ? h('div', {
+    className: 'research-actions'
+  }, h('button', {
+    type: 'button',
+    className: 'btn sm',
+    disabled: busy,
+    onClick: () => deactivate(m.id)
+  }, 'Confirmer la désactivation'), h('button', {
+    type: 'button',
+    className: 'btn ghost sm',
+    disabled: busy,
+    onClick: () => setPending(null)
+  }, 'Annuler')) : h('button', {
+    type: 'button',
+    className: 'btn ghost sm',
+    disabled: busy,
+    onClick: () => setPending(m.id)
+  }, 'Désactiver'))))), tab === 'skills' && data && h('div', {
+    className: 'operations-stack'
+  }, h('p', {
+    className: 'research-muted'
+  }, 'Les compétences générées sont déclaratives. Leur activation reste soumise au mécanisme de confirmation existant.'), ...(data.items || []).map(s => h('article', {
+    key: s.id,
+    className: 'operations-item'
+  }, h('div', {
+    className: 'broker-title'
+  }, h('strong', null, s.nom), h('span', null, s.actif ? 'Actif' : 'Inactif')), h('p', null, s.description), h('small', null, 'v' + s.version + ' · ' + (s.declaratif ? 'Déclaratif' : 'Natif')), h('button', {
+    className: 'btn ghost sm',
+    disabled: busy,
+    onClick: () => inspect(s.id)
+  }, 'Examiner'))), review && h('article', {
+    className: 'operations-item'
+  }, h('h3', null, 'Examen · ' + review.id), h('p', null, review.raison || (review.tests ? review.tests.passed + '/' + review.tests.total + ' exemples réussis' : 'Aucun exemple déclaré')), review.fingerprint && h('small', null, 'Empreinte : ' + review.fingerprint), review.specification && h('pre', {
+    className: 'operations-code'
+  }, JSON.stringify(review.specification, null, 2)), h('p', {
+    className: 'research-muted'
+  }, 'Réussir des exemples ne prouve pas une rentabilité ni une validation indépendante.'))), tab === 'learning' && data && h('div', null, h('p', {
+    className: 'research-muted'
+  }, 'Promotion automatique désactivée · ' + data.total + ' proposition(s)'), table(['Paramètre', 'Référence', 'Candidat', 'Statut', 'Date'], (data.items || []).map(c => [c.parametre, val(c.baselineValue), val(c.valeur), c.statut, dt(c.decide_at)]))));
 }
-
 function Systeme() {
   const [modele, setModele] = useState(null);
   const [risque, setRisque] = useState(null);
@@ -13865,7 +14541,7 @@ function Systeme() {
     charger();
   }, []);
   const bloc = (titre, icone, children) => /*#__PURE__*/React.createElement("div", {
-    className: "panel",
+    className: "panel system-card",
     style: {
       padding: '14px 16px',
       marginBottom: 14
@@ -13892,7 +14568,8 @@ function Systeme() {
     style: {
       display: 'flex',
       justifyContent: 'space-between',
-      gap: 12,
+      flexWrap: 'wrap',
+      gap: 8,
       padding: '4px 0',
       fontSize: 12.5
     }
@@ -13940,7 +14617,9 @@ function Systeme() {
   const et = risque?.etat || {};
   const pl = et.plafonds || {};
   const sim = risque?.simulation || {};
-  return /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("div", {
+  return /*#__PURE__*/React.createElement("div", {
+    className: "system-overview"
+  }, /*#__PURE__*/React.createElement("div", {
     className: "panel",
     style: {
       padding: '12px 16px',
@@ -13968,7 +14647,7 @@ function Systeme() {
       color: '#c4b5fd'
     }
   }, "mod\xE8le v", m.version || '?'), m.marches && /*#__PURE__*/React.createElement("span", {
-    className: "badge",
+    className: "badge system-market-list",
     style: {
       fontSize: 10,
       background: 'rgba(96,165,250,.13)',
@@ -13998,11 +14677,13 @@ function Systeme() {
     }
   }, /*#__PURE__*/React.createElement("div", {
     style: {
-      minWidth: 190
+      minWidth: 0,
+      flex: '1 1 180px'
     }
   }, ligne('Arbres', m.arbres ?? '—'), ligne('Features mesurées', m.features ?? '—'), ligne('Seuil appliqué', `${modele.seuilApplique} R`), ligne('Seuil du décile', `${modele.seuilTop10} R`)), /*#__PURE__*/React.createElement("div", {
     style: {
-      flex: '1 1 260px',
+      flex: '1 1 180px',
+      minWidth: 0,
       fontSize: 11.5,
       color: 'var(--dim)',
       lineHeight: 1.5
@@ -14148,7 +14829,8 @@ function Systeme() {
     }
   }, /*#__PURE__*/React.createElement("div", {
     style: {
-      minWidth: 220
+      minWidth: 0,
+      flex: '1 1 180px'
     }
   }, /*#__PURE__*/React.createElement("div", {
     style: {
@@ -14158,7 +14840,8 @@ function Systeme() {
     }
   }, "Performance simul\xE9e \u2014 plafonds appliqu\xE9s"), ligne('Capital', `${sim.capital} (${sim.gainPct >= 0 ? '+' : ''}${sim.gainPct} %)`, sim.gainPct >= 0 ? '#34d399' : '#f87171'), ligne('Drawdown max', `${sim.drawdownPct} %`, '#fbbf24'), ligne('Trades pris', `${sim.prises} / ${sim.tradesJournal}`), ligne('Refusés par les plafonds', sim.refusees, '#fbbf24')), /*#__PURE__*/React.createElement("div", {
     style: {
-      minWidth: 200
+      minWidth: 0,
+      flex: '1 1 180px'
     }
   }, /*#__PURE__*/React.createElement("div", {
     style: {
@@ -14168,7 +14851,8 @@ function Systeme() {
     }
   }, "Livre courant \u2014 maintenant"), ligne('Positions ouvertes', `${et.positionsOuvertes ?? 0} / ${pl.maxSimultanes ?? '—'}`), ligne('Risque engagé', `${et.risqueEngage} (${et.risqueEngagePct} %)`), ligne('Exposition', `${et.expositionTotale} · levier ${et.levier}×`), ligne('Perte du jour', `${et.perteJourPct} %`, et.perteJourPct >= (pl.maxPerteJourPct || 0) ? '#f87171' : 'var(--txt)')), /*#__PURE__*/React.createElement("div", {
     style: {
-      flex: '1 1 240px',
+      flex: '1 1 180px',
+      minWidth: 0,
       fontSize: 11.5,
       color: 'var(--dim)',
       lineHeight: 1.5
@@ -14892,65 +15576,124 @@ function Pilote() {
     const el = filRef.current;
     if (el) el.scrollTop = el.scrollHeight;
   };
-  const verrou=useRef(false);
-  const generation=useRef(0);
-  const nonPersiste=useRef([]);
-  const [confirmationActive,setConfirmationActive]=useState(false);
-  const chargerFil=useCallback(async()=>{
-    const version=++generation.current;
-    try{
-      const r=await api('/chat/historique?limite=80');
-      const d=await r.json();
-      if(!r.ok || !d.success || !Array.isArray(d.messages)) throw Error(d.error || 'Historique indisponible');
-      if(version!==generation.current)return;
-      const liste=d.messages.map(m=>({id:m.id,role:m.role,texte:m.texte,heure:piloteHeure(m.creeAt),action:m.action,evenement:m.verbe==='ÉVÉNEMENT'}));
-      const next=[...liste,...nonPersiste.current];
-      setMessages(prev=>JSON.stringify(prev)===JSON.stringify(next)?prev:next);
+  const verrou = useRef(false);
+  const generation = useRef(0);
+  const nonPersiste = useRef([]);
+  const [confirmationActive, setConfirmationActive] = useState(false);
+  const chargerFil = useCallback(async () => {
+    const version = ++generation.current;
+    try {
+      const r = await api('/chat/historique?limite=80');
+      const d = await r.json();
+      if (!r.ok || !d.success || !Array.isArray(d.messages)) throw Error(d.error || 'Historique indisponible');
+      if (version !== generation.current) return;
+      const liste = d.messages.map(m => ({
+        id: m.id,
+        role: m.role,
+        texte: m.texte,
+        heure: piloteHeure(m.creeAt),
+        action: m.action,
+        evenement: m.verbe === 'ÉVÉNEMENT'
+      }));
+      const next = [...liste, ...nonPersiste.current];
+      setMessages(prev => JSON.stringify(prev) === JSON.stringify(next) ? prev : next);
       setEtat('en ligne');
-    }catch(e){if(version===generation.current){setEtat('hors ligne');setErreur(e.message);}}
-  },[]);
-  useEffect(()=>{
+    } catch (e) {
+      if (version === generation.current) {
+        setEtat('hors ligne');
+        setErreur(e.message);
+      }
+    }
+  }, []);
+  useEffect(() => {
     chargerFil();
-    const timer=setInterval(()=>{if(!verrou.current)chargerFil();},10000);
-    return()=>{clearInterval(timer);generation.current++;};
-  },[chargerFil]);
-  useEffect(descendre,[messages,busy]);
-  const envoyer=async texte=>{
-    const t=String(texte || '').trim();
-    if(!t || verrou.current)return;
-    verrou.current=true;generation.current++;
-    setConfirmationActive(false);setErreur('');setSaisie('');setBusy(true);
-    const question={role:'user',texte:t,heure:piloteHeure()};
-    setMessages(m=>[...m,question]);
-    try{
-      const r=await api('/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({message:t})});
-      const d=await r.json();
-      if(!r.ok || !d.success)throw Error(d.error || 'Commande refusée');
-      const answer={role:'assistant',texte:d.texte || d.resultat?.texte || 'Réponse indisponible',heure:piloteHeure(),action:d.action};
-      setMessages(m=>[...m,answer]);
-      setConfirmationActive(d.confirmation_requise===true);
-      if(d.historiquePersiste===true)await chargerFil();
-      else {nonPersiste.current.push(question,answer);setErreur('Réponse reçue, historique non confirmé.');}
-      if(d.action && d.resultat && !d.resultat.erreur && !d.confirmation_requise)window.dispatchEvent(new Event('5trade-refresh'));
+    const timer = setInterval(() => {
+      if (!verrou.current) chargerFil();
+    }, 10000);
+    return () => {
+      clearInterval(timer);
+      generation.current++;
+    };
+  }, [chargerFil]);
+  useEffect(descendre, [messages, busy]);
+  const envoyer = async texte => {
+    const t = String(texte || '').trim();
+    if (!t || verrou.current) return;
+    verrou.current = true;
+    generation.current++;
+    setConfirmationActive(false);
+    setErreur('');
+    setSaisie('');
+    setBusy(true);
+    const question = {
+      role: 'user',
+      texte: t,
+      heure: piloteHeure()
+    };
+    setMessages(m => [...m, question]);
+    try {
+      const r = await api('/chat', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          message: t
+        })
+      });
+      const d = await r.json();
+      if (!r.ok || !d.success) throw Error(d.error || 'Commande refusée');
+      const answer = {
+        role: 'assistant',
+        texte: d.texte || d.resultat?.texte || 'Réponse indisponible',
+        heure: piloteHeure(),
+        action: d.action
+      };
+      setMessages(m => [...m, answer]);
+      setConfirmationActive(d.confirmation_requise === true);
+      if (d.historiquePersiste === true) await chargerFil();else {
+        nonPersiste.current.push(question, answer);
+        setErreur('Réponse reçue, historique non confirmé.');
+      }
+      if (d.action && d.resultat && !d.resultat.erreur && !d.confirmation_requise) window.dispatchEvent(new Event('5trade-refresh'));
       setEtat('en ligne');
-    }catch(e){
-      const answer={role:'assistant',texte:'Résultat de la commande non confirmé : '+e.message,heure:piloteHeure()};
-      nonPersiste.current.push(question,answer);
-      setMessages(m=>[...m,answer]);setEtat('hors ligne');
-    }finally{verrou.current=false;setBusy(false);champRef.current?.focus();}
+    } catch (e) {
+      const answer = {
+        role: 'assistant',
+        texte: 'Résultat de la commande non confirmé : ' + e.message,
+        heure: piloteHeure()
+      };
+      nonPersiste.current.push(question, answer);
+      setMessages(m => [...m, answer]);
+      setEtat('hors ligne');
+    } finally {
+      verrou.current = false;
+      setBusy(false);
+      champRef.current?.focus();
+    }
   };
-  const effacer=async()=>{
-    if(verrou.current || !window.confirm('Effacer tout l’historique de conversation ?'))return;
-    verrou.current=true;generation.current++;setBusy(true);setConfirmationActive(false);
-    try{
-      const r=await api('/chat/historique',{method:'DELETE'});
-      const d=await r.json();
-      if(!r.ok || !d.success)throw Error(d.raison || d.error || 'Suppression non confirmée');
-      nonPersiste.current=[];setMessages([]);setErreur('');
-    }catch(e){setErreur('Effacement impossible : '+e.message);}
-    finally{verrou.current=false;setBusy(false);}
+  const effacer = async () => {
+    if (verrou.current || !window.confirm('Effacer tout l’historique de conversation ?')) return;
+    verrou.current = true;
+    generation.current++;
+    setBusy(true);
+    setConfirmationActive(false);
+    try {
+      const r = await api('/chat/historique', {
+        method: 'DELETE'
+      });
+      const d = await r.json();
+      if (!r.ok || !d.success) throw Error(d.raison || d.error || 'Suppression non confirmée');
+      nonPersiste.current = [];
+      setMessages([]);
+      setErreur('');
+    } catch (e) {
+      setErreur('Effacement impossible : ' + e.message);
+    } finally {
+      verrou.current = false;
+      setBusy(false);
+    }
   };
-
   const point = etat === 'en ligne' ? 'var(--ok)' : etat === 'hors ligne' ? 'var(--bad)' : 'var(--warn)';
   return /*#__PURE__*/React.createElement("div", {
     className: "panel pilote-workspace",
@@ -15025,7 +15768,9 @@ function Pilote() {
   }, /*#__PURE__*/React.createElement("i", {
     className: "fas fa-eraser"
   }), "Effacer"))), /*#__PURE__*/React.createElement("div", {
-    className:"pilote-thread", ref: filRef, role:"log",
+    className: "pilote-thread",
+    ref: filRef,
+    role: "log",
     "aria-live": "polite",
     style: {
       flex: 1,
@@ -15035,9 +15780,18 @@ function Pilote() {
       padding: '20px 18px 10px',
       background: 'var(--bg)'
     }
-  }, messages.map((m, i) => {
+  }, !messages.length && !busy && /*#__PURE__*/React.createElement("div", {
+    className: "pro-chat-empty"
+  }, /*#__PURE__*/React.createElement("span", null, /*#__PURE__*/React.createElement("i", {
+    className: "fas fa-comments",
+    "aria-hidden": "true"
+  })), /*#__PURE__*/React.createElement("h2", null, "Votre espace de pilotage"), /*#__PURE__*/React.createElement("p", null, "Consultez les strat\xE9gies, l'\xE9tat du syst\xE8me et les sc\xE9narios. Les actions sensibles n\xE9cessitent une confirmation."), /*#__PURE__*/React.createElement("div", null, PILOTE_RACCOURCIS.slice(0, 4).map(r => /*#__PURE__*/React.createElement("button", {
+    className: "btn ghost sm",
+    key: r.l,
+    onClick: () => envoyer(r.t)
+  }, r.l)))), messages.map((m, i) => {
     const moi = m.role === 'user';
-    const confirmation = !moi && confirmationActive && i===messages.length-1 && !!m.action;
+    const confirmation = !moi && confirmationActive && i === messages.length - 1 && !!m.action;
     return /*#__PURE__*/React.createElement("div", {
       key: m.id || i,
       style: {
@@ -15073,8 +15827,8 @@ function Pilote() {
         wordBreak: 'break-word',
         fontSize: 14,
         lineHeight: 1.5,
-        background: moi ? 'var(--accent)' : 'var(--panel2)',
-        color: moi ? '#fff' : 'var(--txt)',
+        background: moi ? '#39291e' : 'var(--panel2)',
+        color: moi ? '#ffe1c9' : 'var(--txt)',
         border: moi ? '1px solid transparent' : '1px solid var(--border)',
         borderBottomRightRadius: moi ? 5 : 14,
         borderBottomLeftRadius: moi ? 14 : 5
@@ -15201,6 +15955,7 @@ function Pilote() {
     ref: champRef,
     className: "fld",
     rows: 1,
+    "aria-label": "Message au pilote IA",
     value: saisie,
     placeholder: "\xC9cris une commande\u2026 (\xAB montre les sc\xE9narios \xBB, \xAB d\xE9sactive strategy_trend \xBB)",
     style: {
@@ -15212,7 +15967,7 @@ function Pilote() {
     },
     onChange: e => setSaisie(e.target.value),
     onKeyDown: e => {
-      if (e.key === 'Enter' && !e.shiftKey) {
+      if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent?.isComposing) {
         e.preventDefault();
         envoyer(saisie);
       }
@@ -15237,50 +15992,133 @@ function Pilote() {
     }
   }, /*#__PURE__*/React.createElement("span", null, "Entr\xE9e pour envoyer \xB7 Maj+Entr\xE9e pour un retour \xE0 la ligne"), /*#__PURE__*/React.createElement("span", null, messages.length, " message", messages.length > 1 ? 's' : ''))));
 }
+
 // Shared workstation chrome: only real routes and measured terminal state.
-function WorkstationNav({ items, current, onNavigate, compact, onToggle }) {
+function WorkstationNav({
+  items,
+  current,
+  onNavigate,
+  compact,
+  onToggle
+}) {
   const [query, setQuery] = useState('');
   const h = React.createElement;
-  const norm = s => String(s).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
-  const groups = [
-    ['MARCHÉS',['live','analyze','news']],
-    ['RECHERCHE',['strategies','add','history','termes']],
-    ['PILOTAGE',['pilote','journal','alerts','outils','systeme']]
-  ];
+  const norm = s => String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const groups = [['MARCHÉS', ['live', 'analyze', 'news']], ['RECHERCHE', ['strategies', 'add', 'history', 'termes']], ['PILOTAGE', ['pilote', 'journal', 'alerts', 'outils', 'systeme']]];
   const filtered = items.filter(n => !query.trim() || norm(n.label).includes(norm(query.trim())));
-  const navButton = n => h('button',{key:n.id,type:'button',title:n.label,'aria-label':n.label,className:'workspace-nav-link'+(current===n.id?' is-active':''),'aria-current':current===n.id?'page':undefined,onClick:()=>{onNavigate(n.id);setQuery('');}},h('i',{className:'fas '+n.icon,'aria-hidden':true}),h('span',null,n.label));
-  return h('aside', {className:'workspace-sidebar', 'aria-label':'Navigation du terminal'},
-    h('div',{className:'workspace-brand-row'},
-      h('button',{className:'workspace-brand',type:'button','aria-label':'5TRADE — Terminal',onClick:()=>onNavigate('live')},h('span',null,'5'), h('span',{className:'workspace-brand-word'},'TRADE')),
-      h('button',{className:'workspace-collapse',type:'button','aria-label':compact?'Déployer la navigation':'Réduire la navigation','aria-expanded':!compact,onClick:()=>{setQuery('');onToggle();}},h('i',{className:'fas '+(compact?'fa-chevron-right':'fa-chevron-left'),'aria-hidden':true}))),
-    h('label',{className:'workspace-search'},h('i',{className:'fas fa-search','aria-hidden':true}),h('input',{type:'search',value:query,onChange:e=>setQuery(e.target.value),placeholder:'Rechercher une page','aria-label':'Rechercher une page'})),
-    h('nav',{className:'workspace-nav-list'},groups.map(([label,ids])=>{
-      const members=ids.map(id=>filtered.find(n=>n.id===id)).filter(Boolean);
-      return members.length?h('div',{key:label,className:'workspace-nav-group'},h('div',{className:'workspace-nav-heading'},label),members.map(navButton)):null;
-    }),!filtered.length&&h('p',{className:'workspace-nav-empty'},'Aucune page trouvée')),
-    h('div',{className:'workspace-sidebar-footer'},h('span',{className:'workspace-lock'},h('i',{className:'fas fa-shield-halved','aria-hidden':true}),h('span',null,'Observation & recherche')),h('small',null,'Ordres Deriv suspendus'))
-  );
+  const navButton = n => h('button', {
+    key: n.id,
+    type: 'button',
+    title: n.label,
+    'aria-label': n.label,
+    className: 'workspace-nav-link' + (current === n.id ? ' is-active' : ''),
+    'aria-current': current === n.id ? 'page' : undefined,
+    onClick: () => {
+      onNavigate(n.id);
+      setQuery('');
+    }
+  }, h('i', {
+    className: 'fas ' + n.icon,
+    'aria-hidden': true
+  }), h('span', null, n.label));
+  return h('aside', {
+    className: 'workspace-sidebar',
+    'aria-label': 'Navigation du terminal'
+  }, h('div', {
+    className: 'workspace-brand-row'
+  }, h('button', {
+    className: 'workspace-brand',
+    type: 'button',
+    'aria-label': '5TRADE — Terminal',
+    onClick: () => onNavigate('live')
+  }, h('span', null, '5'), h('span', {
+    className: 'workspace-brand-word'
+  }, 'TRADE')), h('button', {
+    className: 'workspace-collapse',
+    type: 'button',
+    'aria-label': compact ? 'Déployer la navigation' : 'Réduire la navigation',
+    'aria-expanded': !compact,
+    onClick: () => {
+      setQuery('');
+      onToggle();
+    }
+  }, h('i', {
+    className: 'fas ' + (compact ? 'fa-chevron-right' : 'fa-chevron-left'),
+    'aria-hidden': true
+  }))), h('label', {
+    className: 'workspace-search'
+  }, h('i', {
+    className: 'fas fa-search',
+    'aria-hidden': true
+  }), h('input', {
+    type: 'search',
+    value: query,
+    onChange: e => setQuery(e.target.value),
+    placeholder: 'Rechercher une page',
+    'aria-label': 'Rechercher une page'
+  })), h('nav', {
+    className: 'workspace-nav-list'
+  }, groups.map(([label, ids]) => {
+    const members = ids.map(id => filtered.find(n => n.id === id)).filter(Boolean);
+    return members.length ? h('div', {
+      key: label,
+      className: 'workspace-nav-group'
+    }, h('div', {
+      className: 'workspace-nav-heading'
+    }, label), members.map(navButton)) : null;
+  }), !filtered.length && h('p', {
+    className: 'workspace-nav-empty'
+  }, 'Aucune page trouvée')), h('div', {
+    className: 'workspace-sidebar-footer'
+  }, h('span', {
+    className: 'workspace-lock'
+  }, h('i', {
+    className: 'fas fa-shield-halved',
+    'aria-hidden': true
+  }), h('span', null, 'Observation & recherche')), h('small', null, 'Ordres Deriv suspendus')));
 }
-function WorkstationMetrics({activeCount, price, live, offline, tickRate, decision, symbol}) {
-  const h=React.createElement;
-  const entries=[
-    ['fa-layer-group','Marchés actifs',String(activeCount),'Sélection du terminal'],
-    ['fa-chart-line','Instrument',symbol==='frxXAUUSD'?'XAUUSD':symbol,'Marché sélectionné'],
-    ['fa-coins','Dernier prix',Number.isFinite(price)?ttFmt(price):'—','Dernière cotation reçue'],
-    ['fa-satellite-dish','Flux',offline?'Cache':live?'Connecté':'En attente',offline?'Données hors ligne':'Connexion du flux'],
-    ['fa-wave-square','Ticks / seconde',live&&!offline&&Number.isFinite(tickRate)?String(tickRate):'—','Mesure locale du flux'],
-    ['fa-shield-halved','Décision',decision?.decision||'—','Analyse, pas un ordre']
-  ];
-  return h('section',{className:'workspace-metrics','aria-label':'Indicateurs du terminal'},entries.map(([icon,label,value,description])=>h('div',{className:'workspace-metric',key:label},h('div',{className:'workspace-metric-label'},h('i',{className:'fas '+icon,'aria-hidden':true}),label),h('strong',null,value),h('small',null,description))));
+function WorkstationMetrics({
+  activeCount,
+  price,
+  live,
+  offline,
+  tickRate,
+  decision,
+  symbol
+}) {
+  const h = React.createElement;
+  const entries = [['fa-layer-group', 'Marchés actifs', String(activeCount), 'Sélection du terminal'], ['fa-chart-line', 'Instrument', symbol === 'frxXAUUSD' ? 'XAUUSD' : symbol, 'Marché sélectionné'], ['fa-coins', 'Dernier prix', Number.isFinite(price) ? ttFmt(price) : '—', 'Dernière cotation reçue'], ['fa-satellite-dish', 'Flux', offline ? 'Cache' : live ? 'Connecté' : 'En attente', offline ? 'Données hors ligne' : 'Connexion du flux'], ['fa-wave-square', 'Ticks / seconde', live && !offline && Number.isFinite(tickRate) ? String(tickRate) : '—', 'Mesure locale du flux'], ['fa-shield-halved', 'Décision', decision?.decision || '—', 'Analyse, pas un ordre']];
+  return h('section', {
+    className: 'workspace-metrics',
+    'aria-label': 'Indicateurs du terminal'
+  }, entries.map(([icon, label, value, description]) => h('div', {
+    className: 'workspace-metric',
+    key: label
+  }, h('div', {
+    className: 'workspace-metric-label'
+  }, h('i', {
+    className: 'fas ' + icon,
+    'aria-hidden': true
+  }), label), h('strong', null, value), h('small', null, description))));
 }
-
 function Dashboard({
   user,
   onLogout
 }) {
   const [tab, setTab] = useState('live');
-  const [workspaceCompact,setWorkspaceCompact] = useState(()=>{try{return localStorage.getItem('5trade_sidebar_compact')==='1';}catch{return false;}});
-  const toggleWorkspace = ()=>setWorkspaceCompact(v=>{try{localStorage.setItem('5trade_sidebar_compact',v?'0':'1');}catch{}return !v;});
+  const [workspaceCompact, setWorkspaceCompact] = useState(() => {
+    try {
+      return localStorage.getItem('5trade_sidebar_compact') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const toggleWorkspace = () => setWorkspaceCompact(v => {
+    try {
+      localStorage.setItem('5trade_sidebar_compact', v ? '0' : '1');
+    } catch {}
+    return !v;
+  });
   // Sur mobile, la barre du bas ne garde que l'essentiel ; le reste s'ouvre ici.
   const [plusOuvert, setPlusOuvert] = useState(false);
   const [result, setResult] = useState(null);
@@ -15288,6 +16126,8 @@ function Dashboard({
   const [history, setHistory] = useState([]);
   const [stats, setStats] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [loadErrors, setLoadErrors] = useState([]);
+  const [refreshing, setRefreshing] = useState(false);
   const [derivModalGlobal, setDerivModalGlobal] = useState(false);
   const [derivStatutGlobal, setDerivStatutGlobal] = useState(null);
   const [sonMuet, setSonMuet] = useState(() => SoundEngine.isMuted());
@@ -15310,14 +16150,35 @@ function Dashboard({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
   const load = useCallback(async () => {
-    try {
-      const [k, h, st] = await Promise.all([api('/knowledge').then(r => r.ok ? r.json() : null), api('/history').then(r => r.ok ? r.json() : null), api('/stats').then(r => r.ok ? r.json() : null)]);
-      if (k?.success) setStrategies(k.strategies);
-      if (h?.success) setHistory(h.history);
-      if (st?.success) setStats(st);
-    } catch {} finally {
-      setLoading(false);
-    }
+    setRefreshing(true);
+    const sources = [{
+      path: '/knowledge',
+      label: 'Stratégies',
+      key: 'strategies',
+      setter: setStrategies,
+      array: true
+    }, {
+      path: '/history',
+      label: 'Historique',
+      key: 'history',
+      setter: setHistory,
+      array: true
+    }, {
+      path: '/stats',
+      label: 'Statistiques',
+      setter: setStats
+    }];
+    const results = await Promise.allSettled(sources.map(async source => {
+      const data = await lireJsonApi(await api(source.path, {
+        signal: AbortSignal.timeout(20000)
+      }), source.label);
+      const value = source.key ? data[source.key] : data;
+      if (source.array && !Array.isArray(value)) throw Error('Format invalide');
+      source.setter(value);
+    }));
+    setLoadErrors(sources.filter((_, i) => results[i].status === 'rejected').map(source => source.label));
+    setLoading(false);
+    setRefreshing(false);
   }, []);
   useEffect(() => {
     load();
@@ -15344,10 +16205,14 @@ function Dashboard({
     };
   }, [load]);
   const del = async id => {
-    await api(`/knowledge/${id}`, {
-      method: 'DELETE'
-    });
-    load();
+    try {
+      await lireJsonApi(await api(`/knowledge/${encodeURIComponent(id)}`, {
+        method: 'DELETE'
+      }), 'Suppression');
+      await load();
+    } catch {
+      setLoadErrors(previous => [...new Set([...previous, 'Suppression de stratégie'])]);
+    }
   };
 
   // Report d'un plan d'analyse vers le journal : on bascule d'onglet et on
@@ -15429,8 +16294,11 @@ function Dashboard({
     style: {
       minHeight: '100vh'
     },
-    className: `pad-mobile${workspaceCompact?" workspace-compact":""}`
-  }, /*#__PURE__*/React.createElement("header", {
+    className: `pad-mobile${workspaceCompact ? " workspace-compact" : ""}`
+  }, /*#__PURE__*/React.createElement("a", {
+    className: "workspace-skip",
+    href: "#workspace-content"
+  }, "Aller au contenu principal"), /*#__PURE__*/React.createElement("header", {
     style: {
       position: 'sticky',
       top: 0,
@@ -15457,7 +16325,11 @@ function Dashboard({
       alignItems: 'center',
       gap: 14
     }
-  }, /*#__PURE__*/React.createElement("div",{className:"workspace-page-title"},React.createElement("span",{className:"workspace-mobile-brand"},"5TRADE"),React.createElement("h1",null,tab==='live'?'Centre de trading':NAV.find(n=>n.id===tab)?.label),React.createElement("p",null,"Analyse de marché · Recherche · Gestion du risque")), /*#__PURE__*/React.createElement("span", {
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "workspace-page-title"
+  }, /*#__PURE__*/React.createElement("span", {
+    className: "workspace-mobile-brand"
+  }, "5TRADE"), /*#__PURE__*/React.createElement("h1", null, tab === 'live' ? 'Centre de trading' : NAV.find(n => n.id === tab)?.label), /*#__PURE__*/React.createElement("p", null, "Analyse de march\xE9 \xB7 Recherche \xB7 Gestion du risque")), /*#__PURE__*/React.createElement("span", {
     className: "badge",
     style: {
       background: 'rgba(16,185,129,.12)',
@@ -15549,8 +16421,27 @@ function Dashboard({
   }, /*#__PURE__*/React.createElement("i", {
     className: "fas fa-right-from-bracket"
   }), "D\xE9connexion")))), /*#__PURE__*/React.createElement("main", {
-    className: "wrap"
-  }, /*#__PURE__*/React.createElement(WorkstationNav,{items:NAV,current:tab,onNavigate:setTab,compact:workspaceCompact,onToggle:toggleWorkspace}), loading ? /*#__PURE__*/React.createElement("div", {
+    className: "wrap",
+    id: "workspace-content",
+    tabIndex: -1
+  }, /*#__PURE__*/React.createElement(WorkstationNav, {
+    items: NAV,
+    current: tab,
+    onNavigate: setTab,
+    compact: workspaceCompact,
+    onToggle: toggleWorkspace
+  }), loadErrors.length > 0 && /*#__PURE__*/React.createElement("div", {
+    className: "workspace-notice",
+    role: "status"
+  }, /*#__PURE__*/React.createElement("i", {
+    className: "fas fa-triangle-exclamation",
+    "aria-hidden": "true"
+  }), /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("strong", null, "Chargement partiel"), /*#__PURE__*/React.createElement("small", null, loadErrors.join(' · '), " : donn\xE9es non actualis\xE9es.")), /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    className: "btn ghost sm",
+    disabled: refreshing,
+    onClick: load
+  }, refreshing ? 'Actualisation…' : 'Réessayer')), loading ? /*#__PURE__*/React.createElement("div", {
     style: {
       display: 'grid',
       gap: 14
@@ -15632,11 +16523,15 @@ function Dashboard({
     strategies: strategies
   }), tab === 'history' && /*#__PURE__*/React.createElement(History, {
     history: history
-  }), tab === 'termes' && /*#__PURE__*/React.createElement(Termes, null), tab === 'news' && /*#__PURE__*/React.createElement(NewsPage, null), tab === 'alerts' && React.createElement(React.Fragment,null,React.createElement(OperationsCenter,{notificationsOnly:true}),React.createElement(Alertes,null)), tab === 'outils' && /*#__PURE__*/React.createElement(Outils, null), tab === 'systeme' && React.createElement(React.Fragment,null,React.createElement(OperationsCenter,null),React.createElement(Systeme,null))))), /*#__PURE__*/React.createElement("nav", {
-    className: "mobile-nav"
+  }), tab === 'termes' && /*#__PURE__*/React.createElement(Termes, null), tab === 'news' && /*#__PURE__*/React.createElement(NewsPage, null), tab === 'alerts' && /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement(OperationsCenter, {
+    notificationsOnly: true
+  }), /*#__PURE__*/React.createElement(Alertes, null)), tab === 'outils' && /*#__PURE__*/React.createElement(Outils, null), tab === 'systeme' && /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement(OperationsCenter, null), /*#__PURE__*/React.createElement(Systeme, null))))), /*#__PURE__*/React.createElement("nav", {
+    className: "mobile-nav",
+    "aria-label": "Navigation mobile"
   }, NAV.filter(n => NAV_PRINCIPAL.includes(n.id)).map(n => /*#__PURE__*/React.createElement("button", {
     key: n.id,
     className: `mnav-btn ${tab === n.id ? 'on' : ''}`,
+    "aria-current": tab === n.id ? 'page' : undefined,
     onClick: () => {
       setTab(n.id);
       setPlusOuvert(false);
@@ -15648,6 +16543,8 @@ function Dashboard({
     }
   }), n.label)), /*#__PURE__*/React.createElement("button", {
     className: `mnav-btn ${plusOuvert || NAV_SECONDAIRE.includes(tab) ? 'on' : ''}`,
+    "aria-expanded": plusOuvert,
+    "aria-controls": "workspace-mobile-menu",
     onClick: () => setPlusOuvert(o => !o)
   }, /*#__PURE__*/React.createElement("i", {
     className: `fas ${plusOuvert ? 'fa-xmark' : 'fa-ellipsis'}`,
@@ -15655,7 +16552,8 @@ function Dashboard({
       fontSize: 16
     }
   }), plusOuvert ? 'Fermer' : 'Plus')), plusOuvert && /*#__PURE__*/React.createElement("div", {
-    className: "mobile-plus"
+    className: "mobile-plus",
+    id: "workspace-mobile-menu"
   }, NAV.filter(n => NAV_SECONDAIRE.includes(n.id)).map(n => /*#__PURE__*/React.createElement("button", {
     key: n.id,
     className: tab === n.id ? 'on' : '',
@@ -15677,13 +16575,133 @@ function Dashboard({
 
 /* ══════════════ APP ══════════════ */
 
+function CommandPaletteOverlay({
+  open,
+  onClose
+}) {
+  const [query, setQuery] = useState('');
+  if (!open) return null;
+  const results = typeof searchCommands === 'function' ? searchCommands(query) : [];
+  return /*#__PURE__*/React.createElement("div", {
+    onClick: onClose,
+    style: {
+      position: 'fixed',
+      inset: 0,
+      zIndex: 9999,
+      background: 'rgba(0,0,0,0.55)',
+      display: 'flex',
+      alignItems: 'flex-start',
+      justifyContent: 'center',
+      paddingTop: '12vh'
+    }
+  }, /*#__PURE__*/React.createElement("div", {
+    onClick: e => e.stopPropagation(),
+    style: {
+      width: 'min(560px, 92vw)',
+      background: 'var(--panel)',
+      border: '1px solid var(--border2)',
+      borderRadius: 12,
+      boxShadow: 'var(--shadow-lg)',
+      overflow: 'hidden'
+    }
+  }, /*#__PURE__*/React.createElement("div", {
+    style: {
+      display: 'flex',
+      alignItems: 'center',
+      gap: 10,
+      padding: '12px 14px',
+      borderBottom: '1px solid var(--border)'
+    }
+  }, /*#__PURE__*/React.createElement("input", {
+    autoFocus: true,
+    value: query,
+    onChange: e => setQuery(e.target.value),
+    onKeyDown: e => {
+      if (e.key === 'Escape') onClose();
+    },
+    placeholder: "Rechercher un \xE9cran, instrument (XAUUSD) ou action\u2026 (\xC9chap pour fermer)",
+    style: {
+      width: '100%',
+      background: 'transparent',
+      border: 'none',
+      outline: 'none',
+      color: 'var(--txt)',
+      fontSize: 14
+    }
+  })), /*#__PURE__*/React.createElement("div", {
+    style: {
+      maxHeight: 320,
+      overflowY: 'auto',
+      padding: 6
+    }
+  }, results.length === 0 ? /*#__PURE__*/React.createElement("div", {
+    style: {
+      padding: 16,
+      textAlign: 'center',
+      color: 'var(--txt-muted)',
+      fontSize: 13
+    }
+  }, "Aucun r\xE9sultat") : results.map(cmd => /*#__PURE__*/React.createElement("button", {
+    key: cmd.id,
+    type: "button",
+    onClick: () => {
+      window.dispatchEvent(new CustomEvent('5trade:command', {
+        detail: cmd
+      }));
+      onClose();
+    },
+    style: {
+      width: '100%',
+      display: 'flex',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      padding: '9px 12px',
+      background: 'transparent',
+      border: 'none',
+      borderRadius: 8,
+      color: 'var(--txt)',
+      cursor: 'pointer',
+      textAlign: 'left',
+      fontSize: 13
+    }
+  }, /*#__PURE__*/React.createElement("span", null, cmd.label), cmd.shortcut && /*#__PURE__*/React.createElement("kbd", {
+    style: {
+      fontSize: 11,
+      color: 'var(--txt-muted)',
+      background: 'var(--panel2)',
+      padding: '2px 6px',
+      borderRadius: 4,
+      border: '1px solid var(--border)'
+    }
+  }, cmd.shortcut))))));
+}
 function App() {
   const [user, setUser] = useState(null);
   const [checking, setChecking] = useState(true);
+  const [paletteOpen, setPaletteOpen] = useState(false);
   useEffect(() => {
     api('/me').then(r => r.ok ? r.json() : null).then(d => {
       if (d?.user) setUser(d.user);
     }).catch(() => {}).finally(() => setChecking(false));
+  }, []);
+  useEffect(() => {
+    if (!user) return;
+    api('/preferences').then(r => r.ok ? r.json() : null).then(d => {
+      if (d?.preferences) {
+        window.__5tradePrefs = d.preferences;
+        if (d.preferences.theme === 'light') document.documentElement.setAttribute('data-theme', 'light');else if (d.preferences.theme === 'dark') document.documentElement.removeAttribute('data-theme');
+      }
+    }).catch(() => {});
+  }, [user]);
+  useEffect(() => {
+    const onKey = e => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setPaletteOpen(v => !v);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
   }, []);
   const logout = async () => {
     try {
@@ -15717,7 +16735,10 @@ function App() {
       }
     }, "Chargement de 5trade\u2026"))));
   }
-  return /*#__PURE__*/React.createElement(React.Fragment, null, user ? /*#__PURE__*/React.createElement(Dashboard, {
+  return /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement(CommandPaletteOverlay, {
+    open: paletteOpen && !!user,
+    onClose: () => setPaletteOpen(false)
+  }), user ? /*#__PURE__*/React.createElement(Dashboard, {
     user: user,
     onLogout: logout
   }) : /*#__PURE__*/React.createElement(Auth, {
