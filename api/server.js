@@ -4996,9 +4996,9 @@ async function start() {
   await DB.init();
   backgroundJobQueue = createJobQueue({ sql: DB.client(), allowMemory: process.env.NODE_ENV !== 'production' });
   backgroundJobWorker = createJobWorker({
-    jobQueue: backgroundJobQueue,
-    queue: 'default',
-    pollIntervalMs: 15000,
+    queue: backgroundJobQueue,
+    queueName: 'default',
+    pollMs: 15000,
     handlers: {
       'macro.refresh': async () => (typeof News?.rafraichir === 'function' ? News.rafraichir() : { ok: true }),
       'system.ping': async () => ({ ok: true, at: new Date().toISOString() })
