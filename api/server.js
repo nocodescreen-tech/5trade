@@ -1802,6 +1802,11 @@ app.post('/api/knowledge', requireAuth, async (req, res) => {
     if (!title || !content) {
       return res.status(400).json({ error: 'Titre et contenu requis' });
     }
+    const moteurNorm = (req.body && req.body.moteur) ? Signals.normaliserMoteur(req.body.moteur) : null;
+    const quarantine = auditStrategy({ title, content, moteur: moteurNorm });
+    if (quarantine.reasons.some(r => r.includes('code exécutable'))) {
+      return res.status(400).json({ error: 'Contenu rejeté par la quarantaine : motif de code exécutable interdit' });
+    }
     const strategy = {
       id: newId('man_'),
       title,
@@ -1811,7 +1816,9 @@ app.post('/api/knowledge', requireAuth, async (req, res) => {
       tags: extractTags(content),
       // Fonctionnement défini à la création (facultatif) : la stratégie sait
       // alors exactement comment analyser, sans dépendre du texte.
-      moteur: (req.body && req.body.moteur) ? Signals.normaliserMoteur(req.body.moteur) : null,
+      moteur: moteurNorm,
+      quarantineStatus: quarantine.status,
+      quarantineReasons: quarantine.reasons,
       createdAt: new Date().toISOString()
     };
     await saveStrategy(strategy);
