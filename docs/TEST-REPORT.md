@@ -31,5 +31,7 @@ Branche : `refactor/5trade-pro-v2`
     - `v2-frontend-modules.test.js` (2/2)
     - `v2-radar-telemetry.test.js` (3/3)
     - `v2-live-wiring.test.js` (1/1)
-- `node frontend/build.js` : **PASS** (`app.js` 548 Ko, `reactbits.js` 84 Ko).
+- `node frontend/build.js` : **PASS** (`app.js` 550 Ko, `reactbits.js` 84 Ko).
 - `npm --prefix api audit --omit=dev` : **0 vulnérabilité**.
+- `node api/verify.js` : **1 760 réussis / 0 échoué**.
+- **Validation visuelle réelle dans Chrome** : **4/4 PASS** (titre `5TRADE PRO V2.0`, montage React propre, **0 erreur JS non gérée**, layout Desktop `1440×900` et Mobile `390×844` sans débordement horizontal).
