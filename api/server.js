@@ -135,7 +135,7 @@ const { createModelRegistry } = require('./ai/model-registry');
 const { auditStrategy } = require('./strategy-engine/quarantine');
 const { createJobQueue } = require('./queues/job-queue');
 const { createV2Router } = require('./routes/v2');
-const backgroundJobQueue = createJobQueue({ sql: DB.client() });
+let backgroundJobQueue = null;
 const aiModelRegistry = createModelRegistry({
   models: NVIDIA_MODELS.map(id => ({ id, provider: 'nvidia', capabilities: ['reasoning', 'fast', 'structured_json'] }))
 });
@@ -197,7 +197,7 @@ app.get('/api/system/health',requireAuth,async(req,res)=>{
   }catch{res.status(503).json({success:false,error:'Stockage indisponible'});}
 });
 
-app.use(createV2Router({ requireAuth, db: DB, news: News, apiLatencyTracker, aiModelRegistry, backgroundJobQueue }));
+app.use(createV2Router({ requireAuth, db: DB, news: News, apiLatencyTracker, aiModelRegistry, getJobQueue: () => backgroundJobQueue }));
 
 // Sonde de l'IA — montée UNIQUEMENT si IA_SELFTEST=1.
 // Elle prouve, en un appel, que la chaîne NVIDIA NIM répond, et dit QUEL modèle
@@ -5130,6 +5130,7 @@ app.get('/api/config', requireAuth, (req, res) => {
 async function start() {
   await ensureDirs();
   await DB.init();
+  backgroundJobQueue = createJobQueue({ sql: DB.client(), allowMemory: process.env.NODE_ENV !== 'production' });
   demarrerFileDescription();
   const agentPret=await initialiserAgent();
   await loadSessions();
