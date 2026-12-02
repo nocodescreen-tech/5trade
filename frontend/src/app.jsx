@@ -8708,6 +8708,32 @@ function Dashboard({ user, onLogout }) {
   const [tab, setTab] = useState('live');
   const [workspaceCompact,setWorkspaceCompact] = useState(()=>{try{return localStorage.getItem('5trade_sidebar_compact')==='1';}catch{return false;}});
   const toggleWorkspace = ()=>setWorkspaceCompact(v=>{try{localStorage.setItem('5trade_sidebar_compact',v?'0':'1');}catch{}return !v;});
+  useEffect(() => {
+    const ROUTE_TO_TAB = {
+      '/dashboard': 'live',
+      '/terminal': 'live',
+      '/radar': 'radar',
+      '/signals': 'live',
+      '/strategies': 'knowledge',
+      '/quant': 'journal',
+      '/journal': 'journal',
+      '/risk': 'journal',
+      '/macro': 'live',
+      '/ai': 'chat'
+    };
+    const onCommand = (e) => {
+      const cmd = e?.detail;
+      if (!cmd) return;
+      if (cmd.route && ROUTE_TO_TAB[cmd.route]) {
+        setTab(ROUTE_TO_TAB[cmd.route]);
+        setPlusOuvert(false);
+      } else if (cmd.symbol) {
+        setTab('live');
+      }
+    };
+    window.addEventListener('5trade:command', onCommand);
+    return () => window.removeEventListener('5trade:command', onCommand);
+  }, []);
   // Sur mobile, la barre du bas ne garde que l'essentiel ; le reste s'ouvre ici.
   const [plusOuvert, setPlusOuvert] = useState(false);
   const [result, setResult] = useState(null);
