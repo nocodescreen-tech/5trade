@@ -179,6 +179,36 @@
         }
       }
     },
+    "/api/system/metrics": {
+      "get": {
+        "summary": "Télémétrie P50/P95/P99, circuit breakers IA et état file persistante",
+        "security": [{ "session": [] }],
+        "responses": {
+          "200": { "description": "Métriques système temps réel" },
+          "401": { "description": "Non authentifié" }
+        }
+      }
+    },
+    "/api/macro/policy": {
+      "get": {
+        "summary": "Politique macroéconomique et fenêtre de restriction Kinshasa",
+        "security": [{ "session": [] }],
+        "responses": {
+          "200": { "description": "Statut macro et événements à venir" },
+          "401": { "description": "Non authentifié" }
+        }
+      }
+    },
+    "/api/trades/quant-metrics": {
+      "get": {
+        "summary": "Métriques Quant Lab (Sharpe, Sortino, Recovery, surtrading, respect du plan, registres)",
+        "security": [{ "session": [] }],
+        "responses": {
+          "200": { "description": "Analytique complète du journal" },
+          "401": { "description": "Non authentifié" }
+        }
+      }
+    },
     "/api/strategies": {
       "get": {
         "summary": "Liste des stratégies enregistrées",

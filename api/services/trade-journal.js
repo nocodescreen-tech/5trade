@@ -2,6 +2,7 @@
 const Trades=require('../delivery/trades');
 const {peutOuvrirPosition}=require('../risk/portfolioRisk');
 const {calculerDrawdown,ajusterRisque,courbeEquity}=require('../risk/drawdownProtection');
+const {evaluateRiskGuard}=require('../risk/risk-guard');
 const {randomUUID}=require('node:crypto');
 function fail(status,message){throw Object.assign(new Error(message),{status,public:true});}
 function create({db,configuration,listStrategies}){
@@ -15,9 +16,18 @@ function create({db,configuration,listStrategies}){
   const {drawdownPct}=calculerDrawdown(courbeEquity(closed.filter(t=>Number.isFinite(t.pnl)),capital));
   const adjustment=ajusterRisque({trades:closed,drawdownPct,risqueNormalPct:c.maxRisqueTradePct});
   if(adjustment.bloque)fail(422,adjustment.raison);
+  const openPositions=all.filter(t=>t.status==='open'&&t.id!==trade.id);
+  const guard=evaluateRiskGuard({
+    killSwitch:Boolean(c.killSwitch),
+    dataFresh:true,
+    contract:{tickSize:1,tickValue:1,contractSize:1},
+    openPositionsCount:openPositions.length,
+    maxOpenPositions:Number.isFinite(c.maxPositionsOuvertes)?c.maxPositionsOuvertes:20
+  });
+  if(!guard.allowed)fail(422,guard.blocks.join(' ; '));
   const pct=trade.risk*trade.size/capital*100;
   if(!Number.isFinite(pct)||pct<=0||!Number.isFinite(adjustment.risquePct)||pct>Math.min(c.maxRisqueTradePct,adjustment.risquePct))fail(422,'Risque inconnu ou supérieur au plafond applicable');
-  const verification=peutOuvrirPosition({positionsExistantes:all.filter(t=>t.status==='open'&&t.id!==trade.id),capital,nouvelleRisquePct:pct,limitePct:c.maxRisqueTotalPct});
+  const verification=peutOuvrirPosition({positionsExistantes:openPositions,capital,nouvelleRisquePct:pct,limitePct:c.maxRisqueTotalPct});
   if(!verification.ok)fail(422,verification.raison);
   return verification;
  }

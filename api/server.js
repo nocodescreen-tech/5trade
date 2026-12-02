@@ -133,6 +133,11 @@ app.disable('x-powered-by');
 const { requestContext, apiLatencyTracker } = require('./http/request-context');
 const { createModelRegistry } = require('./ai/model-registry');
 const { auditStrategy } = require('./strategy-engine/quarantine');
+const { createJobQueue } = require('./queues/job-queue');
+const { evaluateMacroPolicy } = require('./market-intelligence/macro-policy');
+const { computeQuantMetrics } = require('./engine/quant-metrics');
+const { detectOvertrading, computePlanAdherence, partitionByLedger } = require('./services/journal-analytics');
+const backgroundJobQueue = createJobQueue({ sql: DB.client() });
 const aiModelRegistry = createModelRegistry({
   models: NVIDIA_MODELS.map(id => ({ id, provider: 'nvidia', capabilities: ['reasoning', 'fast', 'structured_json'] }))
 });
@@ -195,7 +200,26 @@ app.get('/api/system/health',requireAuth,async(req,res)=>{
 });
 
 app.get('/api/system/metrics',requireAuth,(req,res)=>{
-  res.json({success:true,latency:apiLatencyTracker.snapshot(),aiModels:aiModelRegistry.status(),uptime:Math.round(process.uptime()),at:new Date().toISOString()});
+  res.json({success:true,latency:apiLatencyTracker.snapshot(),aiModels:aiModelRegistry.status(),jobQueueReady:!!backgroundJobQueue,uptime:Math.round(process.uptime()),at:new Date().toISOString()});
+});
+
+app.get('/api/macro/policy',requireAuth,(req,res)=>{
+  const instrument=String(req.query.instrument||'XAUUSD').toUpperCase();
+  const events=typeof News?.calendrier==='function'?News.calendrier():null;
+  res.json({success:true,policy:evaluateMacroPolicy({events:Array.isArray(events)?events:null,instrument})});
+});
+
+app.get('/api/trades/quant-metrics',requireAuth,async(req,res)=>{
+  try{
+    const trades=await DB.listTrades();
+    const metrics=computeQuantMetrics(trades);
+    const overtrading=detectOvertrading(trades);
+    const planAdherence=computePlanAdherence(trades);
+    const ledgers=partitionByLedger(trades);
+    res.json({success:true,metrics,overtrading,planAdherence,ledgerCounts:Object.fromEntries(Object.entries(ledgers).map(([k,v])=>[k,v.length]))});
+  }catch{
+    res.status(503).json({success:false,error:'Métriques quant indisponibles'});
+  }
 });
 
 // Sonde de l'IA — montée UNIQUEMENT si IA_SELFTEST=1.
