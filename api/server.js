@@ -1534,114 +1534,12 @@ app.post('/api/logout', async (req, res) => {
   res.json({ success: true });
 });
 
-// ─── Sauvegarde de la base (R2) ───
-// Planifiée dans le processus : elle hérite des variables d'environnement, donc
-// elle fonctionne sur n'importe quel hébergeur sans cron à configurer.
-app.get('/api/sauvegarde', requireAuth, (req, res) => res.json(Backup.etat()));
-
-// Scan complet : lecture silencieuse de TOUS les marchés. Aucune notification
-// n'est envoyée ici — c'est la différence avec la surveillance (liste courte).
-app.get('/api/scan', requireAuth, (req, res) => res.json(Scan.dernierScan()));
-app.post('/api/scan', requireAuth, async (req, res) => {
-  try {
-    const tf = String((req.body && req.body.tf) || '15m');
-    // N STRATÉGIES, comme le direct et le backtest. `strategies` accepte un
-    // tableau ou une liste « id1,id2 » ; `strategie` (singulier) reste accepté
-    // pour ne pas casser les appels existants. Une stratégie choisie doit être
-    // appliquée AVEC ses règles et ses seuils : scanner avec le moteur générique
-    // puis annoncer « signal de la stratégie X » serait un mensonge.
-    const demandees = (() => {
-      const brut = req.body && (req.body.strategies || req.body.strategie);
-      if (Array.isArray(brut)) return brut.map(x => String(x).trim()).filter(Boolean);
-      if (typeof brut === 'string') return brut.split(',').map(x => x.trim()).filter(Boolean);
-      return [];
-    })();
-
-    const profils = [];
-    const inconnues = [];
-    const nonExecutables = [];
-    if (demandees.length) {
-      const docs = await loadAllStrategies();
-      const parId = new Map((docs || []).map(d => [d.id, d]));
-      for (const id of demandees) {
-        const doc = parId.get(id);
-        if (!doc) { inconnues.push(id); continue; }
-        const profil = Signals.profilDepuisStrategie(doc);
-        if (doc.actif === false || profil.executable === false || profil.partiel || profil.reglesEcartees?.length || profil.filtresEcartes?.length) { nonExecutables.push(id); continue; }
-        profils.push({...profil,marches:doc.supportedMarkets || doc.marches || doc.structured?.supportedMarkets || []});
-      }
-      // En mode manuel strict (ou par défaut quand l'utilisateur demande explicitement des stratégies),
-      // refuser la sélection incomplète avec le motif de chaque exclusion pour ne jamais masquer un échec.
-      const strict = req.body && req.body.strict !== false;
-      if (strict && (inconnues.length || nonExecutables.length)) {
-        return res.status(inconnues.length ? 404 : 422).json({
-          success: false,
-          error: `Sélection de stratégies incomplète : ${[
-            inconnues.length ? `introuvable(s) [${inconnues.join(', ')}]` : null,
-            nonExecutables.length ? `non-exécutable(s) [${nonExecutables.join(', ')}]` : null
-          ].filter(Boolean).join(' · ')}`,
-          inconnues,
-          nonExecutables,
-          evaluees: profils.map(p => p.id)
-        });
-      }
-      if (!profils.length) {
-        return res.status(inconnues.length ? 404 : 409).json({
-          success: false,
-          error: inconnues.length
-            ? `Stratégie(s) introuvable(s) : ${inconnues.join(', ')}`
-            : `Aucune stratégie exécutable : ${demandees.join(', ')}`,
-          inconnues, nonExecutables
-        });
-      }
-    }
-
-    const InstrumentsActifs = require('./core/instruments-actifs');
-    const symbolesDemandes = req.body && req.body.symboles;
-    const symbolesAutorises = Array.isArray(symbolesDemandes)
-      ? symbolesDemandes
-      : InstrumentsActifs.obtenirActifs();
-
-    if (!symbolesAutorises.length) {
-      return res.json({
-        success: true, at: Date.now(), tf, marches: 0, signaux: [],
-        erreurs: ['Aucun instrument actif : activez au moins un instrument depuis le catalogue.'],
-        dureeMs: 0, strategiesEvaluees: profils.map(p => p.titre || p.id),
-        inconnues, nonExecutables
-      });
-    }
-
-    const r = await Scan.scanComplet({
-      market: Market,
-      signals: Signals,
-      decisionEngine: DecisionEngine,
-      confluencesLive,
-      tf,
-      strategies: profils,
-      mode: Scan.MODES_SCAN.TRADING_AUTORISE,
-      calendar:filtreCalendrier,
-      symbolesAutorises
-    });
-    res.json({
-      success: true, ...r,
-      strategiesEvaluees: profils.map(p => p.titre || p.id),
-      inconnues, nonExecutables
-    });
-  } catch (e) {
-    res.status(500).json({ success: false, error: e.message });
-  }
-});
-
-app.post('/api/sauvegarde', requireAuth, async (req, res) => {
-  // Audit AVANT la réponse : l'action est tracée même si elle échoue ensuite.
-  const acteur = (req.session && req.session.user) || 'anonyme';
-  Audit.enregistrer({ acteur, action: 'sauvegarde', cible: 'r2', ip: req.ip }).catch(() => {});
-  try {
-    res.json(await Backup.sauvegarder());
-  } catch (e) {
-    res.status(500).json({ error: e.message });
-  }
-});
+// ─── Sauvegarde R2 & Scan Marchés (4 routes extraites) ───
+app.use(require('./routes/backup-scan').createBackupScanRouter({
+  requireAuth, backup: Backup, scan: Scan, audit: Audit,
+  market: Market, signals: Signals, decisionEngine: DecisionEngine,
+  confluencesLive, filtreCalendrier, loadAllStrategies
+}));
 
 // Restaure la session au rechargement (remplace localStorage)
 const accountController=require('./controllers/account').create(DB,getSession);
