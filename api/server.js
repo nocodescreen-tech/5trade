@@ -133,9 +133,10 @@ app.disable('x-powered-by');
 const { requestContext, apiLatencyTracker } = require('./http/request-context');
 const { createModelRegistry } = require('./ai/model-registry');
 const { auditStrategy } = require('./strategy-engine/quarantine');
-const { createJobQueue } = require('./queues/job-queue');
+const { createJobQueue, createJobWorker } = require('./queues/job-queue');
 const { createV2Router } = require('./routes/v2');
 let backgroundJobQueue = null;
+let backgroundJobWorker = null;
 const aiModelRegistry = createModelRegistry({
   models: NVIDIA_MODELS.map(id => ({ id, provider: 'nvidia', capabilities: ['reasoning', 'fast', 'structured_json'] }))
 });
@@ -5131,6 +5132,16 @@ async function start() {
   await ensureDirs();
   await DB.init();
   backgroundJobQueue = createJobQueue({ sql: DB.client(), allowMemory: process.env.NODE_ENV !== 'production' });
+  backgroundJobWorker = createJobWorker({
+    jobQueue: backgroundJobQueue,
+    queue: 'default',
+    pollIntervalMs: 15000,
+    handlers: {
+      'macro.refresh': async () => (typeof News?.rafraichir === 'function' ? News.rafraichir() : { ok: true }),
+      'system.ping': async () => ({ ok: true, at: new Date().toISOString() })
+    }
+  });
+  backgroundJobWorker.start();
   demarrerFileDescription();
   const agentPret=await initialiserAgent();
   await loadSessions();
@@ -5490,7 +5501,7 @@ async function start() {
     }
     console.log('═══════════════════════════════════════');
   });
-  lifecycle.attach(httpServer,{stop:[()=>Alerts.stop(),()=>Scan.stop(),()=>Backup.stop(),()=>paperMonitor.stop(),()=>scheduledTelegram.stop(),()=>Market.closeStream()],drain:[()=>sessionWrites,()=>DB.close()]});
+  lifecycle.attach(httpServer,{stop:[()=>Alerts.stop(),()=>Scan.stop(),()=>Backup.stop(),()=>paperMonitor.stop(),()=>scheduledTelegram.stop(),()=>backgroundJobWorker?.stop(),()=>Market.closeStream()],drain:[()=>sessionWrites,()=>DB.close()]});
 }
 
 start().catch(() => {
