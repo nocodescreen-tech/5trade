@@ -45,6 +45,8 @@ async function main(){
      try{
        await page.goto(base,{waitUntil:'domcontentloaded'});
        await page.locator('#auth-user').waitFor({state:'visible',timeout:20000});
+       // Wait for initial account lookup before changing tabs.
+       await page.getByRole('tab',{name:'Inscription',exact:true}).and(page.locator('[aria-selected=true]')).waitFor({state:'visible',timeout:10000}).catch(async()=>{const a=await page.request.get(base+'/api/account-exists');assert.equal(a.status(),200);});
        await page.getByRole('tab',{name:'Connexion',exact:true}).click();
        assert.equal(await page.locator('#auth-password').getAttribute('autocomplete'),'current-password');
        await page.getByRole('tab',{name:'Inscription',exact:true}).click();
@@ -53,9 +55,10 @@ async function main(){
        await page.locator('#auth-user').fill('rcbrowser');
        await page.locator('#auth-email').fill('rcbrowser@example.invalid');
        await page.locator('#auth-password').fill('RcBrowser!2026Long');
-       const response=page.waitForResponse(r=>r.url()===base+'/api/signup'&&r.request().method()==='POST');
-       await page.getByRole('button',{name:"S'inscrire",exact:true}).click();
-       assert.equal((await response).status(),403);
+       const invalid=await page.locator('form').evaluate(form=>Array.from(form.querySelectorAll(':invalid')).map(el=>({id:el.id,message:el.validationMessage})));
+       assert.deepEqual(invalid,[],'Form validation must permit submission');
+       const [response]=await Promise.all([page.waitForResponse(r=>new URL(r.url()).pathname==='/api/signup'&&r.request().method()==='POST',{timeout:15000}),page.locator('form button[type=submit]').click()]);
+       assert.equal(response.status(),403);
        await page.getByText('Inscription propriétaire non autorisée',{exact:false}).waitFor({state:'visible'});
        await page.getByRole('tab',{name:'Connexion',exact:true}).click();
        assert.equal(await page.locator('#auth-email').count(),0);
@@ -63,6 +66,7 @@ async function main(){
        assert.equal(overflow,false,name+' horizontal overflow');
        assert.deepEqual(errors,[],name+' uncaught JavaScript errors');
        console.log(name+' auth interaction passed');
+     }catch(e){console.error(name+' browser state:',await page.evaluate(()=>({title:document.title,buttons:Array.from(document.querySelectorAll('form button')).map(b=>({text:b.textContent,disabled:b.disabled})),invalid:Array.from(document.querySelectorAll('form :invalid')).map(b=>({id:b.id,message:b.validationMessage}))})));throw e;
      }finally{
        await page.screenshot({path:out+'/'+name+'.png',fullPage:true}).catch(()=>{});
        await context.close();
