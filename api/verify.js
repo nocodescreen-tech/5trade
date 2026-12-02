@@ -6439,8 +6439,8 @@ function tinyPng(W = 64, H = 40) {
       JSON.stringify(etat));
 
     const srvH = fs.readFileSync(path.join(__dirname, 'server.js'), 'utf8');
-    ok('la santé du service expose le dernier cycle',
-      /cycle: Alerts\.etatCycle\(\)/.test(srvH));
+    ok('le diagnostic authentifié expose le dernier cycle',
+      /app\.get\('\/api\/system\/health',requireAuth,[\s\S]{0,700}cycle:\s*Alerts\.etatCycle\(\)/.test(srvH));
   }
 
   // ── Exposition : risque d'ensemble, corrélation, série de pertes ──
@@ -7254,8 +7254,8 @@ function tinyPng(W = 64, H = 40) {
       typeof F.semerReferences === 'function' && F.actifs() === false);
 
     const srvH = fs.readFileSync(path.join(__dirname, 'server.js'), 'utf8');
-    ok("la sonde de santé expose l'état des coûts",
-      srvH.includes('verifies: Frais.verifies()'));
+    ok("le diagnostic authentifié expose l'état des coûts",
+      /app\.get\('\/api\/system\/health',requireAuth,[\s\S]{0,700}verifies:\s*Frais\.verifies\(\)/.test(srvH));
   }
 
   // ── Sauvegardes : purge des anciennes copies ──
