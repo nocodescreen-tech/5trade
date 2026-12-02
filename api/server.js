@@ -2540,28 +2540,7 @@ app.use(require('./routes/accounts').createAccountsRouter({ requireAuth, listerC
 app.use(require('./routes/exports').createExportsRouter({ requireAuth, db: DB, journalSignaux: JournalSignaux, analyse: Analyse, genererRapportPDF, genererCSVEnrichi, genererCSVSignaux }));
 
 // ─── Alertes push ───
-app.get('/api/push/config', requireAuth, async (req, res) => {
-  res.json({
-    success: true,
-    pret: vapidPret(),
-    clePublique: process.env.VAPID_PUBLIC_KEY || null,
-    abonnes: Alerts.listerAbonnements().length
-  });
-});
-
-app.post('/api/push/subscribe', requireAuth, async (req, res) => {
-  try {
-    Alerts.ajouterAbonnement(req.body && req.body.subscription);
-    res.json({ success: true, message: 'Abonnement push enregistré' });
-  } catch (e) { res.status(400).json({ error: e.message }); }
-});
-
-app.delete('/api/push/subscribe', requireAuth, async (req, res) => {
-  try {
-    if (req.body && req.body.endpoint) Alerts.retirerAbonnement(req.body.endpoint);
-    res.json({ success: true });
-  } catch (e) { res.status(400).json({ error: e.message }); }
-});
+app.use(require('./routes/push').createPushRouter({ requireAuth, alerts: Alerts, vapidPret }));
 
 app.patch('/api/trades/:id', requireAuth, journalController.update);
 app.delete('/api/trades/:id', requireAuth, journalController.remove);
