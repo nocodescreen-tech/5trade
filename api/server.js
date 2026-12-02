@@ -2520,7 +2520,7 @@ app.get('/api/dashboard', requireAuth, async (req, res) => {
 app.get('/api/volume-profile', requireAuth, async (req, res) => {
   try {
     const { symbol, tf, count } = req.query;
-    const { candles } = await Market.getCandles(symbol || 'BTCUSDT', tf || '1h', Number(count) || 200);
+    const { candles } = await Market.getCandles(symbol || 'XAUUSD', tf || '1h', Number(count) || 200);
     const vp = volumeProfile(candles);
     const niveaux = niveauxVolume(vp);
     const gaps = gapsVolume(vp);
@@ -2561,7 +2561,7 @@ app.get('/api/currency-strength', requireAuth, async (req, res) => {
 app.get('/api/london-breakout', requireAuth, async (req, res) => {
   try {
     const { symbol, tf } = req.query;
-    const { candles } = await Market.getCandles(symbol || 'BTCUSDT', tf || '1h', 200);
+    const { candles } = await Market.getCandles(symbol || 'XAUUSD', tf || '1h', 200);
     const range = rangeAsiatique(candles);
     const breakout = londonBreakout(candles);
     const qualite = evaluerQualite(breakout, candles);
@@ -2575,7 +2575,7 @@ app.get('/api/london-breakout', requireAuth, async (req, res) => {
 app.get('/api/divergences', requireAuth, async (req, res) => {
   try {
     const { symbol, tf } = req.query;
-    const { candles } = await Market.getCandles(symbol || 'BTCUSDT', tf || '1h', 200);
+    const { candles } = await Market.getCandles(symbol || 'XAUUSD', tf || '1h', 200);
     const divergencesRSI = detecterDivergences(candles);
     const divergencesMACD = detecterDivergencesMACD(candles);
     res.json({ success: true, rsi: divergencesRSI, macd: divergencesMACD });
@@ -2694,69 +2694,8 @@ app.get('/api/anomalies', requireAuth, async (req, res) => {
 // ─── Multi-comptes ───
 app.use(require('./routes/accounts').createAccountsRouter({ requireAuth, listerComptes, creerCompte, mettreAJourCapital, supprimerCompte, pnlCompte }));
 
-// ─── Export PDF / CSV enrichi ───
-app.get('/api/export/pdf', requireAuth, async (req, res) => {
-  try {
-    const trades = await DB.listTrades();
-    const html = genererRapportPDF({ trades, titre: req.query.titre || undefined });
-    res.setHeader('Content-Type', 'text/html; charset=utf-8');
-    res.setHeader('Content-Disposition', 'attachment; filename="5trade-rapport.html"');
-    res.send(html);
-  } catch (e) { res.status(500).json({ error: e.message }); }
-});
-
-app.get('/api/export/csv', requireAuth, async (req, res) => {
-  try {
-    // `?source=signaux` exporte le journal du MOTEUR (concept, conditions, R
-    // annoncé, R net, taille, risque) — celui qui permet de vérifier le système.
-    // Sans ce paramètre, on garde le journal des trades saisis à la main.
-    if (String(req.query.source || '').toLowerCase() === 'signaux') {
-      const signaux = JournalSignaux.lister({ limite: 100000 });
-      const csv = genererCSVSignaux(signaux);
-      res.setHeader('Content-Type', 'text/csv; charset=utf-8');
-      res.setHeader('Content-Disposition', 'attachment; filename="5trade-signaux.csv"');
-      return res.send(csv);
-    }
-    const trades = await DB.listTrades();
-    const csv = genererCSVEnrichi(trades);
-    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
-    res.setHeader('Content-Disposition', 'attachment; filename="5trade-journal.csv"');
-    res.send(csv);
-  } catch (e) { res.status(500).json({ error: e.message }); }
-});
-
-// ─── Analyse par concept / par stratégie ───
-// Rejoue le moteur sur un historique long et rend un tableau utilisable :
-// espérance en R, régularité entre les deux moitiés, DSR, PBO. C'est ce que le
-// panneau « Modules d'analyse » affichait en JSON brut.
-app.get('/api/analyse', requireAuth, async (req, res) => {
-  try {
-    const r = await Analyse.analyser({
-      symbol: req.query.symbol, tf: req.query.tf, provider: req.query.provider,
-      group: req.query.group, pas: req.query.pas, bougies: req.query.bougies,
-      prudent: req.query.prudent,
-      // ?sources=motif,structure — les signaux de stratégie valent −0,19 R.
-      sources: req.query.sources ? String(req.query.sources).split(',').filter(Boolean) : undefined,
-      // ?regime=1 — ne garde que les trades dans le sens de la tendance.
-      regime: req.query.regime,
-      regimeSma: req.query.regimeSma
-    });
-    res.json({ success: true, ...r });
-  } catch (e) { res.status(400).json({ success: false, error: e.message }); }
-});
-
-app.get('/api/export/analyse.csv', requireAuth, async (req, res) => {
-  try {
-    const r = await Analyse.analyser({
-      symbol: req.query.symbol, tf: req.query.tf, provider: req.query.provider,
-      group: req.query.group, pas: req.query.pas, bougies: req.query.bougies
-    });
-    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
-    res.setHeader('Content-Disposition',
-      `attachment; filename="5trade-analyse-${r.group}-${r.symbol}-${r.tf}.csv"`);
-    res.send(Analyse.versCsv(r));
-  } catch (e) { res.status(400).json({ success: false, error: e.message }); }
-});
+// ─── Export PDF / CSV enrichi & Analyse ───
+app.use(require('./routes/exports').createExportsRouter({ requireAuth, db: DB, journalSignaux: JournalSignaux, analyse: Analyse, genererRapportPDF, genererCSVEnrichi, genererCSVSignaux }));
 
 // ─── Alertes push ───
 app.get('/api/push/config', requireAuth, async (req, res) => {
