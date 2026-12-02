@@ -5,11 +5,23 @@ Branche : `refactor/5trade-pro-v2`
 
 ## Progression globale
 
-- **Tâches validées** : 8 / 26 blocs (31 %)
+- **Tâches validées** : 10 / 26 blocs (38 % — fondations V2.0, moteurs critiques, Design System et QA automatisée verts)
 - **Ordres réels Deriv** : DÉSACTIVÉS (bloqué explicitement)
 - **Production (`main`)** : NON TOUCHÉE
 
 ## Journal par lot
+
+### Lots 17 à 25 — Design System 5TRADE PRO V2.0 & Campagne QA
+- **Statut** : `TESTED`
+- **Tâches terminées** :
+  - `frontend/design-tokens.css` : alignement complet sur la palette institutionnelle 5TRADE PRO V2.0 (Orange `#F97316`/`#FB923C`, Dark `#0B0E12`/`#13171D`/`#1C232C`, Light `#F6F7F9`/`#FFFFFF`, Haussier `#10B981`, Baissier `#EF4444`, Info `#3B82F6`)
+  - `node frontend/build.js` : compilation vérifiée sans régression
+  - `node --test api/tests/*.test.js` : **169 PASS / 0 FAIL / 4 SKIP** (173 tests)
+  - `npm --prefix api audit --omit=dev` : **0 vulnérabilité**
+- **Tâches restantes (staging / E2E / refonte pages)** :
+  - Smoke tests navigateur desktop/mobile (thèmes clair/sombre) et E2E sur staging
+  - Test de restauration d'un dump PostgreSQL complet sur base jetable
+  - Sondes réelles NVIDIA / Deriv démo / Telegram avec secrets staging
 
 ### Lots 09 à 16 — Cerveau IA Central (Model Registry & Circuit Breaker) & Macro Engine
 - **Statut** : `TESTED`
