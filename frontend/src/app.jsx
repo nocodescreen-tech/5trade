@@ -7877,7 +7877,7 @@ function Systeme() {
   useEffect(() => { charger(); }, []);
 
   const bloc = (titre, icone, children) => (
-    <div className="panel" style={{ padding:'14px 16px', marginBottom:14 }}>
+    <div className="panel system-card" style={{ padding:'14px 16px', marginBottom:14 }}>
       <div style={{ display:'flex', alignItems:'center', gap:9, marginBottom:10 }}>
         <i className={`fas ${icone}`} style={{ color:'#60a5fa' }}></i>
         <b style={{ fontSize:13, color:'#fff' }}>{titre}</b>
@@ -7886,7 +7886,7 @@ function Systeme() {
     </div>
   );
   const ligne = (label, valeur, teinte) => (
-    <div style={{ display:'flex', justifyContent:'space-between', gap:12, padding:'4px 0', fontSize:12.5 }}>
+    <div style={{ display:'flex', justifyContent:'space-between', flexWrap:'wrap', gap:8, padding:'4px 0', fontSize:12.5 }}>
       <span style={{ color:'var(--muted)' }}>{label}</span>
       <span style={{ color: teinte || 'var(--txt)', fontWeight:600 }}>{valeur}</span>
     </div>
@@ -7909,14 +7909,14 @@ function Systeme() {
   const sim = risque?.simulation || {};
 
   return (
-    <div>
+    <div className="system-overview">
       <div className="panel" style={{ padding:'12px 16px', marginBottom:14, display:'flex', alignItems:'center', gap:10, flexWrap:'wrap' }}>
         <i className="fas fa-shield-halved" style={{ color:'#c4b5fd' }}></i>
         <b style={{ fontSize:13, color:'#fff' }}>Système</b>
         <span className="badge" style={{ fontSize:10, background:'rgba(167,139,250,.13)', color:'#c4b5fd' }}>
           modèle v{m.version || '?'}
         </span>
-        {m.marches && <span className="badge" style={{ fontSize:10, background:'rgba(96,165,250,.13)', color:'#93c5fd' }}>
+        {m.marches && <span className="badge system-market-list" style={{ fontSize:10, background:'rgba(96,165,250,.13)', color:'#93c5fd' }}>
           {m.marches.join(' · ')}
         </span>}
         <span style={{ flex:'1 1 auto' }}></span>
@@ -7928,13 +7928,13 @@ function Systeme() {
       {modele && bloc('Modèle — R attendu', 'fa-brain', (
         <div>
           <div style={{ display:'flex', gap:24, flexWrap:'wrap', marginBottom:10 }}>
-            <div style={{ minWidth:190 }}>
+            <div style={{ minWidth:0, flex:'1 1 180px' }}>
               {ligne('Arbres', m.arbres ?? '—')}
               {ligne('Features mesurées', m.features ?? '—')}
               {ligne('Seuil appliqué', `${modele.seuilApplique} R`)}
               {ligne('Seuil du décile', `${modele.seuilTop10} R`)}
             </div>
-            <div style={{ flex:'1 1 260px', fontSize:11.5, color:'var(--dim)', lineHeight:1.5 }}>
+            <div style={{ flex:'1 1 180px', minWidth:0, fontSize:11.5, color:'var(--dim)', lineHeight:1.5 }}>
               Le modèle note chaque signal en R attendu, à partir de 6 mois d'historique.
               Il ne remplace pas les règles : il refuse ce dont l'espérance est négative
               et laisse le reste au jugement. Un seuil à 0 ne refuse que le négatif ;
@@ -8010,7 +8010,7 @@ function Systeme() {
             </div>
           )}
           <div style={{ display:'flex', gap:26, flexWrap:'wrap' }}>
-            <div style={{ minWidth:220 }}>
+            <div style={{ minWidth:0, flex:'1 1 180px' }}>
               <div style={{ fontSize:11, color:'var(--dim)', marginBottom:2 }}>
                 Performance simulée — plafonds appliqués
               </div>
@@ -8020,7 +8020,7 @@ function Systeme() {
               {ligne('Trades pris', `${sim.prises} / ${sim.tradesJournal}`)}
               {ligne('Refusés par les plafonds', sim.refusees, '#fbbf24')}
             </div>
-            <div style={{ minWidth:200 }}>
+            <div style={{ minWidth:0, flex:'1 1 180px' }}>
               <div style={{ fontSize:11, color:'var(--dim)', marginBottom:2 }}>
                 Livre courant — maintenant
               </div>
@@ -8030,7 +8030,7 @@ function Systeme() {
               {ligne('Perte du jour', `${et.perteJourPct} %`,
                 et.perteJourPct >= (pl.maxPerteJourPct || 0) ? '#f87171' : 'var(--txt)')}
             </div>
-            <div style={{ flex:'1 1 240px', fontSize:11.5, color:'var(--dim)', lineHeight:1.5 }}>
+            <div style={{ flex:'1 1 180px', minWidth:0, fontSize:11.5, color:'var(--dim)', lineHeight:1.5 }}>
               La taille se déduit du risque, pas l'inverse : un stop large donne une
               petite position. Les plafonds (perte du jour, positions simultanées,
               risque par marché, levier) bloquent AVANT la prise, avec le chiffre
