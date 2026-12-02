@@ -305,6 +305,24 @@ async function removeStrategyRecord(id) {
 }
 
 // ── Journal de trades ──
+// All journal mutations through this boundary serialize risk reads and writes.
+let tradeSerial=Promise.resolve();
+async function withTradeTransaction(fn){
+ if(usePg){
+  return sql.begin(async tx=>{
+   await tx`select pg_advisory_xact_lock(51005227)`;
+   return fn({
+    listTrades:async()=> (await tx`select data from trades order by created_at desc`).map(r=>r.data),
+    saveTradeRecord:async trade=>{await tx`insert into trades (id,data) values (${trade.id},${tx.json(trade)}) on conflict(id) do update set data=excluded.data`;return trade;},
+    removeTradeRecord:async id=>{await tx`delete from trades where id=${id}`;return true;}
+   });
+  });
+ }
+ if(process.env.NODE_ENV==='production'||process.env.DATABASE_URL)throw new Error('PostgreSQL indisponible');
+ const task=tradeSerial.then(()=>fn({listTrades,saveTradeRecord,removeTradeRecord}));
+ tradeSerial=task.catch(()=>{});return task;
+}
+
 async function listTrades() {
   if (usePg) {
     const rows = await sql`select data from trades order by created_at desc`;
@@ -356,6 +374,7 @@ async function ping() {
 async function close(){const active=sql;if(active)await active.end({timeout:5});sql=null;usePg=false;}
 
 module.exports = {
+  withTradeTransaction,
   close,
   init, isPg, ping, exporterTout, restaurer, client,
   kvLire: kvGet, kvEcrire: kvSet,
