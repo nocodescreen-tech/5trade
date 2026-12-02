@@ -32,18 +32,39 @@ async function readJSON(file, fallback) {
   try { return JSON.parse(await fs.readFile(file, 'utf-8')); }
   catch { return fallback; }
 }
+const writeLocks = new Map();
 async function writeJSON(file, data) {
-  await fs.mkdir(path.dirname(file), { recursive: true });
-  // Ecriture ATOMIQUE : on ecrit d'abord a cote, puis on renomme. Un
-  // fs.writeFile direct expose a deux pannes : un process tue en cours
-  // d'ecriture laisse un JSON tronque (donc illisible au redemarrage), et deux
-  // ecritures simultanees s'ecrasent. Le rename, lui, est atomique.
-  const temporaire = `${file}.${process.pid}.${randomUUID()}.tmp`;
+  const prev = writeLocks.get(file) || Promise.resolve();
+  const next = prev.catch(() => {}).then(async () => {
+    await fs.mkdir(path.dirname(file), { recursive: true });
+    // Ecriture ATOMIQUE : on ecrit d'abord a cote, puis on renomme. Un
+    // fs.writeFile direct expose a deux pannes : un process tue en cours
+    // d'ecriture laisse un JSON tronque (donc illisible au redemarrage), et deux
+    // ecritures simultanees s'ecrasent. Le rename, lui, est atomique.
+    const temporaire = `${file}.${process.pid}.${randomUUID()}.tmp`;
+    try {
+      await fs.writeFile(temporaire, JSON.stringify(data, null, 2), { mode: 0o600, flag: 'wx' });
+      for (let attempt = 0; attempt < 5; attempt++) {
+        try {
+          await fs.rename(temporaire, file);
+          break;
+        } catch (err) {
+          if ((err.code === 'EPERM' || err.code === 'EBUSY') && attempt < 4) {
+            await new Promise(r => setTimeout(r, 15 * (attempt + 1)));
+            continue;
+          }
+          throw err;
+        }
+      }
+    } finally {
+      await fs.unlink(temporaire).catch(() => {});
+    }
+  });
+  writeLocks.set(file, next);
   try {
-    await fs.writeFile(temporaire, JSON.stringify(data, null, 2), { mode: 0o600, flag: 'wx' });
-    await fs.rename(temporaire, file);
+    await next;
   } finally {
-    await fs.unlink(temporaire).catch(() => {});
+    if (writeLocks.get(file) === next) writeLocks.delete(file);
   }
 }
 

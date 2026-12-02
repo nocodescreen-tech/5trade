@@ -15,7 +15,7 @@ test('rejects incomplete, truncated or unsupported trading rules', () => {
     assert.throws(()=>validerFicheDescription(input));
   }
 });
-const server = fs.readFileSync(require.resolve('../server.js'),'utf8');
+const server = fs.readFileSync(require.resolve('../server.js'),'utf8').replace(/\r\n/g,'\n');
 const code = server.slice(server.indexOf("let dernierFournisseur ="),server.indexOf('// ─────────────────────────────────────────────────────────────\n// Sessions'));
 function cascade({nvidia,gemini,models=['a','b']}) {
   const context={process:{env:{NVIDIA_API_KEY:'test',GEMINI_API_KEY:'test'}},NVIDIA_MODELS:models,NVIDIA_BUDGET_TOTAL_MS:50000,AbortSignal,console:{log(){},warn(){}},Couts:{enregistrer(){}},appelNvidia:nvidia,appelGeminiTexte:gemini};

@@ -177,7 +177,7 @@ function tinyPng(W = 64, H = 40) {
   } else {
     const scratch = `5trade_verify_${Date.now()}`;
     const adminUrl = prodUrl.replace(/\/[^/]*$/, '/postgres');
-    const admin = postgres(adminUrl, { onnotice: () => {} });
+    const admin = postgres(adminUrl, { onnotice: () => {}, connect_timeout: 5 });
 
     section('[2] Persistance PostgreSQL (base jetable)');
     try {
