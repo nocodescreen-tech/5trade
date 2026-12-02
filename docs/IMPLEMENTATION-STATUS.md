@@ -5,11 +5,19 @@ Branche : `refactor/5trade-pro-v2`
 
 ## Progression globale
 
-- **Tâches validées** : 6 / 26 blocs (23 %)
+- **Tâches validées** : 8 / 26 blocs (31 %)
 - **Ordres réels Deriv** : DÉSACTIVÉS (bloqué explicitement)
 - **Production (`main`)** : NON TOUCHÉE
 
 ## Journal par lot
+
+### Lots 09 à 16 — Cerveau IA Central (Model Registry & Circuit Breaker) & Macro Engine
+- **Statut** : `TESTED`
+- **Tâches terminées** :
+  - `api/ai/model-registry.js` : sélection par capacité sur modèles configurés, circuit breaker par modèle (`closed`/`open`/`half-open`), détecteur d'injection de prompt (blocage contournement Risk Engine / ordres réels)
+  - `api/market-intelligence/macro-policy.js` : filtrage des événements vérifiables affectant `XAUUSD`, affichage heure de Kinshasa (`Africa/Kinshasa`), fenêtre de restriction configurable et signalement explicite d'indisponibilité
+- **Tests exécutés** :
+  - `node --test api/tests/v2-ai-macro.test.js` : **3 PASS / 0 FAIL**
 
 ### Lots 03 à 08 — Market Data Interface, Quarantaine Stratégies & Risk Guard
 - **Statut** : `TESTED`

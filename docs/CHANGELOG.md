@@ -3,6 +3,8 @@
 ## [2.0.0-rc.1] — En cours (`refactor/5trade-pro-v2`)
 
 ### Ajouté
+- `api/ai/model-registry.js` : registre de modèles IA par capacité, circuit breaker par modèle et détecteur d'injection de prompt.
+- `api/market-intelligence/macro-policy.js` : filtrage macro `XAUUSD`, formatage heure de Kinshasa et fenêtre de restriction configurable.
 - `api/data-engine/provider-interface.js` : interface fournisseur commune (XAUUSD défaut, cache borné, `isCached` vs `isRealtime`, latence et fraîcheur).
 - `api/strategy-engine/quarantine.js` : machine à états stratégies (`DRAFT` → `ACTIVE` / `QUARANTINED`) et blocage du code exécutable arbitraire.
 - `api/risk/risk-guard.js` : garde-fou Risk Engine indépendant de l'IA (kill switch, données périmées, contrat inconnu, plafonds de pertes, cooldown).
