@@ -7501,8 +7501,11 @@ function tinyPng(W = 64, H = 40) {
     }
 
     const srvB = fs.readFileSync(path.join(__dirname, 'server.js'), 'utf8');
+    const backupRouteSrc = fs.readFileSync(path.join(__dirname, 'routes', 'backup-scan.js'), 'utf8');
     ok('la sauvegarde est planifiée et exposée',
-      /Backup\.start\(\)/.test(srvB) && /app\.post\('\/api\/sauvegarde', requireAuth/.test(srvB));
+      /Backup\.start\(\)/.test(srvB) &&
+      srvB.includes("require('./routes/backup-scan')") &&
+      /router\.post\('\/api\/sauvegarde', requireAuth/.test(backupRouteSrc));
     ok('la CI exécute la porte de vérification',
       /run: npm test/.test(fs.readFileSync(path.join(ROOT, '.github', 'workflows', 'verifier.yml'), 'utf8')));
   }
@@ -8303,8 +8306,11 @@ function tinyPng(W = 64, H = 40) {
         resScanXau.marches === 1);
 
       const srvCode = fs.readFileSync(path.join(__dirname, 'server.js'), 'utf8');
+      const instRouteSrc = fs.readFileSync(path.join(__dirname, 'routes', 'instruments.js'), 'utf8');
       ok('server.js expose les routes d\'instruments actifs persistants',
-        srvCode.includes('/api/instruments/actifs') && srvCode.includes('/api/instruments/actifs/toggle'));
+        srvCode.includes("require('./routes/instruments')") &&
+        instRouteSrc.includes('/api/instruments/actifs') &&
+        instRouteSrc.includes('/api/instruments/actifs/toggle'));
 
       // ── 17. CONSOLIDATION MOTEUR P0 (AUDIT & RECONCILIATION) ──
       // Test de la courbe de capital calculée à la main
