@@ -3,6 +3,8 @@
 ## [2.0.0-rc.1] — En cours (`refactor/5trade-pro-v2`)
 
 ### Ajouté
+- `api/engine/signal-lifecycle.js` : états canoniques Signal Engine (`WAITING`/`BUY`/`SELL`/`BLOCKED`/`EXPIRED`/`INVALIDATED`), validation niveaux/R:R, déduplication et expiration.
+- `api/controllers/preferences.js` : contrôleur préférences utilisateur (`XAUUSD`, marchés secondaires, profil MTF, thème, langue, Kinshasa).
 - `frontend/design-tokens.css` : palette institutionnelle 5TRADE PRO V2.0 (Dark & Light symétriques, `#F97316`, `#0B0E12`, `#13171D`, `#10B981`, `#EF4444`, `#3B82F6`).
 - `api/ai/model-registry.js` : registre de modèles IA par capacité, circuit breaker par modèle et détecteur d'injection de prompt.
 - `api/market-intelligence/macro-policy.js` : filtrage macro `XAUUSD`, formatage heure de Kinshasa et fenêtre de restriction configurable.

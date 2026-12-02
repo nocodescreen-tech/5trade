@@ -5,11 +5,19 @@ Branche : `refactor/5trade-pro-v2`
 
 ## Progression globale
 
-- **Tâches validées** : 10 / 26 blocs (38 % — fondations V2.0, moteurs critiques, Design System et QA automatisée verts)
+- **Tâches validées** : 12 / 26 blocs (46 %)
 - **Ordres réels Deriv** : DÉSACTIVÉS (bloqué explicitement)
 - **Production (`main`)** : NON TOUCHÉE
 
 ## Journal par lot
+
+### Lot 07 & Préférences — Signal Engine Canonique & Contrôleur Préférences
+- **Statut** : `TESTED`
+- **Tâches terminées** :
+  - `api/engine/signal-lifecycle.js` : états canoniques (`WAITING`/`BUY`/`SELL`/`BLOCKED`/`EXPIRED`/`INVALIDATED`), séparation biais vs permission d'exécution, validation stricte Entry/SL/TP1/TP2/TP3 et R:R, déduplication et expiration
+  - `api/controllers/preferences.js` : validation et persistance des préférences utilisateur (`XAUUSD` par défaut, marchés secondaires explicites, profil MTF H1/M30/M5, thème, langue, fuseau Kinshasa)
+- **Tests exécutés** :
+  - `node --test api/tests/v2-signal-preferences.test.js` : **3 PASS / 0 FAIL**
 
 ### Lots 17 à 25 — Design System 5TRADE PRO V2.0 & Campagne QA
 - **Statut** : `TESTED`
