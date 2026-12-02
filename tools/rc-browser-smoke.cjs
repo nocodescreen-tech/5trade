@@ -5,10 +5,36 @@ const fs=require('node:fs/promises');
 const {performance}=require('node:perf_hooks');
 const base='http://127.0.0.1:3001';
 const out='/tmp/5trade-rc-smoke';
+async function authenticated(browser){
+  for(const [name,viewport] of [['desktop',{width:1440,height:900}],['mobile',{width:390,height:844}]]){
+    const context=await browser.newContext({viewport,reducedMotion:'reduce'});
+    await context.addCookies([{name:'s5_session',value:'a'.repeat(64),url:base,httpOnly:true,sameSite:'Strict'}]);
+    const page=await context.newPage(),errors=[];
+    page.on('pageerror',e=>errors.push(e.message));
+    await page.route('**/*',route=>new URL(route.request().url()).origin===base?route.continue():route.abort());
+    try{
+      const me=await context.request.get(base+'/api/me');
+      assert.equal(me.status(),200);assert.equal((await me.json()).user.username,'rcfixture');
+      await page.goto(base,{waitUntil:'domcontentloaded'});
+      await page.locator('#workspace-content').waitFor({state:'visible',timeout:30000});
+      for(const [id,label] of [['live','Centre de trading'],['strategies','Stratégies'],['journal','Journal'],['analyze','Analyse'],['systeme','Système'],['alerts','Alertes']]){
+        // Exercise the application's navigation event (shared with its keyboard shortcuts).
+        await page.evaluate(id=>window.dispatchEvent(new CustomEvent('5trade-nav',{detail:id})),id);
+        await page.locator('.workspace-page-title h1').filter({hasText:label}).waitFor({state:'visible'});
+        await page.waitForTimeout(350);
+        assert.deepEqual(errors,[],name+' '+id+' uncaught JavaScript errors');
+        assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+2),false,name+' '+id+' horizontal overflow');
+        await page.screenshot({path:out+'/'+name+'-'+id+'.png',fullPage:true});
+      }
+      console.log(name+' authenticated navigation passed');
+    }finally{await context.close();}
+  }
+}
 async function main(){
  await fs.mkdir(out,{recursive:true});
  const browser=await chromium.launch({headless:true});
  try {
+   if(process.env.RC_AUTHENTICATED==='1'){await authenticated(browser);return;}
    for(const [name,viewport] of [['desktop',{width:1440,height:900}],['mobile',{width:390,height:844}]]){
      const context=await browser.newContext({viewport, reducedMotion:'reduce'});
      const page=await context.newPage();
