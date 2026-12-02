@@ -1,0 +1,72 @@
+'use strict';
+/**
+ * 5TRADE PRO V2.0 — Routeur Deriv Broker (Lot 01 & Lot 12).
+ * Les ordres réels restent explicitement bloqués (HTTP 403).
+ */
+const express = require('express');
+
+function createDerivRouter({ requireAuth, derivBroker, limiteDerivLecture }) {
+  const router = express.Router();
+
+  router.get('/api/deriv/status', requireAuth, async (req, res) => {
+    try {
+      res.set('Cache-Control', 'no-store');
+      const status = await derivBroker.obtenirStatut();
+      res.json({ success: true, ...status });
+    } catch (e) {
+      res.status(500).json({ success: false, error: e.message });
+    }
+  });
+
+  router.post('/api/deriv/config', requireAuth, async (req, res) => {
+    try {
+      const { appId, apiToken } = req.body || {};
+      const effectiveAppId = (typeof appId === 'string' && appId.trim()) ? appId.trim() : (process.env.DERIV_APP_ID || '1089');
+      if (effectiveAppId.length > 128 || typeof apiToken !== 'string' || !apiToken.trim() || apiToken.length > 8192) {
+        return res.status(400).json({ success: false, error: 'App ID ou token API Deriv invalide' });
+      }
+      res.set('Cache-Control', 'no-store');
+      const r = await derivBroker.enregistrer(effectiveAppId, apiToken.trim());
+      if (!r.success) return res.status(400).json(r);
+      res.json(r);
+    } catch (e) {
+      res.status(500).json({ success: false, error: e.message });
+    }
+  });
+
+  router.get('/api/deriv/portfolio', requireAuth, limiteDerivLecture, async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    try {
+      res.json(await derivBroker.portefeuilleDemo());
+    } catch (e) {
+      res.status(503).json({ success: false, error: String(e.message).slice(0, 200), ordersEnabled: false });
+    }
+  });
+
+  router.get('/api/deriv/balance', requireAuth, async (req, res) => {
+    try {
+      res.set('Cache-Control', 'no-store');
+      const account = await derivBroker.rafraichirSolde();
+      res.json({ success: true, account });
+    } catch (e) {
+      res.status(400).json({ success: false, error: e.message });
+    }
+  });
+
+  router.post('/api/deriv/disconnect', requireAuth, async (req, res) => {
+    try {
+      const r = await derivBroker.deconnecter();
+      res.json(r);
+    } catch (e) {
+      res.status(500).json({ success: false, error: e.message });
+    }
+  });
+
+  router.post('/api/deriv/trade', requireAuth, (req, res) =>
+    res.status(403).json({ success: false, ordersEnabled: false, error: 'Exécution courtier désactivée' })
+  );
+
+  return router;
+}
+
+module.exports = { createDerivRouter };

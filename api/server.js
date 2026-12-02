@@ -2477,61 +2477,8 @@ app.post('/api/trades', requireAuth, journalController.open);
 
 // ─── Connecteur Broker Deriv (WebSocket API v3 + API Token) ───
 const DerivBroker = require('./deriv/client');
-
-app.get('/api/deriv/status', requireAuth, async (req, res) => {
-  try {
-    res.set('Cache-Control','no-store');
-    const status = await DerivBroker.obtenirStatut();
-    res.json({ success: true, ...status });
-  } catch (e) {
-    res.status(500).json({ success: false, error: e.message });
-  }
-});
-
-app.post('/api/deriv/config', requireAuth, async (req, res) => {
-  try {
-    const { appId, apiToken } = req.body || {};
-    const effectiveAppId = (typeof appId === 'string' && appId.trim()) ? appId.trim() : (process.env.DERIV_APP_ID || '1089');
-    if (effectiveAppId.length > 128 || typeof apiToken !== 'string' || !apiToken.trim() || apiToken.length > 8192) {
-      return res.status(400).json({ success: false, error: 'App ID ou token API Deriv invalide' });
-    }
-    res.set('Cache-Control', 'no-store');
-    const r = await DerivBroker.enregistrer(effectiveAppId, apiToken.trim());
-    if (!r.success) {
-      return res.status(400).json(r);
-    }
-    res.json(r);
-  } catch (e) {
-    res.status(500).json({ success: false, error: e.message });
-  }
-});
-
 const limiteDerivLecture=limiteurMiddleware(creerLimiteur({max:6,fenetreMs:60000}),'deriv-lecture');
-app.get('/api/deriv/portfolio',requireAuth,limiteDerivLecture,async(req,res)=>{
-  res.set('Cache-Control','no-store');
-  try{res.json(await DerivBroker.portefeuilleDemo());}
-  catch(e){res.status(503).json({success:false,error:String(e.message).slice(0,200),ordersEnabled:false});}
-});
-app.get('/api/deriv/balance', requireAuth, async (req, res) => {
-  try {
-    res.set('Cache-Control','no-store');
-    const account = await DerivBroker.rafraichirSolde();
-    res.json({ success: true, account });
-  } catch (e) {
-    res.status(400).json({ success: false, error: e.message });
-  }
-});
-
-app.post('/api/deriv/disconnect', requireAuth, async (req, res) => {
-  try {
-    const r = await DerivBroker.deconnecter();
-    res.json(r);
-  } catch (e) {
-    res.status(500).json({ success: false, error: e.message });
-  }
-});
-
-app.post('/api/deriv/trade', requireAuth, (req,res)=>res.status(403).json({success:false,ordersEnabled:false,error:'Exécution courtier désactivée'}));
+app.use(require('./routes/deriv').createDerivRouter({ requireAuth, derivBroker: DerivBroker, limiteDerivLecture }));
 
 // ─── Dashboard temps réel ───
 app.get('/api/dashboard', requireAuth, async (req, res) => {
@@ -2724,7 +2671,7 @@ app.get('/api/signal-scoring', requireAuth, async (req, res) => {
 app.get('/api/order-flow', requireAuth, async (req, res) => {
   try {
     const { symbol, tf } = req.query;
-    const { candles } = await Market.getCandles(symbol || 'BTCUSDT', tf || '1h', 200);
+    const { candles } = await Market.getCandles(symbol || 'XAUUSD', tf || '1h', 200);
     const orderFlow = analyserOrderFlow(candles);
     res.json({ success: true, orderFlow });
   } catch (e) {
@@ -2736,7 +2683,7 @@ app.get('/api/order-flow', requireAuth, async (req, res) => {
 app.get('/api/anomalies', requireAuth, async (req, res) => {
   try {
     const { symbol, tf } = req.query;
-    const { candles } = await Market.getCandles(symbol || 'BTCUSDT', tf || '1h', 200);
+    const { candles } = await Market.getCandles(symbol || 'XAUUSD', tf || '1h', 200);
     const anomalies = analyserAnomalies(candles);
     res.json({ success: true, anomalies });
   } catch (e) {
@@ -2745,40 +2692,7 @@ app.get('/api/anomalies', requireAuth, async (req, res) => {
 });
 
 // ─── Multi-comptes ───
-app.get('/api/accounts', requireAuth, async (req, res) => {
-  try {
-    const comptes = await listerComptes();
-    res.json({ success: true, comptes });
-  } catch (e) { res.status(500).json({ error: e.message }); }
-});
-
-app.post('/api/accounts', requireAuth, async (req, res) => {
-  try {
-    const compte = await creerCompte(req.body);
-    res.status(201).json({ success: true, compte });
-  } catch (e) { res.status(400).json({ error: e.message }); }
-});
-
-app.patch('/api/accounts/:id', requireAuth, async (req, res) => {
-  try {
-    const compte = await mettreAJourCapital(req.params.id, req.body.capital);
-    res.json({ success: true, compte });
-  } catch (e) { res.status(400).json({ error: e.message }); }
-});
-
-app.delete('/api/accounts/:id', requireAuth, async (req, res) => {
-  try {
-    await supprimerCompte(req.params.id);
-    res.json({ success: true });
-  } catch (e) { res.status(400).json({ error: e.message }); }
-});
-
-app.get('/api/accounts/:id/pnl', requireAuth, async (req, res) => {
-  try {
-    const stats = await pnlCompte(req.params.id);
-    res.json({ success: true, stats });
-  } catch (e) { res.status(500).json({ error: e.message }); }
-});
+app.use(require('./routes/accounts').createAccountsRouter({ requireAuth, listerComptes, creerCompte, mettreAJourCapital, supprimerCompte, pnlCompte }));
 
 // ─── Export PDF / CSV enrichi ───
 app.get('/api/export/pdf', requireAuth, async (req, res) => {
