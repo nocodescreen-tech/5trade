@@ -353,7 +353,10 @@ async function ping() {
   return 'fichiers-json';
 }
 
+async function close(){const active=sql;if(active)await active.end({timeout:5});sql=null;usePg=false;}
+
 module.exports = {
+  close,
   init, isPg, ping, exporterTout, restaurer, client,
   kvLire: kvGet, kvEcrire: kvSet,
   getAccount, saveAccount,
