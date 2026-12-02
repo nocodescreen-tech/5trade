@@ -2,6 +2,11 @@
 
 ## [2.0.0-rc.1] — En cours (`refactor/5trade-pro-v2`)
 
+### Ajouté
+- `api/db/migrator.js` & `api/db/migrations/001-v2-core-tables.sql` : migrations PostgreSQL versionnées, idempotentes et protégées contre les opérations destructives (`schema_migrations`, `user_preferences`, `strategy_quarantine`, `background_jobs`, `economic_events`, `system_events`).
+- `api/queues/job-queue.js` : file de tâches persistante avec idempotence, leases et backoff exponentiel.
+- `api/http/openapi.json` : couverture des routes `/api/openapi.json`, `/api/strategies`, `/api/trades`, `/api/trades/stats`, `/api/trades/{id}`.
+
 ### Corrigé
 - `api/tests/knowledge-description.test.js` : normalisation des fins de ligne CRLF/LF pour exécution fiable sous Windows et Linux.
 - `api/verify.js` : ajout de `connect_timeout: 5` sur la sonde PostgreSQL pour éviter un blocage indéfini lorsque la base distante est inaccessible.

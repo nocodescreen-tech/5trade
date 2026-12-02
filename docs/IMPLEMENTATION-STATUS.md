@@ -5,11 +5,25 @@ Branche : `refactor/5trade-pro-v2`
 
 ## Progression globale
 
-- **Tâches validées** : 1 / 26 blocs (4 %)
+- **Tâches validées** : 3 / 26 blocs (12 %)
 - **Ordres réels Deriv** : DÉSACTIVÉS (bloqué explicitement)
 - **Production (`main`)** : NON TOUCHÉE
 
 ## Journal par lot
+
+### Lot 01 & Lot 02 — Architecture Backend, OpenAPI, Migrations Versionnées & File Persistante
+- **Statut** : `TESTED`
+- **Tâches terminées** :
+  - `api/http/openapi.json` : ajout des contrats actifs `/api/openapi.json`, `/api/strategies`, `/api/trades`, `/api/trades/stats`, `/api/trades/{id}`
+  - `api/db/migrator.js` : moteur de migrations PostgreSQL versionnées (`schema_migrations`), empreinte SHA-256, verrou `pg_advisory_xact_lock` et blocage par défaut des instructions destructives
+  - `api/db/migrations/001-v2-core-tables.sql` : tables additives `schema_migrations`, `user_preferences`, `strategy_quarantine`, `background_jobs`, `economic_events`, `system_events`
+  - `api/queues/job-queue.js` : file de tâches persistante avec `idempotency_key`, leases et retry exponentiel
+  - Audit dépendances production : 0 vulnérabilité
+- **Tests exécutés** :
+  - `node --test api/tests/db-migrator.test.js api/tests/job-queue.test.js` : **5 PASS / 0 FAIL**
+- **Tâches restantes** :
+  - Continuer l'extraction des contrôleurs de `api/server.js` (stratégies, préférences, marché)
+  - Tester la restauration complète sur une base PostgreSQL jetable en staging
 
 ### Audit initial, Documentation & Phase 0 (bloc 1)
 - **Statut** : `VALIDATED`
