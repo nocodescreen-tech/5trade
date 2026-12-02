@@ -10,7 +10,8 @@ Branche : `refactor/5trade-pro-v2`
 - Zéro fuite mémoire connue sur les tests prolongés.
 - Zéro boucle de requêtes incontrôlée.
 
-## 2. Mesures initiales
+## 2. Mesures initiales & Instrumentation (Lot 23)
 
 - Taille du bundle frontend compilé : `frontend/build/app.js` = 548 Ko, `frontend/build/reactbits.js` = 84 Ko.
-- Mesures de latence API et charge CPU/RAM à relever lors du Lot 23.
+- Instrumentation ajoutée : `api/http/metrics.js` (`createLatencyTracker`) avec buffer circulaire borné (zéro fuite mémoire) mesurant P50/P95/P99, conformité SLO ≤ 300 ms et empreinte RAM (`rss`, `heapUsed`, `heapTotal`).
+- Mesures sous charge prolongée à relever sur staging avant validation finale Release Candidate.

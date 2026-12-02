@@ -3,6 +3,9 @@
 ## [2.0.0-rc.1] — En cours (`refactor/5trade-pro-v2`)
 
 ### Ajouté
+- `api/engine/market-radar.js` : classement d'opportunités Market Radar avec allowlist stricte, déduplication et fraîcheur.
+- `frontend/src/features/command-palette.js` : Command Palette & recherche globale V2.0.
+- `api/http/metrics.js` : télémétrie latence P50/P95/P99 bornée (SLO 300 ms) et snapshot RAM.
 - `api/engine/signal-lifecycle.js` : états canoniques Signal Engine (`WAITING`/`BUY`/`SELL`/`BLOCKED`/`EXPIRED`/`INVALIDATED`), validation niveaux/R:R, déduplication et expiration.
 - `api/controllers/preferences.js` : contrôleur préférences utilisateur (`XAUUSD`, marchés secondaires, profil MTF, thème, langue, Kinshasa).
 - `frontend/design-tokens.css` : palette institutionnelle 5TRADE PRO V2.0 (Dark & Light symétriques, `#F97316`, `#0B0E12`, `#13171D`, `#10B981`, `#EF4444`, `#3B82F6`).
