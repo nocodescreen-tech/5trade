@@ -1,4 +1,5 @@
-continue * 5trade — Plateforme de trading IA
+/**
+ * 5trade — Plateforme de trading IA
  * Backend Node.js / Express
  *
  * Systèmes d'ajout de connaissance (combinés, tous actifs) :
