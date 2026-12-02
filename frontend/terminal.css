@@ -377,3 +377,12 @@
 
 /* Radar — actual engine observations, compact decision support. */
 .pro-radar{padding:15px;margin-bottom:12px;display:grid;gap:12px;}.pro-radar-head{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;flex-wrap:wrap;}.pro-radar-head h3{font-size:16px;font-weight:650;margin:5px 0;}.pro-radar-head small,.pro-radar-list small{display:block;color:var(--muted);font-size:11px;line-height:1.5;}.pro-radar-list{display:grid;gap:0;}.pro-radar-list>div,.pro-radar-list>button{display:flex;justify-content:space-between;gap:12px;padding:10px 0;border-top:1px solid var(--border);min-width:0;}.pro-radar-list>div>div,.pro-radar-list>button>div{min-width:0;overflow-wrap:anywhere;}.pro-radar-list>div>div:last-child,.pro-radar-list>button>div:last-child{text-align:right;}.pro-radar-list strong,.pro-radar-list b{font-size:12px;color:var(--txt);font-weight:600;}.pro-radar-note{font-size:11px;line-height:1.5;color:var(--muted);padding:10px 12px;border-top:1px solid var(--border);}.pro-opportunity{width:100%;text-align:left;background:none;color:var(--txt);border:0;cursor:pointer;}.pro-opportunity:hover{background:var(--panel2);}.pro-radar-toggle{font-size:11px;display:flex;align-items:center;gap:6px;color:var(--muted);}.pro-radar-toggle input{accent-color:var(--accent);}
+
+/* System monitoring: constrain intrinsic table and badge widths without hiding content. */
+.system-overview,.system-card,.operations-center,.operations-center>div,.research-table-wrap{min-width:0;max-width:100%;}
+.system-card span,.system-market-list,.operations-center td{overflow-wrap:anywhere;white-space:normal;}
+.system-overview .system-market-list{max-width:100%;}
+.operations-center .research-table-wrap{overflow-x:auto;}
+.operations-center .research-head>*{min-width:0;max-width:100%;}
+.operations-center .operations-tabs{display:flex;flex-wrap:wrap;gap:6px;}
+@media(max-width:820px){.system-card>div{min-width:0;max-width:100%;}.operations-center .research-head{flex-wrap:wrap;}.system-card .badge{white-space:normal;}.system-card table{min-width:390px;}}
