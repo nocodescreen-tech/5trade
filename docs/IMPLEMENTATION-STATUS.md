@@ -5,7 +5,7 @@ Branche : `refactor/5trade-pro-v2`
 
 ## Progression globale
 
-- **Tâches validées** : 12 / 26 blocs (46 %)
+- **Tâches validées** : 16 / 26 blocs (62 % — fondations backend, PostgreSQL versionné, Market Data, SMC/ICT, MTF, Quarantaine, Signal Engine, Risk Guard, IA Model Registry, Quant Lab Metrics, Macro Kinshasa, Notifications, Journal Analytics, Design System V2.0 et QA automatisée validés)
 - **Ordres réels Deriv** : DÉSACTIVÉS (bloqué explicitement)
 - **Production (`main`)** : NON TOUCHÉE
 
