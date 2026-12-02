@@ -137,6 +137,11 @@ const { createJobQueue } = require('./queues/job-queue');
 const { evaluateMacroPolicy } = require('./market-intelligence/macro-policy');
 const { computeQuantMetrics } = require('./engine/quant-metrics');
 const { detectOvertrading, computePlanAdherence, partitionByLedger } = require('./services/journal-analytics');
+const { createCanonicalSignal } = require('./engine/signal-lifecycle');
+const { detectFVG, computePremiumDiscount } = require('./engine/smc-zones');
+const { evaluateMTFAlignment } = require('./engine/mtf-alignment');
+const { rankOpportunities } = require('./engine/market-radar');
+const { shouldDeliverNotification, validateInteractiveButtons } = require('./delivery/notification-policy');
 const backgroundJobQueue = createJobQueue({ sql: DB.client() });
 const aiModelRegistry = createModelRegistry({
   models: NVIDIA_MODELS.map(id => ({ id, provider: 'nvidia', capabilities: ['reasoning', 'fast', 'structured_json'] }))
@@ -220,6 +225,31 @@ app.get('/api/trades/quant-metrics',requireAuth,async(req,res)=>{
   }catch{
     res.status(503).json({success:false,error:'Métriques quant indisponibles'});
   }
+});
+
+app.post('/api/signals/evaluate',requireAuth,(req,res)=>{
+  const signal=createCanonicalSignal(req.body||{});
+  res.json({success:true,signal});
+});
+
+app.post('/api/smc/analyze',requireAuth,(req,res)=>{
+  const {candles=[],instrument='XAUUSD',timeframe='5m',mtf=null}=req.body||{};
+  const fvg=detectFVG(candles,{instrument,timeframe});
+  const premiumDiscount=computePremiumDiscount(candles,{instrument,timeframe});
+  const mtfAlignment=mtf?evaluateMTFAlignment(mtf):null;
+  res.json({success:true,fvg,premiumDiscount,mtfAlignment});
+});
+
+app.post('/api/radar/rank',requireAuth,(req,res)=>{
+  const ranked=rankOpportunities(req.body||{});
+  res.json({success:true,ranked});
+});
+
+app.post('/api/notifications/evaluate',requireAuth,(req,res)=>{
+  const {buttons=[],...policyInput}=req.body||{};
+  const decision=shouldDeliverNotification(policyInput);
+  const buttonCheck=validateInteractiveButtons(buttons);
+  res.json({success:true,decision,buttons:buttonCheck});
 });
 
 // Sonde de l'IA — montée UNIQUEMENT si IA_SELFTEST=1.
