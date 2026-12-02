@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { detectFVG, computePremiumDiscount } = require('../engine/smc-zones');
+const { detectFVG, computePremiumDiscount, detectStructure, detectLiquidity, detectOrderBlocks } = require('../engine/smc-zones');
 const { evaluateMTFAlignment } = require('../engine/mtf-alignment');
 
 test('SMC detector identifies bullish FVG, Inverse FVG and ignores unclosed bars', () => {
@@ -61,4 +61,29 @@ test('MTF alignment reports real 2/3 contradictions and blocks look-ahead future
   });
   assert.equal(future.aligned, false);
   assert.equal(future.lookAheadViolations.length, 1);
+});
+
+test('SMC structure, liquidity and order blocks detect BOS/CHoCH and OB without look-ahead', () => {
+  const series = [
+    { t: 1000, o: 100, h: 102, l: 99, c: 101, closed: true },
+    { t: 2000, o: 101, h: 104, l: 100, c: 103, closed: true },
+    { t: 3000, o: 103, h: 110, l: 102, c: 108, closed: true }, // Swing High = 110 (confirmed at t=5000)
+    { t: 4000, o: 108, h: 109, l: 104, c: 105, closed: true },
+    { t: 5000, o: 105, h: 106, l: 101, c: 102, closed: true }, // Bearish candle (candidate OB)
+    { t: 6000, o: 102, h: 114, l: 102, c: 112, closed: true }  // Closes > 110 after confirmation -> Bullish BOS
+  ];
+  const st = detectStructure(series, { instrument: 'XAUUSD', timeframe: '5m', pivotLen: 2 });
+  assert.equal(st.events.length, 1);
+  assert.equal(st.events[0].type, 'BOS');
+  assert.equal(st.events[0].direction, 'BULLISH');
+  assert.equal(st.events[0].timestamp, 6000);
+
+  const obs = detectOrderBlocks(series, { instrument: 'XAUUSD', timeframe: '5m' });
+  assert.equal(obs.length, 1);
+  assert.equal(obs[0].direction, 'BULLISH');
+  assert.equal(obs[0].timestamp, 5000);
+  assert.equal(obs[0].invalidated, false);
+
+  const liq = detectLiquidity(series, { instrument: 'XAUUSD', timeframe: '5m' });
+  assert.ok(Array.isArray(liq.pools) && Array.isArray(liq.sweeps));
 });

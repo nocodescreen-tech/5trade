@@ -17,7 +17,7 @@ const { evaluateMacroPolicy } = require('../market-intelligence/macro-policy');
 const { computeQuantMetrics } = require('../engine/quant-metrics');
 const { detectOvertrading, computePlanAdherence, partitionByLedger } = require('../services/journal-analytics');
 const { createCanonicalSignal } = require('../engine/signal-lifecycle');
-const { detectFVG, computePremiumDiscount } = require('../engine/smc-zones');
+const { detectFVG, computePremiumDiscount, detectStructure, detectLiquidity, detectOrderBlocks } = require('../engine/smc-zones');
 const { evaluateMTFAlignment } = require('../engine/mtf-alignment');
 const { rankOpportunities } = require('../engine/market-radar');
 const { shouldDeliverNotification, validateInteractiveButtons } = require('../delivery/notification-policy');
@@ -116,10 +116,13 @@ function createV2Router({ requireAuth, db, news, apiLatencyTracker, aiModelRegis
 
   router.post('/api/smc/analyze', requireAuth, (req, res) => {
     const { candles = [], instrument = 'XAUUSD', timeframe = '5m', mtf = null } = req.body || {};
+    const structure = detectStructure(candles, { instrument, timeframe });
+    const liquidity = detectLiquidity(candles, { instrument, timeframe });
+    const orderBlocks = detectOrderBlocks(candles, { instrument, timeframe });
     const fvg = detectFVG(candles, { instrument, timeframe });
     const premiumDiscount = computePremiumDiscount(candles, { instrument, timeframe });
     const mtfAlignment = mtf ? evaluateMTFAlignment(mtf) : null;
-    res.json({ success: true, fvg, premiumDiscount, mtfAlignment });
+    res.json({ success: true, structure, liquidity, orderBlocks, fvg, premiumDiscount, mtfAlignment });
   });
 
   router.post('/api/radar/rank', requireAuth, (req, res) => {
