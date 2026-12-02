@@ -5,11 +5,20 @@ Branche : `refactor/5trade-pro-v2`
 
 ## Progression globale
 
-- **Tâches validées** : 3 / 26 blocs (12 %)
+- **Tâches validées** : 6 / 26 blocs (23 %)
 - **Ordres réels Deriv** : DÉSACTIVÉS (bloqué explicitement)
 - **Production (`main`)** : NON TOUCHÉE
 
 ## Journal par lot
+
+### Lots 03 à 08 — Market Data Interface, Quarantaine Stratégies & Risk Guard
+- **Statut** : `TESTED`
+- **Tâches terminées** :
+  - `api/data-engine/provider-interface.js` : interface fournisseur commune, XAUUSD par défaut, liste blanche stricte des instruments, cache borné, distinction `isCached` vs `isRealtime`, mesure de latence et fraîcheur
+  - `api/strategy-engine/quarantine.js` : cycle de vie `DRAFT`/`QUARANTINED`/`TESTED`/`VALIDATED`/`ACTIVE`/`ARCHIVED`, mise en quarantaine des stratégies vides/invalides et rejet des motifs de code exécutable arbitraire
+  - `api/risk/risk-guard.js` : garde-fou indépendant de l'IA (kill switch, données périmées, contrat inconnu, plafonds journalier/hebdomadaire, max positions, cooldown après pertes)
+- **Tests exécutés** :
+  - `node --test api/tests/v2-core-engines.test.js` : **3 PASS / 0 FAIL**
 
 ### Lot 01 & Lot 02 — Architecture Backend, OpenAPI, Migrations Versionnées & File Persistante
 - **Statut** : `TESTED`

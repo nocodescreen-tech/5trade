@@ -3,6 +3,9 @@
 ## [2.0.0-rc.1] — En cours (`refactor/5trade-pro-v2`)
 
 ### Ajouté
+- `api/data-engine/provider-interface.js` : interface fournisseur commune (XAUUSD défaut, cache borné, `isCached` vs `isRealtime`, latence et fraîcheur).
+- `api/strategy-engine/quarantine.js` : machine à états stratégies (`DRAFT` → `ACTIVE` / `QUARANTINED`) et blocage du code exécutable arbitraire.
+- `api/risk/risk-guard.js` : garde-fou Risk Engine indépendant de l'IA (kill switch, données périmées, contrat inconnu, plafonds de pertes, cooldown).
 - `api/db/migrator.js` & `api/db/migrations/001-v2-core-tables.sql` : migrations PostgreSQL versionnées, idempotentes et protégées contre les opérations destructives (`schema_migrations`, `user_preferences`, `strategy_quarantine`, `background_jobs`, `economic_events`, `system_events`).
 - `api/queues/job-queue.js` : file de tâches persistante avec idempotence, leases et backoff exponentiel.
 - `api/http/openapi.json` : couverture des routes `/api/openapi.json`, `/api/strategies`, `/api/trades`, `/api/trades/stats`, `/api/trades/{id}`.
