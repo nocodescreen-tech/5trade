@@ -1,5 +1,4 @@
-/**
- * 5trade — Plateforme de trading IA
+continue * 5trade — Plateforme de trading IA
  * Backend Node.js / Express
  *
  * Systèmes d'ajout de connaissance (combinés, tous actifs) :
@@ -2388,41 +2387,8 @@ app.use(require('./routes/push').createPushRouter({ requireAuth, alerts: Alerts,
 app.patch('/api/trades/:id', requireAuth, journalController.update);
 app.delete('/api/trades/:id', requireAuth, journalController.remove);
 
-// Téléchargement du journal (le navigateur envoie le cookie HttpOnly)
-app.get('/api/trades/export', requireAuth, async (req, res) => {
-  try {
-    const format = String(req.query.format || 'csv').toLowerCase();
-    const list = await DB.listTrades();
-    const stamp = new Date().toISOString().slice(0, 10);
-
-    if (format === 'json') {
-      res.setHeader('Content-Type', 'application/json; charset=utf-8');
-      res.setHeader('Content-Disposition', `attachment; filename="5trade-journal-${stamp}.json"`);
-      return res.send(JSON.stringify(list, null, 2));
-    }
-    if (format !== 'csv') {
-      return res.status(400).json({ error: '« format » doit être csv ou json' });
-    }
-    // BOM : Excel/LibreOffice reconnaissent l'UTF-8
-    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
-    res.setHeader('Content-Disposition', `attachment; filename="5trade-journal-${stamp}.csv"`);
-    res.send('\uFEFF' + Export.toCsv(list));
-  } catch (e) { res.status(500).json({ error: e.message }); }
-});
-
-// ─────────────────────────────────────────────────────────────
-// RECHERCHE PLEIN-TEXTE (base de connaissance)
-// ─────────────────────────────────────────────────────────────
-app.get('/api/search', requireAuth, async (req, res) => {
-  try {
-    const q = String(req.query.q || '').trim();
-    if (!q) return res.status(400).json({ error: 'Paramètre « q » requis' });
-    const limit = Math.min(parseInt(req.query.limit || '50', 10) || 50, 200);
-    const all = await loadAllStrategies();
-    const results = Search.search(all, q, { limit });
-    res.json({ success: true, query: q, count: results.length, results });
-  } catch (e) { res.status(500).json({ error: e.message }); }
-});
+// ─── Export journal & Recherche plein-texte (2 routes extraites) ───
+app.use(require('./routes/search').createSearchRouter({ requireAuth, db: DB, exportUtil: Export, searchUtil: Search, loadAllStrategies }));
 
 // ─────────────────────────────────────────────────────────────
 // MARCHÉ TEMPS RÉEL + ANALYSE SUR DONNÉES EXACTES
