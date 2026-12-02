@@ -134,14 +134,7 @@ const { requestContext, apiLatencyTracker } = require('./http/request-context');
 const { createModelRegistry } = require('./ai/model-registry');
 const { auditStrategy } = require('./strategy-engine/quarantine');
 const { createJobQueue } = require('./queues/job-queue');
-const { evaluateMacroPolicy } = require('./market-intelligence/macro-policy');
-const { computeQuantMetrics } = require('./engine/quant-metrics');
-const { detectOvertrading, computePlanAdherence, partitionByLedger } = require('./services/journal-analytics');
-const { createCanonicalSignal } = require('./engine/signal-lifecycle');
-const { detectFVG, computePremiumDiscount } = require('./engine/smc-zones');
-const { evaluateMTFAlignment } = require('./engine/mtf-alignment');
-const { rankOpportunities } = require('./engine/market-radar');
-const { shouldDeliverNotification, validateInteractiveButtons } = require('./delivery/notification-policy');
+const { createV2Router } = require('./routes/v2');
 const backgroundJobQueue = createJobQueue({ sql: DB.client() });
 const aiModelRegistry = createModelRegistry({
   models: NVIDIA_MODELS.map(id => ({ id, provider: 'nvidia', capabilities: ['reasoning', 'fast', 'structured_json'] }))
@@ -204,53 +197,7 @@ app.get('/api/system/health',requireAuth,async(req,res)=>{
   }catch{res.status(503).json({success:false,error:'Stockage indisponible'});}
 });
 
-app.get('/api/system/metrics',requireAuth,(req,res)=>{
-  res.json({success:true,latency:apiLatencyTracker.snapshot(),aiModels:aiModelRegistry.status(),jobQueueReady:!!backgroundJobQueue,uptime:Math.round(process.uptime()),at:new Date().toISOString()});
-});
-
-app.get('/api/macro/policy',requireAuth,(req,res)=>{
-  const instrument=String(req.query.instrument||'XAUUSD').toUpperCase();
-  const events=typeof News?.calendrier==='function'?News.calendrier():null;
-  res.json({success:true,policy:evaluateMacroPolicy({events:Array.isArray(events)?events:null,instrument})});
-});
-
-app.get('/api/trades/quant-metrics',requireAuth,async(req,res)=>{
-  try{
-    const trades=await DB.listTrades();
-    const metrics=computeQuantMetrics(trades);
-    const overtrading=detectOvertrading(trades);
-    const planAdherence=computePlanAdherence(trades);
-    const ledgers=partitionByLedger(trades);
-    res.json({success:true,metrics,overtrading,planAdherence,ledgerCounts:Object.fromEntries(Object.entries(ledgers).map(([k,v])=>[k,v.length]))});
-  }catch{
-    res.status(503).json({success:false,error:'Métriques quant indisponibles'});
-  }
-});
-
-app.post('/api/signals/evaluate',requireAuth,(req,res)=>{
-  const signal=createCanonicalSignal(req.body||{});
-  res.json({success:true,signal});
-});
-
-app.post('/api/smc/analyze',requireAuth,(req,res)=>{
-  const {candles=[],instrument='XAUUSD',timeframe='5m',mtf=null}=req.body||{};
-  const fvg=detectFVG(candles,{instrument,timeframe});
-  const premiumDiscount=computePremiumDiscount(candles,{instrument,timeframe});
-  const mtfAlignment=mtf?evaluateMTFAlignment(mtf):null;
-  res.json({success:true,fvg,premiumDiscount,mtfAlignment});
-});
-
-app.post('/api/radar/rank',requireAuth,(req,res)=>{
-  const ranked=rankOpportunities(req.body||{});
-  res.json({success:true,ranked});
-});
-
-app.post('/api/notifications/evaluate',requireAuth,(req,res)=>{
-  const {buttons=[],...policyInput}=req.body||{};
-  const decision=shouldDeliverNotification(policyInput);
-  const buttonCheck=validateInteractiveButtons(buttons);
-  res.json({success:true,decision,buttons:buttonCheck});
-});
+app.use(createV2Router({ requireAuth, db: DB, news: News, apiLatencyTracker, aiModelRegistry, backgroundJobQueue }));
 
 // Sonde de l'IA — montée UNIQUEMENT si IA_SELFTEST=1.
 // Elle prouve, en un appel, que la chaîne NVIDIA NIM répond, et dit QUEL modèle
@@ -1690,12 +1637,6 @@ const accountController=require('./controllers/account').create(DB,getSession);
 app.get('/api/me',accountController.me);
 app.get('/api/account-exists',accountController.accountExists);
 app.get('/api/openapi.json',requireAuth,(req,res)=>res.json(require('./http/openapi.json')));
-const preferencesController=require('./controllers/preferences').createPreferencesController({
-  load: async (userId) => DB.kvGet(`user_preferences:${userId}`, null),
-  save: async (userId, prefs) => DB.kvSet(`user_preferences:${userId}`, prefs)
-});
-app.get('/api/preferences',requireAuth,preferencesController.get);
-app.put('/api/preferences',requireAuth,preferencesController.update);
 
 // ─────────────────────────────────────────────────────────────
 // 1) UPLOAD de documents

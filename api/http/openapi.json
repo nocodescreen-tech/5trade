@@ -209,6 +209,34 @@
         }
       }
     },
+    "/api/signals/evaluate": {
+      "post": {
+        "summary": "Évaluation canonique d'un signal (biais vs exécution, niveaux, R:R, expiration)",
+        "security": [{ "session": [] }],
+        "responses": { "200": { "description": "Signal canonique évalué" }, "401": { "description": "Non authentifié" } }
+      }
+    },
+    "/api/smc/analyze": {
+      "post": {
+        "summary": "Analyse SMC/ICT déterministe (FVG, Inverse FVG, Premium/Discount, OTE, MTF)",
+        "security": [{ "session": [] }],
+        "responses": { "200": { "description": "Zones SMC et alignement MTF" }, "401": { "description": "Non authentifié" } }
+      }
+    },
+    "/api/radar/rank": {
+      "post": {
+        "summary": "Classement Market Radar avec allowlist stricte et fraîcheur",
+        "security": [{ "session": [] }],
+        "responses": { "200": { "description": "Opportunités classées" }, "401": { "description": "Non authentifié" } }
+      }
+    },
+    "/api/notifications/evaluate": {
+      "post": {
+        "summary": "Évaluation politique notifications (heures silencieuses Kinshasa + filtrage boutons)",
+        "security": [{ "session": [] }],
+        "responses": { "200": { "description": "Décision de livraison" }, "401": { "description": "Non authentifié" } }
+      }
+    },
     "/api/strategies": {
       "get": {
         "summary": "Liste des stratégies enregistrées",
