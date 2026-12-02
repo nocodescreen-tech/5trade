@@ -9024,6 +9024,15 @@ function App() {
   const [user, setUser] = useState(null);
   const [checking, setChecking] = useState(true);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [themeMode, setThemeMode] = useState(() => document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark');
+
+  const toggleTheme = () => {
+    const next = themeMode === 'light' ? 'dark' : 'light';
+    setThemeMode(next);
+    if (next === 'light') document.documentElement.setAttribute('data-theme', 'light');
+    else document.documentElement.removeAttribute('data-theme');
+    api('/preferences', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ theme: next }) }).catch(() => {});
+  };
 
   useEffect(() => {
     api('/me')
@@ -9081,6 +9090,26 @@ function App() {
   return (
     <>
       <CommandPaletteOverlay open={paletteOpen && !!user} onClose={() => setPaletteOpen(false)} />
+      {user && (
+        <div style={{ position:'fixed', right:14, bottom:14, zIndex:900, display:'flex', gap:6 }}>
+          <button
+            type="button"
+            onClick={() => setPaletteOpen(true)}
+            title="Command Palette (Ctrl+K)"
+            style={{ background:'var(--panel)', color:'var(--txt)', border:'1px solid var(--border2)', borderRadius:8, padding:'6px 10px', fontSize:12, cursor:'pointer', boxShadow:'var(--shadow)' }}
+          >
+            Ctrl+K
+          </button>
+          <button
+            type="button"
+            onClick={toggleTheme}
+            title="Changer de thème (Clair / Sombre)"
+            style={{ background:'var(--panel)', color:'var(--txt)', border:'1px solid var(--border2)', borderRadius:8, padding:'6px 10px', fontSize:12, cursor:'pointer', boxShadow:'var(--shadow)' }}
+          >
+            {themeMode === 'light' ? 'Sombre' : 'Clair'}
+          </button>
+        </div>
+      )}
       {user ? <Dashboard user={user} onLogout={logout} /> : <Auth onLogin={setUser} />}
     </>
   );

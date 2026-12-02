@@ -897,8 +897,12 @@ async function analyserIA(messages, { maxTokens = 2000, json = false, route = 'i
   const budgetConnaissance = Math.min(600000, Math.max(60000, Number(process.env.NVIDIA_KNOWLEDGE_BUDGET_MS) || (descriptionLongue ? 600000 : 300000)));
   const essaiConnaissance = Math.min(180000, Math.max(15000, Number(process.env.NVIDIA_KNOWLEDGE_ATTEMPT_MS) || (descriptionLongue ? 150000 : 75000)));
   const budgetTotal = knowledgeRoute ? budgetConnaissance : NVIDIA_BUDGET_TOTAL_MS;
-  const decalage = descriptionLongue && NVIDIA_MODELS.length ? tentative % NVIDIA_MODELS.length : 0;
-  const ordre = [...NVIDIA_MODELS.slice(decalage), ...NVIDIA_MODELS.slice(0, decalage)];
+  const actifs = (typeof aiModelRegistry !== 'undefined' && aiModelRegistry)
+    ? aiModelRegistry.select('reasoning').map(m => m.id)
+    : NVIDIA_MODELS;
+  const baseModels = actifs.length ? actifs : NVIDIA_MODELS;
+  const decalage = descriptionLongue && baseModels.length ? tentative % baseModels.length : 0;
+  const ordre = [...baseModels.slice(decalage), ...baseModels.slice(0, decalage)];
   const modeles = knowledgeRoute && reste() > 60000 ? [...ordre, ...ordre] : ordre;
   if (process.env.NVIDIA_API_KEY) {
     for (const modele of modeles) {
