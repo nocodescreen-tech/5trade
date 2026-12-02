@@ -1337,10 +1337,13 @@ function passwordIssues(p) {
 // ─────────────────────────────────────────────────────────────
 // Authentification — inscription + connexion (compte unique en prod)
 // ─────────────────────────────────────────────────────────────
-const OWNER_EMAIL = 'no.codescreen@gmail.com';
-const OWNER_HANDLE = '@Nocodescreen667';
+const OWNER_EMAIL = String(process.env.OWNER_EMAIL || '').trim().toLowerCase();
+const OWNER_HANDLE = String(process.env.OWNER_HANDLE || '').trim();
 
+let signupInProgress=false;
 app.post('/api/signup', rateLimitLogin, async (req, res) => {
+  if(signupInProgress)return res.status(409).json({error:'Inscription déjà en cours'});
+  signupInProgress=true;
   try {
     const { username, email, password } = req.body;
 
@@ -1355,9 +1358,10 @@ app.post('/api/signup', rateLimitLogin, async (req, res) => {
     }
 
     const existingAccount = await DB.getAccount();
-
-    // Un seul compte : refus si un compte VÉRIFIÉ existe déjà
-    if (existingAccount && existingAccount.verified) {
+    // Production bootstrap is restricted to the configured owner mailbox.
+    if(process.env.NODE_ENV==='production'&&(!OWNER_EMAIL||String(email).trim().toLowerCase()!==OWNER_EMAIL))return res.status(403).json({error:'Inscription propriétaire non autorisée'});
+    // An unverified account is recovered through login/resend, never overwritten.
+    if (existingAccount) {
       return res.status(409).json({ error: 'Une inscription est déjà enregistrée pour cette plateforme.' });
     }
 
@@ -1398,9 +1402,9 @@ app.post('/api/signup', rateLimitLogin, async (req, res) => {
       message: 'Un code à 6 chiffres a été envoyé par email.'
     });
   } catch (error) {
-    console.error('Erreur signup:', error);
-    res.status(error.status || 500).json({ error: error.message });
-  }
+    console.error('[Auth] Inscription refusée');
+    res.status(error.status || 500).json({ error: error.status && error.status<500?error.message:'Inscription indisponible' });
+  } finally {signupInProgress=false;}
 });
 
 // ─── Étape OTP : valide le code et ouvre la session ───
