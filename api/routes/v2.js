@@ -13,7 +13,7 @@
  * - GET/PUT /api/preferences
  */
 const express = require('express');
-const { evaluateMacroPolicy } = require('../market-intelligence/macro-policy');
+const { evaluateMacroPolicy, loadMacroEvents } = require('../market-intelligence/macro-policy');
 const { computeQuantMetrics } = require('../engine/quant-metrics');
 const { detectOvertrading, computePlanAdherence, partitionByLedger } = require('../services/journal-analytics');
 const { createCanonicalSignal } = require('../engine/signal-lifecycle');
@@ -63,12 +63,13 @@ function createV2Router({ requireAuth, db, news, apiLatencyTracker, aiModelRegis
     });
   });
 
-  router.get('/api/macro/policy', requireAuth, (req, res) => {
+  router.get('/api/macro/policy', requireAuth, async (req, res) => {
     const instrument = String(req.query.instrument || 'XAUUSD').toUpperCase();
-    const events = typeof news?.calendrier === 'function' ? news.calendrier() : null;
+    let events = null;
+    try { events = await loadMacroEvents(news, req.query.force === '1'); } catch {}
     res.json({
       success: true,
-      policy: evaluateMacroPolicy({ events: Array.isArray(events) ? events : null, instrument })
+      policy: evaluateMacroPolicy({ events, instrument })
     });
   });
 
@@ -91,11 +92,12 @@ function createV2Router({ requireAuth, db, news, apiLatencyTracker, aiModelRegis
     }
   });
 
-  router.post('/api/signals/evaluate', requireAuth, (req, res) => {
+  router.post('/api/signals/evaluate', requireAuth, async (req, res) => {
     const body = (req.body && typeof req.body === 'object' && !Array.isArray(req.body)) ? req.body : {};
     const instrument = String(body.instrument || 'XAUUSD').toUpperCase();
-    const events = typeof news?.calendrier === 'function' ? news.calendrier() : null;
-    const macro = evaluateMacroPolicy({ events: Array.isArray(events) ? events : null, instrument });
+    let events = null;
+    try { events = await loadMacroEvents(news, false); } catch {}
+    const macro = evaluateMacroPolicy({ events, instrument });
     // Ne jamais faire confiance aux permissions/risques/qualité fournis par le client.
     const {
       dataQualityOk: _ignoredDq,

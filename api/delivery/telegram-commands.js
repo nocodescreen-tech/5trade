@@ -10,7 +10,7 @@
  */
 
 const { rankOpportunities } = require('../engine/market-radar');
-const { evaluateMacroPolicy, formatKinshasaTime } = require('../market-intelligence/macro-policy');
+const { evaluateMacroPolicy, formatKinshasaTime, loadMacroEvents } = require('../market-intelligence/macro-policy');
 const { computeQuantMetrics } = require('../engine/quant-metrics');
 const { detectOvertrading, computePlanAdherence, partitionByLedger } = require('../services/journal-analytics');
 const { createCanonicalSignal, validateLevels } = require('../engine/signal-lifecycle');
@@ -389,8 +389,9 @@ async function cmdEval(args, ctx) {
   const tp1 = Number(args[3]);
   const instrument = displaySymbol(args[4] || 'XAUUSD');
 
-  const events = ctx.News && typeof ctx.News.calendrier === 'function' ? ctx.News.calendrier() : null;
-  const macro = evaluateMacroPolicy({ events: Array.isArray(events) ? events : null, instrument });
+  let events = null;
+  try { events = await loadMacroEvents(ctx.News, false); } catch {}
+  const macro = evaluateMacroPolicy({ events, instrument });
   const levelCheck = validateLevels({ direction, entry, stopLoss, tp1, minRR: 1.5 });
   const sig = createCanonicalSignal({
     instrument,
@@ -416,8 +417,9 @@ async function cmdEval(args, ctx) {
 
 async function cmdMacro(args, ctx) {
   const instrument = displaySymbol(args[0] || 'XAUUSD');
-  const events = ctx.News && typeof ctx.News.calendrier === 'function' ? ctx.News.calendrier() : null;
-  const policy = evaluateMacroPolicy({ events: Array.isArray(events) ? events : null, instrument });
+  let events = null;
+  try { events = await loadMacroEvents(ctx.News, false); } catch {}
+  const policy = evaluateMacroPolicy({ events, instrument });
   const statut = !policy.dataAvailable
     ? '⚠️ CALENDRIER INDISPONIBLE'
     : policy.blocked
@@ -438,7 +440,8 @@ async function cmdMacro(args, ctx) {
 }
 
 async function cmdNews(ctx) {
-  const events = ctx.News && typeof ctx.News.calendrier === 'function' ? ctx.News.calendrier() : null;
+  let events = null;
+  try { events = await loadMacroEvents(ctx.News, false); } catch {}
   if (!Array.isArray(events) || !events.length) {
     return {
       texte: `📰 <b>Calendrier Économique</b>\n⚠️ Aucun événement vérifiable disponible actuellement.\n🕒 <i>${escapeHtml(kinshasaNowStr())}</i>`,

@@ -87,8 +87,61 @@ function evaluateMacroPolicy({
   };
 }
 
+function normalizeImpact(rawImpact, impactNiveau) {
+  if (Number(impactNiveau) >= 3) return 'high';
+  if (Number(impactNiveau) === 2) return 'medium';
+  if (Number(impactNiveau) === 1) return 'low';
+  const s = String(rawImpact || '').trim().toLowerCase();
+  if (s === 'high' || s === 'élevé' || s === 'eleve') return 'high';
+  if (s === 'medium' || s === 'moyen') return 'medium';
+  if (s === 'low' || s === 'faible') return 'low';
+  return 'low';
+}
+
+function adaptNewsEvents(rawEvents) {
+  if (!Array.isArray(rawEvents)) return null;
+  return rawEvents
+    .filter(e => e && typeof e === 'object')
+    .map(e => {
+      const title = e.title || e.titre || null;
+      const currency = String(e.currency || e.devise || e.pays || '').trim().toUpperCase();
+      const scheduledRaw = e.scheduled_at ?? e.date ?? null;
+      const scheduled_at = typeof scheduledRaw === 'number' && Number.isFinite(scheduledRaw)
+        ? new Date(scheduledRaw).toISOString()
+        : scheduledRaw;
+      return {
+        ...e,
+        title,
+        currency,
+        scheduled_at,
+        impact: normalizeImpact(e.impact, e.impactNiveau),
+        source: e.source || 'ForexFactory'
+      };
+    })
+    .filter(e => e.title && e.scheduled_at && e.source);
+}
+
+async function loadMacroEvents(newsSource, force = false) {
+  if (!newsSource || typeof newsSource !== 'object') return null;
+  if (typeof newsSource.chargerCalendrier === 'function') {
+    const res = await newsSource.chargerCalendrier(Boolean(force));
+    const list = Array.isArray(res?.evenements) ? res.evenements : null;
+    if (!list) return null;
+    if (res.degrade && list.length === 0) return null;
+    return adaptNewsEvents(list);
+  }
+  if (typeof newsSource.calendrier === 'function') {
+    const res = await newsSource.calendrier(Boolean(force));
+    const list = Array.isArray(res) ? res : (Array.isArray(res?.evenements) ? res.evenements : null);
+    return list ? adaptNewsEvents(list) : null;
+  }
+  return null;
+}
+
 module.exports = {
   affectsXauUsd,
   formatKinshasaTime,
-  evaluateMacroPolicy
+  evaluateMacroPolicy,
+  adaptNewsEvents,
+  loadMacroEvents
 };
