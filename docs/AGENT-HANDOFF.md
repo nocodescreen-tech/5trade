@@ -4,7 +4,7 @@
 - **Production (`main`)** : **NON TOUCHÉE** (aucune fusion, aucun déploiement, `.env` préservé, ordres réels Deriv bloqués `403`).
 - **Verdict Release Candidate** : **`NOT_READY_FOR_PRODUCTION`** (voir `docs/PRO-RELEASE-CANDIDATE.md`).
 - **État des 3 pipelines CI** :
-  - Les derniers commits locaux n'ont pas encore déclenché/validé la CI tant que `git push` et l'exécution GitHub Actions sur le nouveau SHA HEAD ne sont pas terminés ; ne jamais reporter un statut CI antérieur sur un nouveau commit.
+  - Sur `64ccd6a` : **3/3 AU VERT** (`verifier` `#47221056969`, `dependency-security` `#47221056923`, `container-integration` `#47221056893` incluant `pg_dump`/restore PostgreSQL 17 et Playwright Desktop `1440×900` + Mobile `390×844`). Tout nouveau commit poussé doit à nouveau passer ces 3 workflows.
 - **Routeurs modulaires extraits hors de `api/server.js` (10 routeurs, `server.js` < 5 000 lignes)** :
   - `api/routes/v2.js`, `api/routes/deriv.js`, `api/routes/accounts.js`, `api/routes/exports.js`, `api/routes/analytics.js`, `api/routes/instruments.js`, `api/routes/push.js`, `api/routes/documents.js`, `api/routes/backup-scan.js`, `api/routes/search.js`.
 - **Moteurs V2.0 câblés dans le runtime réel** :
