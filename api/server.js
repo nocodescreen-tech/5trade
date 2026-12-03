@@ -2447,6 +2447,13 @@ require('./routes/alerts')(app, {
   sendMail,
   DB,
   Audit,
+  Market,
+  Scan,
+  News,
+  DecisionEngine,
+  apiLatencyTracker,
+  aiModelRegistry,
+  loadAllStrategies,
   ia: (messages, opts = {}) => analyserIA(messages, {
     maxTokens: opts.maxTokens || 900,
     route: opts.route || 'telegram-chat'

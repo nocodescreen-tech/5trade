@@ -172,21 +172,34 @@ module.exports = function monterAlertes(app, deps) {
   app.post('/api/alerts/telegram/webhook', async (req, res) => {
     const { authorizeUpdate } = require('../delivery/telegram-auth');
     const { sendOnce } = require('../delivery/telegram-outbox');
+    const { executeTelegramCommand, executeTelegramCallback } = require('../delivery/telegram-commands');
     const c = Alerts.get();
     const update = req.body || {};
     const authorization = authorizeUpdate(update, req.get('X-Telegram-Bot-Api-Secret-Token'), process.env.TELEGRAM_WEBHOOK_SECRET, c.telegramChat);
     if (!authorization.ok) return res.status(authorization.status).json({ ok: false });
     if (!c.telegramToken) return res.status(503).json({ ok: false });
     const chat = authorization.chatId;
+    const cmdCtx = {
+      DB,
+      Alerts,
+      Market: deps.Market || null,
+      Scan: deps.Scan || null,
+      News: deps.News || null,
+      DecisionEngine: deps.DecisionEngine || null,
+      apiLatencyTracker: deps.apiLatencyTracker || null,
+      aiModelRegistry: deps.aiModelRegistry || null,
+      loadAllStrategies: deps.loadAllStrategies || null,
+      genererBriefing: () => genererBriefingTelegram(c, { DB })
+    };
     try {
       const cb = update.callback_query;
       if (cb) {
-        let message = 'Action indisponible. Le journal et les ordres restent distincts.';
-        if (cb.data === 'recap:refresh' || cb.data === 'account:status') {
-          const briefing = await genererBriefingTelegram(c, { DB });
-          const result = await sendOnce(c.telegramToken, chat, briefing.texte,
-            { parse_mode: 'HTML', reply_markup: { inline_keyboard: briefing.inline_keyboard } });
-          message = result.ok ? 'Récapitulatif transmis' : 'Envoi non confirmé';
+        const cbRes = await executeTelegramCallback(cb.data, cmdCtx);
+        let message = cbRes.toast || 'Action indisponible. Le journal et les ordres restent distincts.';
+        if (cbRes.handled && cbRes.texte) {
+          const result = await sendOnce(c.telegramToken, chat, cbRes.texte,
+            { parse_mode: 'HTML', reply_markup: { inline_keyboard: cbRes.inline_keyboard } });
+          if (!result.ok) message = 'Envoi non confirmé';
         }
         await fetch('https://api.telegram.org/bot' + c.telegramToken + '/answerCallbackQuery', {
           method: 'POST', headers: {'Content-Type':'application/json'},
@@ -196,21 +209,43 @@ module.exports = function monterAlertes(app, deps) {
       } else if (typeof update.message?.text === 'string') {
         const text = update.message.text.trim();
         // No mutating chat commands until persistent replay protection and
-        // channel-bound authorization exist.
-        if (/^\/(recap|briefing|matin|journal|resume|start)(?:@\w+)?(?:\s|$)/i.test(text)) {
-          const briefing = await genererBriefingTelegram(c, { DB });
-          await sendOnce(c.telegramToken, chat, briefing.texte,
-            { parse_mode: 'HTML', reply_markup: { inline_keyboard: briefing.inline_keyboard } });
-        } else {
-          await sendOnce(c.telegramToken, chat,
-            'Commandes disponibles : /recap, /briefing. Les modifications de compte et de journal passent par le terminal authentifié.',
-            {parse_mode: 'HTML'});
-        }
+        // channel-bound authorization exist. All commands below are strictly read-only.
+        const out = await executeTelegramCommand(text, cmdCtx);
+        await sendOnce(c.telegramToken, chat, out.texte,
+          { parse_mode: 'HTML', reply_markup: out.inline_keyboard ? { inline_keyboard: out.inline_keyboard } : undefined });
       }
       return res.json({ ok: true });
     } catch (error) {
       console.error('[Telegram webhook] traitement indisponible');
       return res.status(503).json({ ok: false });
+    }
+  });
+
+  /** Liste complète des commandes Telegram disponibles (lecture seule). */
+  app.get('/api/alerts/telegram/commands', requireAuth, (req, res) => {
+    const { TELEGRAM_COMMAND_MANIFEST } = require('../delivery/telegram-commands');
+    res.json({ success: true, count: TELEGRAM_COMMAND_MANIFEST.length, commands: TELEGRAM_COMMAND_MANIFEST });
+  });
+
+  /** Enregistre le menu complet des commandes dans Telegram (Bot API setMyCommands). */
+  app.post('/api/alerts/telegram/sync-commands', requireAuth, async (req, res) => {
+    try {
+      const c = Alerts.get();
+      if (!c.telegramToken) return res.status(400).json({ success: false, error: 'Jeton du bot Telegram manquant.' });
+      const { TELEGRAM_COMMAND_MANIFEST } = require('../delivery/telegram-commands');
+      const r = await fetch(`https://api.telegram.org/bot${c.telegramToken}/setMyCommands`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ commands: TELEGRAM_COMMAND_MANIFEST }),
+        signal: AbortSignal.timeout(10000)
+      });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok || !d.ok) {
+        return res.status(400).json({ success: false, error: `Telegram refuse setMyCommands (${d.description || 'HTTP ' + r.status}).` });
+      }
+      res.json({ success: true, synced: TELEGRAM_COMMAND_MANIFEST.length, commands: TELEGRAM_COMMAND_MANIFEST });
+    } catch (e) {
+      res.status(500).json({ success: false, error: e.message });
     }
   });
 
@@ -331,14 +366,10 @@ async function genererBriefingTelegram(c, depsRef = {}) {
     + `   • Risque max/trade : <b>${escapeHtml(risqueMax)}%</b> ($${((capital * risqueMax) / 100).toFixed(2)})\n`
     + `   • Filtres Sentinelle & RR ≥ 1.5 : <b>Actifs</b>\n\n`
     + `🎯 <b>Marchés Surveillés</b> : <code>${escapeHtml(marches)}</code>\n\n`
-    + `<i>Tapez /recap pour consulter le briefing. Modifications depuis le terminal authentifié.</i>`;
+    + `<i>Tapez /help pour voir les 22 commandes Telegram. Modifications depuis le terminal authentifié.</i>`;
 
-  const inline_keyboard = [
-    [
-      { text: '📊 Statut Compte', callback_data: 'account:status' },
-      { text: '🔄 Actualiser Récap', callback_data: 'recap:refresh' }
-    ]
-  ];
+  const { MAIN_INLINE_KEYBOARD } = require('../delivery/telegram-commands');
+  const inline_keyboard = MAIN_INLINE_KEYBOARD;
 
   return { texte, inline_keyboard };
 }
