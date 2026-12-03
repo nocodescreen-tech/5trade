@@ -1,9 +1,8 @@
 # 5TRADE PRO V2.0.0-RC1 — Release Candidate
 
-- **Branche** : `refactor/5trade-pro-v2` (PR #31)
-- **Production (`main`)** : intacte (aucune fusion ni déploiement sans autorisation explicite)
+- **Branche** : `refactor/5trade-pro-v2` → **FUSIONNÉE dans `main`** (PR #31, commit `db2a4a38606de25dbb0f4bc63af056f4f4557957`)
 - **Ordres réels Deriv** : **DÉSACTIVÉS** (`POST /api/deriv/trade` → `403`, `ordersEnabled: false`)
-- **Verdict actuel** : **`NOT_READY_FOR_PRODUCTION`**
+- **Verdict actuel** : **`NOT_READY_FOR_PRODUCTION`** (en attente des validations externes post-déploiement Hostless : Deriv démo hors incident Cloudflare 520, secrets Telegram, envoi email réel et charge prolongée staging)
 
 > [!IMPORTANT]
 > Ce verdict reflète l'état réel vérifié localement : le câblage runtime de `DecisionEngine.decider()` / `deciderStream()`, les **17 pages navigables** (incluant `Market Radar`, `Signaux`, `Macro Kinshasa`, `Quant Lab`, `Risk Center` et l'onglet `Télémétrie V2`), la correction des routes `Ctrl+K` (`ROUTE_TO_TAB`) et le thème Clair/Sombre ont été testés, mais **l'homologation visuelle exhaustive des sous-écrans restants, le test mobile `390×844` hors fenêtre Chrome maximisée, les validations externes en staging (PostgreSQL distant avec dump/restauration, NVIDIA réel, Deriv démo, Telegram, Email, charge prolongée) et la CI sur le nouveau commit HEAD restent ouverts.**
@@ -39,6 +38,29 @@
 - [ ] Résoudre la sonde **Deriv démo** (WebSocket `ws.derivws.com` en erreur Cloudflare HTTP 520 lors du test) et valider **Telegram live** dès que `TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID` / `TELEGRAM_WEBHOOK_SECRET` seront configurés.
 - [ ] Validation de charge prolongée en staging + envoi réel d'email de bout en bout.
 - [ ] Revue humaine explicite avant fusion PR #31 dans `main` et déploiement Hostless.
+
+## Correspondance des 27 écrans métier demandés (17 pages principales + 10 sous-vues/modales intégrées)
+
+| # | Écran / Vue métier | Implémentation réelle |
+|---|---|---|
+| 1–6 | Terminal Trading, Graphique Pro SMC/ICT, Liquidity Radar, Opportunités, Gestion positions, Briefing du jour | Page `Terminal` (`/terminal`, onglet `live`) |
+| 7 | Market Radar multi-marchés | Page dédiée `Market Radar` (`/radar`, `market-radar-page.js`) |
+| 8 | Centre des signaux canoniques & Évaluateur fail-closed | Page dédiée `Signaux` (`/signals`, `signals-center-page.js`) |
+| 9 | Macro Center (Kinshasa) & COT | Page dédiée `Macro Kinshasa` (`/macro`, `macro-center-page.js`) |
+| 10 | Analyseur IA / multi-critères | Page `Analyse` (`analyze`) |
+| 11 | Fil News & Calendrier économique | Page `News` (`/news`, `news`) |
+| 12 | Strategy Studio (Bibliothèque stratégies) | Page `Stratégies` (`/strategies`, `strategies`) |
+| 13 | Quant Lab & Backtest | Page dédiée `Quant Lab` (`/quant`, `quant-lab-page.js`) |
+| 14 | Ajout / Import stratégies (Upload, Web, Forums) | Page `Ajouter` (`add`) |
+| 15 | Historique des analyses | Page `Historique` (`history`) |
+| 16 | Glossaire & Termes vérifiés | Page `Termes` (`termes`) |
+| 17 | Chat IA Pilote autonome | Page `Pilote IA` (`/ai`, `pilote`) |
+| 18 | Risk Center & Calculateur de taille | Page dédiée `Risk Center` (`/risk`, `risk-center-page.js`) |
+| 19 | Journal de trading | Page `Journal` (`/journal`, `journal`) |
+| 20 | Centre d'alertes, Email & Telegram (sync 22 commandes) | Page `Alertes` (`/alerts`, `alerts` + `OperationsCenter notificationsOnly`) |
+| 21–24 | Modules d'analyse, Réglages mesurés, Multi-comptes, Exports PDF/CSV | Page `Outils` (`/tools`, 4 sous-onglets) |
+| 25–26 | Centre opérationnel (`État système`, `Télémétrie V2`, `Mémoire`, `Compétences`, `Apprentissage`, `Notifications`) & Modèle/Risque | Page `Système` (`/system`, `OperationsCenter` + `Systeme`) |
+| 27 | Authentification (Connexion/Inscription), Command Palette `Ctrl+K`, Modale Broker Deriv & Raccourcis Clavier | `Auth`, `CommandPaletteOverlay`, `DerivModal`, `RaccourcisModal` |
 
 ## Procédure de retour arrière (Rollback)
 1. Conserver le SHA exact et l'image Docker du déploiement précédent.
