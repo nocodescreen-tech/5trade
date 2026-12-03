@@ -23,7 +23,7 @@ const DEFAULT_COMMANDS = Object.freeze([
 
 function searchCommands(query = '', commands = DEFAULT_COMMANDS) {
   const q = String(query || '').trim().toLowerCase();
-  if (!q) return commands.slice(0, 12);
+  if (!q) return commands.slice(0, 20);
   return commands.filter(cmd =>
     String(cmd.label || '').toLowerCase().includes(q) ||
     String(cmd.id || '').toLowerCase().includes(q) ||

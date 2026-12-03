@@ -7,7 +7,7 @@ const API_BASE = (window.location.port === '5173' || window.location.protocol ==
 
 // Version de l'interface (affichée en en-tête) : permet de voir d'un coup d'œil
 // si la page ouverte est bien la dernière, ou une version restée en cache.
-const UI_VERSION = 'r2026-12-02-pro-rc';
+const UI_VERSION = 'r2026-12-03-pro-v2';
 const api = (path, opts = {}) =>
   fetch(`${API_BASE}${path}`, { credentials: 'include', ...opts });
 async function lireJsonApi(response, contexte = 'Requête API') {
@@ -8726,42 +8726,73 @@ function WorkstationMetrics({activeCount, price, live, offline, tickRate, decisi
   return h('section',{className:'workspace-metrics','aria-label':'Indicateurs du terminal'},entries.map(([icon,label,value,description])=>h('div',{className:'workspace-metric',key:label},h('div',{className:'workspace-metric-label'},h('i',{className:'fas '+icon,'aria-hidden':true}),label),h('strong',null,value),h('small',null,description))));
 }
 
-function Dashboard({ user, onLogout }) {
-  const [tab, setTab] = useState('live');
+const ROUTE_TO_TAB = {
+  '/dashboard': 'live',
+  '/terminal': 'live',
+  '/radar': 'radar',
+  '/signals': 'signals',
+  '/strategies': 'strategies',
+  '/quant': 'quant',
+  '/journal': 'journal',
+  '/risk': 'risk',
+  '/macro': 'macro',
+  '/ai': 'pilote',
+  '/news': 'news',
+  '/alerts': 'alerts',
+  '/tools': 'outils',
+  '/system': 'systeme'
+};
+
+const TAB_TO_ROUTE = {
+  live: '/terminal',
+  radar: '/radar',
+  signals: '/signals',
+  strategies: '/strategies',
+  quant: '/quant',
+  journal: '/journal',
+  risk: '/risk',
+  macro: '/macro',
+  pilote: '/ai',
+  news: '/news',
+  alerts: '/alerts',
+  outils: '/tools',
+  systeme: '/system'
+};
+
+function Dashboard({ user, onLogout, pendingCommand, onCommandConsumed }) {
+  const [tab, setTab] = useState(() => ROUTE_TO_TAB[typeof window !== 'undefined' ? window.location.pathname : ''] || 'live');
+  const [plusOuvert, setPlusOuvert] = useState(false);
   const [workspaceCompact,setWorkspaceCompact] = useState(()=>{try{return localStorage.getItem('5trade_sidebar_compact')==='1';}catch{return false;}});
   const toggleWorkspace = ()=>setWorkspaceCompact(v=>{try{localStorage.setItem('5trade_sidebar_compact',v?'0':'1');}catch{}return !v;});
-  useEffect(() => {
-    const ROUTE_TO_TAB = {
-      '/dashboard': 'live',
-      '/terminal': 'live',
-      '/radar': 'radar',
-      '/signals': 'signals',
-      '/strategies': 'strategies',
-      '/quant': 'quant',
-      '/journal': 'journal',
-      '/risk': 'risk',
-      '/macro': 'macro',
-      '/ai': 'pilote',
-      '/news': 'news',
-      '/alerts': 'alerts',
-      '/tools': 'outils',
-      '/system': 'systeme'
-    };
-    const onCommand = (e) => {
-      const cmd = e?.detail;
-      if (!cmd) return;
-      if (cmd.route && ROUTE_TO_TAB[cmd.route]) {
-        setTab(ROUTE_TO_TAB[cmd.route]);
-        setPlusOuvert(false);
-      } else if (cmd.symbol) {
-        setTab('live');
+  const navigateTab = useCallback((nextTab) => {
+    setTab(nextTab);
+    setPlusOuvert(false);
+    try {
+      const targetPath = TAB_TO_ROUTE[nextTab];
+      if (targetPath && window.location.pathname !== targetPath) {
+        window.history.replaceState(null, '', targetPath);
       }
-    };
+    } catch {}
+  }, []);
+  const applyCommand = useCallback((cmd) => {
+    if (!cmd) return;
+    if (cmd.route && ROUTE_TO_TAB[cmd.route]) {
+      navigateTab(ROUTE_TO_TAB[cmd.route]);
+    } else if (cmd.symbol) {
+      navigateTab('live');
+    }
+  }, [navigateTab]);
+  useEffect(() => {
+    const onCommand = (e) => applyCommand(e?.detail);
     window.addEventListener('5trade:command', onCommand);
     return () => window.removeEventListener('5trade:command', onCommand);
-  }, []);
+  }, [applyCommand]);
+  useEffect(() => {
+    if (!pendingCommand) return;
+    applyCommand(pendingCommand);
+    if (typeof onCommandConsumed === 'function') onCommandConsumed();
+  }, [pendingCommand, applyCommand, onCommandConsumed]);
   // Sur mobile, la barre du bas ne garde que l'essentiel ; le reste s'ouvre ici.
-  const [plusOuvert, setPlusOuvert] = useState(false);
   const [result, setResult] = useState(null);
   const [strategies, setStrategies] = useState([]);
   const [history, setHistory] = useState([]);
@@ -8778,10 +8809,28 @@ function Dashboard({ user, onLogout }) {
     api('/deriv/status').then(r => r.json()).then(d => { if (d.success) setDerivStatutGlobal(d); }).catch(() => {});
   }, []);
 
+  const gChordRef = useRef(0);
   useEffect(() => {
+    const CHORD_TO_TAB = {
+      d: 'live', t: 'live', r: 'radar', s: 'signals', k: 'strategies',
+      q: 'quant', j: 'journal', x: 'risk', m: 'macro', a: 'pilote',
+      n: 'news', l: 'alerts', o: 'outils', y: 'systeme'
+    };
     const onKeyDown = (e) => {
       if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) return;
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
       const k = e.key.toLowerCase();
+      const now = Date.now();
+      if (now - gChordRef.current < 1000 && CHORD_TO_TAB[k]) {
+        gChordRef.current = 0;
+        e.preventDefault();
+        navigateTab(CHORD_TO_TAB[k]);
+        return;
+      }
+      if (k === 'g') {
+        gChordRef.current = now;
+        return;
+      }
       if (k === 'm') {
         const m = SoundEngine.toggleMute();
         setSonMuet(m);
@@ -8789,7 +8838,7 @@ function Dashboard({ user, onLogout }) {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
+  }, [navigateTab]);
 
 
   const load = useCallback(async () => {
@@ -8816,7 +8865,7 @@ function Dashboard({ user, onLogout }) {
   // Seuls les onglets existants sont acceptés.
   useEffect(() => {
     const onNav = (e) => {
-      if (NAV.some(n => n.id === e.detail)) { setTab(e.detail); setPlusOuvert(false); }
+      if (NAV.some(n => n.id === e.detail)) { navigateTab(e.detail); }
     };
     const onRefresh = () => load();
     const onEscape = () => setPlusOuvert(false);
@@ -8828,7 +8877,7 @@ function Dashboard({ user, onLogout }) {
       window.removeEventListener('5trade-refresh', onRefresh);
       window.removeEventListener('5trade-escape', onEscape);
     };
-  }, [load]);
+  }, [load, navigateTab]);
 
   const del = async (id) => {
     try { await lireJsonApi(await api(`/knowledge/${encodeURIComponent(id)}`, { method:'DELETE' }), 'Suppression'); await load(); }
@@ -8841,7 +8890,7 @@ function Dashboard({ user, onLogout }) {
   const [prefill, setPrefill] = useState(null);
   const sendToJournal = (data) => {
     setPrefill({ ...data, _t: Date.now() });
-    setTab('journal');
+    navigateTab('journal');
   };
 
   // Onglets toujours visibles sur mobile, et ceux ranges dans « Plus ».
@@ -8934,7 +8983,7 @@ function Dashboard({ user, onLogout }) {
             </header>
 
       <main className="wrap" id="workspace-content" tabIndex={-1}>
-              <WorkstationNav items={NAV} current={tab} onNavigate={setTab} compact={workspaceCompact} onToggle={toggleWorkspace} />
+              <WorkstationNav items={NAV} current={tab} onNavigate={navigateTab} compact={workspaceCompact} onToggle={toggleWorkspace} />
 
         {loadErrors.length > 0 && <div className="workspace-notice" role="status"><i className="fas fa-triangle-exclamation" aria-hidden="true"></i><div><strong>Chargement partiel</strong><small>{loadErrors.join(' · ')} : données non actualisées.</small></div><button type="button" className="btn ghost sm" disabled={refreshing} onClick={load}>{refreshing?'Actualisation…':'Réessayer'}</button></div>}
         {loading ? (
@@ -8963,11 +9012,11 @@ function Dashboard({ user, onLogout }) {
 
           <Garde>
             {tab === 'live' && <LiveMarket onToJournal={sendToJournal} />}
-            {tab === 'radar' && <MarketRadarPage api={api} onOpenTerminal={() => setTab('live')} />}
-            {tab === 'signals' && <SignalsCenterPage api={api} onToJournal={sendToJournal} onOpenTerminal={() => setTab('live')} />}
-            {tab === 'macro' && <MacroCenterPage api={api} onOpenNews={() => setTab('news')} />}
-            {tab === 'quant' && <QuantLabPage api={api} />}
-            {tab === 'risk' && <RiskCenterPage api={api} />}
+            {tab === 'radar' && (typeof MarketRadarPage === 'function' ? <MarketRadarPage api={api} onOpenTerminal={() => navigateTab('live')} /> : <div className="panel" style={{padding:18}}>Module Market Radar non chargé — rechargez avec Ctrl+Maj+R.</div>)}
+            {tab === 'signals' && (typeof SignalsCenterPage === 'function' ? <SignalsCenterPage api={api} onToJournal={sendToJournal} onOpenTerminal={() => navigateTab('live')} /> : <div className="panel" style={{padding:18}}>Module Signaux non chargé — rechargez avec Ctrl+Maj+R.</div>)}
+            {tab === 'macro' && (typeof MacroCenterPage === 'function' ? <MacroCenterPage api={api} onOpenNews={() => navigateTab('news')} /> : <div className="panel" style={{padding:18}}>Module Macro Kinshasa non chargé — rechargez avec Ctrl+Maj+R.</div>)}
+            {tab === 'quant' && (typeof QuantLabPage === 'function' ? <QuantLabPage api={api} /> : <div className="panel" style={{padding:18}}>Module Quant Lab non chargé — rechargez avec Ctrl+Maj+R.</div>)}
+            {tab === 'risk' && (typeof RiskCenterPage === 'function' ? <RiskCenterPage api={api} /> : <div className="panel" style={{padding:18}}>Module Risk Center non chargé — rechargez avec Ctrl+Maj+R.</div>)}
             {tab === 'pilote' && <Pilote />}
             {tab === 'add' && <AddKnowledge refresh={load} />}
             {tab === 'strategies' && <Strategies strategies={strategies} onDelete={del} onSaved={load} />}
@@ -8987,7 +9036,7 @@ function Dashboard({ user, onLogout }) {
       <nav className="mobile-nav" aria-label="Navigation mobile">
         {NAV.filter(n => NAV_PRINCIPAL.includes(n.id)).map(n => (
           <button key={n.id} className={`mnav-btn ${tab===n.id?'on':''}`} aria-current={tab===n.id?'page':undefined}
-            onClick={()=>{setTab(n.id);setPlusOuvert(false);}}>
+            onClick={()=>navigateTab(n.id)}>
             <i className={`fas ${n.icon}`} style={{ fontSize:16 }}></i>{n.label}
           </button>
         ))}
@@ -9001,7 +9050,7 @@ function Dashboard({ user, onLogout }) {
         <div className="mobile-plus" id="workspace-mobile-menu">
           {NAV.filter(n => NAV_SECONDAIRE.includes(n.id)).map(n => (
             <button key={n.id} className={tab===n.id?'on':''}
-              onClick={()=>{setTab(n.id);setPlusOuvert(false);}}>
+              onClick={()=>navigateTab(n.id)}>
               <i className={`fas ${n.icon}`}></i>{n.label}
             </button>
           ))}
@@ -9020,6 +9069,7 @@ function App() {
   const [user, setUser] = useState(null);
   const [checking, setChecking] = useState(true);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [pendingCommand, setPendingCommand] = useState(null);
   const [themeMode, setThemeMode] = useState(() => document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark');
 
   const toggleTheme = () => {
@@ -9085,11 +9135,11 @@ function App() {
   }
   return (
     <>
-      <CommandPaletteOverlay open={paletteOpen && !!user} onClose={() => setPaletteOpen(false)} />
+      <CommandPaletteOverlay open={paletteOpen && !!user} onClose={() => setPaletteOpen(false)} onSelect={cmd => setPendingCommand({ ...cmd, _ts: Date.now() })} />
       {user && typeof V2FloatingBar === 'function' && (
         <V2FloatingBar onOpenPalette={() => setPaletteOpen(true)} themeMode={themeMode} onToggleTheme={toggleTheme} />
       )}
-      {user ? <Dashboard user={user} onLogout={logout} /> : <Auth onLogin={setUser} />}
+      {user ? <Dashboard user={user} onLogout={logout} pendingCommand={pendingCommand} onCommandConsumed={() => setPendingCommand(null)} /> : <Auth onLogin={setUser} />}
     </>
   );
 }

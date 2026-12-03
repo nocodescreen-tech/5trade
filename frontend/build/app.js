@@ -16,7 +16,7 @@ const API_BASE = window.location.port === '5173' || window.location.protocol ===
 
 // Version de l'interface (affichée en en-tête) : permet de voir d'un coup d'œil
 // si la page ouverte est bien la dernière, ou une version restée en cache.
-const UI_VERSION = 'r2026-12-02-pro-rc';
+const UI_VERSION = 'r2026-12-03-pro-v2';
 const api = (path, opts = {}) => fetch(`${API_BASE}${path}`, {
   credentials: 'include',
   ...opts
@@ -16126,11 +16126,45 @@ function WorkstationMetrics({
     'aria-hidden': true
   }), label), h('strong', null, value), h('small', null, description))));
 }
+const ROUTE_TO_TAB = {
+  '/dashboard': 'live',
+  '/terminal': 'live',
+  '/radar': 'radar',
+  '/signals': 'signals',
+  '/strategies': 'strategies',
+  '/quant': 'quant',
+  '/journal': 'journal',
+  '/risk': 'risk',
+  '/macro': 'macro',
+  '/ai': 'pilote',
+  '/news': 'news',
+  '/alerts': 'alerts',
+  '/tools': 'outils',
+  '/system': 'systeme'
+};
+const TAB_TO_ROUTE = {
+  live: '/terminal',
+  radar: '/radar',
+  signals: '/signals',
+  strategies: '/strategies',
+  quant: '/quant',
+  journal: '/journal',
+  risk: '/risk',
+  macro: '/macro',
+  pilote: '/ai',
+  news: '/news',
+  alerts: '/alerts',
+  outils: '/tools',
+  systeme: '/system'
+};
 function Dashboard({
   user,
-  onLogout
+  onLogout,
+  pendingCommand,
+  onCommandConsumed
 }) {
-  const [tab, setTab] = useState('live');
+  const [tab, setTab] = useState(() => ROUTE_TO_TAB[typeof window !== 'undefined' ? window.location.pathname : ''] || 'live');
+  const [plusOuvert, setPlusOuvert] = useState(false);
   const [workspaceCompact, setWorkspaceCompact] = useState(() => {
     try {
       return localStorage.getItem('5trade_sidebar_compact') === '1';
@@ -16144,38 +16178,35 @@ function Dashboard({
     } catch {}
     return !v;
   });
-  useEffect(() => {
-    const ROUTE_TO_TAB = {
-      '/dashboard': 'live',
-      '/terminal': 'live',
-      '/radar': 'radar',
-      '/signals': 'signals',
-      '/strategies': 'strategies',
-      '/quant': 'quant',
-      '/journal': 'journal',
-      '/risk': 'risk',
-      '/macro': 'macro',
-      '/ai': 'pilote',
-      '/news': 'news',
-      '/alerts': 'alerts',
-      '/tools': 'outils',
-      '/system': 'systeme'
-    };
-    const onCommand = e => {
-      const cmd = e?.detail;
-      if (!cmd) return;
-      if (cmd.route && ROUTE_TO_TAB[cmd.route]) {
-        setTab(ROUTE_TO_TAB[cmd.route]);
-        setPlusOuvert(false);
-      } else if (cmd.symbol) {
-        setTab('live');
+  const navigateTab = useCallback(nextTab => {
+    setTab(nextTab);
+    setPlusOuvert(false);
+    try {
+      const targetPath = TAB_TO_ROUTE[nextTab];
+      if (targetPath && window.location.pathname !== targetPath) {
+        window.history.replaceState(null, '', targetPath);
       }
-    };
+    } catch {}
+  }, []);
+  const applyCommand = useCallback(cmd => {
+    if (!cmd) return;
+    if (cmd.route && ROUTE_TO_TAB[cmd.route]) {
+      navigateTab(ROUTE_TO_TAB[cmd.route]);
+    } else if (cmd.symbol) {
+      navigateTab('live');
+    }
+  }, [navigateTab]);
+  useEffect(() => {
+    const onCommand = e => applyCommand(e?.detail);
     window.addEventListener('5trade:command', onCommand);
     return () => window.removeEventListener('5trade:command', onCommand);
-  }, []);
+  }, [applyCommand]);
+  useEffect(() => {
+    if (!pendingCommand) return;
+    applyCommand(pendingCommand);
+    if (typeof onCommandConsumed === 'function') onCommandConsumed();
+  }, [pendingCommand, applyCommand, onCommandConsumed]);
   // Sur mobile, la barre du bas ne garde que l'essentiel ; le reste s'ouvre ici.
-  const [plusOuvert, setPlusOuvert] = useState(false);
   const [result, setResult] = useState(null);
   const [strategies, setStrategies] = useState([]);
   const [history, setHistory] = useState([]);
@@ -16192,10 +16223,39 @@ function Dashboard({
       if (d.success) setDerivStatutGlobal(d);
     }).catch(() => {});
   }, []);
+  const gChordRef = useRef(0);
   useEffect(() => {
+    const CHORD_TO_TAB = {
+      d: 'live',
+      t: 'live',
+      r: 'radar',
+      s: 'signals',
+      k: 'strategies',
+      q: 'quant',
+      j: 'journal',
+      x: 'risk',
+      m: 'macro',
+      a: 'pilote',
+      n: 'news',
+      l: 'alerts',
+      o: 'outils',
+      y: 'systeme'
+    };
     const onKeyDown = e => {
       if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) return;
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
       const k = e.key.toLowerCase();
+      const now = Date.now();
+      if (now - gChordRef.current < 1000 && CHORD_TO_TAB[k]) {
+        gChordRef.current = 0;
+        e.preventDefault();
+        navigateTab(CHORD_TO_TAB[k]);
+        return;
+      }
+      if (k === 'g') {
+        gChordRef.current = now;
+        return;
+      }
       if (k === 'm') {
         const m = SoundEngine.toggleMute();
         setSonMuet(m);
@@ -16203,7 +16263,7 @@ function Dashboard({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
+  }, [navigateTab]);
   const load = useCallback(async () => {
     setRefreshing(true);
     const sources = [{
@@ -16244,8 +16304,7 @@ function Dashboard({
   useEffect(() => {
     const onNav = e => {
       if (NAV.some(n => n.id === e.detail)) {
-        setTab(e.detail);
-        setPlusOuvert(false);
+        navigateTab(e.detail);
       }
     };
     const onRefresh = () => load();
@@ -16258,7 +16317,7 @@ function Dashboard({
       window.removeEventListener('5trade-refresh', onRefresh);
       window.removeEventListener('5trade-escape', onEscape);
     };
-  }, [load]);
+  }, [load, navigateTab]);
   const del = async id => {
     try {
       await lireJsonApi(await api(`/knowledge/${encodeURIComponent(id)}`, {
@@ -16279,7 +16338,7 @@ function Dashboard({
       ...data,
       _t: Date.now()
     });
-    setTab('journal');
+    navigateTab('journal');
   };
 
   // Onglets toujours visibles sur mobile, et ceux ranges dans « Plus ».
@@ -16502,7 +16561,7 @@ function Dashboard({
   }, /*#__PURE__*/React.createElement(WorkstationNav, {
     items: NAV,
     current: tab,
-    onNavigate: setTab,
+    onNavigate: navigateTab,
     compact: workspaceCompact,
     onToggle: toggleWorkspace
   }), loadErrors.length > 0 && /*#__PURE__*/React.createElement("div", {
@@ -16586,21 +16645,46 @@ function Dashboard({
     onToJournal: sendToJournal
   })), /*#__PURE__*/React.createElement(Garde, null, tab === 'live' && /*#__PURE__*/React.createElement(LiveMarket, {
     onToJournal: sendToJournal
-  }), tab === 'radar' && /*#__PURE__*/React.createElement(MarketRadarPage, {
+  }), tab === 'radar' && (typeof MarketRadarPage === 'function' ? /*#__PURE__*/React.createElement(MarketRadarPage, {
     api: api,
-    onOpenTerminal: () => setTab('live')
-  }), tab === 'signals' && /*#__PURE__*/React.createElement(SignalsCenterPage, {
+    onOpenTerminal: () => navigateTab('live')
+  }) : /*#__PURE__*/React.createElement("div", {
+    className: "panel",
+    style: {
+      padding: 18
+    }
+  }, "Module Market Radar non charg\xE9 \u2014 rechargez avec Ctrl+Maj+R.")), tab === 'signals' && (typeof SignalsCenterPage === 'function' ? /*#__PURE__*/React.createElement(SignalsCenterPage, {
     api: api,
     onToJournal: sendToJournal,
-    onOpenTerminal: () => setTab('live')
-  }), tab === 'macro' && /*#__PURE__*/React.createElement(MacroCenterPage, {
+    onOpenTerminal: () => navigateTab('live')
+  }) : /*#__PURE__*/React.createElement("div", {
+    className: "panel",
+    style: {
+      padding: 18
+    }
+  }, "Module Signaux non charg\xE9 \u2014 rechargez avec Ctrl+Maj+R.")), tab === 'macro' && (typeof MacroCenterPage === 'function' ? /*#__PURE__*/React.createElement(MacroCenterPage, {
     api: api,
-    onOpenNews: () => setTab('news')
-  }), tab === 'quant' && /*#__PURE__*/React.createElement(QuantLabPage, {
+    onOpenNews: () => navigateTab('news')
+  }) : /*#__PURE__*/React.createElement("div", {
+    className: "panel",
+    style: {
+      padding: 18
+    }
+  }, "Module Macro Kinshasa non charg\xE9 \u2014 rechargez avec Ctrl+Maj+R.")), tab === 'quant' && (typeof QuantLabPage === 'function' ? /*#__PURE__*/React.createElement(QuantLabPage, {
     api: api
-  }), tab === 'risk' && /*#__PURE__*/React.createElement(RiskCenterPage, {
+  }) : /*#__PURE__*/React.createElement("div", {
+    className: "panel",
+    style: {
+      padding: 18
+    }
+  }, "Module Quant Lab non charg\xE9 \u2014 rechargez avec Ctrl+Maj+R.")), tab === 'risk' && (typeof RiskCenterPage === 'function' ? /*#__PURE__*/React.createElement(RiskCenterPage, {
     api: api
-  }), tab === 'pilote' && /*#__PURE__*/React.createElement(Pilote, null), tab === 'add' && /*#__PURE__*/React.createElement(AddKnowledge, {
+  }) : /*#__PURE__*/React.createElement("div", {
+    className: "panel",
+    style: {
+      padding: 18
+    }
+  }, "Module Risk Center non charg\xE9 \u2014 rechargez avec Ctrl+Maj+R.")), tab === 'pilote' && /*#__PURE__*/React.createElement(Pilote, null), tab === 'add' && /*#__PURE__*/React.createElement(AddKnowledge, {
     refresh: load
   }), tab === 'strategies' && /*#__PURE__*/React.createElement(Strategies, {
     strategies: strategies,
@@ -16621,10 +16705,7 @@ function Dashboard({
     key: n.id,
     className: `mnav-btn ${tab === n.id ? 'on' : ''}`,
     "aria-current": tab === n.id ? 'page' : undefined,
-    onClick: () => {
-      setTab(n.id);
-      setPlusOuvert(false);
-    }
+    onClick: () => navigateTab(n.id)
   }, /*#__PURE__*/React.createElement("i", {
     className: `fas ${n.icon}`,
     style: {
@@ -16646,10 +16727,7 @@ function Dashboard({
   }, NAV.filter(n => NAV_SECONDAIRE.includes(n.id)).map(n => /*#__PURE__*/React.createElement("button", {
     key: n.id,
     className: tab === n.id ? 'on' : '',
-    onClick: () => {
-      setTab(n.id);
-      setPlusOuvert(false);
-    }
+    onClick: () => navigateTab(n.id)
   }, /*#__PURE__*/React.createElement("i", {
     className: `fas ${n.icon}`
   }), n.label))), /*#__PURE__*/React.createElement(DerivModal, {
@@ -16668,6 +16746,7 @@ function App() {
   const [user, setUser] = useState(null);
   const [checking, setChecking] = useState(true);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [pendingCommand, setPendingCommand] = useState(null);
   const [themeMode, setThemeMode] = useState(() => document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark');
   const toggleTheme = () => {
     const next = themeMode === 'light' ? 'dark' : 'light';
@@ -16741,14 +16820,20 @@ function App() {
   }
   return /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement(CommandPaletteOverlay, {
     open: paletteOpen && !!user,
-    onClose: () => setPaletteOpen(false)
+    onClose: () => setPaletteOpen(false),
+    onSelect: cmd => setPendingCommand({
+      ...cmd,
+      _ts: Date.now()
+    })
   }), user && typeof V2FloatingBar === 'function' && /*#__PURE__*/React.createElement(V2FloatingBar, {
     onOpenPalette: () => setPaletteOpen(true),
     themeMode: themeMode,
     onToggleTheme: toggleTheme
   }), user ? /*#__PURE__*/React.createElement(Dashboard, {
     user: user,
-    onLogout: logout
+    onLogout: logout,
+    pendingCommand: pendingCommand,
+    onCommandConsumed: () => setPendingCommand(null)
   }) : /*#__PURE__*/React.createElement(Auth, {
     onLogin: setUser
   }));
