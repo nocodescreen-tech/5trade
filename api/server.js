@@ -253,7 +253,7 @@ app.use(express.static(path.join(ROOT, 'frontend'), {
 const SPA_WORKSPACE_ROUTES = [
   '/dashboard', '/terminal', '/radar', '/signals', '/strategies',
   '/quant', '/journal', '/risk', '/macro', '/ai',
-  '/news', '/alerts', '/tools', '/system'
+  '/news', '/alerts', '/tools', '/system', '/patterns'
 ];
 app.get(SPA_WORKSPACE_ROUTES, (req, res) => {
   res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');

@@ -16052,7 +16052,7 @@ function WorkstationNav({
   const [query, setQuery] = useState('');
   const h = React.createElement;
   const norm = s => String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
-  const groups = [['MARCHÉS', ['live', 'radar', 'signals', 'macro', 'analyze', 'news']], ['RECHERCHE', ['strategies', 'quant', 'add', 'history', 'termes']], ['PILOTAGE', ['pilote', 'risk', 'journal', 'alerts', 'outils', 'systeme']]];
+  const groups = [['MARCHÉS', ['live', 'radar', 'signals', 'macro', 'analyze', 'news']], ['RECHERCHE', ['strategies', 'patterns', 'quant', 'add', 'history', 'termes']], ['PILOTAGE', ['pilote', 'risk', 'journal', 'alerts', 'outils', 'systeme']]];
   const filtered = items.filter(n => !query.trim() || norm(n.label).includes(norm(query.trim())));
   const navButton = n => h('button', {
     key: n.id,
@@ -16163,13 +16163,15 @@ const ROUTE_TO_TAB = {
   '/news': 'news',
   '/alerts': 'alerts',
   '/tools': 'outils',
-  '/system': 'systeme'
+  '/system': 'systeme',
+  '/patterns': 'patterns'
 };
 const TAB_TO_ROUTE = {
   live: '/terminal',
   radar: '/radar',
   signals: '/signals',
   strategies: '/strategies',
+  patterns: '/patterns',
   quant: '/quant',
   journal: '/journal',
   risk: '/risk',
@@ -16262,7 +16264,8 @@ function Dashboard({
       n: 'news',
       l: 'alerts',
       o: 'outils',
-      y: 'systeme'
+      y: 'systeme',
+      p: 'patterns'
     };
     const onKeyDown = e => {
       if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) return;
@@ -16366,7 +16369,7 @@ function Dashboard({
 
   // Onglets toujours visibles sur mobile, et ceux ranges dans « Plus ».
   const NAV_PRINCIPAL = ['live', 'analyze', 'strategies', 'journal'];
-  const NAV_SECONDAIRE = ['radar', 'signals', 'macro', 'quant', 'risk', 'pilote', 'add', 'history', 'news', 'termes', 'alerts', 'outils', 'systeme'];
+  const NAV_SECONDAIRE = ['radar', 'signals', 'macro', 'patterns', 'quant', 'risk', 'pilote', 'add', 'history', 'news', 'termes', 'alerts', 'outils', 'systeme'];
   const NAV = [{
     id: 'live',
     label: 'Terminal',
@@ -16403,6 +16406,10 @@ function Dashboard({
     id: 'strategies',
     label: 'Stratégies',
     icon: 'fa-book'
+  }, {
+    id: 'patterns',
+    label: 'Motifs',
+    icon: 'fa-shapes'
   }, {
     id: 'quant',
     label: 'Quant Lab',
@@ -16707,7 +16714,14 @@ function Dashboard({
     style: {
       padding: 18
     }
-  }, "Module Risk Center non charg\xE9 \u2014 rechargez avec Ctrl+Maj+R.")), tab === 'pilote' && /*#__PURE__*/React.createElement(Pilote, null), tab === 'add' && /*#__PURE__*/React.createElement(AddKnowledge, {
+  }, "Module Risk Center non charg\xE9 \u2014 rechargez avec Ctrl+Maj+R.")), tab === 'patterns' && (typeof PatternsPage === 'function' ? /*#__PURE__*/React.createElement(PatternsPage, {
+    api: api
+  }) : /*#__PURE__*/React.createElement("div", {
+    className: "panel",
+    style: {
+      padding: 18
+    }
+  }, "Module Motifs non charg\xE9 \u2014 rechargez avec Ctrl+Maj+R.")), tab === 'pilote' && /*#__PURE__*/React.createElement(Pilote, null), tab === 'add' && /*#__PURE__*/React.createElement(AddKnowledge, {
     refresh: load
   }), tab === 'strategies' && /*#__PURE__*/React.createElement(Strategies, {
     strategies: strategies,

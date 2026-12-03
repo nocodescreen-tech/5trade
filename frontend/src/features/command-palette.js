@@ -18,6 +18,7 @@ const DEFAULT_COMMANDS = Object.freeze([
   { id: 'nav.alerts', category: 'navigation', label: 'Alertes & Notifications', shortcut: 'G L', route: '/alerts' },
   { id: 'nav.tools', category: 'navigation', label: 'Outils', shortcut: 'G O', route: '/tools' },
   { id: 'nav.system', category: 'navigation', label: 'Système & Télémétrie V2', shortcut: 'G Y', route: '/system' },
+  { id: 'nav.patterns', category: 'navigation', label: 'Motifs & Patterns', shortcut: 'G P', route: '/patterns' },
   { id: 'inst.xauusd', category: 'instrument', label: 'XAUUSD (Or Spot)', shortcut: '1', symbol: 'XAUUSD' }
 ]);
 

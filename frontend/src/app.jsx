@@ -8711,7 +8711,7 @@ function WorkstationNav({ items, current, onNavigate, compact, onToggle }) {
   const norm = s => String(s).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
   const groups = [
     ['MARCHÉS',['live','radar','signals','macro','analyze','news']],
-    ['RECHERCHE',['strategies','quant','add','history','termes']],
+    ['RECHERCHE',['strategies','patterns','quant','add','history','termes']],
     ['PILOTAGE',['pilote','risk','journal','alerts','outils','systeme']]
   ];
   const filtered = items.filter(n => !query.trim() || norm(n.label).includes(norm(query.trim())));
@@ -8755,7 +8755,8 @@ const ROUTE_TO_TAB = {
   '/news': 'news',
   '/alerts': 'alerts',
   '/tools': 'outils',
-  '/system': 'systeme'
+  '/system': 'systeme',
+  '/patterns': 'patterns'
 };
 
 const TAB_TO_ROUTE = {
@@ -8763,6 +8764,7 @@ const TAB_TO_ROUTE = {
   radar: '/radar',
   signals: '/signals',
   strategies: '/strategies',
+  patterns: '/patterns',
   quant: '/quant',
   journal: '/journal',
   risk: '/risk',
@@ -8829,7 +8831,7 @@ function Dashboard({ user, onLogout, pendingCommand, onCommandConsumed }) {
     const CHORD_TO_TAB = {
       d: 'live', t: 'live', r: 'radar', s: 'signals', k: 'strategies',
       q: 'quant', j: 'journal', x: 'risk', m: 'macro', a: 'pilote',
-      n: 'news', l: 'alerts', o: 'outils', y: 'systeme'
+      n: 'news', l: 'alerts', o: 'outils', y: 'systeme', p: 'patterns'
     };
     const onKeyDown = (e) => {
       if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) return;
@@ -8910,7 +8912,7 @@ function Dashboard({ user, onLogout, pendingCommand, onCommandConsumed }) {
 
   // Onglets toujours visibles sur mobile, et ceux ranges dans « Plus ».
   const NAV_PRINCIPAL = ['live', 'analyze', 'strategies', 'journal'];
-  const NAV_SECONDAIRE = ['radar', 'signals', 'macro', 'quant', 'risk', 'pilote', 'add', 'history', 'news', 'termes', 'alerts', 'outils', 'systeme'];
+  const NAV_SECONDAIRE = ['radar', 'signals', 'macro', 'patterns', 'quant', 'risk', 'pilote', 'add', 'history', 'news', 'termes', 'alerts', 'outils', 'systeme'];
 
   const NAV = [
     { id:'live',       label:'Terminal',      icon:'fa-satellite-dish' },
@@ -8924,6 +8926,7 @@ function Dashboard({ user, onLogout, pendingCommand, onCommandConsumed }) {
     { id:'pilote',     label:'Pilote IA',     icon:'fa-comments' },
     { id:'add',        label:'Ajouter',       icon:'fa-circle-plus' },
     { id:'strategies', label:'Stratégies',    icon:'fa-book' },
+    { id:'patterns',   label:'Motifs',        icon:'fa-shapes' },
     { id:'quant',      label:'Quant Lab',     icon:'fa-flask' },
     { id:'risk',       label:'Risk Center',   icon:'fa-scale-balanced' },
     { id:'journal',    label:'Journal',       icon:'fa-receipt' },
@@ -9032,6 +9035,7 @@ function Dashboard({ user, onLogout, pendingCommand, onCommandConsumed }) {
             {tab === 'macro' && (typeof MacroCenterPage === 'function' ? <MacroCenterPage api={api} onOpenNews={() => navigateTab('news')} /> : <div className="panel" style={{padding:18}}>Module Macro Kinshasa non chargé — rechargez avec Ctrl+Maj+R.</div>)}
             {tab === 'quant' && (typeof QuantLabPage === 'function' ? <QuantLabPage api={api} /> : <div className="panel" style={{padding:18}}>Module Quant Lab non chargé — rechargez avec Ctrl+Maj+R.</div>)}
             {tab === 'risk' && (typeof RiskCenterPage === 'function' ? <RiskCenterPage api={api} /> : <div className="panel" style={{padding:18}}>Module Risk Center non chargé — rechargez avec Ctrl+Maj+R.</div>)}
+            {tab === 'patterns' && (typeof PatternsPage === 'function' ? <PatternsPage api={api} /> : <div className="panel" style={{padding:18}}>Module Motifs non chargé — rechargez avec Ctrl+Maj+R.</div>)}
             {tab === 'pilote' && <Pilote />}
             {tab === 'add' && <AddKnowledge refresh={load} />}
             {tab === 'strategies' && <Strategies strategies={strategies} onDelete={del} onSaved={load} />}

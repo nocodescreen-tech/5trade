@@ -12,7 +12,7 @@ test('served terminal bundle parses and contains all workstation routes',()=>{
  for(const text of [source,bundle]){
    assert.match(text,/function WorkstationNav\(/);
    assert.match(text,/function WorkstationMetrics\(/);
-   for(const id of ['live','radar','signals','macro','analyze','news','strategies','quant','add','history','termes','pilote','risk','journal','alerts','outils','systeme']){
+   for(const id of ['live','radar','signals','macro','analyze','news','strategies','patterns','quant','add','history','termes','pilote','risk','journal','alerts','outils','systeme']){
      assert.ok(new RegExp("tab\\s*===\\s*['\"]"+id+"['\"]").test(text),id);
    }
  }
