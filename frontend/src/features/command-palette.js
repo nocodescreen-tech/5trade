@@ -14,6 +14,10 @@ const DEFAULT_COMMANDS = Object.freeze([
   { id: 'nav.risk', category: 'navigation', label: 'Risk Center', shortcut: 'G X', route: '/risk' },
   { id: 'nav.macro', category: 'navigation', label: 'Macro Center (Kinshasa)', shortcut: 'G M', route: '/macro' },
   { id: 'nav.ai', category: 'navigation', label: 'Chat IA Pilote', shortcut: 'G A', route: '/ai' },
+  { id: 'nav.news', category: 'navigation', label: 'News économiques', shortcut: 'G N', route: '/news' },
+  { id: 'nav.alerts', category: 'navigation', label: 'Alertes & Notifications', shortcut: 'G L', route: '/alerts' },
+  { id: 'nav.tools', category: 'navigation', label: 'Outils', shortcut: 'G O', route: '/tools' },
+  { id: 'nav.system', category: 'navigation', label: 'Système & Télémétrie V2', shortcut: 'G Y', route: '/system' },
   { id: 'inst.xauusd', category: 'instrument', label: 'XAUUSD (Or Spot)', shortcut: '1', symbol: 'XAUUSD' }
 ]);
 

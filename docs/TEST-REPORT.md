@@ -32,12 +32,12 @@ Branche : `refactor/5trade-pro-v2`
     - `v2-radar-telemetry.test.js` (3/3)
     - `v2-live-wiring.test.js` (1/1)
     - `v2-decision-integration.test.js` (1/1 : `DecisionEngine.decider()` / `deciderStream()` avec `smcZones`, `canonicalSignal`, et blocage `killSwitch: true` → `NO_TRADE` + `BLOCKED`)
-- `node frontend/build.js` : **PASS** (`app.js` 550 Ko, `reactbits.js` 84 Ko).
+- `node frontend/build.js` : **PASS** (`app.js` 553 Ko, `reactbits.js` 84 Ko).
 - `npm --prefix api audit --omit=dev` : **0 vulnérabilité**.
 - `node api/verify.js` (`DATABASE_URL` factice JSON-mode) : **1 762 réussis / 0 échoué / 1 non testé** (dépendance externe absente).
 - **Validation visuelle authentifiée dans Chrome (serveur isolé JSON-mode)** :
-  - **8 écrans authentifiés (Terminal, Analyse, Ajouter, Stratégies, News, Pilote IA, Journal, Système)** : **PASS** (aucun écran blanc, aucun débordement horizontal en desktop maximisé).
-  - **Command Palette (`Ctrl+K`)** : **PASS** (recherche `Quant` → navigation vers `Quant Lab & Backtest`).
+  - **17 pages navigables (Terminal, Analyse, Ajouter, Stratégies, News, Pilote IA, Journal, Système + les 5 nouvelles pages V2 `Market Radar`, `Signaux`, `Macro Kinshasa`, `Quant Lab`, `Risk Center` + `Télémétrie V2`)** : **PASS** (aucun écran blanc, `GET /api/dynamic-risk?symbol=frxXAUUSD&tf=1h` HTTP 200, `POST /api/signals/evaluate` HTTP 200 avec `État : BLOCKED`, `R:R théorique niveaux : 2.00` et motifs `blocks`, `GET /api/system/metrics` HTTP 200).
+  - **Command Palette (`Ctrl+K`)** : **PASS** (routes réparées et vérifiées : `Market Radar`, `Strategy Studio`, `Chat IA Pilote`, `Quant Lab & Backtest`).
   - **Thème `Clair` / `Sombre` + `PUT /api/preferences`** : **PASS** (HTTP 200 ; après suppression des surcharges sombres dans `frontend/terminal.css`, barre latérale, en-tête, cartes KPI, `DÉCISION DU MOTEUR` et `Liquidity Radar` basculent en thème clair ; reste un polissage mineur sur la bande `INSTRUMENTS ACTIFS (1)`, la barre `UT` et le contraste du prix courant).
-  - **Console navigateur** : **PASS** (0 erreur JS non gérée).
+  - **Console navigateur** : **PASS** (`0` erreur JS non gérée, `0` erreur HTTP 500 après correctif `frxXAUUSD`).
   - **Viewport Mobile `390×844`** : **INCONCLUSIVE** (fenêtre Chrome restée maximisée sous Windows ; à re-valider hors mode maximisé).

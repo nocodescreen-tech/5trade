@@ -12,9 +12,16 @@ test('served terminal bundle parses and contains all workstation routes',()=>{
  for(const text of [source,bundle]){
    assert.match(text,/function WorkstationNav\(/);
    assert.match(text,/function WorkstationMetrics\(/);
-   for(const id of ['live','analyze','pilote','add','strategies','journal','history','termes','news','alerts','outils','systeme']){
+   for(const id of ['live','radar','signals','macro','analyze','news','strategies','quant','add','history','termes','pilote','risk','journal','alerts','outils','systeme']){
      assert.ok(new RegExp("tab\\s*===\\s*['\"]"+id+"['\"]").test(text),id);
    }
+ }
+ const routeBlock=source.match(/const ROUTE_TO_TAB\s*=\s*\{([\s\S]*?)\};/);
+ assert.ok(routeBlock,'ROUTE_TO_TAB must exist');
+ const targets=[...routeBlock[1].matchAll(/:\s*['"]([a-z0-9_-]+)['"]/g)].map(m=>m[1]);
+ assert.ok(targets.length>=10,'ROUTE_TO_TAB must map all palette routes');
+ for(const targetId of targets){
+   assert.ok(new RegExp("tab\\s*===\\s*['\"]"+targetId+"['\"]").test(source),`ROUTE_TO_TAB target "${targetId}" must render a real tab`);
  }
  const css=fs.readFileSync(path.join(root,'terminal.css'),'utf8');
  assert.match(css,/\.workspace-sidebar\s*\{[^}]*position:fixed/);

@@ -7799,7 +7799,7 @@ function OperationsCenter({notificationsOnly=false}){
   const [note,setNote]=useState(''),[type,setType]=useState('correction_humaine'),[days,setDays]=useState(1);
   const [pending,setPending]=useState(null),[review,setReview]=useState(null),[notice,setNotice]=useState('');
   const seq=useRef(0);
-  const paths={health:'/system/operations',notifications:'/notifications/scheduled',memory:'/memoire/souvenirs',skills:'/skills',learning:'/apprentissage/candidats'};
+  const paths={health:'/system/operations',notifications:'/notifications/scheduled',memory:'/memoire/souvenirs',skills:'/skills',learning:'/apprentissage/candidats',telemetry:'/system/metrics'};
   const load=async(key=tab)=>{
     const token=++seq.current;setBusy(true);setError('');setData(null);
     try{
@@ -7830,7 +7830,7 @@ function OperationsCenter({notificationsOnly=false}){
     try{setReview(await lireJsonApi(await api('/skills/'+encodeURIComponent(id)+'/review'),'Examen du skill'));}
     catch(e){setError(e.message);}finally{setBusy(false);}
   };
-  const tabs=[['health','État système'],['memory','Mémoire'],['skills','Compétences'],['learning','Apprentissage'],['notifications','Notifications']];
+  const tabs=[['health','État système'],['telemetry','Télémétrie V2'],['memory','Mémoire'],['skills','Compétences'],['learning','Apprentissage'],['notifications','Notifications']];
   const statuses={observed:'Observé',unavailable:'Indisponible',degraded:'Dégradé',stale:'Périmé',not_checked:'Non vérifié',pending:'En attente',sending:'Envoi',sent:'Confirmé',failed:'Échec',uncertain:'Incertain',expired:'Expiré'};
   const dt=v=>v&&Number.isFinite(new Date(v).getTime())?new Date(v).toLocaleString():'—';
   const val=v=>v===null||v===undefined?'—':String(v);
@@ -7854,7 +7854,19 @@ function OperationsCenter({notificationsOnly=false}){
     tab==='skills'&&data&&h('div',{className:'operations-stack'},h('p',{className:'research-muted'},'Les compétences générées sont déclaratives. Leur activation reste soumise au mécanisme de confirmation existant.'),
       ...(data.items||[]).map(s=>h('article',{key:s.id,className:'operations-item'},h('div',{className:'broker-title'},h('strong',null,s.nom),h('span',null,s.actif?'Actif':'Inactif')),h('p',null,s.description),h('small',null,'v'+s.version+' · '+(s.declaratif?'Déclaratif':'Natif')),h('button',{className:'btn ghost sm',disabled:busy,onClick:()=>inspect(s.id)},'Examiner'))),
       review&&h('article',{className:'operations-item'},h('h3',null,'Examen · '+review.id),h('p',null,review.raison|| (review.tests?review.tests.passed+'/'+review.tests.total+' exemples réussis':'Aucun exemple déclaré')),review.fingerprint&&h('small',null,'Empreinte : '+review.fingerprint),review.specification&&h('pre',{className:'operations-code'},JSON.stringify(review.specification,null,2)),h('p',{className:'research-muted'},'Réussir des exemples ne prouve pas une rentabilité ni une validation indépendante.'))),
-    tab==='learning'&&data&&h('div',null,h('p',{className:'research-muted'},'Promotion automatique désactivée · '+data.total+' proposition(s)'),table(['Paramètre','Référence','Candidat','Statut','Date'],(data.items||[]).map(c=>[c.parametre,val(c.baselineValue),val(c.valeur),c.statut,dt(c.decide_at)]))));
+    tab==='learning'&&data&&h('div',null,h('p',{className:'research-muted'},'Promotion automatique désactivée · '+data.total+' proposition(s)'),table(['Paramètre','Référence','Candidat','Statut','Date'],(data.items||[]).map(c=>[c.parametre,val(c.baselineValue),val(c.valeur),c.statut,dt(c.decide_at)]))),
+    tab==='telemetry'&&data&&h('div',{className:'operations-stack'},
+      h('p',{className:'research-muted'},'Télémétrie V2 (/api/system/metrics) · mesure du '+dt(data.at)),
+      h('div',{className:'research-metrics'},
+        h('div',null,h('small',null,'Uptime API'),h('strong',null,val(data.uptime)+' s')),
+        h('div',null,h('small',null,'File persistante'),h('strong',null,data.jobQueueReady?'Prête':'Indisponible')),
+        h('div',null,h('small',null,'Worker fencing'),h('strong',null,data.workerReady?'Actif':'Arrêté')),
+        h('div',null,h('small',null,'Latence P95'),h('strong',null,val(data.latency?.p95Ms ?? data.latency?.p95 ?? '—')+' ms'))
+      ),
+      data.latency&&h('article',{className:'operations-item'},h('strong',null,'Latence HTTP (P50 / P95 / P99)'),h('pre',{className:'operations-code'},JSON.stringify(data.latency,null,2))),
+      data.aiModels&&h('article',{className:'operations-item'},h('strong',null,'AI Model Registry & Circuit Breakers'),h('pre',{className:'operations-code'},JSON.stringify(data.aiModels,null,2))),
+      data.jobQueue&&h('article',{className:'operations-item'},h('strong',null,'État de la file persistante'),h('pre',{className:'operations-code'},JSON.stringify(data.jobQueue,null,2)))
+    ));
 }
 
 function Systeme() {
@@ -8683,9 +8695,9 @@ function WorkstationNav({ items, current, onNavigate, compact, onToggle }) {
   const h = React.createElement;
   const norm = s => String(s).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
   const groups = [
-    ['MARCHÉS',['live','analyze','news']],
-    ['RECHERCHE',['strategies','add','history','termes']],
-    ['PILOTAGE',['pilote','journal','alerts','outils','systeme']]
+    ['MARCHÉS',['live','radar','signals','macro','analyze','news']],
+    ['RECHERCHE',['strategies','quant','add','history','termes']],
+    ['PILOTAGE',['pilote','risk','journal','alerts','outils','systeme']]
   ];
   const filtered = items.filter(n => !query.trim() || norm(n.label).includes(norm(query.trim())));
   const navButton = n => h('button',{key:n.id,type:'button',title:n.label,'aria-label':n.label,className:'workspace-nav-link'+(current===n.id?' is-active':''),'aria-current':current===n.id?'page':undefined,onClick:()=>{onNavigate(n.id);setQuery('');}},h('i',{className:'fas '+n.icon,'aria-hidden':true}),h('span',null,n.label));
@@ -8723,13 +8735,17 @@ function Dashboard({ user, onLogout }) {
       '/dashboard': 'live',
       '/terminal': 'live',
       '/radar': 'radar',
-      '/signals': 'live',
-      '/strategies': 'knowledge',
-      '/quant': 'journal',
+      '/signals': 'signals',
+      '/strategies': 'strategies',
+      '/quant': 'quant',
       '/journal': 'journal',
-      '/risk': 'journal',
-      '/macro': 'live',
-      '/ai': 'chat'
+      '/risk': 'risk',
+      '/macro': 'macro',
+      '/ai': 'pilote',
+      '/news': 'news',
+      '/alerts': 'alerts',
+      '/tools': 'outils',
+      '/system': 'systeme'
     };
     const onCommand = (e) => {
       const cmd = e?.detail;
@@ -8830,18 +8846,23 @@ function Dashboard({ user, onLogout }) {
 
   // Onglets toujours visibles sur mobile, et ceux ranges dans « Plus ».
   const NAV_PRINCIPAL = ['live', 'analyze', 'strategies', 'journal'];
-  const NAV_SECONDAIRE = ['pilote', 'add', 'history', 'news', 'termes', 'alerts', 'outils', 'systeme'];
+  const NAV_SECONDAIRE = ['radar', 'signals', 'macro', 'quant', 'risk', 'pilote', 'add', 'history', 'news', 'termes', 'alerts', 'outils', 'systeme'];
 
   const NAV = [
-    { id:'live',       label:'Terminal',    icon:'fa-satellite-dish' },
-    { id:'analyze',    label:'Analyse',   icon:'fa-crosshairs' },
+    { id:'live',       label:'Terminal',      icon:'fa-satellite-dish' },
+    { id:'radar',      label:'Market Radar',  icon:'fa-compass' },
+    { id:'signals',    label:'Signaux',       icon:'fa-bolt' },
+    { id:'macro',      label:'Macro Kinshasa',icon:'fa-earth-africa' },
+    { id:'analyze',    label:'Analyse',       icon:'fa-crosshairs' },
     // Le pilote conversationnel est une entrée de premier niveau : c'est le seul
     // endroit où l'on pilote réellement le système (CRUD complet) sans chercher
     // un bouton dans six onglets.
-    { id:'pilote',     label:'Pilote IA', icon:'fa-comments' },
-    { id:'add',        label:'Ajouter',   icon:'fa-circle-plus' },
-    { id:'strategies', label:'Stratégies',icon:'fa-book' },
-    { id:'journal',    label:'Journal',   icon:'fa-receipt' },
+    { id:'pilote',     label:'Pilote IA',     icon:'fa-comments' },
+    { id:'add',        label:'Ajouter',       icon:'fa-circle-plus' },
+    { id:'strategies', label:'Stratégies',    icon:'fa-book' },
+    { id:'quant',      label:'Quant Lab',     icon:'fa-flask' },
+    { id:'risk',       label:'Risk Center',   icon:'fa-scale-balanced' },
+    { id:'journal',    label:'Journal',       icon:'fa-receipt' },
     // Les news sont une entrée de premier niveau : un système de trading qui
     // ignore le calendrier économique trade dans le vide.
     { id:'news',       label:'News',      icon:'fa-newspaper' },
@@ -8942,6 +8963,11 @@ function Dashboard({ user, onLogout }) {
 
           <Garde>
             {tab === 'live' && <LiveMarket onToJournal={sendToJournal} />}
+            {tab === 'radar' && <MarketRadarPage api={api} onOpenTerminal={() => setTab('live')} />}
+            {tab === 'signals' && <SignalsCenterPage api={api} onToJournal={sendToJournal} onOpenTerminal={() => setTab('live')} />}
+            {tab === 'macro' && <MacroCenterPage api={api} onOpenNews={() => setTab('news')} />}
+            {tab === 'quant' && <QuantLabPage api={api} />}
+            {tab === 'risk' && <RiskCenterPage api={api} />}
             {tab === 'pilote' && <Pilote />}
             {tab === 'add' && <AddKnowledge refresh={load} />}
             {tab === 'strategies' && <Strategies strategies={strategies} onDelete={del} onSaved={load} />}

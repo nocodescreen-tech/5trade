@@ -14296,7 +14296,8 @@ function OperationsCenter({
     notifications: '/notifications/scheduled',
     memory: '/memoire/souvenirs',
     skills: '/skills',
-    learning: '/apprentissage/candidats'
+    learning: '/apprentissage/candidats',
+    telemetry: '/system/metrics'
   };
   const load = async (key = tab) => {
     const token = ++seq.current;
@@ -14380,7 +14381,7 @@ function OperationsCenter({
       setBusy(false);
     }
   };
-  const tabs = [['health', 'État système'], ['memory', 'Mémoire'], ['skills', 'Compétences'], ['learning', 'Apprentissage'], ['notifications', 'Notifications']];
+  const tabs = [['health', 'État système'], ['telemetry', 'Télémétrie V2'], ['memory', 'Mémoire'], ['skills', 'Compétences'], ['learning', 'Apprentissage'], ['notifications', 'Notifications']];
   const statuses = {
     observed: 'Observé',
     unavailable: 'Indisponible',
@@ -14519,7 +14520,25 @@ function OperationsCenter({
     className: 'research-muted'
   }, 'Réussir des exemples ne prouve pas une rentabilité ni une validation indépendante.'))), tab === 'learning' && data && h('div', null, h('p', {
     className: 'research-muted'
-  }, 'Promotion automatique désactivée · ' + data.total + ' proposition(s)'), table(['Paramètre', 'Référence', 'Candidat', 'Statut', 'Date'], (data.items || []).map(c => [c.parametre, val(c.baselineValue), val(c.valeur), c.statut, dt(c.decide_at)]))));
+  }, 'Promotion automatique désactivée · ' + data.total + ' proposition(s)'), table(['Paramètre', 'Référence', 'Candidat', 'Statut', 'Date'], (data.items || []).map(c => [c.parametre, val(c.baselineValue), val(c.valeur), c.statut, dt(c.decide_at)]))), tab === 'telemetry' && data && h('div', {
+    className: 'operations-stack'
+  }, h('p', {
+    className: 'research-muted'
+  }, 'Télémétrie V2 (/api/system/metrics) · mesure du ' + dt(data.at)), h('div', {
+    className: 'research-metrics'
+  }, h('div', null, h('small', null, 'Uptime API'), h('strong', null, val(data.uptime) + ' s')), h('div', null, h('small', null, 'File persistante'), h('strong', null, data.jobQueueReady ? 'Prête' : 'Indisponible')), h('div', null, h('small', null, 'Worker fencing'), h('strong', null, data.workerReady ? 'Actif' : 'Arrêté')), h('div', null, h('small', null, 'Latence P95'), h('strong', null, val(data.latency?.p95Ms ?? data.latency?.p95 ?? '—') + ' ms'))), data.latency && h('article', {
+    className: 'operations-item'
+  }, h('strong', null, 'Latence HTTP (P50 / P95 / P99)'), h('pre', {
+    className: 'operations-code'
+  }, JSON.stringify(data.latency, null, 2))), data.aiModels && h('article', {
+    className: 'operations-item'
+  }, h('strong', null, 'AI Model Registry & Circuit Breakers'), h('pre', {
+    className: 'operations-code'
+  }, JSON.stringify(data.aiModels, null, 2))), data.jobQueue && h('article', {
+    className: 'operations-item'
+  }, h('strong', null, 'État de la file persistante'), h('pre', {
+    className: 'operations-code'
+  }, JSON.stringify(data.jobQueue, null, 2)))));
 }
 function Systeme() {
   const [modele, setModele] = useState(null);
@@ -16010,7 +16029,7 @@ function WorkstationNav({
   const [query, setQuery] = useState('');
   const h = React.createElement;
   const norm = s => String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
-  const groups = [['MARCHÉS', ['live', 'analyze', 'news']], ['RECHERCHE', ['strategies', 'add', 'history', 'termes']], ['PILOTAGE', ['pilote', 'journal', 'alerts', 'outils', 'systeme']]];
+  const groups = [['MARCHÉS', ['live', 'radar', 'signals', 'macro', 'analyze', 'news']], ['RECHERCHE', ['strategies', 'quant', 'add', 'history', 'termes']], ['PILOTAGE', ['pilote', 'risk', 'journal', 'alerts', 'outils', 'systeme']]];
   const filtered = items.filter(n => !query.trim() || norm(n.label).includes(norm(query.trim())));
   const navButton = n => h('button', {
     key: n.id,
@@ -16130,13 +16149,17 @@ function Dashboard({
       '/dashboard': 'live',
       '/terminal': 'live',
       '/radar': 'radar',
-      '/signals': 'live',
-      '/strategies': 'knowledge',
-      '/quant': 'journal',
+      '/signals': 'signals',
+      '/strategies': 'strategies',
+      '/quant': 'quant',
       '/journal': 'journal',
-      '/risk': 'journal',
-      '/macro': 'live',
-      '/ai': 'chat'
+      '/risk': 'risk',
+      '/macro': 'macro',
+      '/ai': 'pilote',
+      '/news': 'news',
+      '/alerts': 'alerts',
+      '/tools': 'outils',
+      '/system': 'systeme'
     };
     const onCommand = e => {
       const cmd = e?.detail;
@@ -16261,11 +16284,23 @@ function Dashboard({
 
   // Onglets toujours visibles sur mobile, et ceux ranges dans « Plus ».
   const NAV_PRINCIPAL = ['live', 'analyze', 'strategies', 'journal'];
-  const NAV_SECONDAIRE = ['pilote', 'add', 'history', 'news', 'termes', 'alerts', 'outils', 'systeme'];
+  const NAV_SECONDAIRE = ['radar', 'signals', 'macro', 'quant', 'risk', 'pilote', 'add', 'history', 'news', 'termes', 'alerts', 'outils', 'systeme'];
   const NAV = [{
     id: 'live',
     label: 'Terminal',
     icon: 'fa-satellite-dish'
+  }, {
+    id: 'radar',
+    label: 'Market Radar',
+    icon: 'fa-compass'
+  }, {
+    id: 'signals',
+    label: 'Signaux',
+    icon: 'fa-bolt'
+  }, {
+    id: 'macro',
+    label: 'Macro Kinshasa',
+    icon: 'fa-earth-africa'
   }, {
     id: 'analyze',
     label: 'Analyse',
@@ -16286,6 +16321,14 @@ function Dashboard({
     id: 'strategies',
     label: 'Stratégies',
     icon: 'fa-book'
+  }, {
+    id: 'quant',
+    label: 'Quant Lab',
+    icon: 'fa-flask'
+  }, {
+    id: 'risk',
+    label: 'Risk Center',
+    icon: 'fa-scale-balanced'
   }, {
     id: 'journal',
     label: 'Journal',
@@ -16543,6 +16586,20 @@ function Dashboard({
     onToJournal: sendToJournal
   })), /*#__PURE__*/React.createElement(Garde, null, tab === 'live' && /*#__PURE__*/React.createElement(LiveMarket, {
     onToJournal: sendToJournal
+  }), tab === 'radar' && /*#__PURE__*/React.createElement(MarketRadarPage, {
+    api: api,
+    onOpenTerminal: () => setTab('live')
+  }), tab === 'signals' && /*#__PURE__*/React.createElement(SignalsCenterPage, {
+    api: api,
+    onToJournal: sendToJournal,
+    onOpenTerminal: () => setTab('live')
+  }), tab === 'macro' && /*#__PURE__*/React.createElement(MacroCenterPage, {
+    api: api,
+    onOpenNews: () => setTab('news')
+  }), tab === 'quant' && /*#__PURE__*/React.createElement(QuantLabPage, {
+    api: api
+  }), tab === 'risk' && /*#__PURE__*/React.createElement(RiskCenterPage, {
+    api: api
   }), tab === 'pilote' && /*#__PURE__*/React.createElement(Pilote, null), tab === 'add' && /*#__PURE__*/React.createElement(AddKnowledge, {
     refresh: load
   }), tab === 'strategies' && /*#__PURE__*/React.createElement(Strategies, {
