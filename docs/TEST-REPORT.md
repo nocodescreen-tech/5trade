@@ -34,7 +34,15 @@ Branche : `refactor/5trade-pro-v2`
     - `v2-decision-integration.test.js` (1/1 : `DecisionEngine.decider()` / `deciderStream()` avec `smcZones`, `canonicalSignal`, et blocage `killSwitch: true` → `NO_TRADE` + `BLOCKED`)
 - `node frontend/build.js` : **PASS** (`app.js` 553 Ko, `reactbits.js` 84 Ko).
 - `npm --prefix api audit --omit=dev` : **0 vulnérabilité**.
-- `node api/verify.js` (`DATABASE_URL` factice JSON-mode) : **1 762 réussis / 0 échoué / 1 non testé** (dépendance externe absente).
+- `node api/verify.js` (`DATABASE_URL` factice JSON-mode) : **1 764 réussis / 0 échoué / 1 non testé** (dépendance externe absente).
+- **Commandes Telegram V2 & Sécurité** (`telegram-commands.test.js`, `telegram-access.test.js`, `scheduled-telegram.test.js`, `v2-security-pentest.test.js`) : **10/10 PASS** (22 commandes lecture seule + `setMyCommands` + blocage mutations).
+- **Sondes externes réelles (lecture seule, sans écriture ni ordre)** :
+  - **PostgreSQL distant** : **PASS** (`db=5trade`, `schema_migrations = 2`).
+  - **NVIDIA NIM** : **PASS** (`HTTP 200 OK` sur `nvidia/nemotron-3-ultra-550b-a55b`).
+  - **SMTP Email** : **PASS** (`transporter.verify()` OK sur `smtp.gmail.com`).
+  - **Calendrier économique TradingView** : **PASS** (`338` événements réels chargés via `loadMacroEvents`, heure `Africa/Kinshasa`).
+  - **Deriv démo** : **BLOQUÉ temporairement** (`ws.derivws.com` HTTP 520 Cloudflare).
+  - **Telegram live** : **NON CONFIGURÉ** (`TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID` absents de `.env`).
 - **Validation visuelle authentifiée dans Chrome (serveur isolé JSON-mode)** :
   - **17 pages navigables (Terminal, Analyse, Ajouter, Stratégies, News, Pilote IA, Journal, Système + les 5 nouvelles pages V2 `Market Radar`, `Signaux`, `Macro Kinshasa`, `Quant Lab`, `Risk Center` + `Télémétrie V2`)** : **PASS** (aucun écran blanc, `GET /api/dynamic-risk?symbol=frxXAUUSD&tf=1h` HTTP 200, `POST /api/signals/evaluate` HTTP 200 avec `État : BLOCKED`, `R:R théorique niveaux : 2.00` et motifs `blocks`, `GET /api/system/metrics` HTTP 200).
   - **Command Palette (`Ctrl+K`)** : **PASS** (routes réparées et vérifiées : `Market Radar`, `Strategy Studio`, `Chat IA Pilote`, `Quant Lab & Backtest`).

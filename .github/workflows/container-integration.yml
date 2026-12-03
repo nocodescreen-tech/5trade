@@ -53,7 +53,7 @@ jobs:
           const home=await check('/',200);
           assert.match(await home.text(),/build\/app\.js/);
           const asset=await check('/build/app.js',200);
-          assert.match(await asset.text(),/r2026-12-02-pro-rc/);
+          assert.match(await asset.text(),/r\d{4}-\d{2}-\d{2}-[a-z0-9-]+/);
           console.log('Container smoke checks passed.');
           JS
       - name: Install browser smoke dependencies

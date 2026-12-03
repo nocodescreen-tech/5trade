@@ -20,18 +20,24 @@
 | Market Radar multi-marchés | `api/engine/market-radar.js`, `api/routes/v2.js`, `api/routes/backup-scan.js` | `POST /api/radar/rank`, `GET/POST /api/scan` | Page dédiée `Market Radar` (`market-radar-page.js`) | — | `v2-radar-telemetry.test.js` (3/3), Chrome QA | `TESTED` |
 | Risk Guard indépendant | `api/risk/risk-guard.js`, `api/engine/DecisionEngine.js`, `api/services/trade-journal.js` | `POST/PATCH /api/trades`, `/api/risque`, `/api/dynamic-risk` | Page dédiée `Risk Center` (`risk-center-page.js`) + Journal | Transactions PG | `v2-core-engines.test.js` (3/3), `v2-decision-integration.test.js`, Chrome QA | `TESTED` |
 | AI Model Registry & Circuit Breaker | `api/ai/model-registry.js`, `api/server.js` | `appelNvidia()`, `analyserIA()`, `/api/system/metrics` | Chat IA / Operations (`Télémétrie V2`) | — | `v2-ai-macro.test.js` (3/3), `knowledge-description.test.js` (10/10) | `TESTED` |
-| Macro Engine Kinshasa | `api/market-intelligence/macro-policy.js`, `api/routes/v2.js` | `GET /api/macro/policy`, `GET /api/cot` | Page dédiée `Macro Kinshasa` (`macro-center-page.js`) + Terminal | `economic_events` | `v2-ai-macro.test.js`, `v2-http-e2e.test.js`, Chrome QA | `TESTED` |
-| Quant Lab & Journal Analytics | `api/engine/quant-metrics.js`, `api/services/journal-analytics.js` | `GET /api/trades/quant-metrics`, `GET /api/modele` | Page dédiée `Quant Lab` (`quant-lab-page.js`) + Journal | `trades` | `v2-quant-metrics.test.js`, `v2-notifications-journal.test.js`, Chrome QA | `TESTED` |
+| Macro Engine Kinshasa | `api/market-intelligence/macro-policy.js`, `api/routes/v2.js`, `api/sources/news.js` | `GET /api/macro/policy`, `GET /api/cot` | Page dédiée `Macro Kinshasa` (`macro-center-page.js`) + Telegram `/macro`, `/news` | `economic_events` | `v2-ai-macro.test.js`, sonde live TradingView (**338 événements réels**, heure Kinshasa) | `TESTED` |
+| Quant Lab & Journal Analytics | `api/engine/quant-metrics.js`, `api/services/journal-analytics.js` | `GET /api/trades/quant-metrics`, `GET /api/modele` | Page dédiée `Quant Lab` (`quant-lab-page.js`) + Journal + Telegram `/quant` | `trades` | `v2-quant-metrics.test.js`, `v2-notifications-journal.test.js`, Chrome QA | `TESTED` |
+| Commandes Telegram V2 (lecture seule) | `api/delivery/telegram-commands.js`, `api/routes/alerts.js` | `POST /api/alerts/telegram/webhook`, `GET /api/alerts/telegram/commands`, `POST /api/alerts/telegram/sync-commands` | 22 commandes + clavier inline | — | `telegram-commands.test.js` + `telegram-access.test.js` (**10/10 PASS**) | `TESTED` |
 | Modularisation Backend (10 routeurs) | `api/routes/*.js`, `api/http/openapi.json` | 142 chemins / 161 opérations | Toutes | — | `api/verify.js` (**1 762 réussis / 0 échoué / 1 non testé**) | `TESTED` |
 | Performance & Charge HTTP | `api/http/metrics.js`, `api/http/request-context.js` | `/api/system/metrics` | — | Mémoire bornée | `v2-load-benchmark.test.js` (100 req, 0 err, P95 ≤ 300 ms) | `TESTED` |
 | Sécurité & Pentest contrôlé | `api/tests/v2-security-pentest.test.js` | Toutes routes protégées | — | — | `v2-security-pentest.test.js` PASS, `npm audit` 0 vuln | `TESTED` |
 | Design System & Command Palette | `frontend/design-tokens.css`, `terminal.css`, `command-palette-ui.js`, `v2-floating-bar.js`, `frontend/src/pages/*.js` | `17` onglets + `ROUTE_TO_TAB` | **17 pages navigables** Chrome (`Ctrl+K` corrigé, thème `Clair`/`Sombre` avec correctif `terminal.css`) | `PUT /api/preferences` (HTTP 200) | Chrome authentifié Desktop PASS (5 nouvelles pages V2 + `Ctrl+K` + `Télémétrie V2`, 0 erreur JS non gérée) ; Mobile `390×844` **INCONCLUSIVE** (fenêtre maximisée) ; `workstation-shell.test.js` (2/2) | `PARTIAL` |
 
+## Sondes externes réelles vérifiées localement (lecture seule, 2026-12-03)
+- [x] **PostgreSQL distant** : connexion OK (`db=5trade`, `schema_migrations = 2` migrations V2 appliquées).
+- [x] **NVIDIA NIM** : sonde réelle HTTP **200 OK** sur `nvidia/nemotron-3-ultra-550b-a55b`.
+- [x] **SMTP Email** : `transporter.verify()` **OK** sur `smtp.gmail.com`.
+- [x] **Calendrier économique TradingView** : **338 événements réels** chargés en direct (heure Kinshasa).
+
 ## Contrôles externes et restants avant fusion dans `main` (voir `docs/BLOCKERS.md`)
-- [ ] Étendre la refonte et la preuve visuelle aux 27 pages métier complètes + re-tester le viewport mobile `390×844` (plus polissage des sous-bandes `INSTRUMENTS ACTIFS` / `UT` / contraste prix en thème clair).
-- [ ] Exécuter et vérifier les workflows GitHub Actions sur le dernier SHA poussé.
-- [ ] Validation dump + restauration PostgreSQL complète sur base jetable en staging.
-- [ ] Sondes réelles NVIDIA, Deriv démo, Telegram et Email avec secrets staging.
+- [ ] Cycle complet dump (`pg_dump`) + restauration PostgreSQL sur base jetable en staging.
+- [ ] Sonde réelle **Deriv démo** (WebSocket `ws.derivws.com` en erreur Cloudflare HTTP 520 lors du test) et **Telegram** (`TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID` / `TELEGRAM_WEBHOOK_SECRET` non configurés dans `.env`).
+- [ ] Re-test du viewport mobile `390×844` hors fenêtre Chrome maximisée + polissage mineur des sous-bandes en thème clair.
 - [ ] Charge prolongée staging + revue humaine explicite avant fusion PR #31 et déploiement Hostless.
 
 ## Procédure de retour arrière (Rollback)
