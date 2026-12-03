@@ -1,7 +1,7 @@
 # 5TRADE PRO V2.0 — Statut d'Implémentation
 
 Dernière mise à jour : 2026-12-03  
-Branche : `refactor/5trade-pro-v2`
+Branche : `main` (PR #31 fusionnée `db2a4a3`, PR #32 `fix/audit-be40c19-final-hardening` validée en CI)  
 
 ## Progression globale (recalculée strictement après audit de contrôle)
 

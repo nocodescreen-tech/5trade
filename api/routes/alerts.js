@@ -213,6 +213,7 @@ module.exports = function monterAlertes(app, deps) {
   const { createTelegramPoller } = require('../delivery/telegram-polling');
   const telegramPoller = createTelegramPoller({
     getConfig: () => Alerts.get(),
+    kvStore: DB,
     onUpdate: async (update, c) => {
       const chat = update?.message?.chat?.id ?? update?.callback_query?.message?.chat?.id;
       if (!chat) return;
@@ -220,7 +221,7 @@ module.exports = function monterAlertes(app, deps) {
     }
   });
   if (process.env.TELEGRAM_POLLING === '1' || process.env.TELEGRAM_POLLING === 'true') {
-    telegramPoller.start();
+    telegramPoller.start().catch(() => {});
   }
 
   // The secret is set when registering the webhook with Telegram. Private
@@ -233,6 +234,13 @@ module.exports = function monterAlertes(app, deps) {
     if (!authorization.ok) return res.status(authorization.status).json({ ok: false });
     if (!c.telegramToken) return res.status(503).json({ ok: false });
     try {
+      // Exclusion mutuelle : la réception webhook coupe tout polling local actif
+      if (telegramPoller.status().running) {
+        await telegramPoller.setWebhookMode();
+      }
+      // Déduplication persistante sur update_id
+      const isNew = await telegramPoller.markSeen(update?.update_id);
+      if (!isNew) return res.json({ ok: true, deduplicated: true });
       await processTelegramUpdate(update, c, authorization.chatId);
       return res.json({ ok: true });
     } catch (error) {
@@ -292,28 +300,38 @@ module.exports = function monterAlertes(app, deps) {
       if (!r.ok || !d.ok) {
         return res.status(400).json({ success: false, error: `Telegram refuse setWebhook (${d.description || 'HTTP ' + r.status}).` });
       }
-      telegramPoller.stop();
-      res.json({ success: true, url: webhookUrl, description: d.description || 'Webhook enregistré' });
+      await telegramPoller.setWebhookMode();
+      res.json({ success: true, url: webhookUrl, mode: 'webhook', description: d.description || 'Webhook enregistré' });
     } catch (e) {
       res.status(500).json({ success: false, error: e.message });
     }
   });
 
   /** Contrôle du mode polling local Telegram (getUpdates) pour développement sur localhost. */
-  app.get('/api/alerts/telegram/polling', requireAuth, (req, res) => {
+  app.get('/api/alerts/telegram/polling', requireAuth, async (req, res) => {
+    await telegramPoller.hydrate();
     res.json({ success: true, polling: telegramPoller.status() });
   });
 
-  app.post('/api/alerts/telegram/polling/start', requireAuth, (req, res) => {
+  app.post('/api/alerts/telegram/polling/start', requireAuth, async (req, res) => {
     const c = Alerts.get();
     if (!c.telegramToken || !c.telegramChat) {
       return res.status(400).json({ success: false, error: 'Jeton et identifiant chat Telegram requis pour le polling local.' });
     }
-    res.json({ success: true, polling: telegramPoller.start() });
+    // Exclusion mutuelle : supprime le webhook distant avant d'activer getUpdates
+    await fetch(`https://api.telegram.org/bot${c.telegramToken}/deleteWebhook`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ drop_pending_updates: false }),
+      signal: AbortSignal.timeout(8000)
+    }).catch(() => {});
+    const st = await telegramPoller.start();
+    res.json({ success: true, polling: st });
   });
 
-  app.post('/api/alerts/telegram/polling/stop', requireAuth, (req, res) => {
-    res.json({ success: true, polling: telegramPoller.stop() });
+  app.post('/api/alerts/telegram/polling/stop', requireAuth, async (req, res) => {
+    const st = await telegramPoller.stop('idle');
+    res.json({ success: true, polling: st });
   });
 
   /**

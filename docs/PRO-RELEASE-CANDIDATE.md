@@ -1,6 +1,6 @@
 # 5TRADE PRO V2.0.0-RC1 — Release Candidate
 
-- **Branche** : `refactor/5trade-pro-v2` → **FUSIONNÉE dans `main`** (PR #31, commit `db2a4a38606de25dbb0f4bc63af056f4f4557957`)
+- **Branche** : `main` (PR #31 fusionnée `db2a4a3` + PR #32 `fix/audit-be40c19-final-hardening`)
 - **Ordres réels Deriv** : **DÉSACTIVÉS** (`POST /api/deriv/trade` → `403`, `ordersEnabled: false`)
 - **Verdict actuel** : **`NOT_READY_FOR_PRODUCTION`** (en attente des validations externes post-déploiement Hostless : Deriv démo hors incident Cloudflare 520, secrets Telegram, envoi email réel et charge prolongée staging)
 
@@ -37,7 +37,8 @@
 ## Contrôles externes et restants avant fusion dans `main` (voir `docs/BLOCKERS.md`)
 - [ ] Résoudre la sonde **Deriv démo** (WebSocket `ws.derivws.com` en erreur Cloudflare HTTP 520 lors du test) et valider **Telegram live** dès que `TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID` / `TELEGRAM_WEBHOOK_SECRET` seront configurés.
 - [ ] Validation de charge prolongée en staging + envoi réel d'email de bout en bout.
-- [ ] Revue humaine explicite avant fusion PR #31 dans `main` et déploiement Hostless.
+- [x] Revue et fusion PR #31 dans `main` ; PR #32 ouverte et validée par les 4 checks CI (`smoke`, `audit`, `tests`, `GitGuardian Security Checks`).
+- [ ] Validation staging & déploiement production Hostless (`docs/BLOCKERS.md`).
 
 ## Correspondance des 27 écrans métier demandés (17 pages principales + 10 sous-vues/modales intégrées)
 
