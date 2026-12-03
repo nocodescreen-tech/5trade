@@ -43,6 +43,10 @@ Branche : `refactor/5trade-pro-v2`
   - **Calendrier économique TradingView** : **PASS** (`338` événements réels chargés via `loadMacroEvents`, heure `Africa/Kinshasa`).
   - **Deriv démo** : **BLOQUÉ temporairement** (`ws.derivws.com` HTTP 520 Cloudflare).
   - **Telegram live** : **NON CONFIGURÉ** (`TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID` absents de `.env`).
+- **Validation flux réel & charge soutenue (2026-12-03)** :
+  - **Stratégie / Moteur sur flux réel `frxXAUUSD` (5m)** : **PASS** (`150` bougies réelles REST `offline: false`, `lastPrice: 3733.4`, `DecisionEngine.decider()` exécuté : `NO_TRADE` / `BLOCKED`, `executionPermission: false`, `15` OB, `43` FVG, OTE calculés).
+  - **Charge HTTP soutenue (500 requêtes, 10 vagues × 50 concurrentes)** : **500/500 PASS** (`0` erreur, `900 ms`, `556 req/s`, `P50 = 1 ms`, `P95 = 1 ms`, `P99 = 1 ms`, delta RSS `+26.32 Mo`).
+  - **CI Docker (`container-integration.yml`)** : étendu pour valider automatiquement `pg_dump` + restauration complète sur base jetable PostgreSQL 17 (`rc_restore`) et le smoke Playwright authentifié Desktop `1440×900` + Mobile `390×844` sur les **11 écrans clés** (dont `Market Radar`, `Signaux`, `Macro Kinshasa`, `Quant Lab`, `Risk Center`).
 - **Validation visuelle authentifiée dans Chrome (serveur isolé JSON-mode)** :
   - **17 pages navigables (Terminal, Analyse, Ajouter, Stratégies, News, Pilote IA, Journal, Système + les 5 nouvelles pages V2 `Market Radar`, `Signaux`, `Macro Kinshasa`, `Quant Lab`, `Risk Center` + `Télémétrie V2`)** : **PASS** (aucun écran blanc, `GET /api/dynamic-risk?symbol=frxXAUUSD&tf=1h` HTTP 200, `POST /api/signals/evaluate` HTTP 200 avec `État : BLOCKED`, `R:R théorique niveaux : 2.00` et motifs `blocks`, `GET /api/system/metrics` HTTP 200).
   - **Command Palette (`Ctrl+K`)** : **PASS** (routes réparées et vérifiées : `Market Radar`, `Strategy Studio`, `Chat IA Pilote`, `Quant Lab & Backtest`).

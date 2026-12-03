@@ -85,6 +85,22 @@ jobs:
           NODE_PATH: ${{ runner.temp }}/5trade-browser/node_modules
           RC_AUTHENTICATED: '1'
         run: node tools/rc-browser-smoke.cjs
+      - name: Verify PostgreSQL pg_dump and full restore on disposable DB
+        run: |
+          docker exec rc-db pg_dump -U rc -d rc -f /tmp/rc-backup.sql
+          docker exec rc-db createdb -U rc rc_restore
+          docker exec rc-db psql -v ON_ERROR_STOP=1 -U rc -d rc_restore -f /tmp/rc-backup.sql > /dev/null
+          ORIG_MIG=$(docker exec rc-db psql -U rc -d rc -tAc "SELECT count(*) FROM schema_migrations;")
+          REST_MIG=$(docker exec rc-db psql -U rc -d rc_restore -tAc "SELECT count(*) FROM schema_migrations;")
+          ORIG_KV=$(docker exec rc-db psql -U rc -d rc -tAc "SELECT count(*) FROM kv;")
+          REST_KV=$(docker exec rc-db psql -U rc -d rc_restore -tAc "SELECT count(*) FROM kv;")
+          echo "PostgreSQL restore verified: schema_migrations=${ORIG_MIG}/${REST_MIG}, kv=${ORIG_KV}/${REST_KV}"
+          test "$ORIG_MIG" = "$REST_MIG"
+          test "$REST_MIG" -ge 2
+          test "$ORIG_KV" = "$REST_KV"
+          test "$REST_KV" -ge 2
+          docker exec rc-db dropdb -U rc rc_restore
+          docker exec rc-db rm -f /tmp/rc-backup.sql
       - name: Upload browser screenshots
         if: always()
         uses: actions/upload-artifact@v4

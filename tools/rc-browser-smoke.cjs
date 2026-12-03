@@ -17,7 +17,7 @@ async function authenticated(browser){
       assert.equal(me.status(),200);assert.equal((await me.json()).user.username,'rcfixture');
       await page.goto(base,{waitUntil:'domcontentloaded'});
       await page.locator('#workspace-content').waitFor({state:'visible',timeout:30000});
-      for(const [id,label] of [['live','Centre de trading'],['strategies','Stratégies'],['journal','Journal'],['analyze','Analyse'],['systeme','Système'],['alerts','Alertes']]){
+      for(const [id,label] of [['live','Centre de trading'],['radar','Market Radar'],['signals','Signaux'],['macro','Macro Kinshasa'],['quant','Quant Lab'],['risk','Risk Center'],['strategies','Stratégies'],['journal','Journal'],['analyze','Analyse'],['systeme','Système'],['alerts','Alertes']]){
         // Exercise the application's navigation event (shared with its keyboard shortcuts).
         await page.evaluate(id=>window.dispatchEvent(new CustomEvent('5trade-nav',{detail:id})),id);
         await page.locator('.workspace-page-title h1').filter({hasText:label}).waitFor({state:'visible'});
