@@ -4921,6 +4921,16 @@ function LiveMarket({ onToJournal }) {
                   {signal.strategieAppliquee.titre}
                 </TtPill>
               )}
+              {signal && signal.canonicalState && (
+                <TtPill tone={signal.canonicalState === 'BUY' ? 'ok' : signal.canonicalState === 'SELL' ? 'bad' : 'info'} title="État canonique Signal Engine V2">
+                  {signal.canonicalState}
+                </TtPill>
+              )}
+              {signal && signal.smcSummary && (
+                <TtPill tone="neutral" title="Zones SMC/ICT détectées sur bougies clôturées">
+                  {`SMC ${signal.smcSummary.zoneLabel || '—'} · FVG ${signal.smcSummary.fvgCount ?? 0} · OB ${signal.smcSummary.obCount ?? 0}`}
+                </TtPill>
+              )}
             </div>
           </div>
 
@@ -9050,25 +9060,8 @@ function App() {
   return (
     <>
       <CommandPaletteOverlay open={paletteOpen && !!user} onClose={() => setPaletteOpen(false)} />
-      {user && (
-        <div style={{ position:'fixed', right:14, bottom:14, zIndex:900, display:'flex', gap:6 }}>
-          <button
-            type="button"
-            onClick={() => setPaletteOpen(true)}
-            title="Command Palette (Ctrl+K)"
-            style={{ background:'var(--panel)', color:'var(--txt)', border:'1px solid var(--border2)', borderRadius:8, padding:'6px 10px', fontSize:12, cursor:'pointer', boxShadow:'var(--shadow)' }}
-          >
-            Ctrl+K
-          </button>
-          <button
-            type="button"
-            onClick={toggleTheme}
-            title="Changer de thème (Clair / Sombre)"
-            style={{ background:'var(--panel)', color:'var(--txt)', border:'1px solid var(--border2)', borderRadius:8, padding:'6px 10px', fontSize:12, cursor:'pointer', boxShadow:'var(--shadow)' }}
-          >
-            {themeMode === 'light' ? 'Sombre' : 'Clair'}
-          </button>
-        </div>
+      {user && typeof V2FloatingBar === 'function' && (
+        <V2FloatingBar onOpenPalette={() => setPaletteOpen(true)} themeMode={themeMode} onToggleTheme={toggleTheme} />
       )}
       {user ? <Dashboard user={user} onLogout={logout} /> : <Auth onLogin={setUser} />}
     </>

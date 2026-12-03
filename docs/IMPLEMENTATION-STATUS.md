@@ -1,19 +1,21 @@
 # 5TRADE PRO V2.0 — Statut d'Implémentation
 
-Dernière mise à jour : 2026-12-02  
+Dernière mise à jour : 2026-12-03  
 Branche : `refactor/5trade-pro-v2`
 
 ## Progression globale (recalculée strictement après audit de contrôle)
 
-- **Modules câblés dans le runtime réel (`server.js` / `db.js` / `request-context.js`)** :
+- **Modules câblés dans le runtime réel (`server.js` / `db.js` / `request-context.js` / `DecisionEngine.js`)** :
   - `api/db/migrator.js` → exécuté automatiquement dans `DB.init()` sur PostgreSQL (`api/core/db.js`)
   - `api/http/metrics.js` → câblé sur chaque requête API non-IA dans `api/http/request-context.js` et exposé via `GET /api/system/metrics` & `GET /api/system/health`
   - `api/ai/model-registry.js` → instancié depuis `NVIDIA_MODELS` dans `api/server.js` et exposé sur `/api/system/metrics` & `/api/system/health`
   - `api/strategy-engine/quarantine.js` → câblé dans `PUT /api/knowledge/:id` (`api/server.js`) pour bloquer tout contenu contenant du code exécutable arbitraire
   - `api/controllers/preferences.js` → câblé sur `GET/PUT /api/preferences` (`api/server.js`) et documenté dans `api/http/openapi.json`
-- **Modules implémentés et testés unitairement (câblage runtime complet encore en cours)** :
-  - `api/data-engine/provider-interface.js`, `api/engine/signal-lifecycle.js`, `api/risk/risk-guard.js`, `api/queues/job-queue.js`, `api/engine/smc-zones.js`, `api/engine/mtf-alignment.js`, `api/engine/quant-metrics.js`, `api/engine/market-radar.js`, `api/market-intelligence/macro-policy.js`, `api/delivery/notification-policy.js`, `api/services/journal-analytics.js`, `frontend/src/i18n/translations.js`, `frontend/src/services/api-client.js`, `frontend/src/features/command-palette.js`
-- **Avancement réel honnête (critères d'acceptation intégrés + validés)** : **~72 %** — Priorité P0 100 % résolue, `api/verify.js` **1 760/1 760 PASS**, `container-integration` (Docker) **VERT**, `dependency-security` **VERT** (0 vulnérabilité), **10 routeurs modulaires** extraits hors de `api/server.js` (< 5 000 lignes), OpenAPI **142 chemins / 161 opérations**, Module 05 SMC/ICT consolidé sans look-ahead, AI Model Registry câblé dans `appelNvidia()` & `analyserIA()`, Risk Guard câblé, benchmark 100 requêtes concurrentes (**0 erreur, P95 ≤ 300 ms**), pentest contrôlé HTTP vert, Command Palette `Ctrl+K` + thème Dark/Light persistant intégrés dans le frontend. Restent uniquement les validations externes/staging (`docs/BLOCKERS.md`) et la revue finale de la PR #31.
+  - `api/risk/risk-guard.js`, `api/engine/signal-lifecycle.js`, `api/engine/smc-zones.js` → câblés dans `DecisionEngine.decider()` & `deciderStream()` (`api/engine/DecisionEngine.js`), avec remontée de `canonicalState` et `smcSummary` dans le panneau Live (`frontend/src/app.jsx`) et contrôle `v2-decision-integration.test.js`
+  - `frontend/src/components/v2-floating-bar.js` → composant `V2FloatingBar` extrait hors de `frontend/src/app.jsx` et chargé dans `frontend/index.html`
+- **Modules implémentés et testés unitairement (câblage runtime ou preuve complète encore partielle)** :
+  - `api/data-engine/provider-interface.js`, `api/queues/job-queue.js`, `api/engine/mtf-alignment.js`, `api/engine/quant-metrics.js`, `api/engine/market-radar.js`, `api/market-intelligence/macro-policy.js`, `api/delivery/notification-policy.js`, `api/services/journal-analytics.js`, `frontend/src/i18n/translations.js`, `frontend/src/services/api-client.js`, `frontend/src/features/command-palette.js`
+- **Avancement réel honnête (critères d'acceptation intégrés + validés)** : **`NOT_READY_FOR_PRODUCTION`** (~72 % antérieurement déclaré avant ce lot, en consolidation finale) — `DecisionEngine.decider()` / `deciderStream()` raccorde désormais `risk-guard.js`, `signal-lifecycle.js` et `smc-zones.js` ; `V2FloatingBar` extrait ; QA Chrome authentifiée **PASS** sur les 8 écrans principaux (Terminal, Analyse, Ajouter, Stratégies, News, Pilote IA, Journal, Système), `Ctrl+K` Command Palette **PASS**, thème `Clair`/`Sombre` + `PUT /api/preferences` (`HTTP 200`) **PASS** après correctif `frontend/terminal.css`, **0 erreur JS non gérée**. Restent ouverts : refonte visuelle exhaustive des 27 pages métier, re-test mobile `390×844` (inconclusif sur fenêtre Chrome maximisée), polissage mineur sous-bandes en thème clair, workflows CI sur le nouveau commit HEAD, et validations externes/staging (`docs/BLOCKERS.md`).
 - **Ordres réels Deriv** : DÉSACTIVÉS (bloqué explicitement)
 - **Production (`main`)** : NON TOUCHÉE
 
@@ -28,16 +30,18 @@ Branche : `refactor/5trade-pro-v2`
   - `node --test api/tests/v2-signal-preferences.test.js` : **3 PASS / 0 FAIL**
 
 ### Lots 17 à 25 — Design System 5TRADE PRO V2.0 & Campagne QA
-- **Statut** : `TESTED`
+- **Statut** : `PARTIAL`
 - **Tâches terminées** :
-  - `frontend/design-tokens.css` : alignement complet sur la palette institutionnelle 5TRADE PRO V2.0 (Orange `#F97316`/`#FB923C`, Dark `#0B0E12`/`#13171D`/`#1C232C`, Light `#F6F7F9`/`#FFFFFF`, Haussier `#10B981`, Baissier `#EF4444`, Info `#3B82F6`)
+  - `frontend/design-tokens.css` & `frontend/terminal.css` : suppression des surcharges sombres codées en dur qui bloquaient les tokens de thème clair (`--bg`, `--panel`, `--hdr-bg`, `--brand`, `--txt`)
+  - `frontend/src/components/v2-floating-bar.js` : extraction du composant `V2FloatingBar` (`Ctrl+K` + toggle `Clair`/`Sombre`)
+  - Validation Chrome authentifiée sur serveur isolé (`JSON mode`) : 8 écrans principaux PASS sans écran blanc ni débordement horizontal desktop, `Ctrl+K` Command Palette **PASS**, bascule `Clair`/`Sombre` + `PUT /api/preferences` **HTTP 200 PASS**, **0 erreur JS non gérée**
   - `node frontend/build.js` : compilation vérifiée sans régression
-  - `node --test api/tests/*.test.js` : **193+ PASS / 0 FAIL / 1 SKIP en CI** (incluant `v2-server-boot.test.js`, `v2-http-e2e.test.js`, `v2-security-pentest.test.js`, `v2-smc-mtf.test.js`, `job-queue.test.js`)
   - `npm --prefix api audit --omit=dev` : **0 vulnérabilité**
 - **Tâches restantes (staging / E2E / refonte pages)** :
-  - Smoke tests navigateur desktop/mobile (thèmes clair/sombre) et E2E sur staging
-  - Test de restauration d'un dump PostgreSQL complet sur base jetable
-  - Sondes réelles NVIDIA / Deriv démo / Telegram avec secrets staging
+  - Re-tester le viewport mobile `390×844` (inconclusif lors du passage Chrome sur fenêtre maximisée) et étendre la refonte/preuve visuelle aux 27 pages métier
+  - Polissage mineur du thème clair (bandeau `INSTRUMENTS ACTIFS (1)`, barre `UT: 1m..4h`, contraste de la valeur `PRIX ACTUEL`)
+  - Test de restauration d'un dump PostgreSQL complet sur base jetable en staging
+  - Sondes réelles NVIDIA / Deriv démo / Telegram / Email avec secrets staging
 
 ### Lots 09 à 16 — Cerveau IA Central (Model Registry & Circuit Breaker) & Macro Engine
 - **Statut** : `TESTED`

@@ -8783,7 +8783,13 @@ function LiveMarket({
     style: {
       fontSize: 9
     }
-  }), signal.strategieAppliquee.titre))), /*#__PURE__*/React.createElement(HorlogeKinshasa, null), /*#__PURE__*/React.createElement(LatenceCotation, {
+  }), signal.strategieAppliquee.titre), signal && signal.canonicalState && /*#__PURE__*/React.createElement(TtPill, {
+    tone: signal.canonicalState === 'BUY' ? 'ok' : signal.canonicalState === 'SELL' ? 'bad' : 'info',
+    title: "\xC9tat canonique Signal Engine V2"
+  }, signal.canonicalState), signal && signal.smcSummary && /*#__PURE__*/React.createElement(TtPill, {
+    tone: "neutral",
+    title: "Zones SMC/ICT d\xE9tect\xE9es sur bougies cl\xF4tur\xE9es"
+  }, `SMC ${signal.smcSummary.zoneLabel || '—'} · FVG ${signal.smcSummary.fvgCount ?? 0} · OB ${signal.smcSummary.obCount ?? 0}`))), /*#__PURE__*/React.createElement(HorlogeKinshasa, null), /*#__PURE__*/React.createElement(LatenceCotation, {
     lastUpdate: lastUpdate,
     live: live
   }), /*#__PURE__*/React.createElement(SessionMarcheMetaux, {
@@ -16119,6 +16125,32 @@ function Dashboard({
     } catch {}
     return !v;
   });
+  useEffect(() => {
+    const ROUTE_TO_TAB = {
+      '/dashboard': 'live',
+      '/terminal': 'live',
+      '/radar': 'radar',
+      '/signals': 'live',
+      '/strategies': 'knowledge',
+      '/quant': 'journal',
+      '/journal': 'journal',
+      '/risk': 'journal',
+      '/macro': 'live',
+      '/ai': 'chat'
+    };
+    const onCommand = e => {
+      const cmd = e?.detail;
+      if (!cmd) return;
+      if (cmd.route && ROUTE_TO_TAB[cmd.route]) {
+        setTab(ROUTE_TO_TAB[cmd.route]);
+        setPlusOuvert(false);
+      } else if (cmd.symbol) {
+        setTab('live');
+      }
+    };
+    window.addEventListener('5trade:command', onCommand);
+    return () => window.removeEventListener('5trade:command', onCommand);
+  }, []);
   // Sur mobile, la barre du bas ne garde que l'essentiel ; le reste s'ouvre ici.
   const [plusOuvert, setPlusOuvert] = useState(false);
   const [result, setResult] = useState(null);
@@ -16575,110 +16607,25 @@ function Dashboard({
 
 /* ══════════════ APP ══════════════ */
 
-function CommandPaletteOverlay({
-  open,
-  onClose
-}) {
-  const [query, setQuery] = useState('');
-  if (!open) return null;
-  const results = typeof searchCommands === 'function' ? searchCommands(query) : [];
-  return /*#__PURE__*/React.createElement("div", {
-    onClick: onClose,
-    style: {
-      position: 'fixed',
-      inset: 0,
-      zIndex: 9999,
-      background: 'rgba(0,0,0,0.55)',
-      display: 'flex',
-      alignItems: 'flex-start',
-      justifyContent: 'center',
-      paddingTop: '12vh'
-    }
-  }, /*#__PURE__*/React.createElement("div", {
-    onClick: e => e.stopPropagation(),
-    style: {
-      width: 'min(560px, 92vw)',
-      background: 'var(--panel)',
-      border: '1px solid var(--border2)',
-      borderRadius: 12,
-      boxShadow: 'var(--shadow-lg)',
-      overflow: 'hidden'
-    }
-  }, /*#__PURE__*/React.createElement("div", {
-    style: {
-      display: 'flex',
-      alignItems: 'center',
-      gap: 10,
-      padding: '12px 14px',
-      borderBottom: '1px solid var(--border)'
-    }
-  }, /*#__PURE__*/React.createElement("input", {
-    autoFocus: true,
-    value: query,
-    onChange: e => setQuery(e.target.value),
-    onKeyDown: e => {
-      if (e.key === 'Escape') onClose();
-    },
-    placeholder: "Rechercher un \xE9cran, instrument (XAUUSD) ou action\u2026 (\xC9chap pour fermer)",
-    style: {
-      width: '100%',
-      background: 'transparent',
-      border: 'none',
-      outline: 'none',
-      color: 'var(--txt)',
-      fontSize: 14
-    }
-  })), /*#__PURE__*/React.createElement("div", {
-    style: {
-      maxHeight: 320,
-      overflowY: 'auto',
-      padding: 6
-    }
-  }, results.length === 0 ? /*#__PURE__*/React.createElement("div", {
-    style: {
-      padding: 16,
-      textAlign: 'center',
-      color: 'var(--txt-muted)',
-      fontSize: 13
-    }
-  }, "Aucun r\xE9sultat") : results.map(cmd => /*#__PURE__*/React.createElement("button", {
-    key: cmd.id,
-    type: "button",
-    onClick: () => {
-      window.dispatchEvent(new CustomEvent('5trade:command', {
-        detail: cmd
-      }));
-      onClose();
-    },
-    style: {
-      width: '100%',
-      display: 'flex',
-      alignItems: 'center',
-      justifyContent: 'space-between',
-      padding: '9px 12px',
-      background: 'transparent',
-      border: 'none',
-      borderRadius: 8,
-      color: 'var(--txt)',
-      cursor: 'pointer',
-      textAlign: 'left',
-      fontSize: 13
-    }
-  }, /*#__PURE__*/React.createElement("span", null, cmd.label), cmd.shortcut && /*#__PURE__*/React.createElement("kbd", {
-    style: {
-      fontSize: 11,
-      color: 'var(--txt-muted)',
-      background: 'var(--panel2)',
-      padding: '2px 6px',
-      borderRadius: 4,
-      border: '1px solid var(--border)'
-    }
-  }, cmd.shortcut))))));
-}
 function App() {
   const [user, setUser] = useState(null);
   const [checking, setChecking] = useState(true);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [themeMode, setThemeMode] = useState(() => document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark');
+  const toggleTheme = () => {
+    const next = themeMode === 'light' ? 'dark' : 'light';
+    setThemeMode(next);
+    if (next === 'light') document.documentElement.setAttribute('data-theme', 'light');else document.documentElement.removeAttribute('data-theme');
+    api('/preferences', {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        theme: next
+      })
+    }).catch(() => {});
+  };
   useEffect(() => {
     api('/me').then(r => r.ok ? r.json() : null).then(d => {
       if (d?.user) setUser(d.user);
@@ -16738,6 +16685,10 @@ function App() {
   return /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement(CommandPaletteOverlay, {
     open: paletteOpen && !!user,
     onClose: () => setPaletteOpen(false)
+  }), user && typeof V2FloatingBar === 'function' && /*#__PURE__*/React.createElement(V2FloatingBar, {
+    onOpenPalette: () => setPaletteOpen(true),
+    themeMode: themeMode,
+    onToggleTheme: toggleTheme
   }), user ? /*#__PURE__*/React.createElement(Dashboard, {
     user: user,
     onLogout: logout

@@ -1,6 +1,6 @@
 # 5TRADE PRO V2.0 — Rapport de Tests
 
-Date : 2026-12-02  
+Date : 2026-12-03  
 Branche : `refactor/5trade-pro-v2`
 
 ## 1. Résultats de référence (Baseline)
@@ -31,7 +31,13 @@ Branche : `refactor/5trade-pro-v2`
     - `v2-frontend-modules.test.js` (2/2)
     - `v2-radar-telemetry.test.js` (3/3)
     - `v2-live-wiring.test.js` (1/1)
+    - `v2-decision-integration.test.js` (1/1 : `DecisionEngine.decider()` / `deciderStream()` avec `smcZones`, `canonicalSignal`, et blocage `killSwitch: true` → `NO_TRADE` + `BLOCKED`)
 - `node frontend/build.js` : **PASS** (`app.js` 550 Ko, `reactbits.js` 84 Ko).
 - `npm --prefix api audit --omit=dev` : **0 vulnérabilité**.
-- `node api/verify.js` : **1 760 réussis / 0 échoué**.
-- **Validation visuelle réelle dans Chrome** : **4/4 PASS** (titre `5TRADE PRO V2.0`, montage React propre, **0 erreur JS non gérée**, layout Desktop `1440×900` et Mobile `390×844` sans débordement horizontal).
+- `node api/verify.js` (`DATABASE_URL` factice JSON-mode) : **1 762 réussis / 0 échoué / 1 non testé** (dépendance externe absente).
+- **Validation visuelle authentifiée dans Chrome (serveur isolé JSON-mode)** :
+  - **8 écrans authentifiés (Terminal, Analyse, Ajouter, Stratégies, News, Pilote IA, Journal, Système)** : **PASS** (aucun écran blanc, aucun débordement horizontal en desktop maximisé).
+  - **Command Palette (`Ctrl+K`)** : **PASS** (recherche `Quant` → navigation vers `Quant Lab & Backtest`).
+  - **Thème `Clair` / `Sombre` + `PUT /api/preferences`** : **PASS** (HTTP 200 ; après suppression des surcharges sombres dans `frontend/terminal.css`, barre latérale, en-tête, cartes KPI, `DÉCISION DU MOTEUR` et `Liquidity Radar` basculent en thème clair ; reste un polissage mineur sur la bande `INSTRUMENTS ACTIFS (1)`, la barre `UT` et le contraste du prix courant).
+  - **Console navigateur** : **PASS** (0 erreur JS non gérée).
+  - **Viewport Mobile `390×844`** : **INCONCLUSIVE** (fenêtre Chrome restée maximisée sous Windows ; à re-valider hors mode maximisé).
