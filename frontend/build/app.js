@@ -12603,6 +12603,7 @@ function Alertes() {
       setTgBusy(false);
     }
   };
+  const [tgPolling, setTgPolling] = useState(false);
   const syncCommandesTelegram = async () => {
     setTgBusy(true);
     setErr('');
@@ -12614,6 +12615,51 @@ function Alertes() {
       const d = await r.json().catch(() => ({}));
       if (!r.ok || d.success === false) throw new Error(d.error || 'Synchronisation refusée');
       setMsg(`${d.synced || 22} commandes Telegram synchronisées dans le menu du bot.`);
+    } catch (e) {
+      setErr(e.message);
+    } finally {
+      setTgBusy(false);
+    }
+  };
+  const enregistrerWebhookTelegram = async () => {
+    setTgBusy(true);
+    setErr('');
+    setMsg('');
+    try {
+      const defUrl = `${window.location.origin}/api/alerts/telegram/webhook`;
+      const r = await api('/alerts/telegram/set-webhook', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          url: defUrl
+        })
+      });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok || d.success === false) throw new Error(d.error || 'Enregistrement webhook refusé');
+      setTgPolling(false);
+      setMsg(`Webhook Telegram enregistré sur ${d.url || defUrl}`);
+    } catch (e) {
+      setErr(e.message);
+    } finally {
+      setTgBusy(false);
+    }
+  };
+  const togglePollingTelegram = async () => {
+    setTgBusy(true);
+    setErr('');
+    setMsg('');
+    try {
+      const endpoint = tgPolling ? '/alerts/telegram/polling/stop' : '/alerts/telegram/polling/start';
+      const r = await api(endpoint, {
+        method: 'POST'
+      });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok || d.success === false) throw new Error(d.error || 'Basculer le polling local impossible');
+      const active = !!d.polling?.running;
+      setTgPolling(active);
+      setMsg(active ? 'Mode polling local Telegram activé (getUpdates).' : 'Mode polling local Telegram arrêté.');
     } catch (e) {
       setErr(e.message);
     } finally {
@@ -13348,7 +13394,19 @@ function Alertes() {
     disabled: tgBusy || !cfg || !cfg.telegramToken
   }, /*#__PURE__*/React.createElement("i", {
     className: "fas fa-terminal"
-  }), "Synchroniser les 22 commandes"), /*#__PURE__*/React.createElement("span", {
+  }), "Synchroniser les 22 commandes"), /*#__PURE__*/React.createElement("button", {
+    className: "btn ghost",
+    onClick: enregistrerWebhookTelegram,
+    disabled: tgBusy || !cfg || !cfg.telegramToken
+  }, /*#__PURE__*/React.createElement("i", {
+    className: "fas fa-link"
+  }), "Enregistrer le Webhook Telegram"), /*#__PURE__*/React.createElement("button", {
+    className: "btn ghost",
+    onClick: togglePollingTelegram,
+    disabled: tgBusy || !cfg || !cfg.telegramToken || !cfg.telegramChat
+  }, /*#__PURE__*/React.createElement("i", {
+    className: tgPolling ? 'fas fa-stop-circle' : 'fas fa-sync-alt'
+  }), tgPolling ? 'Arrêter le polling local' : 'Mode polling local'), /*#__PURE__*/React.createElement("span", {
     style: {
       alignSelf: 'center',
       fontSize: 12,
@@ -16785,6 +16843,31 @@ function App() {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [pendingCommand, setPendingCommand] = useState(null);
   const [themeMode, setThemeMode] = useState(() => document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark');
+  const [lang, setLang] = useState(() => {
+    try {
+      const saved = localStorage.getItem('5trade_lang');
+      return saved === 'en' ? 'en' : 'fr';
+    } catch (_) {
+      return 'fr';
+    }
+  });
+  const toggleLang = () => {
+    const next = lang === 'en' ? 'fr' : 'en';
+    setLang(next);
+    document.documentElement.lang = next;
+    try {
+      localStorage.setItem('5trade_lang', next);
+    } catch (_) {}
+    api('/preferences', {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        language: next
+      })
+    }).catch(() => {});
+  };
   const toggleTheme = () => {
     const next = themeMode === 'light' ? 'dark' : 'light';
     setThemeMode(next);
@@ -16865,7 +16948,9 @@ function App() {
   }), user && typeof V2FloatingBar === 'function' && /*#__PURE__*/React.createElement(V2FloatingBar, {
     onOpenPalette: () => setPaletteOpen(true),
     themeMode: themeMode,
-    onToggleTheme: toggleTheme
+    onToggleTheme: toggleTheme,
+    lang: lang,
+    onToggleLang: toggleLang
   }), user ? /*#__PURE__*/React.createElement(Dashboard, {
     user: user,
     onLogout: logout,

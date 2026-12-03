@@ -167,19 +167,8 @@ module.exports = function monterAlertes(app, deps) {
     } catch (e) { res.status(500).json({ error: e.message }); }
   });
 
-  // The secret is set when registering the webhook with Telegram. Private
-  // chat ownership is required in addition to the shared webhook secret.
-  app.post('/api/alerts/telegram/webhook', async (req, res) => {
-    const { authorizeUpdate } = require('../delivery/telegram-auth');
-    const { sendOnce } = require('../delivery/telegram-outbox');
-    const { executeTelegramCommand, executeTelegramCallback } = require('../delivery/telegram-commands');
-    const c = Alerts.get();
-    const update = req.body || {};
-    const authorization = authorizeUpdate(update, req.get('X-Telegram-Bot-Api-Secret-Token'), process.env.TELEGRAM_WEBHOOK_SECRET, c.telegramChat);
-    if (!authorization.ok) return res.status(authorization.status).json({ ok: false });
-    if (!c.telegramToken) return res.status(503).json({ ok: false });
-    const chat = authorization.chatId;
-    const cmdCtx = {
+  function buildTelegramCmdCtx(c) {
+    return {
       DB,
       Alerts,
       Market: deps.Market || null,
@@ -191,29 +180,60 @@ module.exports = function monterAlertes(app, deps) {
       loadAllStrategies: deps.loadAllStrategies || null,
       genererBriefing: () => genererBriefingTelegram(c, { DB })
     };
-    try {
-      const cb = update.callback_query;
-      if (cb) {
-        const cbRes = await executeTelegramCallback(cb.data, cmdCtx);
-        let message = cbRes.toast || 'Action indisponible. Le journal et les ordres restent distincts.';
-        if (cbRes.handled && cbRes.texte) {
-          const result = await sendOnce(c.telegramToken, chat, cbRes.texte,
-            { parse_mode: 'HTML', reply_markup: { inline_keyboard: cbRes.inline_keyboard } });
-          if (!result.ok) message = 'Envoi non confirmé';
-        }
-        await fetch('https://api.telegram.org/bot' + c.telegramToken + '/answerCallbackQuery', {
-          method: 'POST', headers: {'Content-Type':'application/json'},
-          body: JSON.stringify({callback_query_id: cb.id, text: message}),
-          signal: AbortSignal.timeout(8000)
-        }).catch(() => {});
-      } else if (typeof update.message?.text === 'string') {
-        const text = update.message.text.trim();
-        // No mutating chat commands until persistent replay protection and
-        // channel-bound authorization exist. All commands below are strictly read-only.
-        const out = await executeTelegramCommand(text, cmdCtx);
-        await sendOnce(c.telegramToken, chat, out.texte,
-          { parse_mode: 'HTML', reply_markup: out.inline_keyboard ? { inline_keyboard: out.inline_keyboard } : undefined });
+  }
+
+  async function processTelegramUpdate(update, c, chat) {
+    const { sendOnce } = require('../delivery/telegram-outbox');
+    const { executeTelegramCommand, executeTelegramCallback } = require('../delivery/telegram-commands');
+    const cmdCtx = buildTelegramCmdCtx(c);
+    const cb = update.callback_query;
+    if (cb) {
+      const cbRes = await executeTelegramCallback(cb.data, cmdCtx);
+      let message = cbRes.toast || 'Action indisponible. Le journal et les ordres restent distincts.';
+      if (cbRes.handled && cbRes.texte) {
+        const result = await sendOnce(c.telegramToken, chat, cbRes.texte,
+          { parse_mode: 'HTML', reply_markup: { inline_keyboard: cbRes.inline_keyboard } });
+        if (!result.ok) message = 'Envoi non confirmé';
       }
+      await fetch('https://api.telegram.org/bot' + c.telegramToken + '/answerCallbackQuery', {
+        method: 'POST', headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({callback_query_id: cb.id, text: message}),
+        signal: AbortSignal.timeout(8000)
+      }).catch(() => {});
+    } else if (typeof update.message?.text === 'string') {
+      const text = update.message.text.trim();
+      // No mutating chat commands until persistent replay protection and
+      // channel-bound authorization exist. All commands below are strictly read-only.
+      const out = await executeTelegramCommand(text, cmdCtx);
+      await sendOnce(c.telegramToken, chat, out.texte,
+        { parse_mode: 'HTML', reply_markup: out.inline_keyboard ? { inline_keyboard: out.inline_keyboard } : undefined });
+    }
+  }
+
+  const { createTelegramPoller } = require('../delivery/telegram-polling');
+  const telegramPoller = createTelegramPoller({
+    getConfig: () => Alerts.get(),
+    onUpdate: async (update, c) => {
+      const chat = update?.message?.chat?.id ?? update?.callback_query?.message?.chat?.id;
+      if (!chat) return;
+      await processTelegramUpdate(update, c, String(chat));
+    }
+  });
+  if (process.env.TELEGRAM_POLLING === '1' || process.env.TELEGRAM_POLLING === 'true') {
+    telegramPoller.start();
+  }
+
+  // The secret is set when registering the webhook with Telegram. Private
+  // chat ownership is required in addition to the shared webhook secret.
+  app.post('/api/alerts/telegram/webhook', async (req, res) => {
+    const { authorizeUpdate } = require('../delivery/telegram-auth');
+    const c = Alerts.get();
+    const update = req.body || {};
+    const authorization = authorizeUpdate(update, req.get('X-Telegram-Bot-Api-Secret-Token'), process.env.TELEGRAM_WEBHOOK_SECRET, c.telegramChat);
+    if (!authorization.ok) return res.status(authorization.status).json({ ok: false });
+    if (!c.telegramToken) return res.status(503).json({ ok: false });
+    try {
+      await processTelegramUpdate(update, c, authorization.chatId);
       return res.json({ ok: true });
     } catch (error) {
       console.error('[Telegram webhook] traitement indisponible');
@@ -247,6 +267,53 @@ module.exports = function monterAlertes(app, deps) {
     } catch (e) {
       res.status(500).json({ success: false, error: e.message });
     }
+  });
+
+  /** Enregistre le webhook HTTPS Telegram (Bot API setWebhook) avec le secret serveur. */
+  app.post('/api/alerts/telegram/set-webhook', requireAuth, async (req, res) => {
+    try {
+      const c = Alerts.get();
+      if (!c.telegramToken) return res.status(400).json({ success: false, error: 'Jeton du bot Telegram manquant.' });
+      const secret = String(process.env.TELEGRAM_WEBHOOK_SECRET || '').trim();
+      if (!secret) return res.status(400).json({ success: false, error: 'Variable serveur TELEGRAM_WEBHOOK_SECRET manquante.' });
+      const requested = String(req.body?.url || '').trim();
+      const inferred = `${req.protocol}://${req.get('host')}/api/alerts/telegram/webhook`;
+      const webhookUrl = requested || inferred;
+      if (!/^https:\/\/[a-z0-9.-]+/i.test(webhookUrl)) {
+        return res.status(400).json({ success: false, error: 'URL HTTPS publique requise pour le webhook Telegram.' });
+      }
+      const r = await fetch(`https://api.telegram.org/bot${c.telegramToken}/setWebhook`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url: webhookUrl, secret_token: secret, allowed_updates: ['message', 'callback_query'] }),
+        signal: AbortSignal.timeout(10000)
+      });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok || !d.ok) {
+        return res.status(400).json({ success: false, error: `Telegram refuse setWebhook (${d.description || 'HTTP ' + r.status}).` });
+      }
+      telegramPoller.stop();
+      res.json({ success: true, url: webhookUrl, description: d.description || 'Webhook enregistré' });
+    } catch (e) {
+      res.status(500).json({ success: false, error: e.message });
+    }
+  });
+
+  /** Contrôle du mode polling local Telegram (getUpdates) pour développement sur localhost. */
+  app.get('/api/alerts/telegram/polling', requireAuth, (req, res) => {
+    res.json({ success: true, polling: telegramPoller.status() });
+  });
+
+  app.post('/api/alerts/telegram/polling/start', requireAuth, (req, res) => {
+    const c = Alerts.get();
+    if (!c.telegramToken || !c.telegramChat) {
+      return res.status(400).json({ success: false, error: 'Jeton et identifiant chat Telegram requis pour le polling local.' });
+    }
+    res.json({ success: true, polling: telegramPoller.start() });
+  });
+
+  app.post('/api/alerts/telegram/polling/stop', requireAuth, (req, res) => {
+    res.json({ success: true, polling: telegramPoller.stop() });
   });
 
   /**

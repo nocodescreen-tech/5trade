@@ -773,6 +773,25 @@ async function probe(id) {
   }
 }
 
+/**
+ * Adaptateur unifié V2 (Lot 03 — provider-interface.js).
+ * Expose les bougies de market.js avec provenance stricte (isRealtime / isCached / isStale / latencyMs).
+ */
+function createMarketProviderAdapter(providerId) {
+  const { createProviderAdapter } = require('../data-engine/provider-interface');
+  const id = providerId || activeProvider().id;
+  return createProviderAdapter({
+    id,
+    fetchCandles: async ({ symbol, timeframe }) => {
+      const res = await getCandles(symbol, timeframe, 120, id);
+      if (!res || res.offline || !Array.isArray(res.candles)) {
+        throw new Error(res?.error || `Fournisseur ${id} indisponible`);
+      }
+      return res.candles;
+    }
+  });
+}
+
 module.exports = {
   TIMEFRAMES, TF_MS,
   listSymbols, getCandles, watch, watchTicks, probe, providerStatus,
@@ -780,6 +799,7 @@ module.exports = {
   // la vérification d'appartenance d'un symbole doivent être vérifiables.
   providerById, verifierSymbole,
   activeProvider: () => activeProvider().id,
+  createMarketProviderAdapter,
   closeStream,
   loadCache, cacheInfo,
   // Exposé pour le canonique : l'ordre et la continuité des bougies sont ce que

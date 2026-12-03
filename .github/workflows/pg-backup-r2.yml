@@ -1,0 +1,56 @@
+name: PostgreSQL Daily Backup & Restore Drill (R2)
+
+on:
+  schedule:
+    - cron: '0 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  backup-and-verify:
+    runs-on: ubuntu-latest
+    if: ${{ vars.ENABLE_PG_BACKUP_R2 == 'true' }}
+    services:
+      postgres-drill:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: drill
+          POSTGRES_PASSWORD: drill_password
+          POSTGRES_DB: drill_restore
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - name: Install PostgreSQL 17 client & AWS CLI (R2 S3-compatible)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-client awscli
+
+      - name: Create pg_dump archive from production DATABASE_URL
+        env:
+          DATABASE_URL: ${{ secrets.PROD_DATABASE_URL }}
+        run: |
+          STAMP=$(date -u +"%Y%m%dT%H%M%SZ")
+          echo "BACKUP_FILE=5trade-pg-${STAMP}.sql.gz" >> "$GITHUB_ENV"
+          pg_dump "$DATABASE_URL" --no-owner --no-acl | gzip -9 > "5trade-pg-${STAMP}.sql.gz"
+          ls -lh "5trade-pg-${STAMP}.sql.gz"
+
+      - name: Verify restore on ephemeral PostgreSQL 17 instance
+        run: |
+          gunzip -c "$BACKUP_FILE" | psql "postgres://drill:drill_password@127.0.0.1:5432/drill_restore" -v ON_ERROR_STOP=1 >/dev/null
+          psql "postgres://drill:drill_password@127.0.0.1:5432/drill_restore" -c "\dt"
+
+      - name: Upload verified backup to Cloudflare R2
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT_URL }}
+          R2_BUCKET: ${{ secrets.R2_BACKUP_BUCKET }}
+        run: |
+          aws s3 cp "$BACKUP_FILE" "s3://${R2_BUCKET}/postgres/${BACKUP_FILE}" --endpoint-url "$R2_ENDPOINT"
