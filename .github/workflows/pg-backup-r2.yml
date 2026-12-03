@@ -10,7 +10,8 @@ permissions:
 
 jobs:
   backup-and-verify:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
     if: ${{ vars.ENABLE_PG_BACKUP_R2 == 'true' }}
     services:
       postgres-drill:
@@ -27,30 +28,55 @@ jobs:
           --health-timeout 5s
           --health-retries 5
     steps:
-      - name: Install PostgreSQL 17 client & AWS CLI (R2 S3-compatible)
+      - name: Install PostgreSQL 17 client, OpenSSL & AWS CLI (R2 S3-compatible)
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq postgresql-client awscli
+          sudo apt-get install -y -qq postgresql-client openssl awscli
 
-      - name: Create pg_dump archive from production DATABASE_URL
+      - name: Create pg_dump archive & SHA-256 integrity manifest
         env:
           DATABASE_URL: ${{ secrets.PROD_DATABASE_URL }}
         run: |
           STAMP=$(date -u +"%Y%m%dT%H%M%SZ")
-          echo "BACKUP_FILE=5trade-pg-${STAMP}.sql.gz" >> "$GITHUB_ENV"
-          pg_dump "$DATABASE_URL" --no-owner --no-acl | gzip -9 > "5trade-pg-${STAMP}.sql.gz"
-          ls -lh "5trade-pg-${STAMP}.sql.gz"
+          BACKUP_FILE="5trade-pg-${STAMP}.sql.gz"
+          echo "BACKUP_FILE=${BACKUP_FILE}" >> "$GITHUB_ENV"
+          pg_dump "$DATABASE_URL" --no-owner --no-acl | gzip -9 > "${BACKUP_FILE}"
+          sha256sum "${BACKUP_FILE}" > "${BACKUP_FILE}.sha256"
+          ls -lh "${BACKUP_FILE}"
 
-      - name: Verify restore on ephemeral PostgreSQL 17 instance
+      - name: Verify restore integrity on ephemeral PostgreSQL 17 instance
         run: |
-          gunzip -c "$BACKUP_FILE" | psql "postgres://drill:drill_password@127.0.0.1:5432/drill_restore" -v ON_ERROR_STOP=1 >/dev/null
+          sha256sum -c "${BACKUP_FILE}.sha256"
+          gunzip -c "${BACKUP_FILE}" | psql "postgres://drill:drill_password@127.0.0.1:5432/drill_restore" -v ON_ERROR_STOP=1 >/dev/null
           psql "postgres://drill:drill_password@127.0.0.1:5432/drill_restore" -c "\dt"
 
-      - name: Upload verified backup to Cloudflare R2
+      - name: Encrypt backup with AES-256-CBC (PBKDF2) before off-site upload
+        env:
+          BACKUP_ENCRYPTION_KEY: ${{ secrets.PG_BACKUP_ENCRYPTION_KEY }}
+        run: |
+          if [ -z "$BACKUP_ENCRYPTION_KEY" ]; then
+            echo "ERREUR: secret PG_BACKUP_ENCRYPTION_KEY requis pour le chiffrement avant upload R2."
+            exit 1
+          fi
+          openssl enc -aes-256-cbc -pbkdf2 -salt -in "${BACKUP_FILE}" -out "${BACKUP_FILE}.enc" -pass env:BACKUP_ENCRYPTION_KEY
+          sha256sum "${BACKUP_FILE}.enc" > "${BACKUP_FILE}.enc.sha256"
+          rm -f "${BACKUP_FILE}" "${BACKUP_FILE}.sha256"
+
+      - name: Upload encrypted backup to Cloudflare R2 & enforce 30-day retention
         env:
           AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
           R2_ENDPOINT: ${{ secrets.R2_ENDPOINT_URL }}
           R2_BUCKET: ${{ secrets.R2_BACKUP_BUCKET }}
         run: |
-          aws s3 cp "$BACKUP_FILE" "s3://${R2_BUCKET}/postgres/${BACKUP_FILE}" --endpoint-url "$R2_ENDPOINT"
+          aws s3 cp "${BACKUP_FILE}.enc" "s3://${R2_BUCKET}/postgres/${BACKUP_FILE}.enc" --endpoint-url "$R2_ENDPOINT"
+          aws s3 cp "${BACKUP_FILE}.enc.sha256" "s3://${R2_BUCKET}/postgres/${BACKUP_FILE}.enc.sha256" --endpoint-url "$R2_ENDPOINT"
+          CUTOFF=$(date -u -d "30 days ago" +"%Y%m%dT%H%M%SZ")
+          aws s3 ls "s3://${R2_BUCKET}/postgres/" --endpoint-url "$R2_ENDPOINT" | awk '{print $4}' | while read -r key; do
+            if [[ "$key" =~ ^5trade-pg-([0-9]{8}T[0-9]{6}Z)\.sql\.gz\.enc ]]; then
+              ts="${BASH_REMATCH[1]}"
+              if [[ "$ts" < "$CUTOFF" ]]; then
+                aws s3 rm "s3://${R2_BUCKET}/postgres/${key}" --endpoint-url "$R2_ENDPOINT"
+              fi
+            fi
+          done

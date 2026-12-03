@@ -1,4 +1,4 @@
-PLET JESPERE'use strict';
+'use strict';
 /**
  * 5TRADE PRO V2.0 — Barre d'accès rapide V2 (Command Palette Ctrl+K + Thème Dark/Light).
  */

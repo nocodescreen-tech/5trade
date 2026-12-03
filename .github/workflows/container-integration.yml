@@ -10,6 +10,8 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+      - name: Verify frontend JS syntax and HTML integrity
+        run: node tools/check-frontend-syntax.cjs
       - name: Build production image
         run: docker build --tag 5trade-rc:ci .
       - name: Start isolated database and application
