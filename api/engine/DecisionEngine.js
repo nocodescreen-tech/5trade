@@ -21,6 +21,9 @@ const Signals = require('./signals');
 const Contrat = require('./contrat');
 const Frais = require('../core/frais');
 const Modele = require('./modele');
+const { evaluateRiskGuard } = require('../risk/risk-guard');
+const { createCanonicalSignal } = require('./signal-lifecycle');
+const { detectStructure, detectLiquidity, detectOrderBlocks, detectFVG, computePremiumDiscount } = require('./smc-zones');
 
 const r2 = x => (Number.isFinite(x) ? +x.toFixed(2) : null);
 const r3 = x => (Number.isFinite(x) ? +x.toFixed(3) : null);
@@ -638,6 +641,35 @@ function niveauArbitrage(signaux, meta, options = {}) {
  */
 function niveauRisque(arbitrage, options = {}) {
   const etat = { consulte: false, ok: null, refus: [] };
+
+  const hasAccountState = Boolean(options.compte && typeof options.compte === 'object');
+  if (options.killSwitch === true || hasAccountState) {
+    const c = options.compte || {};
+    const guard = evaluateRiskGuard({
+      mode: c.contract ? 'broker_execution' : 'manual_journal',
+      killSwitch: Boolean(options.killSwitch || c.killSwitch),
+      dataFresh: options.dataFresh !== false,
+      contract: c.contract || null,
+      openPositionsCount: Array.isArray(c.positions) ? c.positions.length : (Number(c.openPositionsCount) || 0),
+      maxOpenPositions: Number.isFinite(c.maxOpenPositions) ? c.maxOpenPositions : 20,
+      dailyPnlPct: Number.isFinite(c.dailyPnlPct) ? c.dailyPnlPct : 0,
+      maxDailyLossPct: Number.isFinite(c.maxDailyLossPct) ? c.maxDailyLossPct : 3,
+      weeklyPnlPct: Number.isFinite(c.weeklyPnlPct) ? c.weeklyPnlPct : 0,
+      maxWeeklyLossPct: Number.isFinite(c.maxWeeklyLossPct) ? c.maxWeeklyLossPct : 6,
+      consecutiveLosses: Number(c.consecutiveLosses) || 0,
+      maxConsecutiveLosses: Number.isFinite(c.maxConsecutiveLosses) ? c.maxConsecutiveLosses : 3,
+      cooldownUntilMs: Number(c.cooldownUntilMs) || 0
+    });
+    if (!guard.allowed) {
+      const motif = guard.blocks.join(' ; ');
+      return {
+        etat: { consulte: true, ok: false, verifie: true, refus: guard.blocks, motif },
+        decision: 'NO_TRADE',
+        raison: motif
+      };
+    }
+  }
+
   if (arbitrage.decision !== 'ACHAT' && arbitrage.decision !== 'VENTE') {
     // Pas de trade à soumettre ≠ pas d'état de compte. L'écran affichait
     // « aucun état de compte fourni » alors que le compte était fourni : il n'y
@@ -940,6 +972,65 @@ function decider(candles, meta, options = {}) {
     }
   };
 
+  let smcZones = null;
+  if (Array.isArray(candles) && candles.length > 0) {
+    try {
+      const smcOpts = { instrument: (meta && meta.symbol) || 'XAUUSD', timeframe: (meta && meta.timeframe) || '5m' };
+      smcZones = {
+        structure: detectStructure(candles, smcOpts),
+        liquidity: detectLiquidity(candles, smcOpts),
+        orderBlocks: detectOrderBlocks(candles, smcOpts),
+        fvg: detectFVG(candles, smcOpts),
+        premiumDiscount: computePremiumDiscount(candles, smcOpts)
+      };
+    } catch {
+      smcZones = null;
+    }
+  }
+
+  const closedCandles = Array.isArray(candles) ? candles.filter(c => c && c.closed !== false && Number.isFinite(Number(c.t))) : [];
+  const lastBarTs = closedCandles.length ? Number(closedCandles[closedCandles.length - 1].t) : Date.now();
+  const sig = verdict.signal;
+  const dir = sig?.direction === 'BUY' || verdict.decision === 'ACHAT'
+    ? 'BUY'
+    : (sig?.direction === 'SELL' || verdict.decision === 'VENTE' ? 'SELL' : null);
+  const entry = sig?.levels?.entry ?? sig?.entree ?? null;
+  const stopLoss = sig?.levels?.stop ?? sig?.stop ?? null;
+  const tp1 = sig?.levels?.target1 ?? (Array.isArray(sig?.objectifs) ? sig.objectifs[0] : null) ?? null;
+  const tp2 = sig?.levels?.target2 ?? (Array.isArray(sig?.objectifs) ? sig.objectifs[1] : null) ?? null;
+  const tp3 = sig?.levels?.target3 ?? (Array.isArray(sig?.objectifs) ? sig.objectifs[2] : null) ?? null;
+  const confirmedConditions = (verdict.signauxRetenus || []).map(x => x.nom || x.id).filter(Boolean);
+  const missingConditions = (verdict.decision === 'ACHAT' || verdict.decision === 'VENTE')
+    ? []
+    : [verdict.raison || `Décision ${verdict.decision}`].filter(Boolean);
+
+  verdict.smcZones = smcZones;
+  verdict.canonicalSignal = createCanonicalSignal({
+    instrument: (meta && meta.symbol) || 'XAUUSD',
+    provider: (meta && meta.provider) || 'deriv',
+    timeframe: (meta && meta.timeframe) || '5m',
+    strategyId: sig?.id || 'decision-engine',
+    strategyVersion: sig?.modele?.version || '1.0.0',
+    bias: verdict.biais === 'haussier' ? 'BULLISH' : (verdict.biais === 'baissier' ? 'BEARISH' : 'NEUTRAL'),
+    direction: dir,
+    entry,
+    stopLoss,
+    tp1,
+    tp2,
+    tp3,
+    minRR: options.rrMin > 0 ? options.rrMin : 1,
+    barTimestamp: lastBarTs,
+    timestamp: lastBarTs,
+    confirmedConditions,
+    missingConditions,
+    dataQualityOk: options.dataFresh !== false && closedCandles.length > 0,
+    riskDecision: {
+      allowed: risque.ok === true || (options.sansRisqueCompte === true && risque.ok !== false),
+      blocks: Array.isArray(risque.refus) && risque.refus.length ? risque.refus : (risque.motif ? [risque.motif] : ['Contrôle de risque serveur requis'])
+    },
+    macroBlocked: options.macroBlocked === true
+  });
+
   return verdict;
 }
 
@@ -949,12 +1040,21 @@ function decider(candles, meta, options = {}) {
 function deciderStream(verdict) {
   if (!verdict) return { status: 'indisponible', direction: 'NEUTRE' };
 
+  const smcSummary = verdict.smcZones ? {
+    trend: verdict.smcZones.structure?.trend || null,
+    fvgCount: Array.isArray(verdict.smcZones.fvg) ? verdict.smcZones.fvg.length : 0,
+    obCount: Array.isArray(verdict.smcZones.orderBlocks) ? verdict.smcZones.orderBlocks.length : 0,
+    zoneLabel: verdict.smcZones.premiumDiscount?.zoneLabel || null
+  } : null;
+
   const s = verdict.signal;
   if (!s) {
     return {
       status: verdict.decision === 'ATTENTE' ? 'surveiller' : 'neutre',
       direction: verdict.biais === 'haussier' ? 'BUY' : verdict.biais === 'baissier' ? 'SELL' : 'NEUTRE',
       decision: verdict.decision,
+      canonicalState: verdict.canonicalSignal?.state || null,
+      smcSummary,
       raison: verdict.raison,
       force: 0,
       trace: verdict.trace
@@ -965,6 +1065,8 @@ function deciderStream(verdict) {
     status: verdict.decision === 'ACHAT' || verdict.decision === 'VENTE' ? 'confirme' : 'surveiller',
     direction: s.sens === 'long' ? 'BUY' : 'SELL',
     decision: verdict.decision,
+    canonicalState: verdict.canonicalSignal?.state || null,
+    smcSummary,
     raison: verdict.raison,
     force: s.force,
     levels: s.levels,
