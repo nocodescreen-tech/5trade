@@ -7,7 +7,6 @@ api/node_modules
 .env
 .env.*
 !.env.example
-!.env.northflank
 !.env.deploy.example
 *.log
 logs
@@ -31,3 +30,15 @@ capture-graphique-zones.png
 entry-test.sh
 entry-run.log
 state
+
+# Do not bundle runtime secrets or private account state.
+**/*.pem
+**/*.key
+**/*.p12
+**/*.pfx
+**/*.dump
+**/*.sql.gz
+data/account.json
+data/sessions.json
+data/otp.json
+data/alerts.json

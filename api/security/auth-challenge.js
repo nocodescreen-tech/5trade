@@ -14,11 +14,12 @@ function parseCookies(raw){
   return out;
 }
 function create({ttlMs=1200000,max=256,now=Date.now}={}){
+  if(!Number.isSafeInteger(ttlMs)||ttlMs<1000||!Number.isSafeInteger(max)||max<1||max>10000)throw Error('Configuration challenge invalide');
   const pending=new Map();
   const cookie=(res,value,age)=>res.append('Set-Cookie',NAME+'='+value+'; HttpOnly; SameSite=Strict; Path=/api; Max-Age='+age+(process.env.NODE_ENV==='production'||process.env.COOKIE_SECURE==='true'?'; Secure':''));
   const tokenOf=req=>parseCookies(req.headers?.cookie)[NAME];
   function issue(res,username,purpose){
-    if(typeof username!=='string'||!['signup','login'].includes(purpose))throw Error('Challenge invalide');
+    if(typeof username!=='string'||!username.trim()||username.length>254||!['signup','login'].includes(purpose))throw Error('Challenge invalide');
     for(const [id,rec] of pending)if(rec.expires<=now()||rec.username===username)pending.delete(id);
     while(pending.size>=max)pending.delete(pending.keys().next().value);
     const token=crypto.randomBytes(32).toString('hex');

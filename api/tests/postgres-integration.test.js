@@ -75,3 +75,31 @@ test('phase 2 migration is idempotent and persistent queues keep evidence', { sk
 });
 
 module.exports = { disposableDatabase };
+
+test('legacy backup restore validates input and preserves transactional integrity', { skip: !url }, async () => {
+  assert.equal(disposableDatabase(url), true);
+  const DB = require('../core/db');
+  const sql = postgres(url, { max: 2, onnotice: () => {} });
+  const id = 'ci-restore-' + process.pid + '-' + Date.now();
+  const at = '2025-01-01T00:00:00.000Z';
+  const payload = { version: 1, mode: 'postgresql', kv: [{ key: id, data: { value: 1 } }], strategies: [{ id, data: { id }, created_at: at }], trades: [] };
+  try {
+    assert.equal(await DB.restaurer(payload, url), 2);
+    assert.equal(await DB.restaurer(payload, url), 2);
+    const rows = await sql`select data, created_at from strategies where id = ${id}`;
+    assert.equal(rows.length, 1);
+    assert.equal(new Date(rows[0].created_at).toISOString(), at);
+    await assert.rejects(DB.restaurer({ ...payload, kv: [payload.kv[0], payload.kv[0]] }, url), /Sauvegarde invalide/);
+    await assert.rejects(DB.restaurer({ ...payload, strategies: [{ ...payload.strategies[0], created_at: 'invalid' }] }, url), /Date invalide/);
+    // PostgreSQL rejects a NUL in a text identifier. The earlier KV update
+    // must roll back as part of the same transaction.
+    await assert.rejects(DB.restaurer({ ...payload, kv: [{ key: id, data: { value: 2 } }], strategies: [{ id: id + String.fromCharCode(0), data: {} }] }, url));
+    const [row] = await sql`select data from kv where key = ${id}`;
+    assert.equal(row.data.value, 1);
+  } finally {
+    try {
+      await sql`delete from kv where key = ${id}`;
+      await sql`delete from strategies where id = ${id}`;
+    } finally { await sql.end({ timeout: 5 }); }
+  }
+});

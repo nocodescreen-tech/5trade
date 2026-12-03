@@ -68,18 +68,18 @@ function validerSignal(s) {
   // C'est l'intégration que l'audit demandait de vérifier : un signal peut
   // annoncer une entrée sans stop, ou un rr sans premier objectif, et l'écran
   // affiche alors un plan incomplet comme s'il était exécutable.
-  if (estTableau(c.objectifs) && c.objectifs.some(v => !estNombre(v))) invalides.push('objectifs : chaque prix doit être un nombre fini');
+  if (estTableau(c.objectifs) && c.objectifs.some(v => !estNombre(v) || v <= 0)) invalides.push('objectifs : chaque prix doit être un nombre fini');
   const aEntree = c.entree !== null && c.entree !== undefined;
   const aStop = c.stop !== null && c.stop !== undefined;
-  if (aEntree && !estNombre(c.entree)) invalides.push('entree : attendu un nombre');
-  if (aStop && !estNombre(c.stop)) invalides.push('stop : attendu un nombre');
+  if (aEntree && (!estNombre(c.entree) || c.entree <= 0)) invalides.push('entree : attendu un nombre');
+  if (aStop && (!estNombre(c.stop) || c.stop <= 0)) invalides.push('stop : attendu un nombre');
   if (aEntree && !aStop) invalides.push('entrée annoncée sans stop');
   if (!aEntree && aStop) invalides.push('stop annoncé sans entrée');
   if (aEntree && estTableau(c.objectifs) && !c.objectifs.length) {
     invalides.push('entrée annoncée sans premier objectif');
   }
   if (c.rr !== null && c.rr !== undefined) {
-    if (!estNombre(c.rr)) invalides.push('rr : attendu un nombre ou null');
+    if (!estNombre(c.rr) || c.rr <= 0) invalides.push('rr : attendu un nombre ou null');
     else if (!aEntree || !aStop || !estTableau(c.objectifs) || !c.objectifs.length) {
       invalides.push('rr annoncé sans entrée, stop et premier objectif');
     }
@@ -211,9 +211,9 @@ function directionDe(sens) {
 }
 
 function objectifsNormalises(b, l) {
-  const t1 = b.target1 ?? l.target1, t2 = b.target2 ?? l.target2;
+  const t1 = b.target1 ?? l.target1, t2 = b.target2 ?? l.target2, t3 = b.target3 ?? l.target3;
   const brut = Array.isArray(b.objectifs) ? b.objectifs
-    : t2 != null ? [t1, t2] : t1 != null ? [t1] : [];
+    : t3 != null ? [t1, t2, t3] : t2 != null ? [t1, t2] : t1 != null ? [t1] : [];
   return brut.map(nombreOuNull);
 }
 

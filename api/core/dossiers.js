@@ -53,7 +53,11 @@ function inscriptible(dossier) {
 
 function resoudre(variable, dossierDepot, nom) {
   const repli = path.join(os.tmpdir(), '5trade', nom);
-  const candidats = [process.env[variable], dossierDepot, repli].filter(Boolean);
+  const configure = process.env[variable]?.trim();
+  // Un volume explicitement configuré ne doit jamais être remplacé
+  // silencieusement en production par un répertoire vide.
+  const strict = process.env.NODE_ENV === 'production' && !!configure;
+  const candidats = strict ? [configure] : [configure, dossierDepot, repli].filter(Boolean);
 
   for (const candidat of candidats) {
     const dossier = path.resolve(candidat);
@@ -64,11 +68,13 @@ function resoudre(variable, dossierDepot, nom) {
     if (dossier !== source && fs.existsSync(source)) {
       let vide = true;
       try { vide = fs.readdirSync(dossier).length === 0; } catch { vide = true; }
-      if (vide) copierGraine(source, dossier);
+      if (vide && !copierGraine(source, dossier)) {
+        throw new Error('Initialisation du dossier impossible : ' + variable);
+      }
     }
     return dossier;
   }
-  return path.resolve(repli);
+  throw new Error('Aucun dossier inscriptible pour ' + variable);
 }
 
 const DATA_DIR = resoudre('DATA_DIR', path.join(ROOT, 'data'), 'data');

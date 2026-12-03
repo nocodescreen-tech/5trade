@@ -35,9 +35,10 @@ async function appliquer(url, { silencieux = false } = {}) {
   try {
     const texte = fs.readFileSync(FICHIER, 'utf8');
     const lots = instructions(texte);
-    for (const instr of lots) {
-      await sql.unsafe(instr);
-    }
+    await sql.begin(async tx => {
+      await tx`select pg_advisory_xact_lock(53401204)`;
+      for (const instr of lots) await tx.unsafe(instr);
+    });
     const tables = await sql`
       select table_name from information_schema.tables
       where table_schema = 'public'
@@ -48,7 +49,7 @@ async function appliquer(url, { silencieux = false } = {}) {
     log(`schéma phase 2 appliqué : ${lots.length} instruction(s), ${noms.length}/9 table(s) présente(s)`);
     log('  ' + noms.join(', '));
     const manquantes = ['instruments', 'market_profiles', 'strategy_versions',
-      'strategy_evaluations', 'signals', 'signal_evidence', 'backtest_results', 'candles']
+      'strategy_evaluations', 'signals', 'signal_evidence', 'backtest_results', 'candles', 'audit_log']
       .filter(t => !noms.includes(t));
     if (manquantes.length) throw new Error(`table(s) manquante(s) après application : ${manquantes.join(', ')}`);
     return { instructions: lots.length, tables: noms };

@@ -15,6 +15,8 @@
  *   BACKUP_PREFIXE=5trade/backups
  */
 const zlib = require('zlib');
+const gzip=require('node:util').promisify(zlib.gzip);
+const {randomUUID}=require('node:crypto');
 const DB = require('../core/db');
 const S3 = require('../core/s3');
 
@@ -23,16 +25,19 @@ const INTERVALLE_H = Number(process.env.BACKUP_INTERVALLE_H || 24);
 const ACTIF = String(process.env.BACKUP_ACTIF || 'true') !== 'false';
 
 let minuteur = null;
+let premier = null;
+let enCours = null;
 let dernier = null;   // { at, cle, octets, tables, erreur }
 
 const nomFichier = (d = new Date()) =>
-  `${PREFIXE}/db-${d.toISOString().replace(/[:.]/g, '-').slice(0, 16)}.json.gz`;
+  `${PREFIXE}/db-${d.toISOString().replace(/[:.]/g, '-')}-${randomUUID()}.json.gz`;
+const cleBackupValide=key=>typeof key==='string'&&key.startsWith(PREFIXE+'/db-')&&/^db-[0-9T:Z.-]+(?:-[a-f0-9-]{36})?\.json\.gz$/.test(key.slice(PREFIXE.length+1));
 
 /** Exporte + compresse. Séparé de l'envoi : testable sans réseau. */
 async function construire() {
   const sauvegarde = await DB.exporterTout();
   const brut = Buffer.from(JSON.stringify(sauvegarde));
-  const compresse = zlib.gzipSync(brut, { level: 9 });
+  const compresse = await gzip(brut, { level: 6 });
   return {
     sauvegarde,
     corps: compresse,
@@ -64,9 +69,10 @@ async function purger(cle) {
   let manifeste = [];
   try {
     const brut = await DB.kvLire(CLE_MANIFESTE, []);
-    manifeste = Array.isArray(brut) ? brut.filter(Boolean) : [];
+    manifeste = Array.isArray(brut) ? brut.filter(cleBackupValide) : [];
   } catch (e) { erreurs.push('manifeste illisible : ' + e.message.slice(0, 80)); }
 
+  if(cle&&!cleBackupValide(cle))throw Error('Clé de sauvegarde invalide');
   if (cle) manifeste.push(cle);
   const uniques = [...new Set(manifeste)];
   const gardees = uniques.slice(-GARDER);
@@ -76,7 +82,7 @@ async function purger(cle) {
   for (const vieille of aSupprimer) {
     try {
       const d = S3.s3Sign('DELETE', vieille, null);
-      const r = await fetch(d.url, { method: 'DELETE', headers: d.headers });
+      const r = await fetch(d.url, { method: 'DELETE', headers: d.headers,redirect:'error',signal:AbortSignal.timeout(30000) });
       // 404 = déjà absente : ce n'est pas une erreur, c'est le résultat voulu.
       if (r.ok || r.status === 404) supprimees.push(vieille);
       else erreurs.push(vieille + ' → HTTP ' + r.status);
@@ -85,7 +91,8 @@ async function purger(cle) {
     }
   }
 
-  try { await DB.kvEcrire(CLE_MANIFESTE, gardees); }
+  // Keep failed deletions in the manifest for a future retry.
+  try { await DB.kvEcrire(CLE_MANIFESTE, [...aSupprimer.filter(k => !supprimees.includes(k)), ...gardees]); }
   catch (e) { erreurs.push('manifeste non enregistré : ' + e.message.slice(0, 80)); }
 
   if (supprimees.length) console.log('[sauvegarde] purge : ' + supprimees.length + ' ancienne(s) copie(s) supprimée(s)');
@@ -93,7 +100,7 @@ async function purger(cle) {
 }
 
 /** Sauvegarde complète : export, compression, dépôt R2. */
-async function sauvegarder() {
+async function executerSauvegarde() {
   const t0 = Date.now();
   const { corps, tables, octetsBruts, octets, sauvegarde } = await construire();
   const cle = nomFichier();
@@ -129,6 +136,12 @@ async function sauvegarder() {
   return dernier;
 }
 
+function sauvegarder() {
+  if (enCours) return enCours;
+  enCours = executerSauvegarde().finally(() => { enCours = null; });
+  return enCours;
+}
+
 const etat = () => ({
   actif: ACTIF,
   intervalleH: INTERVALLE_H,
@@ -141,7 +154,9 @@ function start() {
   if (!ACTIF) { console.log('   Sauvegarde  : désactivée (BACKUP_ACTIF=false)'); return; }
   // Une première sauvegarde 90 s après le démarrage : elle garantit qu'une
   // instance fraîchement déployée laisse au moins une copie.
-  setTimeout(() => { sauvegarder().catch(e => console.error('[sauvegarde]', e.message)); }, 90 * 1000);
+  if (minuteur || premier) return;
+  premier = setTimeout(() => { premier = null; sauvegarder().catch(() => console.error('[sauvegarde] échec')); }, 90 * 1000);
+  premier.unref?.();
   minuteur = setInterval(() => {
     sauvegarder().catch(e => console.error('[sauvegarde]', e.message));
   }, INTERVALLE_H * 3600 * 1000);
@@ -150,8 +165,10 @@ function start() {
 }
 
 function stop() {
+  if (premier) clearTimeout(premier);
+  premier = null;
   if (minuteur) clearInterval(minuteur);
   minuteur = null;
 }
 
-module.exports = { construire, sauvegarder, purger, etat, start, stop, nomFichier, GARDER };
+module.exports = { cleBackupValide, construire, sauvegarder, purger, etat, start, stop, nomFichier, GARDER };

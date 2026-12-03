@@ -16,8 +16,8 @@ Mis à jour : 1 décembre 2026. Ce registre décrit les preuves disponibles, pas
 | 01 | Décision | Partiel : moteur existant | Cohérence live/scan/chat/backtest, cycle de vie, refus expliqués |
 | 02 | Marchés adaptatifs | PR #23/#25 intégrées : classement et diagnostics contextuels par classe | Calibration indépendante et mesures complémentaires |
 | 03 | Stratégies | PR #17 et #20 intégrées : compatibilité commune scanner/surveillance et sélection stricte | Exécution stricte partout, éditeur, versionnement et validation |
-| 04 | MTF | PR #30 ouverte : alignement par stratégie, direct/SSE commun, scanner et alertes raccordés, recherche walk-forward MTF ; tests fonctionnels réussis sur 2f3bdff | CI sécurité après mise à jour, fusion, acceptation réelle et cohérence des anciens parcours de diagnostic/rejeu |
-| 05 | SMC/ICT | Partiel | Définitions, détecteurs testés, absence de biais temporel |
+| 04 | MTF | PR #30 fusionnée dans `main` (`b09d2c9`), CI fonctionnelle et sécurité réussies | Acceptation réelle et cohérence des anciens parcours de diagnostic/rejeu |
+| 05 | SMC/ICT | Consolidé sur `refactor/5trade-pro-v2` (`cd1150c`) : BOS/CHoCH, BSL/SSL sweeps, Order Blocks, FVG/Inverse FVG, Premium/Discount/OTE sans look-ahead, câblé sur `/api/smc/analyze` | Intégration UI des preuves par stratégie et validation sur données live |
 | 06 | Données live | PR #24 intégrée : archive par fournisseur et contrôle des bougies clôturées | Ingestion réelle, reprise et mesure de la fraîcheur |
 | 07 | Macro | PR #20/#25 intégrées : file persistante et contrôle strict sur décision/scan | Calendrier réel, publication et livraison à valider |
 | 08 | Order flow | À qualifier | Distinguer vraies données transactionnelles et estimations |

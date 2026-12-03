@@ -25,23 +25,30 @@ const DELAI_MS = 45000;
  *   404 ou un 400 est une réponse, et c'est à l'appelant de la juger)
  */
 async function fetchAvecReprise(url, options = {}, essais = 3) {
+  if(!Number.isSafeInteger(essais)||essais<1||essais>10)throw Error('Nombre de tentatives invalide');
+  const {retryUnsafe=false,...fetchOptions}=options;
+  const method=String(fetchOptions.method||'GET').toUpperCase();
+  const attempts=['GET','HEAD','OPTIONS'].includes(method)||retryUnsafe===true?essais:1;
+  const callerSignal=fetchOptions.signal;
   let derniere = null;
-  for (let i = 1; i <= essais; i++) {
+  for (let i = 1; i <= attempts; i++) {
     try {
-      const r = await fetch(url, { ...options, signal: AbortSignal.timeout(DELAI_MS) });
+      callerSignal?.throwIfAborted();
+      const timeout=AbortSignal.timeout(DELAI_MS);
+      const signal=callerSignal?AbortSignal.any([callerSignal,timeout]):timeout;
+      const r = await fetch(url, { ...fetchOptions, signal });
       // Une réponse HTTP, même en erreur, est un succès réseau : on la rend.
       return r;
     } catch (e) {
       derniere = e;
-      if (i < essais) {
+      if(callerSignal?.aborted)throw callerSignal.reason;
+      if (i < attempts) {
         // On laisse respirer le réseau avant de réessayer.
-        await new Promise(r => setTimeout(r, 700 * i));
+        await require('node:timers/promises').setTimeout(700*i,undefined,{signal:callerSignal});
       }
     }
   }
-  const cause = derniere && derniere.cause && derniere.cause.message;
-  throw new Error(`Réseau injoignable après ${essais} tentatives : ${derniere ? derniere.message : '?'}`
-    + (cause ? ` (${cause})` : ''));
+  throw new Error(`Réseau injoignable après ${attempts} tentative(s)`,{cause:derniere});
 }
 
 module.exports = { fetchAvecReprise, DELAI_MS };

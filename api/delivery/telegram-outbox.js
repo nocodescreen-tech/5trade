@@ -60,12 +60,12 @@ function transition(job,result,now=Date.now()) {
 }
 
 async function sendOnce(token,chat,text,opts={},fetcher=globalThis.fetch) {
-  if(!token||!chat||typeof text!=='string'||!text.trim()) return {ok:false,kind:'rejected'};
+  if(!token||!chat||typeof text!=='string'||!text.trim()||text.length>4096) return {ok:false,kind:'rejected'};
   try {
     const body={chat_id:chat,text,parse_mode:opts.parse_mode||'HTML'};
     if(opts.reply_markup) body.reply_markup=opts.reply_markup;
     const response=await fetcher('https://api.telegram.org/bot'+token+'/sendMessage',{
-      method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(10000)});
+      method:'POST',redirect:'error',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(10000)});
     const data=await response.json().catch(()=>null);
     if(response.ok&&data?.ok===true&&Number.isSafeInteger(data.result?.message_id))
       return {ok:true,messageId:data.result.message_id};

@@ -27,7 +27,7 @@ const nombre = v => v !== null && v !== undefined && v !== '' && typeof v !== 'b
 function analyser(bougies, options = {}) {
   const tf = options.timeframe || null;
   const intervalle = TF_MS[tf] || null;
-  const maintenant = options.maintenant || Date.now();
+  const maintenant = options.maintenant ?? Date.now();
   const tolerance = Number.isFinite(options.toleranceRetard)
     ? options.toleranceRetard
     // Le retard acceptable ne peut pas être le même sur toutes les unités : trois
@@ -42,7 +42,7 @@ function analyser(bougies, options = {}) {
   const ajouter = (type, detail, gravite = GRAVITE.avertissement) =>
     problemes.push({ type, detail, gravite });
 
-  const liste = (bougies || []).filter(b => b && typeof b === 'object');
+  const liste = (Array.isArray(bougies) ? bougies : []).filter(b => b && typeof b === 'object');
   const mesures = { bougies: liste.length, timeframe: tf, intervalle, trous: 0, anomalies: 0 };
 
   if (!liste.length) {
@@ -223,20 +223,21 @@ function synchroniser(series, options = {}) {
  */
 function analyserClotures(bougies,options={}) {
   const r=analyser(bougies,options);
-  const step=TF_MS[options.timeframe];
+  const step=Object.hasOwn(TF_MS,options.timeframe)?TF_MS[options.timeframe]:null;
   const at=options.maintenant??Date.now();
   const input=Array.isArray(bougies)?bougies:[];
   const errors=[];
-  if(!step||!Number.isFinite(at))errors.push('timeframe ou instant de décision invalide');
+  if(!step||!Number.isFinite(at)||at<0)errors.push('timeframe ou instant de décision invalide');
   let previous=-Infinity;
   for(const b of input){
-    if(!b||![b.t,b.o,b.h,b.l,b.c].every(Number.isFinite)||b.h<Math.max(b.o,b.c,b.l)||b.l>Math.min(b.o,b.c)){
+    if(!b||![b.t,b.o,b.h,b.l,b.c].every(Number.isFinite)||!Number.isSafeInteger(b.t)||b.t<0||b.l<=0||b.h<Math.max(b.o,b.c,b.l)||b.l>Math.min(b.o,b.c)){
       errors.push('OHLC ou horodatage invalide');break;
     }
     if(b.closed!==true||b.t+step>at){errors.push('bougie ouverte ou future');break;}
     if(b.t<=previous){errors.push('horodatage dupliqué ou désordonné');break;}
     previous=b.t;
   }
+  if(!Array.isArray(bougies)||input.length!==r.mesures.bougies)errors.push('série invalide');
   if(errors.length){r.ok=false;r.score=0;r.critiques+=errors.length;r.problemes.push(...errors.map(detail=>({type:'preuve-cloture',detail,gravite:GRAVITE.critique})));}
   return r;
 }

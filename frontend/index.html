@@ -3,12 +3,22 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-<meta name="theme-color" content="#070a11">
-<title>5trade — Plateforme de trading IA</title>
+<meta name="theme-color" content="#0B0E12">
+<title>5TRADE PRO V2.0 — Plateforme d'Analyse &amp; Trading</title>
 
 <script src="/vendor/tailwind.js"></script>
 <script src="/vendor/react.production.min.js"></script>
 <script src="/vendor/react-dom.production.min.js"></script>
+<script src="/src/i18n/translations.js?v=2.1"></script>
+<script src="/src/services/api-client.js?v=2.1"></script>
+<script src="/src/features/command-palette.js?v=2.1"></script>
+<script src="/src/components/command-palette-ui.js?v=2.1"></script>
+<script src="/src/components/v2-floating-bar.js?v=2.1"></script>
+<script src="/src/pages/market-radar-page.js?v=2.1"></script>
+<script src="/src/pages/signals-center-page.js?v=2.1"></script>
+<script src="/src/pages/quant-lab-page.js?v=2.1"></script>
+<script src="/src/pages/risk-center-page.js?v=2.1"></script>
+<script src="/src/pages/macro-center-page.js?v=2.1"></script>
   <!-- JSX précompilé (build.js) : plus de Babel dans le navigateur. -->
 <!-- TradingView Lightweight Charts (Apache 2.0) : chandeliers professionnels,
      zoom et déplacement natifs. Servi localement pour rester utilisable hors ligne. -->
@@ -67,7 +77,7 @@
     if(!loaded){
       var fallback = document.createElement('link');
       fallback.rel = 'stylesheet';
-      fallback.href = 'font-awesome.min.css?v=6.5.1';
+      fallback.href = '/font-awesome.min.css?v=6.5.1';
       fallback.crossOrigin = 'anonymous';
       document.head.appendChild(fallback);
       console.info('Font Awesome: CDN inaccessible, fallback local chargé');
@@ -83,11 +93,11 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
 <!-- Design system 5trade : tokens + thème clair/sombre + mode hors ligne -->
-<link rel="stylesheet" href="design-tokens.css?v=1">
+<link rel="stylesheet" href="/design-tokens.css?v=2.1">
 <!-- Couche mouvement (tokens ECC, transform/opacity, reduced-motion) : chargée
      après le style inline pour pouvoir affiner sans le réécrire. -->
-<link rel="stylesheet" href="motion.css?v=1">
-<script src="theme.js?v=1"></script>
+<link rel="stylesheet" href="/motion.css?v=1">
+<script src="/theme.js?v=1"></script>
 <script>
   // Service worker : notifications push uniquement (aucune interception
   // réseau — le rechargement de la page n'est jamais affecté).
@@ -524,8 +534,8 @@
     flex-wrap: wrap;
     align-items: center;
     padding: 7px 12px;
-    background: rgba(15, 23, 42, 0.95);
-    border-bottom: 1px solid rgba(148, 163, 184, 0.1);
+    background: var(--panel2);
+    border-bottom: 1px solid var(--border);
   }
   .layer-btn {
     display: inline-flex;
@@ -535,15 +545,15 @@
     font-size: 11px;
     font-weight: 700;
     border-radius: 6px;
-    background: rgba(148, 163, 184, 0.06);
-    border: 1px solid rgba(148, 163, 184, 0.14);
+    background: var(--panel);
+    border: 1px solid var(--border);
     color: var(--muted);
     cursor: pointer;
     transition: all 0.15s ease;
   }
   .layer-btn:hover {
-    color: #fff;
-    background: rgba(148, 163, 184, 0.12);
+    color: var(--txt);
+    background: var(--panel2);
   }
   .layer-btn.active {
     background: rgba(56, 189, 248, 0.15);
@@ -556,15 +566,15 @@
     *{animation-duration:.001ms!important;animation-iteration-count:1!important;transition-duration:.001ms!important}
   }
 </style>
-<link rel="stylesheet" href="terminal.css?v=10">
+<link rel="stylesheet" href="/terminal.css?v=19">
 </head>
 <body>
 <div id="root" class="shell"></div>
 
 <!-- ── Composants ReactBits canoniques ── -->
-<script src="build/reactbits.js?v=2"></script>
+<script src="/build/reactbits.js?v=2"></script>
 
 <!-- ── Application 5trade ── -->
-<script src="build/app.js?v=16"></script>
+<script src="/build/app.js?v=26"></script>
 </body>
 </html>

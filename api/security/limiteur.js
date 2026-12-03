@@ -17,6 +17,10 @@ function creer(options = {}) {
   const max = Number.isFinite(options.max) ? options.max : 20;
   const fenetreMs = Number.isFinite(options.fenetreMs) ? options.fenetreMs : 60000;
   const horloge = options.maintenant || (() => Date.now());
+  if(!Number.isSafeInteger(max)||max<1||max>100000||!Number.isSafeInteger(fenetreMs)||fenetreMs<1)throw Error('Configuration limiteur invalide');
+  const maxKeys=options.maxKeys??10000;
+  if(!Number.isSafeInteger(maxKeys)||maxKeys<1||maxKeys>100000)throw Error('Capacité limiteur invalide');
+  let lastSweep=-Infinity;
   const hits = new Map();   // clé -> [timestamps]
 
   const nettoyer = (cle, t) => {
@@ -31,9 +35,12 @@ function creer(options = {}) {
    */
   function consommer(cle, cout = 1) {
     const t = horloge();
+    if(!Number.isSafeInteger(cout)||cout<1||cout>max||typeof cle!=='string'||!cle||cle.length>1024)return {autorise:false,restant:0,max,reessayerDansMs:fenetreMs};
+    if(t-lastSweep>=Math.min(fenetreMs,60000)){for(const key of hits.keys())nettoyer(key,t);lastSweep=t;}
+    if(!hits.has(cle)&&hits.size>=maxKeys)return {autorise:false,restant:0,max,reessayerDansMs:fenetreMs};
     const liste = nettoyer(cle, t);
     if (liste.length + cout > max) {
-      const plusAncien = liste[0] || t;
+      const plusAncien = liste[Math.max(0,liste.length+cout-max-1)] ?? t;
       return {
         autorise: false, restant: 0, max,
         reessayerDansMs: Math.max(0, fenetreMs - (t - plusAncien))

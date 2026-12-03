@@ -20,20 +20,29 @@ const cors = require('cors');
 const fs = require('fs').promises;
 const path = require('path');
 const crypto = require('crypto');
-const DB = require('./core/db');
+
 // UN SEUL chargement. Le second appel (fallback « .env dans api/ ») etait inutile
 // et risque : dotenv cherche alors dans le dossier courant et peut ecraser des
 // valeurs deja chargees par un fichier non prevu.
 require('dotenv').config({ path: path.join(__dirname, '..', '.env') });
+const configuration = require('./core/config-policy').inspect();
+if (configuration.errors.length) {
+  console.error('[Configuration] '+configuration.errors.join(' ; '));
+  process.exit(1);
+}
+for (const warning of configuration.warnings) console.warn('[Configuration] '+warning);
+const DB = require('./core/db');
 
 const app = express();
+const lifecycle=require('./core/lifecycle').create();
+app.use((req,res,next)=>lifecycle.stopping()?res.status(503).json({success:false,error:'Arrêt du service en cours'}):next());
 
 // Derrière Render/Cloudflare/Nginx, `req.ip` est l'IP du proxy si on ne le dit
 // pas à Express : tous les visiteurs partagent alors le MÊME compteur de
 // tentatives, et huit échecs suffisent à bloquer la plateforme entière.
 // On ne fait confiance qu'au proxy local par défaut ; TRUST_PROXY permet de
 // déclarer le nombre de sauts en production (ex. TRUST_PROXY=1).
-app.set('trust proxy', process.env.TRUST_PROXY ? Number(process.env.TRUST_PROXY) || process.env.TRUST_PROXY : 'loopback');
+app.set('trust proxy', process.env.TRUST_PROXY?.trim()==='loopback'||!process.env.TRUST_PROXY ? 'loopback' : Number(process.env.TRUST_PROXY));
 const PORT = process.env.PORT || 3001;
 
 // ─── Analyse IA : NVIDIA NIM exclusivement (build.nvidia.com) ───
@@ -121,6 +130,17 @@ const { DATA_DIR, KNOWLEDGE_BASE_DIR, DOCUMENTS_DIR, UPLOADS_DIR } = require('./
 // (CORS_LIBRE=1), pour une session de travail assumée.
 const BrowserSecurity = require('./security/browser-origin');
 app.disable('x-powered-by');
+const { requestContext, apiLatencyTracker } = require('./http/request-context');
+const { createModelRegistry } = require('./ai/model-registry');
+const { auditStrategy } = require('./strategy-engine/quarantine');
+const { createJobQueue, createJobWorker } = require('./queues/job-queue');
+const { createV2Router } = require('./routes/v2');
+let backgroundJobQueue = null;
+let backgroundJobWorker = null;
+const aiModelRegistry = createModelRegistry({
+  models: NVIDIA_MODELS.map(id => ({ id, provider: 'nvidia', capabilities: ['reasoning', 'fast', 'structured_json'] }))
+});
+app.use(requestContext);
 app.use('/api', BrowserSecurity.guard);
 app.use(cors({
   credentials: true,
@@ -159,37 +179,26 @@ app.use('/api/analyze', limiteAnalyse);
 app.use('/api/backtest', limiteBacktest);
 
 app.use(express.urlencoded({ extended: true, limit: LIMITE_CORPS, inflate: false, parameterLimit: 1000 }));
+app.use('/api',require('./http/validation').validateObject);
 // Sonde de sante : permet de savoir si le serveur repond SANS traverser l'auth.
 // Sans elle, un simple controle de disponibilite devait deviner une route.
-app.get('/health', (req, res) => {
-  res.json({
-    ok: true,
-    uptime: Math.round(process.uptime()),
-    memoireMo: Math.round(process.memoryUsage().rss / 1048576),
-    at: new Date().toISOString()
-  });
+app.get('/health', (req,res)=>res.set('Cache-Control','no-store').json({ok:true}));
+
+// Readiness: public minimum, actual database probe.
+app.get('/healthz', async (req,res)=>{
+  res.set('Cache-Control','no-store');
+  try { await DB.ping();res.json({ok:true}); }
+  catch {res.status(503).json({ok:false});}
 });
 
-// Sonde de santé pour la plateforme (Northflank/Render/Koyeb) : elle touche
-// réellement la base. Un 200 sans requête SQL ne prouve rien.
-app.get('/healthz', async (req, res) => {
+app.get('/api/system/health',requireAuth,async(req,res)=>{
   try {
-    const stockage = await DB.ping();
-    res.json({
-      ok: true,
-      stockage,
-      ia: { nvidia: !!process.env.NVIDIA_API_KEY, modeles: NVIDIA_MODELS.length },
-      alertes: Alerts.diagnostic(), cycle: Alerts.etatCycle(),
-      // « inconnu » n'est pas « zéro » : on expose si les coûts sont saisis chez le
-      // courtier, seulement estimés par la table de références, ou absents.
-      frais: { actifs: Frais.actifs(), verifies: Frais.verifies() },
-      uptime: Math.round(process.uptime()),
-      at: new Date().toISOString()
-    });
-  } catch (e) {
-    res.status(503).json({ ok: false, stockage: 'injoignable', erreur: e.message });
-  }
+    const stockage=await DB.ping();
+    res.json({success:true,stockage,ia:{nvidia:!!process.env.NVIDIA_API_KEY,modeles:NVIDIA_MODELS.length,circuitBreakers:aiModelRegistry.status()},alertes:Alerts.diagnostic(),cycle:Alerts.etatCycle(),frais:{actifs:Frais.actifs(),verifies:Frais.verifies()},latency:apiLatencyTracker.snapshot(),uptime:Math.round(process.uptime()),at:new Date().toISOString()});
+  }catch{res.status(503).json({success:false,error:'Stockage indisponible'});}
 });
+
+app.use(createV2Router({ requireAuth, db: DB, news: { calendrier: () => (typeof News !== 'undefined' && typeof News?.calendrier === 'function' ? News.calendrier() : null) }, apiLatencyTracker, aiModelRegistry, getJobQueue: () => backgroundJobQueue, getJobWorker: () => backgroundJobWorker }));
 
 // Sonde de l'IA — montée UNIQUEMENT si IA_SELFTEST=1.
 // Elle prouve, en un appel, que la chaîne NVIDIA NIM répond, et dit QUEL modèle
@@ -240,6 +249,18 @@ app.use(express.static(path.join(ROOT, 'frontend'), {
     }
   }
 }));
+
+const SPA_WORKSPACE_ROUTES = [
+  '/dashboard', '/terminal', '/radar', '/signals', '/strategies',
+  '/quant', '/journal', '/risk', '/macro', '/ai',
+  '/news', '/alerts', '/tools', '/system'
+];
+app.get(SPA_WORKSPACE_ROUTES, (req, res) => {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+  res.setHeader('Pragma', 'no-cache');
+  res.setHeader('Expires', '0');
+  res.sendFile(path.join(ROOT, 'frontend', 'index.html'));
+});
 
 const EXTENSIONS_UPLOAD_AUTORISEES = new Set(['.pdf', '.docx', '.txt', '.md', '.png', '.jpg', '.jpeg', '.webp']);
 
@@ -300,7 +321,7 @@ function nomSur(brut) {
 }
 
 function newId(prefix = '') {
-  return prefix + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+  return prefix + crypto.randomUUID().replace(/-/g,'');
 }
 
 function extractTags(text) {
@@ -329,11 +350,7 @@ async function writeJSON(file, data) {
   await fs.writeFile(file, JSON.stringify(data, null, 2));
 }
 
-async function loadAllStrategies() {
-  const list = await DB.listStrategies();
-  return (list || []).sort((a, b) =>
-    new Date(b.createdAt || b.uploadDate || 0) - new Date(a.createdAt || a.uploadDate || 0));
-}
+const loadAllStrategies=require('./repositories/strategies').create(DB).list;
 
 // ─────────────────────────────────────────────────────────────
 // STOCKAGE DISTANT
@@ -577,12 +594,12 @@ const PROCHAINE_BOUCLE_MS = (function () {
   if (prochaine <= now) prochaine.setUTCDate(prochaine.getUTCDate() + 1);
   return prochaine - now;
 })();
-setTimeout(() => {
+lifecycle.timeout(() => {
   // Les dépendances ne sont plus des constantes vides : la boucle lit elle-même
   // les trades réels du journal des signaux et recalcule les métriques 14 j.
   Apprentissage.boucleQuotidienne({ market: Market })
     .catch(e => console.error('[apprentissage] boucle échouée :', e.message));
-  setInterval(() => {
+  lifecycle.interval(() => {
     Apprentissage.boucleQuotidienne({ market: Market })
       .catch(e => console.error('[apprentissage] boucle échouée :', e.message));
   }, 24 * 3600 * 1000).unref();
@@ -622,8 +639,8 @@ async function genererPlansAttente() {
 // Première passe peu après le démarrage (l'écran ne doit pas attendre une heure),
 // puis une passe par heure UTC — la structure ne change qu'à la clôture H1.
 function demarrerPlansAttente(){
-setTimeout(() => { genererPlansAttente().catch(() => {}); }, 20 * 1000).unref();
-setInterval(() => {
+lifecycle.timeout(() => { genererPlansAttente().catch(() => {}); }, 20 * 1000).unref();
+lifecycle.interval(() => {
   const h = new Date(); h.setUTCMinutes(0, 0, 0);
   if (h.getTime() === derniereHeurePlans) return;
   derniereHeurePlans = h.getTime();
@@ -795,8 +812,8 @@ async function appelNvidia(modele, messages, { maxTokens = 2000, json = false, t
     let data = {};
     try { data = JSON.parse(brut); } catch { /* réponse non JSON */ }
     if (!res.ok) {
-      const msg = data.detail || data.error?.message || brut.slice(0, 200) || `HTTP ${res.status}`;
-      throw new Error(`NVIDIA ${modele} HTTP ${res.status} — ${msg}`);
+      aiModelRegistry.recordFailure(modele);
+      throw new Error(`NVIDIA ${modele} HTTP ${res.status}`);
     }
     return data;
   }
@@ -804,7 +821,7 @@ async function appelNvidia(modele, messages, { maxTokens = 2000, json = false, t
   let data = await envoyer(budget());
   let choix = (data.choices || [])[0] || {};
   let msg = choix.message || {};
-  let contenu = msg.content || (json ? '' : msg.reasoning_content);
+  let contenu = msg.content;
 
   if ((!contenu || !String(contenu).trim()) && choix.finish_reason === 'length') {
     const elargi = budget() * 3;
@@ -812,14 +829,19 @@ async function appelNvidia(modele, messages, { maxTokens = 2000, json = false, t
     data = await envoyer(elargi);
     choix = (data.choices || [])[0] || {};
     msg = choix.message || {};
-    contenu = msg.content || (json ? '' : msg.reasoning_content);
+    contenu = msg.content;
   }
 
   if (!contenu || !String(contenu).trim()) {
+    aiModelRegistry.recordFailure(modele);
     throw new Error(`NVIDIA ${modele} : réponse vide (finish=${choix.finish_reason || '?'})`);
   }
   contenu = String(contenu);
-  if (strictJson && choix.finish_reason === 'length') throw new Error('Réponse IA tronquée');
+  if (json && choix.finish_reason === 'length') {
+    aiModelRegistry.recordFailure(modele);
+    throw new Error('Réponse IA tronquée');
+  }
+  aiModelRegistry.recordSuccess(modele);
   return {
     contenu: strictJson ? contenu : (json ? extraireJSON(contenu) : contenu),
     modele: `nim:${modele}`,
@@ -887,8 +909,12 @@ async function analyserIA(messages, { maxTokens = 2000, json = false, route = 'i
   const budgetConnaissance = Math.min(600000, Math.max(60000, Number(process.env.NVIDIA_KNOWLEDGE_BUDGET_MS) || (descriptionLongue ? 600000 : 300000)));
   const essaiConnaissance = Math.min(180000, Math.max(15000, Number(process.env.NVIDIA_KNOWLEDGE_ATTEMPT_MS) || (descriptionLongue ? 150000 : 75000)));
   const budgetTotal = knowledgeRoute ? budgetConnaissance : NVIDIA_BUDGET_TOTAL_MS;
-  const decalage = descriptionLongue && NVIDIA_MODELS.length ? tentative % NVIDIA_MODELS.length : 0;
-  const ordre = [...NVIDIA_MODELS.slice(decalage), ...NVIDIA_MODELS.slice(0, decalage)];
+  const actifs = (typeof aiModelRegistry !== 'undefined' && aiModelRegistry)
+    ? aiModelRegistry.select('reasoning').map(m => m.id)
+    : NVIDIA_MODELS;
+  const baseModels = actifs.length ? actifs : NVIDIA_MODELS;
+  const decalage = descriptionLongue && baseModels.length ? tentative % baseModels.length : 0;
+  const ordre = [...baseModels.slice(decalage), ...baseModels.slice(0, decalage)];
   const modeles = knowledgeRoute && reste() > 60000 ? [...ordre, ...ordre] : ordre;
   if (process.env.NVIDIA_API_KEY) {
     for (const modele of modeles) {
@@ -900,7 +926,7 @@ async function analyserIA(messages, { maxTokens = 2000, json = false, route = 'i
       }
       try {
         const r = await appelNvidia(modele, messages, { maxTokens, json, timeoutMs: restant, strictJson,
-          signal: deadline == null && !knowledgeRoute ? undefined : AbortSignal.timeout(Math.floor(restant)) });
+          signal: AbortSignal.timeout(Math.floor(restant)) });
         const contenuValide = verifier(r.contenu);
         try {
           Couts.enregistrer({
@@ -968,12 +994,13 @@ async function loadSessions() {
     if (!s.expires || s.expires < now) delete sessions[t];
   }
 }
-async function saveSessions() { await DB.saveSessions(sessions); }
+let sessionWrites=Promise.resolve();
+function saveSessions(){const snapshot=JSON.parse(JSON.stringify(sessions));const write=sessionWrites.then(()=>DB.saveSessions(snapshot));sessionWrites=write.catch(()=>{});return write;}
 
-function createSession(username) {
+async function createSession(username) {
   const token = crypto.randomBytes(32).toString('hex');
   sessions[token] = { username, expires: Date.now() + SESSION_TTL_MS };
-  saveSessions();
+  try{await saveSessions();}catch(error){delete sessions[token];throw error;}
   return token;
 }
 
@@ -996,7 +1023,7 @@ function getSession(req) {
   if (typeof token !== 'string' || !/^[a-f0-9]{64}$/.test(token)) return null;
   const s = Object.hasOwn(sessions,token) ? sessions[token] : null;
   if (!s) return null;
-  if (s.expires < Date.now()) { delete sessions[token]; saveSessions(); return null; }
+  if (s.expires < Date.now()) { delete sessions[token]; saveSessions().catch(()=>console.error('[Session] Persistance indisponible')); return null; }
   return { token, ...s };
 }
 
@@ -1013,6 +1040,8 @@ function rateLimitLogin(req, res, next) {
   const ip = req.ip || req.connection.remoteAddress || 'x';
   const now = Date.now();
   const LIMIT = process.env.NODE_ENV === 'production' ? 8 : 100;
+  for(const key of Object.keys(loginAttempts))if(loginAttempts[key].until<=now)delete loginAttempts[key];
+  if(!Object.hasOwn(loginAttempts,ip)&&Object.keys(loginAttempts).length>=10000)return res.status(429).json({error:'Capacité de connexion atteinte'});
   const a = loginAttempts[ip] || { count: 0, until: 0 };
   if (a.until > now && a.count >= LIMIT) {
     return res.status(429).json({ error: 'Trop de tentatives. Réessayez dans quelques minutes.' });
@@ -1034,6 +1063,8 @@ function rateLimitAnalyse(req, res, next) {
   const now = Date.now();
   const FENETRE = 5 * 60 * 1000;
   const LIMIT = process.env.NODE_ENV === 'production' ? 15 : 60;
+  for(const key of Object.keys(analysesParCompte))if(analysesParCompte[key].until<=now)delete analysesParCompte[key];
+  if(!Object.hasOwn(analysesParCompte,compte)&&Object.keys(analysesParCompte).length>=10000)return res.status(429).json({error:'Capacité d’analyse atteinte'});
   const a = analysesParCompte[compte] || { count: 0, until: 0 };
   if (a.until > now && a.count >= LIMIT) {
     const s = Math.ceil((a.until - now) / 1000);
@@ -1315,35 +1346,18 @@ async function sendOtpEmail(account, code, purpose) {
 }
 
 // ─── Validation d'entrée robuste ───
-function validateUsername(u) {
-  if (typeof u !== 'string' || !/^[A-Za-z0-9_.-]{3,32}$/.test(u) || ['__proto__','constructor','prototype'].includes(u.toLowerCase())) {
-    return "Nom d'utilisateur invalide (3-32 caractères : lettres, chiffres, . _ -)";
-  }
-  return null;
-}
-function validateEmail(e) {
-  if (!e) return null; // email optionnel -> celui du propriétaire
-  if (typeof e !== 'string' || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(e)) return 'Adresse email invalide';
-  if (e.length > 254) return 'Adresse email trop longue';
-  return null;
-}
-function passwordIssues(p) {
-  const out = [];
-  if (typeof p !== 'string' || p.length > 1024) return ['un mot de passe valide (1024 caractères maximum)'];
-  if (!p || p.length < 8) out.push('au moins 8 caractères');
-  if (!/[A-Z]/.test(p || '')) out.push('une majuscule');
-  if (!/[a-z]/.test(p || '')) out.push('une minuscule');
-  if (!/[0-9]/.test(p || '')) out.push('un chiffre');
-  return out;
-}
+const {validateUsername,validateEmail,passwordIssues}=require('./http/validation');
 
 // ─────────────────────────────────────────────────────────────
 // Authentification — inscription + connexion (compte unique en prod)
 // ─────────────────────────────────────────────────────────────
-const OWNER_EMAIL = 'no.codescreen@gmail.com';
-const OWNER_HANDLE = '@Nocodescreen667';
+const OWNER_EMAIL = String(process.env.OWNER_EMAIL || '').trim().toLowerCase();
+const OWNER_HANDLE = String(process.env.OWNER_HANDLE || '').trim();
 
+let signupInProgress=false;
 app.post('/api/signup', rateLimitLogin, async (req, res) => {
+  if(signupInProgress)return res.status(409).json({error:'Inscription déjà en cours'});
+  signupInProgress=true;
   try {
     const { username, email, password } = req.body;
 
@@ -1358,9 +1372,10 @@ app.post('/api/signup', rateLimitLogin, async (req, res) => {
     }
 
     const existingAccount = await DB.getAccount();
-
-    // Un seul compte : refus si un compte VÉRIFIÉ existe déjà
-    if (existingAccount && existingAccount.verified) {
+    // Production bootstrap is restricted to the configured owner mailbox.
+    if(process.env.NODE_ENV==='production'&&(!OWNER_EMAIL||String(email).trim().toLowerCase()!==OWNER_EMAIL))return res.status(403).json({error:'Inscription propriétaire non autorisée'});
+    // An unverified account is recovered through login/resend, never overwritten.
+    if (existingAccount) {
       return res.status(409).json({ error: 'Une inscription est déjà enregistrée pour cette plateforme.' });
     }
 
@@ -1401,9 +1416,9 @@ app.post('/api/signup', rateLimitLogin, async (req, res) => {
       message: 'Un code à 6 chiffres a été envoyé par email.'
     });
   } catch (error) {
-    console.error('Erreur signup:', error);
-    res.status(error.status || 500).json({ error: error.message });
-  }
+    console.error('[Auth] Inscription refusée');
+    res.status(error.status || 500).json({ error: error.status && error.status<500?error.message:'Inscription indisponible' });
+  } finally {signupInProgress=false;}
 });
 
 // ─── Étape OTP : valide le code et ouvre la session ───
@@ -1430,7 +1445,7 @@ app.post('/api/verify-otp', rateLimitLogin, async (req, res) => {
       await DB.saveAccount(account);
     }
 
-    const token = createSession(account.username);
+    const token = await createSession(account.username);
     setSessionCookie(res, token);
 
     res.json({
@@ -1483,7 +1498,7 @@ app.post('/api/login', rateLimitLogin, async (req, res) => {
 
     // 2FA à la connexion
     if (account.verified !== false && String(process.env.OTP_ON_LOGIN) !== 'true') {
-      const token = createSession(account.username);
+      const token = await createSession(account.username);
       setSessionCookie(res, token);
       // Connexion réussie : la trace compte autant que l'échec — sans elle, on ne
       // peut pas distinguer « personne n'est entré » de « quelqu'un est entré ».
@@ -1522,140 +1537,27 @@ app.post('/api/login', rateLimitLogin, async (req, res) => {
   }
 });
 
-app.post('/api/logout', (req, res) => {
+app.post('/api/logout', async (req, res) => {
   const s = getSession(req);
-  if (s) { delete sessions[s.token]; saveSessions(); }
+  if (s) { delete sessions[s.token]; try{await saveSessions();}catch{clearSessionCookie(res);return res.status(503).json({success:false,error:'Révocation persistante non confirmée'});} }
   challenges.revoke(req);
   challenges.clear(res);
   clearSessionCookie(res);
   res.json({ success: true });
 });
 
-// ─── Sauvegarde de la base (R2) ───
-// Planifiée dans le processus : elle hérite des variables d'environnement, donc
-// elle fonctionne sur n'importe quel hébergeur sans cron à configurer.
-app.get('/api/sauvegarde', requireAuth, (req, res) => res.json(Backup.etat()));
-
-// Scan complet : lecture silencieuse de TOUS les marchés. Aucune notification
-// n'est envoyée ici — c'est la différence avec la surveillance (liste courte).
-app.get('/api/scan', requireAuth, (req, res) => res.json(Scan.dernierScan()));
-app.post('/api/scan', requireAuth, async (req, res) => {
-  try {
-    const tf = String((req.body && req.body.tf) || '15m');
-    // N STRATÉGIES, comme le direct et le backtest. `strategies` accepte un
-    // tableau ou une liste « id1,id2 » ; `strategie` (singulier) reste accepté
-    // pour ne pas casser les appels existants. Une stratégie choisie doit être
-    // appliquée AVEC ses règles et ses seuils : scanner avec le moteur générique
-    // puis annoncer « signal de la stratégie X » serait un mensonge.
-    const demandees = (() => {
-      const brut = req.body && (req.body.strategies || req.body.strategie);
-      if (Array.isArray(brut)) return brut.map(x => String(x).trim()).filter(Boolean);
-      if (typeof brut === 'string') return brut.split(',').map(x => x.trim()).filter(Boolean);
-      return [];
-    })();
-
-    const profils = [];
-    const inconnues = [];
-    const nonExecutables = [];
-    if (demandees.length) {
-      const docs = await loadAllStrategies();
-      const parId = new Map((docs || []).map(d => [d.id, d]));
-      for (const id of demandees) {
-        const doc = parId.get(id);
-        if (!doc) { inconnues.push(id); continue; }
-        const profil = Signals.profilDepuisStrategie(doc);
-        if (doc.actif === false || profil.executable === false || profil.partiel || profil.reglesEcartees?.length || profil.filtresEcartes?.length) { nonExecutables.push(id); continue; }
-        profils.push({...profil,marches:doc.supportedMarkets || doc.marches || doc.structured?.supportedMarkets || []});
-      }
-      // En mode manuel strict (ou par défaut quand l'utilisateur demande explicitement des stratégies),
-      // refuser la sélection incomplète avec le motif de chaque exclusion pour ne jamais masquer un échec.
-      const strict = req.body && req.body.strict !== false;
-      if (strict && (inconnues.length || nonExecutables.length)) {
-        return res.status(inconnues.length ? 404 : 422).json({
-          success: false,
-          error: `Sélection de stratégies incomplète : ${[
-            inconnues.length ? `introuvable(s) [${inconnues.join(', ')}]` : null,
-            nonExecutables.length ? `non-exécutable(s) [${nonExecutables.join(', ')}]` : null
-          ].filter(Boolean).join(' · ')}`,
-          inconnues,
-          nonExecutables,
-          evaluees: profils.map(p => p.id)
-        });
-      }
-      if (!profils.length) {
-        return res.status(inconnues.length ? 404 : 409).json({
-          success: false,
-          error: inconnues.length
-            ? `Stratégie(s) introuvable(s) : ${inconnues.join(', ')}`
-            : `Aucune stratégie exécutable : ${demandees.join(', ')}`,
-          inconnues, nonExecutables
-        });
-      }
-    }
-
-    const InstrumentsActifs = require('./core/instruments-actifs');
-    const symbolesDemandes = req.body && req.body.symboles;
-    const symbolesAutorises = Array.isArray(symbolesDemandes)
-      ? symbolesDemandes
-      : InstrumentsActifs.obtenirActifs();
-
-    if (!symbolesAutorises.length) {
-      return res.json({
-        success: true, at: Date.now(), tf, marches: 0, signaux: [],
-        erreurs: ['Aucun instrument actif : activez au moins un instrument depuis le catalogue.'],
-        dureeMs: 0, strategiesEvaluees: profils.map(p => p.titre || p.id),
-        inconnues, nonExecutables
-      });
-    }
-
-    const r = await Scan.scanComplet({
-      market: Market,
-      signals: Signals,
-      decisionEngine: DecisionEngine,
-      confluencesLive,
-      tf,
-      strategies: profils,
-      mode: Scan.MODES_SCAN.TRADING_AUTORISE,
-      calendar:filtreCalendrier,
-      symbolesAutorises
-    });
-    res.json({
-      success: true, ...r,
-      strategiesEvaluees: profils.map(p => p.titre || p.id),
-      inconnues, nonExecutables
-    });
-  } catch (e) {
-    res.status(500).json({ success: false, error: e.message });
-  }
-});
-
-app.post('/api/sauvegarde', requireAuth, async (req, res) => {
-  // Audit AVANT la réponse : l'action est tracée même si elle échoue ensuite.
-  const acteur = (req.session && req.session.user) || 'anonyme';
-  Audit.enregistrer({ acteur, action: 'sauvegarde', cible: 'r2', ip: req.ip }).catch(() => {});
-  try {
-    res.json(await Backup.sauvegarder());
-  } catch (e) {
-    res.status(500).json({ error: e.message });
-  }
-});
+// ─── Sauvegarde R2 & Scan Marchés (4 routes extraites) ───
+app.use(require('./routes/backup-scan').createBackupScanRouter({
+  requireAuth, backup: Backup, scan: Scan, audit: Audit,
+  market: Market, signals: Signals, decisionEngine: DecisionEngine,
+  confluencesLive, filtreCalendrier, loadAllStrategies
+}));
 
 // Restaure la session au rechargement (remplace localStorage)
-app.get('/api/me', async (req, res) => {
-  const s = getSession(req);
-  if (!s) return res.status(401).json({ error: 'Non authentifié' });
-  const account = await DB.getAccount();
-  if (!account) return res.status(401).json({ error: 'Compte introuvable' });
-  res.json({
-    success: true,
-    user: { username: account.username, email: account.email, handle: account.handle }
-  });
-});
-
-app.get('/api/account-exists', async (req, res) => {
-  const account = await DB.getAccount();
-  res.json({ exists: !!account, ownerEmail: OWNER_EMAIL, ownerHandle: OWNER_HANDLE });
-});
+const accountController=require('./controllers/account').create(DB,getSession);
+app.get('/api/me',accountController.me);
+app.get('/api/account-exists',accountController.accountExists);
+app.get('/api/openapi.json',requireAuth,(req,res)=>res.json(require('./http/openapi.json')));
 
 // ─────────────────────────────────────────────────────────────
 // 1) UPLOAD de documents
@@ -1777,6 +1679,13 @@ app.put('/api/knowledge/:id', requireAuth, async (req, res) => {
     if (!titreFinal || !contenuFinal) {
       return res.status(400).json({ error: 'Le titre et le contenu ne peuvent pas être vides' });
     }
+    const moteurAudit = 'moteur' in (req.body || {})
+      ? (req.body.moteur ? Signals.normaliserMoteur(req.body.moteur) : null)
+      : (existante.moteur || null);
+    const quarantineCheck = auditStrategy({ title: titreFinal, content: contenuFinal, moteur: moteurAudit });
+    if (quarantineCheck.reasons.some(r => r.includes('code exécutable'))) {
+      return res.status(400).json({ error: 'Contenu rejeté par la quarantaine : motif de code exécutable interdit' });
+    }
 
     const maj = {
       ...existante,
@@ -1810,6 +1719,11 @@ app.post('/api/knowledge', requireAuth, async (req, res) => {
     if (!title || !content) {
       return res.status(400).json({ error: 'Titre et contenu requis' });
     }
+    const moteurNorm = (req.body && req.body.moteur) ? Signals.normaliserMoteur(req.body.moteur) : null;
+    const quarantine = auditStrategy({ title, content, moteur: moteurNorm });
+    if (quarantine.reasons.some(r => r.includes('code exécutable'))) {
+      return res.status(400).json({ error: 'Contenu rejeté par la quarantaine : motif de code exécutable interdit' });
+    }
     const strategy = {
       id: newId('man_'),
       title,
@@ -1819,7 +1733,9 @@ app.post('/api/knowledge', requireAuth, async (req, res) => {
       tags: extractTags(content),
       // Fonctionnement défini à la création (facultatif) : la stratégie sait
       // alors exactement comment analyser, sans dépendre du texte.
-      moteur: (req.body && req.body.moteur) ? Signals.normaliserMoteur(req.body.moteur) : null,
+      moteur: moteurNorm,
+      quarantineStatus: quarantine.status,
+      quarantineReasons: quarantine.reasons,
       createdAt: new Date().toISOString()
     };
     await saveStrategy(strategy);
@@ -2083,66 +1999,11 @@ app.post('/api/scrape-forums', requireAuth, limiteImportWeb, async (req, res) =>
   }
 });
 
-app.get('/api/forums', (req, res) => {
-  res.json({ success: true, forums: Object.keys(FORUM_SOURCES) });
-});
-
-// ─────────────────────────────────────────────────────────────
-// LISTING / SUPPRESSION
-// ─────────────────────────────────────────────────────────────
-app.get('/api/knowledge', requireAuth, async (req, res) => {
-  try {
-    const strategies = await loadAllStrategies();
-    res.json({ success: true, strategies, count: strategies.length });
-  } catch (error) {
-    res.status(500).json({ error: error.message });
-  }
-});
-
-app.delete('/api/knowledge/:id', requireAuth, async (req, res) => {
-  try {
-    await DB.removeStrategyRecord(req.params.id);
-    await fs.unlink(path.join(KNOWLEDGE_BASE_DIR, `${req.params.id}.json`)).catch(() => {});
-    res.json({ success: true });
-  } catch (error) {
-    res.status(500).json({ error: error.message });
-  }
-});
-
-app.get('/api/documents', requireAuth, async (req, res) => {
-  try {
-    const files = await fs.readdir(DOCUMENTS_DIR).catch(() => []);
-    const documents = [];
-    for (const f of files) {
-      const st = await fs.stat(path.join(DOCUMENTS_DIR, f));
-      documents.push({
-        name: f,
-        size: st.size,
-        uploadDate: st.birthtime,
-        type: path.extname(f).toLowerCase()
-      });
-    }
-    res.json({ success: true, documents });
-  } catch (error) {
-    res.status(500).json({ error: error.message });
-  }
-});
-
-app.delete('/api/documents/:filename', requireAuth, async (req, res) => {
-  try {
-    // Le nom vient du client : « ../../.env » supprimait n'importe quoi.
-    // On résout le chemin et on refuse tout ce qui sort du dossier autorisé.
-    const cible = path.resolve(DOCUMENTS_DIR, req.params.filename);
-    const racine = path.resolve(DOCUMENTS_DIR) + path.sep;
-    if (!cible.startsWith(racine)) {
-      return res.status(400).json({ error: 'Nom de fichier invalide.' });
-    }
-    await fs.unlink(cible);
-    res.json({ success: true });
-  } catch (error) {
-    res.status(500).json({ error: error.message });
-  }
-});
+// ─── Forums, Knowledge (list/delete) & Documents (5 routes extraites) ───
+app.use(require('./routes/documents').createDocumentsRouter({
+  requireAuth, db: DB, loadAllStrategies, forumSources: FORUM_SOURCES,
+  knowledgeBaseDir: KNOWLEDGE_BASE_DIR, documentsDir: DOCUMENTS_DIR
+}));
 
 // ─────────────────────────────────────────────────────────────
 // ANALYSE MULTI-TIMEFRAME + COMBINAISON DE STRATÉGIES
@@ -2467,149 +2328,16 @@ app.get('/api/history', requireAuth, async (req, res) => {
 // ─────────────────────────────────────────────────────────────
 // JOURNAL DE TRADES
 // ─────────────────────────────────────────────────────────────
-async function tradesWithStats() {
-  const list = await DB.listTrades();
-  const all = await loadAllStrategies();
-  const titles = Object.fromEntries(all.map(s => [s.id, s.title]));
-  return { trades: list, stats: Trades.computeStats(list, titles) };
-}
+const journalService=require('./services/trade-journal').create({db:DB,configuration:()=>require('./risk/risque').configuration(),listStrategies:loadAllStrategies});
+const journalController=require('./controllers/trade-journal').create(journalService);
+app.get('/api/trades', requireAuth, journalController.list);
+app.get('/api/trades/stats', requireAuth, journalController.stats);
+app.post('/api/trades', requireAuth, journalController.open);
 
-app.get('/api/trades', requireAuth, async (req, res) => {
-  try { res.json({ success: true, ...(await tradesWithStats()) }); }
-  catch (e) { res.status(500).json({ error: e.message }); }
-});
-
-app.get('/api/trades/stats', requireAuth, async (req, res) => {
-  try { res.json({ success: true, stats: (await tradesWithStats()).stats }); }
-  catch (e) { res.status(500).json({ error: e.message }); }
-});
-
-app.post('/api/trades', requireAuth, async (req, res) => {
-  try {
-    const trade = { id: newId('trd_'), ...Trades.normalize(req.body) };
-
-    // Vérification du risque de portefeuille avant d'ouvrir la position
-    const riskConfig=require('./risk/risque').configuration();
-    const capital=riskConfig.capital;
-    const limitePct=riskConfig.maxRisqueTotalPct;
-    const positionsExistantes = (await DB.listTrades()).filter(t => t.status === 'open');
-    const nouvelleRisquePct = trade.risk && trade.size
-      ? (trade.risk * trade.size / capital) * 100
-      : null;
-    if(!Number.isFinite(nouvelleRisquePct)||nouvelleRisquePct>riskConfig.maxRisqueTradePct)return res.status(422).json({error:'Risque de la position inconnu ou supérieur au plafond configuré'});
-
-    const verification = peutOuvrirPosition({
-      positionsExistantes,
-      capital,
-      nouvelleRisquePct,
-      limitePct
-    });
-
-    if (!verification.ok) {
-      return res.status(400).json({ error: verification.raison, risqueTotalPct: verification.risqueTotalPct });
-    }
-
-    // Vérification de la protection drawdown
-    const allTrades = await DB.listTrades();
-    const closedTrades = allTrades.filter(t => t.status === 'closed');
-    const equityCurve = courbeEquity(closedTrades, capital);
-    const { drawdownPct } = calculerDrawdown(equityCurve);
-    const ajustement = ajusterRisque({ trades: allTrades, drawdownPct });
-
-    if (ajustement.bloque) {
-      return res.status(400).json({ error: ajustement.raison, drawdownPct, niveau: ajustement.niveau });
-    }
-
-    await DB.saveTradeRecord(trade);
-    res.json({ success: true, trade, risquePortefeuille: verification });
-  } catch (e) { res.status(400).json({ error: e.message }); }
-});
-
-// ─── Connecteur Broker Deriv (REST PAT + WebSocket OTP) ───
+// ─── Connecteur Broker Deriv (WebSocket API v3 + API Token) ───
 const DerivBroker = require('./deriv/client');
-
-app.get('/api/deriv/status', requireAuth, async (req, res) => {
-  try {
-    res.set('Cache-Control','no-store');
-    const status = await DerivBroker.obtenirStatut();
-    res.json({ success: true, ...status });
-  } catch (e) {
-    res.status(500).json({ success: false, error: e.message });
-  }
-});
-
-app.post('/api/deriv/config', requireAuth, async (req, res) => {
-  try {
-    const { appId, apiToken, accountId } = req.body || {};
-    if (typeof appId !== 'string' || !appId.trim() || appId.length > 128 || typeof apiToken !== 'string' || !apiToken.trim() || apiToken.length > 8192 || (accountId != null && (typeof accountId !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(accountId)))) {
-      return res.status(400).json({ success: false, error: 'App ID PAT, token ou identifiant de compte invalide' });
-    }
-    res.set('Cache-Control', 'no-store');
-    if (!apiToken) {
-      return res.status(400).json({ success: false, error: 'Token API Deriv requis' });
-    }
-    const r = await DerivBroker.enregistrer(appId.trim(), apiToken.trim(), accountId || null);
-    if (!r.success) {
-      return res.status(400).json(r);
-    }
-    res.json(r);
-  } catch (e) {
-    res.status(500).json({ success: false, error: e.message });
-  }
-});
-
 const limiteDerivLecture=limiteurMiddleware(creerLimiteur({max:6,fenetreMs:60000}),'deriv-lecture');
-app.get('/api/deriv/portfolio',requireAuth,limiteDerivLecture,async(req,res)=>{
-  res.set('Cache-Control','no-store');
-  try{res.json(await DerivBroker.portefeuilleDemo());}
-  catch(e){res.status(503).json({success:false,error:String(e.message).slice(0,200),ordersEnabled:false});}
-});
-app.get('/api/deriv/balance', requireAuth, async (req, res) => {
-  try {
-    res.set('Cache-Control','no-store');
-    const account = await DerivBroker.rafraichirSolde();
-    res.json({ success: true, account });
-  } catch (e) {
-    res.status(400).json({ success: false, error: e.message });
-  }
-});
-
-app.post('/api/deriv/disconnect', requireAuth, async (req, res) => {
-  try {
-    const r = await DerivBroker.deconnecter();
-    res.json(r);
-  } catch (e) {
-    res.status(500).json({ success: false, error: e.message });
-  }
-});
-
-app.post('/api/deriv/trade', requireAuth, async (req, res) => {
-  try {
-    const { symbol, direction, amount, type, duration, durationUnit } = req.body || {};
-    if (!symbol) return res.status(400).json({ success: false, error: 'Symbole requis' });
-    const r = await DerivBroker.executerTrade({ symbol, direction, amount, type, duration, durationUnit });
-    if (!r.success) {
-      return res.status(400).json(r);
-    }
-    // Enregistre aussi le trade dans le journal interne 5TRADE
-    try {
-      const tradeInterne = {
-        id: 'deriv-' + r.contractId,
-        pair: symbol,
-        direction: (direction === 'BUY' || direction === 'long') ? 'BUY' : 'SELL',
-        entry: r.buyPrice,
-        status: 'open',
-        notes: `Ordre direct Deriv (Contrat #${r.contractId})`,
-        openedAt: new Date().toISOString()
-      };
-      await DB.saveTradeRecord(tradeInterne);
-    } catch {}
-
-    res.json(r);
-  } catch (e) {
-    res.status(500).json({ success: false, error: e.message });
-  }
-});
+app.use(require('./routes/deriv').createDerivRouter({ requireAuth, derivBroker: DerivBroker, limiteDerivLecture }));
 
 // ─── Dashboard temps réel ───
 app.get('/api/dashboard', requireAuth, async (req, res) => {
@@ -2647,436 +2375,40 @@ app.get('/api/dashboard', requireAuth, async (req, res) => {
   }
 });
 
-// ─── Volume Profile ───
-app.get('/api/volume-profile', requireAuth, async (req, res) => {
-  try {
-    const { symbol, tf, count } = req.query;
-    const { candles } = await Market.getCandles(symbol || 'BTCUSDT', tf || '1h', Number(count) || 200);
-    const vp = volumeProfile(candles);
-    const niveaux = niveauxVolume(vp);
-    const gaps = gapsVolume(vp);
-    res.json({ success: true, volumeProfile: vp, niveaux, gaps });
-  } catch (e) {
-    res.status(500).json({ error: e.message });
-  }
-});
-
-// ─── Force des devises ───
-app.get('/api/currency-strength', requireAuth, async (req, res) => {
-  try {
-    const { pairs } = req.query;
-    const symbolList = pairs ? pairs.split(',') : ['BTCUSDT', 'ETHUSDT', 'SOLUSDT', 'XRPUSDT'];
-    const parPaire = {};
-    for (const symbol of symbolList) {
-      try {
-        const { candles } = await Market.getCandles(symbol, '1h', 100);
-        parPaire[symbol] = candles;
-      } catch { /* paire indisponible */ }
-    }
-    const forces = forceDevises(parPaire);
-    const classees = classeDevises(forces);
-    const paireForte = paireLaPlusForte(forces);
-    // `matrice` = vraie corrélation de Pearson sur les rendements des paires.
-    // `proximite` = score de proximité de force entre devises (ce n'est PAS une
-    // corrélation : deux devises de force égale sortent à 1 même si elles n'ont
-    // jamais évolué ensemble).
-    const matrice = correlationEntrePaires(parPaire);
-    const proximite = matriceCorrelation(forces);
-    res.json({ success: true, forces, classees, paireForte, matrice, proximite });
-  } catch (e) {
-    res.status(500).json({ error: e.message });
-  }
-});
-
-// ─── London Breakout ───
-app.get('/api/london-breakout', requireAuth, async (req, res) => {
-  try {
-    const { symbol, tf } = req.query;
-    const { candles } = await Market.getCandles(symbol || 'BTCUSDT', tf || '1h', 200);
-    const range = rangeAsiatique(candles);
-    const breakout = londonBreakout(candles);
-    const qualite = evaluerQualite(breakout, candles);
-    res.json({ success: true, range, breakout, qualite });
-  } catch (e) {
-    res.status(500).json({ error: e.message });
-  }
-});
-
-// ─── Divergences ───
-app.get('/api/divergences', requireAuth, async (req, res) => {
-  try {
-    const { symbol, tf } = req.query;
-    const { candles } = await Market.getCandles(symbol || 'BTCUSDT', tf || '1h', 200);
-    const divergencesRSI = detecterDivergences(candles);
-    const divergencesMACD = detecterDivergencesMACD(candles);
-    res.json({ success: true, rsi: divergencesRSI, macd: divergencesMACD });
-  } catch (e) {
-    res.status(500).json({ error: e.message });
-  }
-});
-
-// ─── Ajustement dynamique du risque ───
-app.get('/api/dynamic-risk', requireAuth, async (req, res) => {
-  try {
-    const { symbol, tf } = req.query;
-    const { candles } = await Market.getCandles(symbol || 'BTCUSDT', tf || '1h', 200);
-    const ajustement = ajusterRisqueATR(candles);
-    const conditions = conditionsFavorables(candles);
-    res.json({ success: true, ajustement, conditions });
-  } catch (e) {
-    res.status(500).json({ error: e.message });
-  }
-});
-
-// ─── Backtesting visuel ───
-// Le backtest vit plus bas (`GET/POST /api/backtest`, section « BACKTEST ») :
-// il rejoue le moteur MULTI-SIGNAUX et enregistre les issues avec la même
-// fonction que le journal. Il y avait ici une seconde implémentation, limitée
-// au verdict unique de `Signals.detect` : sur BTCUSDT 1h elle annonçait
-// 0 trade ET +10,02 % de rendement — un chiffre impossible, affiché tel quel.
-// Deux backtests qui se contredisent valent moins qu'un seul qui rend des comptes.
-
-// ─── COT Report ───
-app.get('/api/cot', requireAuth, async (req, res) => {
-  try {
-    const { symbol } = req.query;
-    const cot = await getCOT(symbol || 'EUR');
-    const analyse = analyserCOT(cot);
-    res.json({ success: true, cot, analyse });
-  } catch (e) {
-    res.status(500).json({ error: e.message });
-  }
-});
-
-// ─── Taux d'intérêt ───
-app.get('/api/interest-rates', requireAuth, async (req, res) => {
-  try {
-    const taux = await getTauxInteret();
-    const classe = classeTaux(taux);
-    res.json({
-      success: true, taux, classe,
-      source: 'valeurs de référence — brancher les API des banques centrales pour du temps réel'
-    });
-  } catch (e) {
-    res.status(500).json({ error: e.message });
-  }
-});
-
-// ─── Pattern Recognition ───
-app.get('/api/patterns', requireAuth, async (req, res) => {
-  try {
-    const { symbol, tf } = req.query;
-    const { candles } = await Market.getCandles(symbol || 'BTCUSDT', tf || '1h', 200);
-    const patterns = detecterPatterns(candles);
-    res.json({ success: true, patterns });
-  } catch (e) {
-    res.status(500).json({ error: e.message });
-  }
-});
-
-// ─── Signal Scoring ML ───
-// Aucune métrique « interne » n'est présentée comme une performance : la seule
-// mesure publiée est hors échantillon (apprentissage sur le passé, mesure sur la
-// suite). Quand elle n'est pas calculable, on dit pourquoi au lieu d'afficher 0.
-app.get('/api/signal-scoring', requireAuth, async (req, res) => {
-  try {
-    const trades = await DB.listTrades();
-    const modele = entrainerModele(trades);
-    const hors = evaluerHorsEchantillon(trades);
-    res.json({
-      success: true,
-      statut: modele.entraine ? 'entraîné' : 'non entraîné',
-      appliqueAuxDecisions: APPLIQUE_AUX_DECISIONS,
-      tradesClotures: modele.echantillon,      // compté une seule fois, dans le module
-      minimumRequis: MIN_ENTRAINEMENT,
-      modele: { entraine: modele.entraine, echantillon: modele.echantillon, weights: modele.weights, bias: modele.bias },
-      horsEchantillon: hors,
-      avertissement: modele.avertissement || hors.raison || null
-    });
-  } catch (e) {
-    res.status(500).json({ error: e.message });
-  }
-});
-
-// ─── Order Flow ───
-app.get('/api/order-flow', requireAuth, async (req, res) => {
-  try {
-    const { symbol, tf } = req.query;
-    const { candles } = await Market.getCandles(symbol || 'BTCUSDT', tf || '1h', 200);
-    const orderFlow = analyserOrderFlow(candles);
-    res.json({ success: true, orderFlow });
-  } catch (e) {
-    res.status(500).json({ error: e.message });
-  }
-});
-
-// ─── Anomaly Detection ───
-app.get('/api/anomalies', requireAuth, async (req, res) => {
-  try {
-    const { symbol, tf } = req.query;
-    const { candles } = await Market.getCandles(symbol || 'BTCUSDT', tf || '1h', 200);
-    const anomalies = analyserAnomalies(candles);
-    res.json({ success: true, anomalies });
-  } catch (e) {
-    res.status(500).json({ error: e.message });
-  }
-});
+// ─── Analytics & Indicateurs Techniques (11 routes extraites) ───
+app.use(require('./routes/analytics').createAnalyticsRouter({
+  requireAuth, market: Market, db: DB,
+  volumeProfile, niveauxVolume, gapsVolume,
+  forceDevises, classeDevises, paireLaPlusForte, correlationEntrePaires, matriceCorrelation,
+  rangeAsiatique, londonBreakout, evaluerQualite,
+  detecterDivergences, detecterDivergencesMACD,
+  ajusterRisqueATR, conditionsFavorables,
+  getCOT, analyserCOT, getTauxInteret, classeTaux,
+  detecterPatterns, entrainerModele, evaluerHorsEchantillon, APPLIQUE_AUX_DECISIONS, MIN_ENTRAINEMENT,
+  analyserOrderFlow, analyserAnomalies
+}));
 
 // ─── Multi-comptes ───
-app.get('/api/accounts', requireAuth, async (req, res) => {
-  try {
-    const comptes = await listerComptes();
-    res.json({ success: true, comptes });
-  } catch (e) { res.status(500).json({ error: e.message }); }
-});
+app.use(require('./routes/accounts').createAccountsRouter({ requireAuth, listerComptes, creerCompte, mettreAJourCapital, supprimerCompte, pnlCompte }));
 
-app.post('/api/accounts', requireAuth, async (req, res) => {
-  try {
-    const compte = await creerCompte(req.body);
-    res.status(201).json({ success: true, compte });
-  } catch (e) { res.status(400).json({ error: e.message }); }
-});
-
-app.patch('/api/accounts/:id', requireAuth, async (req, res) => {
-  try {
-    const compte = await mettreAJourCapital(req.params.id, req.body.capital);
-    res.json({ success: true, compte });
-  } catch (e) { res.status(400).json({ error: e.message }); }
-});
-
-app.delete('/api/accounts/:id', requireAuth, async (req, res) => {
-  try {
-    await supprimerCompte(req.params.id);
-    res.json({ success: true });
-  } catch (e) { res.status(400).json({ error: e.message }); }
-});
-
-app.get('/api/accounts/:id/pnl', requireAuth, async (req, res) => {
-  try {
-    const stats = await pnlCompte(req.params.id);
-    res.json({ success: true, stats });
-  } catch (e) { res.status(500).json({ error: e.message }); }
-});
-
-// ─── Export PDF / CSV enrichi ───
-app.get('/api/export/pdf', requireAuth, async (req, res) => {
-  try {
-    const trades = await DB.listTrades();
-    const html = genererRapportPDF({ trades, titre: req.query.titre || undefined });
-    res.setHeader('Content-Type', 'text/html; charset=utf-8');
-    res.setHeader('Content-Disposition', 'attachment; filename="5trade-rapport.html"');
-    res.send(html);
-  } catch (e) { res.status(500).json({ error: e.message }); }
-});
-
-app.get('/api/export/csv', requireAuth, async (req, res) => {
-  try {
-    // `?source=signaux` exporte le journal du MOTEUR (concept, conditions, R
-    // annoncé, R net, taille, risque) — celui qui permet de vérifier le système.
-    // Sans ce paramètre, on garde le journal des trades saisis à la main.
-    if (String(req.query.source || '').toLowerCase() === 'signaux') {
-      const signaux = JournalSignaux.lister({ limite: 100000 });
-      const csv = genererCSVSignaux(signaux);
-      res.setHeader('Content-Type', 'text/csv; charset=utf-8');
-      res.setHeader('Content-Disposition', 'attachment; filename="5trade-signaux.csv"');
-      return res.send(csv);
-    }
-    const trades = await DB.listTrades();
-    const csv = genererCSVEnrichi(trades);
-    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
-    res.setHeader('Content-Disposition', 'attachment; filename="5trade-journal.csv"');
-    res.send(csv);
-  } catch (e) { res.status(500).json({ error: e.message }); }
-});
-
-// ─── Analyse par concept / par stratégie ───
-// Rejoue le moteur sur un historique long et rend un tableau utilisable :
-// espérance en R, régularité entre les deux moitiés, DSR, PBO. C'est ce que le
-// panneau « Modules d'analyse » affichait en JSON brut.
-app.get('/api/analyse', requireAuth, async (req, res) => {
-  try {
-    const r = await Analyse.analyser({
-      symbol: req.query.symbol, tf: req.query.tf, provider: req.query.provider,
-      group: req.query.group, pas: req.query.pas, bougies: req.query.bougies,
-      prudent: req.query.prudent,
-      // ?sources=motif,structure — les signaux de stratégie valent −0,19 R.
-      sources: req.query.sources ? String(req.query.sources).split(',').filter(Boolean) : undefined,
-      // ?regime=1 — ne garde que les trades dans le sens de la tendance.
-      regime: req.query.regime,
-      regimeSma: req.query.regimeSma
-    });
-    res.json({ success: true, ...r });
-  } catch (e) { res.status(400).json({ success: false, error: e.message }); }
-});
-
-app.get('/api/export/analyse.csv', requireAuth, async (req, res) => {
-  try {
-    const r = await Analyse.analyser({
-      symbol: req.query.symbol, tf: req.query.tf, provider: req.query.provider,
-      group: req.query.group, pas: req.query.pas, bougies: req.query.bougies
-    });
-    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
-    res.setHeader('Content-Disposition',
-      `attachment; filename="5trade-analyse-${r.group}-${r.symbol}-${r.tf}.csv"`);
-    res.send(Analyse.versCsv(r));
-  } catch (e) { res.status(400).json({ success: false, error: e.message }); }
-});
+// ─── Export PDF / CSV enrichi & Analyse ───
+app.use(require('./routes/exports').createExportsRouter({ requireAuth, db: DB, journalSignaux: JournalSignaux, analyse: Analyse, genererRapportPDF, genererCSVEnrichi, genererCSVSignaux }));
 
 // ─── Alertes push ───
-app.get('/api/push/config', requireAuth, async (req, res) => {
-  res.json({
-    success: true,
-    pret: vapidPret(),
-    clePublique: process.env.VAPID_PUBLIC_KEY || null,
-    abonnes: Alerts.listerAbonnements().length
-  });
-});
+app.use(require('./routes/push').createPushRouter({ requireAuth, alerts: Alerts, vapidPret }));
 
-app.post('/api/push/subscribe', requireAuth, async (req, res) => {
-  try {
-    Alerts.ajouterAbonnement(req.body && req.body.subscription);
-    res.json({ success: true, message: 'Abonnement push enregistré' });
-  } catch (e) { res.status(400).json({ error: e.message }); }
-});
+app.patch('/api/trades/:id', requireAuth, journalController.update);
+app.delete('/api/trades/:id', requireAuth, journalController.remove);
 
-app.delete('/api/push/subscribe', requireAuth, async (req, res) => {
-  try {
-    if (req.body && req.body.endpoint) Alerts.retirerAbonnement(req.body.endpoint);
-    res.json({ success: true });
-  } catch (e) { res.status(400).json({ error: e.message }); }
-});
-
-app.patch('/api/trades/:id', requireAuth, async (req, res) => {
-  try {
-    const list = await DB.listTrades();
-    const current = list.find(t => t.id === req.params.id);
-    if (!current) return res.status(404).json({ error: 'Trade introuvable' });
-
-    const action = String(req.body.action || 'close').toLowerCase();
-    let updated;
-
-    if (action === 'close') {
-      updated = Trades.close(current, req.body);
-    } else {
-      // mise à jour de champs sûrs uniquement (statut/identité intouchables)
-      updated = { ...current };
-      for (const k of ['notes', 'size', 'strategyIds']) {
-        if (k in req.body) updated[k] = req.body[k];
-      }
-      if ('sl' in req.body || 'tp' in req.body) {
-        const sl = Trades.num(req.body.sl !== undefined ? req.body.sl : current.sl);
-        const tp = Trades.num(req.body.tp !== undefined ? req.body.tp : current.tp);
-        updated.sl = sl; updated.tp = tp;
-        updated.risk = sl !== null ? Math.abs(current.entry - sl) : null;
-        updated.reward = tp !== null ? Math.abs(tp - current.entry) : null;
-        updated.plannedRR = updated.risk && updated.reward
-          ? +(updated.reward / updated.risk).toFixed(2) : null;
-      }
-    }
-
-    await DB.saveTradeRecord(updated);
-    res.json({ success: true, trade: updated });
-  } catch (e) { res.status(400).json({ error: e.message }); }
-});
-
-app.delete('/api/trades/:id', requireAuth, async (req, res) => {
-  try {
-    await DB.removeTradeRecord(req.params.id);
-    res.json({ success: true });
-  } catch (e) { res.status(500).json({ error: e.message }); }
-});
-
-// Téléchargement du journal (le navigateur envoie le cookie HttpOnly)
-app.get('/api/trades/export', requireAuth, async (req, res) => {
-  try {
-    const format = String(req.query.format || 'csv').toLowerCase();
-    const list = await DB.listTrades();
-    const stamp = new Date().toISOString().slice(0, 10);
-
-    if (format === 'json') {
-      res.setHeader('Content-Type', 'application/json; charset=utf-8');
-      res.setHeader('Content-Disposition', `attachment; filename="5trade-journal-${stamp}.json"`);
-      return res.send(JSON.stringify(list, null, 2));
-    }
-    if (format !== 'csv') {
-      return res.status(400).json({ error: '« format » doit être csv ou json' });
-    }
-    // BOM : Excel/LibreOffice reconnaissent l'UTF-8
-    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
-    res.setHeader('Content-Disposition', `attachment; filename="5trade-journal-${stamp}.csv"`);
-    res.send('\uFEFF' + Export.toCsv(list));
-  } catch (e) { res.status(500).json({ error: e.message }); }
-});
-
-// ─────────────────────────────────────────────────────────────
-// RECHERCHE PLEIN-TEXTE (base de connaissance)
-// ─────────────────────────────────────────────────────────────
-app.get('/api/search', requireAuth, async (req, res) => {
-  try {
-    const q = String(req.query.q || '').trim();
-    if (!q) return res.status(400).json({ error: 'Paramètre « q » requis' });
-    const limit = Math.min(parseInt(req.query.limit || '50', 10) || 50, 200);
-    const all = await loadAllStrategies();
-    const results = Search.search(all, q, { limit });
-    res.json({ success: true, query: q, count: results.length, results });
-  } catch (e) { res.status(500).json({ error: e.message }); }
-});
+// ─── Export journal & Recherche plein-texte (2 routes extraites) ───
+app.use(require('./routes/search').createSearchRouter({ requireAuth, db: DB, exportUtil: Export, searchUtil: Search, loadAllStrategies }));
 
 // ─────────────────────────────────────────────────────────────
 // MARCHÉ TEMPS RÉEL + ANALYSE SUR DONNÉES EXACTES
 // ─────────────────────────────────────────────────────────────
 
-// État du fournisseur de données (disponibilité réelle, pas déclarative)
-app.get('/api/market/status', requireAuth, async (req, res) => {
-  try {
-    const status = Market.providerStatus();
-    const probe = await Market.probe(status.provider);
-    res.json({ success: true, ...status, ready: probe.ok, probe });
-  } catch (e) { res.status(500).json({ error: e.message }); }
-});
-
-app.get('/api/market/symbols', requireAuth, (req, res) => {
-  res.json({ success: true, symbols: Market.listSymbols(), timeframes: Market.TIMEFRAMES });
-});
-
-// ── Instruments actifs persistants (sélection utilisateur / serveur) ───────
-app.get('/api/instruments/actifs', requireAuth, (req, res) => {
-  try {
-    const InstrumentsActifs = require('./core/instruments-actifs');
-    const instruments = InstrumentsActifs.obtenirActifs();
-    res.json({ success: true, instruments });
-  } catch (e) {
-    res.status(500).json({ success: false, error: e.message });
-  }
-});
-
-app.post('/api/instruments/actifs', requireAuth, (req, res) => {
-  try {
-    const InstrumentsActifs = require('./core/instruments-actifs');
-    const liste = req.body && req.body.instruments;
-    const instruments = InstrumentsActifs.definirActifs(liste || []);
-    res.json({ success: true, instruments });
-  } catch (e) {
-    res.status(400).json({ success: false, error: e.message });
-  }
-});
-
-app.post('/api/instruments/actifs/toggle', requireAuth, (req, res) => {
-  try {
-    const InstrumentsActifs = require('./core/instruments-actifs');
-    const { symbol, provider, tf, label, tv, actif } = req.body || {};
-    if (!symbol) return res.status(400).json({ success: false, error: 'symbol requis' });
-    let instruments;
-    if (actif === false) {
-      instruments = InstrumentsActifs.retirerInstrument(symbol);
-    } else {
-      instruments = InstrumentsActifs.ajouterInstrument({ symbol, provider, tf, label, tv });
-    }
-    res.json({ success: true, instruments });
-  } catch (e) {
-    res.status(400).json({ success: false, error: e.message });
-  }
-});
+// ─── Statut marché & instruments actifs (5 routes extraites) ───
+app.use(require('./routes/instruments').createInstrumentsRouter({ requireAuth, market: Market }));
 
 // Bougies OHLCV exactes (REST puis buffer live)
 /**
@@ -3115,6 +2447,13 @@ require('./routes/alerts')(app, {
   sendMail,
   DB,
   Audit,
+  Market,
+  Scan,
+  News,
+  DecisionEngine,
+  apiLatencyTracker,
+  aiModelRegistry,
+  loadAllStrategies,
   ia: (messages, opts = {}) => analyserIA(messages, {
     maxTokens: opts.maxTokens || 900,
     route: opts.route || 'telegram-chat'
@@ -3852,7 +3191,7 @@ const fileDescription = createKnowledgeQueue({
 function demarrerFileDescription() {
   const tour = () => fileDescription.tick().catch(e => console.warn('[Knowledge queue]', e.message));
   void tour();
-  setInterval(tour, 3000).unref();
+  lifecycle.interval(tour, 3000).unref();
 }
 app.post('/api/strategies/decrire', requireAuth, async (req, res) => {
   try {
@@ -5256,6 +4595,17 @@ app.get('/api/config', requireAuth, (req, res) => {
 async function start() {
   await ensureDirs();
   await DB.init();
+  backgroundJobQueue = createJobQueue({ sql: DB.client(), allowMemory: process.env.NODE_ENV !== 'production' });
+  backgroundJobWorker = createJobWorker({
+    queue: backgroundJobQueue,
+    queueName: 'default',
+    pollMs: 15000,
+    handlers: {
+      'macro.refresh': async () => (typeof News?.rafraichir === 'function' ? News.rafraichir() : { ok: true }),
+      'system.ping': async () => ({ ok: true, at: new Date().toISOString() })
+    }
+  });
+  backgroundJobWorker.start();
   demarrerFileDescription();
   const agentPret=await initialiserAgent();
   await loadSessions();
@@ -5359,7 +4709,7 @@ async function start() {
   // est revenu au point d'entrée. `unref()` : ce minuteur ne doit pas empêcher
   // l'arrêt propre du process.
   const JOURNAL_INTERVALLE_MS = Math.max(60, Number(process.env.JOURNAL_INTERVALLE_SEC || 120)) * 1000;
-  const minuteurJournal = setInterval(() => {
+  const minuteurJournal = lifecycle.interval(() => {
     JournalSignaux.mettreAJour((symbol, tf, provider) => Market.getCandles(symbol, tf, 300, provider))
       .catch(() => { /* un marché en échec ne bloque pas les autres */ });
   }, JOURNAL_INTERVALLE_MS);
@@ -5376,8 +4726,8 @@ async function start() {
   try {
     const Veille = require('./chat-crud/veille-marches');
     const tourVeille = () => Veille.tick().catch(e => console.error('veille :', e.message));
-    setTimeout(tourVeille, 90 * 1000);
-    const minuteurVeille = setInterval(tourVeille, VEILLE_INTERVALLE_MS);
+    lifecycle.timeout(tourVeille, 90 * 1000);
+    const minuteurVeille = lifecycle.interval(tourVeille, VEILLE_INTERVALLE_MS);
     if (typeof minuteurVeille.unref === 'function') minuteurVeille.unref();
   } catch (e) {
     console.error('veille : démarrage impossible —', e.message);
@@ -5576,7 +4926,7 @@ async function start() {
     } catch (e) { console.warn('[Scheduler] Surveillance temporelle indisponible'); }
     finally { surveillanceTemporelleEnCours = false; }
   };
-  const minuterieTemporelle = setInterval(surveillanceTemporelle, 30000);
+  const minuterieTemporelle = lifecycle.interval(surveillanceTemporelle, 30000);
   minuterieTemporelle.unref();
   void surveillanceTemporelle();
 
@@ -5592,7 +4942,7 @@ async function start() {
   // Mounted after all API routes (including those registered during startup).
   require('./security/http-errors').mount(app);
   const HOST = process.env.HOST || (process.env.NODE_ENV === 'production' ? '0.0.0.0' : '127.0.0.1');
-  app.listen(PORT, HOST, () => {
+  const httpServer=app.listen(PORT, HOST, () => {
     console.log('═══════════════════════════════════════');
     console.log('  5trade — plateforme de trading IA');
     console.log('═══════════════════════════════════════');
@@ -5615,6 +4965,10 @@ async function start() {
     }
     console.log('═══════════════════════════════════════');
   });
+  lifecycle.attach(httpServer,{stop:[()=>Alerts.stop(),()=>Scan.stop(),()=>Backup.stop(),()=>paperMonitor.stop(),()=>scheduledTelegram.stop(),()=>backgroundJobWorker?.stop(),()=>Market.closeStream()],drain:[()=>sessionWrites,()=>DB.close()]});
 }
 
-start();
+start().catch(() => {
+  console.error('[Startup] Démarrage impossible : vérifier la configuration et la disponibilité des services.');
+  process.exit(1);
+});

@@ -6,6 +6,7 @@ const RETENTION = 7 * 86400000;
 
 // Split losslessly, at nearby line/word boundaries where possible.
 function splitComplete(text, max = 12000) {
+  if (typeof text !== 'string' || !Number.isSafeInteger(max) || max < 2) throw new Error('Découpage invalide');
   const out = [];
   for (let start = 0; start < text.length;) {
     let end = Math.min(text.length, start + max);
@@ -50,10 +51,11 @@ function createKnowledgeQueue({db, analyze, save, now = Date.now, maxAttempts = 
     return task;
   }
   async function enqueue(owner, text, enregistrer) {
+    if (typeof owner !== 'string' || !owner.trim() || typeof text !== 'string' || !text.trim() || text.length > 1000000 || typeof enregistrer !== 'boolean') throw Object.assign(new Error('Demande de connaissance invalide'), {status:400});
     const hash = crypto.createHash('sha256').update(JSON.stringify([owner,text,enregistrer])).digest('hex');
     return mutate(jobs => {
       for (const [id,j] of Object.entries(jobs)) {
-        if (j.status === 'completed' && now() - j.updatedAt > RETENTION) delete jobs[id];
+        if (['completed','failed'].includes(j.status) && now() - j.updatedAt > RETENTION) delete jobs[id];
       }
       const old = Object.values(jobs).find(j => j.owner === owner && j.hash === hash);
       if (old) {

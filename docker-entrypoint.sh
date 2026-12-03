@@ -40,7 +40,7 @@ fi
 if [ -n "$DATABASE_URL" ]; then
   # Jamais la chaîne complète : elle contient le mot de passe, et ce log est
   # public dans la console de la plateforme.
-  echo "[5trade] stockage : PostgreSQL $(printf '%s' "$DATABASE_URL" | sed -E 's#://[^@]*@#://***@#')"
+  echo "[5trade] stockage : PostgreSQL"
 else
   echo "[5trade] stockage : fichiers JSON locaux (développement)"
 fi

@@ -5,7 +5,8 @@ const esc = v => String(v ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').repl
 function planifier(events, actifs, maintenant = Date.now()) {
   if (!Number.isFinite(maintenant)) return [];
   const out = new Map();
-  for (const ev of events || []) {
+  for (const ev of Array.isArray(events) ? events : []) {
+    if (!ev || typeof ev !== 'object') continue;
     if (ev.impact !== 'high' || typeof ev.titre !== 'string' || !ev.titre.trim()) continue;
     const at = ev.horodatageSource;
     if (!Number.isFinite(at) || at <= 0) continue;
@@ -13,7 +14,7 @@ function planifier(events, actifs, maintenant = Date.now()) {
     const phase = delta > 0 && delta <= 30 ? 'avant' : delta <= 0 && delta >= -15 ? 'apres' : null;
     if (!phase) continue;
     const devise = String(ev.devise || '').toUpperCase();
-    const symbols = [...new Set((actifs || []).filter(a => a?.actif !== false && Fund.devisesDuSymbole(a.symbol).devises.includes(devise)).map(a=>a.symbol))];
+    const symbols = [...new Set((Array.isArray(actifs) ? actifs : []).filter(a => a && typeof a.symbol === 'string' && a.actif !== false && Fund.devisesDuSymbole(a.symbol).devises.includes(devise)).map(a=>a.symbol))];
     if (!symbols.length) continue;
     const key = 'macro_' + crypto.createHash('sha256').update(JSON.stringify([devise,ev.titre.trim().toLowerCase(),at,phase])).digest('hex').slice(0,32);
     const heure = new Date(at).toLocaleString('fr-FR',{timeZone:'Africa/Kinshasa',dateStyle:'short',timeStyle:'short',hourCycle:'h23'});

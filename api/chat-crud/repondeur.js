@@ -12,7 +12,7 @@
  * @returns {string}
  */
 function formater(resultat, action) {
-  if (!resultat) return 'Commande exécutée.';
+  if (!resultat) return 'Aucun résultat vérifiable : exécution non confirmée.';
 
   // Erreur
   if (resultat.erreur) {

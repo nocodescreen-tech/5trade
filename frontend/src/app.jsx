@@ -7,7 +7,7 @@ const API_BASE = (window.location.port === '5173' || window.location.protocol ==
 
 // Version de l'interface (affichée en en-tête) : permet de voir d'un coup d'œil
 // si la page ouverte est bien la dernière, ou une version restée en cache.
-const UI_VERSION = 'r2026-12-01-operations';
+const UI_VERSION = 'r2026-12-03-pro-v2';
 const api = (path, opts = {}) =>
   fetch(`${API_BASE}${path}`, { credentials: 'include', ...opts });
 async function lireJsonApi(response, contexte = 'Requête API') {
@@ -36,11 +36,11 @@ const REDUCED = () => window.matchMedia('(prefers-reduced-motion: reduce)').matc
 // Moteur Sonore Professionnel (Web Audio API natif - sans dépendance externe)
 const SoundEngine = {
   _ctx: null,
-  _muted: typeof window !== 'undefined' ? localStorage.getItem('5trade_muted') === '1' : false,
+  _muted: (()=>{try{return typeof window !== 'undefined' && localStorage.getItem('5trade_muted') === '1';}catch{return false;}})(),
   isMuted() { return this._muted; },
   toggleMute() {
     this._muted = !this._muted;
-    if (typeof window !== 'undefined') localStorage.setItem('5trade_muted', this._muted ? '1' : '0');
+    try { if (typeof window !== 'undefined') localStorage.setItem('5trade_muted', this._muted ? '1' : '0'); } catch {}
     return this._muted;
   },
   _getCtx() {
@@ -252,24 +252,11 @@ function ActionBadge({ action }) {
   );
 }
 
-function StatTile({ icon, label, value, decimals = 0, suffix = '', color = '#60a5fa', delay = 0 }) {
-  return (
-    <Reveal delay={delay}>
-      <Tilt max={7}>
-        <SpotlightCard className="panel" spotlightColor="rgba(37,99,235,.22)">
-          <div style={{ padding:'16px 18px' }}>
-            <div style={{ display:'flex', alignItems:'center', gap:9, color:'var(--muted)', fontSize:11.5,
-              fontWeight:700, letterSpacing:'.05em', textTransform:'uppercase' }}>
-              <i className={`fas ${icon}`} style={{ color }}></i>{label}
-            </div>
-            <div style={{ marginTop:6, color:'#fff', fontWeight:800, fontSize:30, letterSpacing:'-1px' }}>
-              {typeof value !== 'number' || !Number.isFinite(value) ? '—' : `${value.toFixed(decimals)}${suffix}`}
-            </div>
-          </div>
-        </SpotlightCard>
-      </Tilt>
-    </Reveal>
-  );
+function StatTile({ icon, label, value, decimals = 0, suffix = '', color = 'var(--accent)' }) {
+  return <div className="panel pro-stat-tile">
+    <div className="pro-stat-label"><span className="pro-stat-icon" style={{color}}><i className={`fas ${icon}`} aria-hidden="true"></i></span>{label}</div>
+    <strong>{typeof value !== 'number' || !Number.isFinite(value) ? '—' : `${value.toFixed(decimals)}${suffix}`}</strong>
+  </div>;
 }
 
 /* ══════════════ MASCOTTE ANIMÉE ══════════════ */
@@ -382,7 +369,7 @@ function Auth({ onLogin }) {
   useEffect(() => {
     api('/account-exists').then(r => r.json()).then(d => {
       if (d.exists) setMode('login');
-      else { setMode('signup'); setForm(f => ({ ...f, email: d.ownerEmail || '' })); }
+      else { setMode('signup'); }
     }).catch(() => {});
   }, []);
 
@@ -474,11 +461,25 @@ function Auth({ onLogin }) {
                    (/[^A-Za-z0-9]/.test(pwd) ? 1 : 0);
 
   return (
-    <div style={{ minHeight:'100vh', display:'flex', alignItems:'center', justifyContent:'center', padding:20 }}>
-      <div style={{ width:'100%', maxWidth:440 }}>
-        <Reveal>
-          <Tilt max={6} scale={1}>
-            <SpotlightCard className="panel glow-ring" spotlightColor="rgba(37,99,235,.25)">
+    <div className="pro-auth">
+      <aside className="pro-auth-editorial" aria-label="Présentation de 5TRADE">
+        <div className="pro-auth-brand"><span>5</span>TRADE <small>WORKSTATION</small></div>
+        <div className="pro-auth-copy"><div className="pro-kicker">RECHERCHE · DISCIPLINE · EXÉCUTION</div>
+          <h1>Comprendre le marché.<br/><span>Maîtriser le risque.</span></h1>
+          <p>Un espace de travail pour réunir l'analyse des marchés, les stratégies, les observations et la gestion du risque.</p>
+          <div className="pro-auth-features">
+            {[
+              ['fa-chart-line','Analyse multi-timeframe','Structure et données de marché'],
+              ['fa-book-open','Recherche stratégique','Règles, preuves et historique'],
+              ['fa-shield-halved','Contrôle du risque','Décisions documentées, sans promesse de rendement']
+            ].map(([icon,title,detail])=><div key={title}><i className={'fas '+icon} aria-hidden="true"></i><div><strong>{title}</strong><small>{detail}</small></div></div>)}
+          </div>
+        </div>
+        <footer>5TRADE · Observation et recherche de marché</footer>
+      </aside>
+      <main className="pro-auth-main">
+      <div className="pro-auth-form">
+            <div className="panel pro-auth-panel">
               <div className="auth-card" style={{ position:'relative', overflow:'hidden' }}>
                 {ok && (
                   <div className="modal-veil" style={{ position:'absolute', inset:0, zIndex:9, display:'flex',
@@ -500,9 +501,7 @@ function Auth({ onLogin }) {
                   </div>
                 </div>
 
-                {step === 'creds' && (
-                  <div className="mascot-wrap"><AuthMascot mode={mode} focus={focus} /></div>
-                )}
+                <div className="pro-auth-step"><i className="fas fa-lock" aria-hidden="true"></i>{step==='otp'?'Vérification de sécurité':mode==='login'?'Accéder à votre espace':'Créer votre espace'}</div>
 
                 {step === 'creds' && (<div className="authpane" key={mode}>
                   <div className="seg" role="tablist" aria-label="Connexion ou inscription" style={{ marginBottom:16 }}>
@@ -517,20 +516,20 @@ function Auth({ onLogin }) {
                   </div>
 
                   <form onSubmit={submitCreds}>
-                    <label className="lbl">Nom d'utilisateur</label>
-                    <input className="fld" value={form.username} autoFocus required
+                    <label className="lbl" htmlFor="auth-user">Nom d'utilisateur</label>
+                    <input id="auth-user" autoComplete="username" className="fld" value={form.username} autoFocus required
                       onFocus={()=>setFocus('username')} onBlur={()=>setFocus(null)}
                       onChange={e=>setForm({...form, username:e.target.value})} />
 
                     {mode==='signup' && (<>
-                      <label className="lbl">Email de vérification</label>
-                      <input className="fld" type="email" value={form.email}
+                      <label className="lbl" htmlFor="auth-email">Email de vérification</label>
+                      <input id="auth-email" autoComplete="email" className="fld" type="email" required value={form.email}
                         onFocus={()=>setFocus('email')} onBlur={()=>setFocus(null)}
                         onChange={e=>setForm({...form, email:e.target.value})} />
                     </>)}
 
-                    <label className="lbl">Mot de passe</label>
-                    <input className="fld" type="password" value={form.password} required
+                    <label className="lbl" htmlFor="auth-password">Mot de passe</label>
+                    <input id="auth-password" autoComplete={mode==='login'?'current-password':'new-password'} className="fld" type="password" value={form.password} required
                       onFocus={()=>setFocus('password')} onBlur={()=>setFocus(null)}
                       onChange={e=>setForm({...form, password:e.target.value})} />
 
@@ -584,7 +583,7 @@ function Auth({ onLogin }) {
                         <input key={i} ref={el => boxes.current[i] = el}
                           className={`otp-box otp-in ${d ? 'filled' : ''}`}
                           style={{ animationDelay: `${i * 55}ms` }}
-                          value={d} inputMode="numeric" maxLength={6}
+                          value={d} aria-label={'Chiffre '+(i+1)+' du code'} inputMode="numeric" maxLength={6}
                           autoComplete={i===0 ? 'one-time-code' : 'off'}
                           onChange={e => setDigit(i, e.target.value)}
                           onKeyDown={e => onKey(i, e)}
@@ -621,14 +620,13 @@ function Auth({ onLogin }) {
                   </form>
                 )}
               </div>
-            </SpotlightCard>
-          </Tilt>
-        </Reveal>
+            </div>
         <p style={{ textAlign:'center', color:'var(--dim)', fontSize:11.5, marginTop:16 }}>
           <i className="fas fa-lock" style={{marginRight:6}}></i>
           Connexion sécurisée · session httpOnly · validation par code à usage unique
         </p>
       </div>
+      </main>
     </div>
   );
 }
@@ -646,38 +644,37 @@ function Analyzer({ onDone }) {
   const [hot, setHot] = useState(false);
   const [err, setErr] = useState('');
   const [phase, setPhase] = useState('');
-  const timer = useRef(null);
+  const [previews,setPreviews]=useState([]);
+  const active=useRef(null);
+  useEffect(()=>{
+    const urls=files.map(file=>URL.createObjectURL(file));
+    setPreviews(urls);
+    return ()=>urls.forEach(url=>URL.revokeObjectURL(url));
+  },[files]);
+  useEffect(()=>()=>active.current?.abort(),[]);
 
   const add = (fl) => {
     const arr = Array.from(fl).filter(f => f.type.startsWith('image/'));
     setFiles(prev => [...prev, ...arr].slice(0, 4));
   };
 
-  const stepLabels = ['Analyse des graphiques…','Recherche dans la base…','Combinaison des stratégies…','Génération du plan…'];
-
   const run = async () => {
+    if (active.current) return;
     if (!files.length) { setErr('Ajoutez au moins une capture.'); return; }
-    setBusy(true); setErr(''); setProg(8); setPhase(stepLabels[0]);
-    let i = 0;
-    timer.current = setInterval(() => {
-      i = Math.min(i + 1, stepLabels.length - 1);
-      setPhase(stepLabels[i]);
-      setProg(p => Math.min(p + 22, 88));
-    }, 2200);
-
+    const units=tfs.split(',').map(x=>x.trim().toUpperCase()).filter(Boolean);
+    if (units.length!==files.length || units.some(x=>!['M1','M5','M15','M30','H1','H4','D1'].includes(x))) {setErr('Indiquez une unité de temps valide par capture.');return;}
+    const controller=new AbortController();active.current=controller;
+    setBusy(true); setErr(''); setPhase('Analyse envoyée au serveur');
     const fd = new FormData();
     files.forEach(f => fd.append('charts', f));
-    fd.append('pair', pair); fd.append('timeframes', tfs);
+    fd.append('pair', pair); fd.append('timeframes', units.join(', '));
     fd.append('notes', notes); fd.append('maxStrategies', String(maxStrat));
-
     try {
-      const r = await api('/analyze', { method:'POST', body: fd });
-      const d = await r.json();
-      if (d.success) { setProg(100); setPhase('Terminé');
-        setTimeout(() => { onDone(d); setBusy(false); setProg(0); setPhase(''); }, 420); }
-      else { setErr(d.error || 'Erreur d\'analyse'); setBusy(false); setProg(0); }
-    } catch (e) { setErr('Erreur: ' + e.message); setBusy(false); setProg(0); }
-    finally { clearInterval(timer.current); }
+      const d=await lireJsonApi(await api('/analyze',{method:'POST',body:fd,signal:controller.signal}),'Analyse');
+      if(!d.success)throw Error('Analyse non confirmée');
+      onDone(d);
+    }catch(e){if(!controller.signal.aborted)setErr(e.message);}
+    finally{if(active.current===controller){active.current=null;setBusy(false);setPhase('');}}
   };
 
   return (
@@ -715,12 +712,12 @@ function Analyzer({ onDone }) {
             placeholder="Ex : scalp London sur XAUUSD, biais H1 haussier…" />
 
           <div className={`drop ${hot?'hot':''}`} style={{ marginTop:16 }}
-            onClick={()=>document.getElementById('f-charts').click()}
+            role="button" tabIndex={0} aria-label="Ajouter des captures de graphique" onKeyDown={e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();document.getElementById('f-charts').click();}}} onClick={()=>document.getElementById('f-charts').click()}
             onDragOver={e=>{e.preventDefault();setHot(true)}}
             onDragLeave={()=>setHot(false)}
             onDrop={e=>{e.preventDefault();setHot(false);add(e.dataTransfer.files)}}>
             <input id="f-charts" type="file" accept="image/*" multiple style={{display:'none'}}
-              onChange={e=>add(e.target.files)} />
+              onChange={e=>{add(e.target.files);e.target.value='';}} />
             <div className="floaty" style={{ display:'inline-flex', width:52, height:52, borderRadius:15,
               alignItems:'center', justifyContent:'center', background:'rgba(37,99,235,.12)' }}>
               <i className="fas fa-cloud-arrow-up" style={{ fontSize:22, color:'#60a5fa' }}></i>
@@ -735,7 +732,7 @@ function Analyzer({ onDone }) {
             <div style={{ display:'grid', gap:12, gridTemplateColumns:'repeat(auto-fill,minmax(150px,1fr))', marginTop:14 }}>
               {files.map((f,i) => (
                 <div key={i} className="thumb">
-                  <img src={URL.createObjectURL(f)} alt={f.name} />
+                  <img src={previews[i]} alt={f.name} />
                   <div style={{ position:'absolute', top:6, left:6, background:'rgba(7,10,17,.82)',
                     border:'1px solid var(--border)', borderRadius:8, padding:'2px 8px',
                     fontSize:10.5, fontWeight:700, color:'#8fb4ff' }}>
@@ -754,11 +751,11 @@ function Analyzer({ onDone }) {
 
           {busy && (
             <div style={{ marginTop:16 }}>
-              <div className="bar"><i style={{ width:`${prog}%` }}></i></div>
+              <div className="pro-indeterminate" role="progressbar" aria-label="Analyse en cours"><i></i></div>
               <div style={{ display:'flex', alignItems:'center', gap:10, marginTop:10, color:'var(--muted)', fontSize:12.5 }}>
                 <Spinner size={15} color="#60a5fa" />
                 <span>{phase}</span>
-                <span style={{ marginLeft:'auto', color:'var(--dim)' }}>{prog}%</span>
+                <button type="button" className="btn ghost sm" style={{marginLeft:'auto'}} onClick={()=>active.current?.abort()}>Annuler l'attente</button>
               </div>
             </div>
           )}
@@ -1280,6 +1277,9 @@ function Strategies({ strategies, onDelete, onSaved }) {
   const [q, setQ] = useState('');
   const [remote, setRemote] = useState(null);   // résultats du moteur plein-texte
   const [searching, setSearching] = useState(false);
+  const [searchError,setSearchError]=useState('');
+  const [sortMode,setSortMode]=useState('relevance');
+  const [page,setPage]=useState(1);
   // Édition en place : on modifie une stratégie sans quitter la liste.
   const [editing, setEditing] = useState(null);
   const [form, setForm] = useState({ title:'', content:'', type:'strategy' });
@@ -1366,6 +1366,8 @@ function Strategies({ strategies, onDelete, onSaved }) {
   // En dessous de 2 caractères on affiche la liste complète.
   useEffect(() => {
     const query = q.trim();
+    setSearchError('');
+    setRemote(null);
     if (query.length < 2) { setRemote(null); setSearching(false); return; }
     let alive = true;
     setSearching(true);
@@ -1373,21 +1375,27 @@ function Strategies({ strategies, onDelete, onSaved }) {
       try {
         const r = await api('/search?q=' + encodeURIComponent(query));
         const d = await r.json();
-        if (alive) setRemote(r.ok ? d.results : []);
-      } catch { if (alive) setRemote([]); }
+        if (!r.ok || !Array.isArray(d.results)) throw Error('Recherche indisponible');
+        if (alive) setRemote(d.results);
+      } catch { if (alive) {setRemote(null);setSearchError('Recherche serveur indisponible. Filtrage local sur les titres et les tags.');} }
       finally { if (alive) setSearching(false); }
     }, 250);
     return () => { alive = false; clearTimeout(timer); };
   }, [q]);
 
   const listeRecherche = useMemo(() => {
-    if (!remote) return strategies;
+    if (!remote) {const terms=q.trim().toLowerCase().split(/\s+/).filter(Boolean);return strategies.filter(s=>terms.every(t=>[s.title,...(Array.isArray(s.tags)?s.tags:[])].join(' ').toLowerCase().includes(t)));}
     const byId = new Map(strategies.map(s => [s.id, s]));
     return remote
       .map(r => { const s = byId.get(r.id); return s ? { ...s, _excerpt: r.excerpt, _score: r.score } : null; })
       .filter(Boolean);
-  }, [strategies, remote]);
-  const list=listeRecherche.filter(s=>etatFiltre==='all' || readiness(s)===etatFiltre);
+  }, [strategies, remote,q]);
+  const list=listeRecherche.filter(s=>etatFiltre==='all' || readiness(s)===etatFiltre).slice();
+  if(sortMode==='title')list.sort((a,b)=>String(a.title||'').localeCompare(String(b.title||''),'fr'));
+  if(sortMode==='recent')list.sort((a,b)=>(Date.parse(b.createdAt)||0)-(Date.parse(a.createdAt)||0));
+  const pageSize=18, pages=Math.max(1,Math.ceil(list.length/pageSize)), currentPage=Math.min(page,pages);
+  const visible=list.slice((currentPage-1)*pageSize,currentPage*pageSize);
+  useEffect(()=>setPage(1),[q,etatFiltre,sortMode]);
 
   return (
     <div>
@@ -1416,17 +1424,17 @@ function Strategies({ strategies, onDelete, onSaved }) {
       </Reveal>
 
       {readinessToolbar()}
+      {searchError && <div className="workspace-notice" role="status">{searchError}</div>}
+      <div className="pro-library-toolbar"><span>{list.length} résultat(s) · {strategies.length} documents</span><label>Tri <select className="fld" value={sortMode} onChange={e=>setSortMode(e.target.value)}><option value="relevance">Pertinence</option><option value="recent">Plus récents</option><option value="title">Titre A–Z</option></select></label></div>
       {list.length === 0 && (
         <div className="panel" style={{ padding:34, textAlign:'center', color:'var(--muted)', fontSize:13.5 }}>
           <i className="fas fa-inbox" style={{ fontSize:26, color:'var(--dim)', display:'block', marginBottom:10 }}></i>
-          {remote
-            ? <>Aucune stratégie ne correspond à « {q.trim()} » — tous les termes doivent être présents.</>
-            : <>Aucune stratégie pour l'instant — utilisez l'onglet « Ajouter ».</>}
+          {q.trim() || etatFiltre!=='all' ? <>Aucune stratégie ne correspond aux filtres actuels.</> : <>Aucune stratégie pour l'instant — utilisez l'onglet « Ajouter ».</>}
         </div>
       )}
 
       <div className="grid-auto">
-        {list.map((s, i) => (
+        {visible.map((s, i) => (
           <Reveal key={s.id} delay={Math.min(i*45, 360)}>
             <div className="panel strategy-library-card">
               <div style={{ padding:17, height:'100%', display:'flex', flexDirection:'column' }}>
@@ -1566,7 +1574,7 @@ function Strategies({ strategies, onDelete, onSaved }) {
                     {new Date(s.createdAt).toLocaleDateString('fr-FR')}
                   </span>
                   <div style={{ display:'flex', gap:8 }}>
-                    {s.sourceUrl && (
+                    {typeof s.sourceUrl==='string' && /^https?:\/\//i.test(s.sourceUrl) && (
                       <a href={s.sourceUrl} target="_blank" rel="noreferrer"
                         style={{ color:'#60a5fa', fontSize:12.5 }}>
                         <i className="fas fa-external-link-alt"></i></a>
@@ -1588,7 +1596,7 @@ function Strategies({ strategies, onDelete, onSaved }) {
                         <i className="fas fa-pen"></i>
                       </button>
                     )}
-                    <button onClick={()=>onDelete(s.id)}
+                    <button aria-label={'Supprimer '+(s.title||'la stratégie')} onClick={()=>{if(window.confirm('Supprimer cette stratégie de la base de connaissance ?'))onDelete(s.id);}}
                       style={{ background:'none', border:'none', color:'#f87171', cursor:'pointer', fontSize:12.5 }}>
                       <i className="fas fa-trash"></i>
                     </button>
@@ -1599,6 +1607,7 @@ function Strategies({ strategies, onDelete, onSaved }) {
           </Reveal>
         ))}
       </div>
+      {pages>1&&<div className="pro-pagination"><button className="btn ghost sm" disabled={currentPage<=1} onClick={()=>setPage(currentPage-1)}>Précédent</button><span>Page {currentPage} / {pages}</span><button className="btn ghost sm" disabled={currentPage>=pages} onClick={()=>setPage(currentPage+1)}>Suivant</button></div>}
     </div>
   );
 }
@@ -2458,7 +2467,7 @@ function LiveDecisionCenter({ decision, sse, price, at, symbol, tf, providerLabe
           <div style={{ textAlign: 'right' }}>
             <TtLabel>Prix actuel</TtLabel>
             <div style={{ fontSize: 28, fontWeight: 800, fontVariantNumeric: 'tabular-nums',
-              letterSpacing: '-.02em', color: '#fff' }}>{ttFmt(price)}</div>
+              letterSpacing: '-.02em', color: 'var(--txt)' }}>{ttFmt(price)}</div>
             {at && <div style={{ fontSize: 10.5, color: 'var(--dim)' }}>{ttHeure(at)}</div>}
           </div>
         </div>
@@ -2498,6 +2507,8 @@ function TempsAnalyse({ depuis }) {
 
 function TradeSetupCard({ signal, decision, sens, onToJournal, symbol, tf, provider, providerLabel }) {
   const [copie, setCopie] = useState(false);
+  const [copyError,setCopyError]=useState(false);
+  const simulationLock=useRef(false);
   const [demoStatus, setDemoStatus] = useState('');
   const [derivTradeMsg, setDerivTradeMsg] = useState('');
   const [stake, setStake] = useState(10);
@@ -2516,7 +2527,7 @@ function TradeSetupCard({ signal, decision, sens, onToJournal, symbol, tf, provi
   if (!ok) {
     const enCours = !decision;
     const motifMoteur = decision
-      ? (signal && signal.levels ? null : (decision.raison || decision.decision || 'aucun setup exécutable'))
+      ? (signal && signal.levels ? 'Niveaux incomplets ou incohérents' : (decision.raison || decision.decision || 'aucun setup exécutable'))
       : null;
     return (
       <div className="panel" style={{ padding: '14px 16px', marginBottom: 12,
@@ -2547,9 +2558,8 @@ function TradeSetupCard({ signal, decision, sens, onToJournal, symbol, tf, provi
   const distSL = Math.abs(Number(lv.entry) - Number(lv.stop));
   const distTP1 = Number.isFinite(Number(lv.target1)) ? Math.abs(Number(lv.target1) - Number(lv.entry)) : null;
   const distTP2 = Number.isFinite(Number(lv.target2)) ? Math.abs(Number(lv.target2) - Number(lv.entry)) : null;
-  const rr = Number.isFinite(Number(signal.rr)) && Number(signal.rr) > 0
-    ? Number(signal.rr)
-    : (distTP1 && distSL > 0 ? distTP1 / distSL : null);
+  const rr = distTP1 && distSL > 0 ? distTP1 / distSL : null;
+  const tp3 = prixValide(lv.target3) && (achat ? +lv.target3 > +lv.target2 : +lv.target3 < +lv.target2) ? +lv.target3 : null;
 
   const cardNiveau = (titre, valeur, sousTitre, couleur, badge) => (
     <div style={{
@@ -2605,18 +2615,20 @@ function TradeSetupCard({ signal, decision, sens, onToJournal, symbol, tf, provi
         {/* Boutons d'action clairs */}
         <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
           <button className="btn sm" style={{ padding: '5px 10px', fontSize: 11, background: 'rgba(56,189,248,.18)', color: '#38bdf8', border: '1px solid rgba(56,189,248,.4)' }}
-            onClick={() => {
-              const texte = `${symbol} ${achat ? 'BUY' : 'SELL'} @ ${lv.entry} | SL: ${lv.stop} | TP1: ${lv.target1} | TP2: ${lv.target2 || '—'}`;
-              navigator.clipboard.writeText(texte);
-              setCopie(true);
-              setTimeout(() => setCopie(false), 2500);
+            onClick={async () => {
+              setCopyError(false);
+              const texte = `${symbol} ${achat ? 'BUY' : 'SELL'} @ ${lv.entry} | SL: ${lv.stop} | TP1: ${lv.target1} | TP2: ${lv.target2 || '—'}${tp3!==null?' | TP3: '+tp3:''}`;
+              try { await navigator.clipboard.writeText(texte); setCopie(true); setTimeout(()=>setCopie(false),2500); }
+              catch { setCopie(false); setCopyError(true); }
             }} title="Copier les paramètres du trade pour MetaTrader 5">
             <i className={`fas ${copie ? 'fa-check' : 'fa-copy'}`} style={{ marginRight: 5 }}></i>
-            {copie ? 'Copié MT5 !' : 'Copier MT5'}
+            {copie ? 'Copié MT5 !' : copyError ? 'Copie impossible · Réessayer' : 'Copier MT5'}
           </button>
 
           <button className="btn sm" style={{ padding: '5px 10px', fontSize: 11, background: 'rgba(16,185,129,.18)', color: '#34d399', border: '1px solid rgba(16,185,129,.4)' }}
             onClick={async () => {
+              if(simulationLock.current || !autoriseSimulation) return;
+              simulationLock.current=true;
               try {
                 setDemoStatus('En cours…');
                 const res = await (await api('/trades', {
@@ -2636,6 +2648,7 @@ function TradeSetupCard({ signal, decision, sens, onToJournal, symbol, tf, provi
               } catch {
                 setDemoStatus('❌ Erreur');
               } finally {
+                simulationLock.current=false;
                 setTimeout(() => setDemoStatus(''), 3000);
               }
             }} disabled={!autoriseSimulation || demoStatus === 'En cours…'} title="Enregistrer une simulation locale après validation du moteur">
@@ -2728,14 +2741,15 @@ function TradeSetupCard({ signal, decision, sens, onToJournal, symbol, tf, provi
       <div style={{ padding: '14px 16px', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: 10 }}>
         {cardNiveau('1. Entrée', ttFmt(lv.entry), 'Déclenchement précis', '#38bdf8', 'ORDRE')}
         {cardNiveau('2. Stop Loss', ttFmt(lv.stop), `Risque : -${distSL.toFixed(2)} pts`, '#f43f5e', 'INVALIDATION')}
-        {cardNiveau('3. Objectif 1', ttFmt(lv.target1), distTP1 ? `Gain : +${distTP1.toFixed(2)} pts` : 'Objectif direct', '#10b981', 'TP1 (50%)')}
-        {lv.target2 ? cardNiveau('4. Objectif 2', ttFmt(lv.target2), distTP2 ? `Gain : +${distTP2.toFixed(2)} pts` : 'Extension de tendance', '#059669', 'TP2 (50%)') : null}
+        {cardNiveau('3. Objectif 1', ttFmt(lv.target1), distTP1 ? `Gain : +${distTP1.toFixed(2)} pts` : 'Objectif direct', '#10b981', 'TP1')}
+        {lv.target2 ? cardNiveau('4. Objectif 2', ttFmt(lv.target2), distTP2 ? `Gain : +${distTP2.toFixed(2)} pts` : 'Extension de tendance', '#059669', 'TP2') : null}
+        {tp3 !== null && cardNiveau('5. Objectif 3',ttFmt(tp3), 'Extension fournie par le moteur','#059669','TP3')}
       </div>
 
       {/* Barre de synthèse & Rendu */}
       <div style={{ padding: '8px 16px', background: 'rgba(15,23,42,.4)', borderTop: '1px solid rgba(148,163,184,.1)',
         display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, fontSize: 11, color: '#94a3b8' }}>
-        <span>Sécurisation : passage du stop à <b>Break-Even (BE)</b> dès l'atteinte du TP1.</span>
+        <span>Gestion partielle et Break-Even : selon les règles de la stratégie.</span>
         <span>Visualisation : niveaux tracés en direct sur le graphique ci-contre.</span>
       </div>
     </div>
@@ -2743,6 +2757,27 @@ function TradeSetupCard({ signal, decision, sens, onToJournal, symbol, tf, provi
 }
 
 // ── Poste d'Analyse de Structure de Marché & Flux Universel ──────────────
+function LiquidityRadar({report,price,symbol,tf,offline}) {
+  const [filter,setFilter]=useState('all');
+  const rows=useMemo(()=>{
+    if(!report)return [];
+    const list=v=>Array.isArray(v)?v:[];
+    const valid=v=>typeof v==='number'&&Number.isFinite(v)&&v>0;
+    const levels=list(report.liquidity).filter(l=>valid(l?.price)).map(l=>({kind:'liquidity',label:l.type||'Liquidité',low:l.price,high:l.price,note:Number.isFinite(l.touches)?l.touches+' touches':'Niveau détecté'}));
+    const sweeps=list(report.sweeps).map(l=>({kind:'sweep',label:'Sweep '+(l?.type||''),low:l?.level??l?.extreme,high:l?.level??l?.extreme,note:'Balayage observé'}));
+    const zones=(arr,kind,label)=>list(arr).map(z=>({kind,label:label+' '+(z?.type||''),low:z?.low,high:z?.high,note:z?.mitigated===true?'Mitigée':z?.mitigated===false?'Non mitigée':'Mitigation non renseignée'}));
+    return [...levels,...sweeps,...zones(report.orderBlocks,'ob','OB'),...zones(report.fvgs,'fvg','FVG')].filter(r=>valid(r.low)&&valid(r.high)&&r.high>=r.low).map(r=>({...r,distance:valid(price)?(price<r.low?r.low-price:price>r.high?price-r.high:0):null})).sort((a,b)=>(a.distance??Infinity)-(b.distance??Infinity));
+  },[report,price]);
+  const visible=rows.filter(r=>filter==='all'||r.kind===filter).slice(0,12);
+  return <section className="panel pro-radar"><div className="pro-radar-head"><div><div className="pro-kicker">MARKET INTELLIGENCE</div><h3>Liquidity Radar</h3><small>{symbol} · {tf} · {offline?'Données hors ligne ou non vérifiées':'Rapport du moteur'}</small></div><span className="badge">{rows.length} observations</span></div><div className="strategy-filter-row">{[['all','Tous'],['liquidity','Liquidité'],['sweep','Sweeps'],['ob','OB'],['fvg','FVG']].map(([id,label])=><button key={id} className={'strategy-filter'+(filter===id?' selected':'')} aria-pressed={filter===id} onClick={()=>setFilter(id)}>{label}</button>)}</div>{!report?<p className="research-muted">Rapport indisponible.</p>:!visible.length?<p className="research-muted">Aucune observation pour ce filtre.</p>:<div className="pro-radar-list">{visible.map((r,i)=><div key={r.kind+':'+r.low+':'+r.high+':'+i}><div><strong>{r.label}</strong><small>{r.note}</small></div><div><b>{ttFmt(r.low)}{r.high!==r.low?' – '+ttFmt(r.high):''}</b><small>{r.distance===null?'Distance inconnue':r.distance===0?'Prix dans la zone':'Distance '+ttFmt(r.distance)}</small></div></div>)}</div>}<p className="pro-radar-note">Tri par proximité du prix. Une zone détectée ne constitue pas un signal d'entrée.</p></section>;
+}
+
+function OpportunityRadar({statuts,actifs,onSelect}) {
+  const [onlyValid,setOnlyValid]=useState(false);
+  const rows=(Array.isArray(statuts)?statuts:[]).filter(s=>s&&s.frais===true&&actifs.some(a=>a.symbol===s.symbole&&a.provider===s.provider&&(!a.tf||a.tf===s.timeframe))).filter(s=>!onlyValid||s.statut==='VALID').sort((a,b)=>Number(b.statut==='VALID')-Number(a.statut==='VALID')||((Number.isFinite(b.score)?b.score:-1)-(Number.isFinite(a.score)?a.score:-1))).slice(0,10);
+  return <section className="panel pro-radar"><div className="pro-radar-head"><div><div className="pro-kicker">SCANNER</div><h3>Opportunités surveillées</h3><small>Marchés actifs · évaluations fraîches seulement</small></div><label className="pro-radar-toggle"><input type="checkbox" checked={onlyValid} onChange={e=>setOnlyValid(e.target.checked)}/> Validées</label></div>{rows.length?<div className="pro-radar-list">{rows.map((s,i)=><button key={i} className="pro-opportunity" onClick={()=>onSelect(s.symbole,s.provider,s.timeframe)}><div><strong>{s.symbole} · {s.timeframe}</strong><small>{s.strategie||'Évaluation moteur'} · {s.direction||'UNKNOWN'}</small></div><div><TtPill tone={s.statut==='VALID'?'ok':s.statut==='WAITING'?'warn':'neu'}>{s.statut||'—'}</TtPill><small>{Number.isFinite(s.score)?'Score '+s.score.toFixed(2):'Score non renseigné'}</small></div></button>)}</div>:<p className="research-muted">Aucune évaluation fraîche correspondant exactement à la sélection.</p>}<p className="pro-radar-note">Le score interne n'est pas une probabilité de réussite.</p></section>;
+}
+
 function MarketStructureCard({ decision, signal, report, price, symbol, tf }) {
   const st = report && report.structure ? report.structure : {};
   const ev = st.event || null;
@@ -2751,48 +2786,41 @@ function MarketStructureCard({ decision, signal, report, price, symbol, tf }) {
   const fvgs = (report && report.fvgs) || [];
 
   // 1. Sweep de liquidité
-  const sweepValide = sweeps.length > 0 || (decision && decision.signaux && decision.signaux.some(s => (s.regles || []).includes('R1')));
+  const sweepValide = sweeps.length > 0;
   const dernierSweep = sweeps.length ? sweeps[sweeps.length - 1] : null;
 
   // 2. CHoCH
-  const chochValide = (ev && ev.type === 'CHoCH') || (decision && decision.signaux && decision.signaux.some(s => (s.regles || []).includes('R2') && /choch/i.test(s.nom || '')));
+  const chochValide = ev?.type === 'CHoCH';
 
   // 3. Retest Order Block / FVG
-  const zoneValide = obs.length > 0 || fvgs.length > 0 || (decision && decision.signaux && decision.signaux.some(s => (s.regles || []).includes('R3')));
+  const zoneValide = obs.length > 0 || fvgs.length > 0;
   const derniereZone = obs.length ? obs[obs.length - 1] : (fvgs.length ? fvgs[fvgs.length - 1] : null);
 
   const lv = signal && signal.levels ? signal.levels : null;
   const sens = (signal && signal.sens) || (decision && decision.decision === 'ACHAT' ? 'long' : decision && decision.decision === 'VENTE' ? 'short' : null);
-  const executables = signal && signal.executable === true;
+  const executables = signal?.executable===true && decision?.risque?.ok===true && ['ACHAT','VENTE'].includes(decision.decision);
 
   // Phase globale
-  let phaseTitre = 'PHASE 1/4 : EN ATTENTE DE PURGE DE LIQUIDITÉ';
+  let phaseTitre = 'AUCUN PLAN EXÉCUTABLE CONFIRMÉ';
   let phaseSous = 'Le moteur surveille les sommets et creux pour identifier une prise de liquidité ou épuisement.';
   let phaseTone = 'warn';
 
   if (executables && lv) {
-    phaseTitre = `PHASE 4/4 : SETUP INSTITUTIONNEL PRÊT (${sens === 'long' ? 'ACHAT' : 'VENTE'})`;
-    phaseSous = 'Balayage, cassure structurelle et retest de zone validés. Les niveaux chiffrés et les frais respectent les règles strictes.';
+    phaseTitre = `PLAN VALIDÉ PAR LE MOTEUR (${sens === 'long' ? 'ACHAT' : 'VENTE'})`;
+    phaseSous = 'Le moteur indique un plan exécutable selon les contrôles disponibles. Consulter le détail des conditions et du risque.';
     phaseTone = 'ok';
   } else if (chochValide && zoneValide) {
-    phaseTitre = 'PHASE 3/4 : CASSURE CONFIRMÉE — ATTENTE DE RETEST DE ZONE (OB/FVG)';
-    phaseSous = 'La structure a cassé en clôture. Attente d\'un repli du prix dans la zone clé pour une entrée optimale.';
+    phaseTitre = 'STRUCTURE ET ZONE IDENTIFIÉES';
+    phaseSous = 'Une cassure et une zone sont présentes dans le rapport. Leur enchaînement et le retest restent à vérifier.';
     phaseTone = 'info';
   } else if (sweepValide) {
-    phaseTitre = 'PHASE 2/4 : BALAYAGE DÉTECTÉ — ATTENTE DE CONFIRMATION DE CASSURE';
+    phaseTitre = 'BALAYAGE OBSERVÉ — CONFIRMATION À VÉRIFIER';
     phaseSous = 'Prise de liquidité enregistrée. Une clôture au-delà de la structure opposée est requise pour valider le retournement.';
     phaseTone = 'warn';
   }
 
   const tTone = TT_TONE[phaseTone] || TT_TONE.warn;
 
-  // Calcul des frais
-  const distSL = lv && Number.isFinite(Number(lv.entry)) && Number.isFinite(Number(lv.stop))
-    ? Math.abs(Number(lv.entry) - Number(lv.stop)) : null;
-  const spreadFixe = 0.30;
-  const slipFixe = 0.04;
-  const coutTotal = spreadFixe + slipFixe;
-  const partRisque = distSL ? ((coutTotal / distSL) * 100).toFixed(1) : null;
 
   return (
     <div className="panel" style={{ padding: 0, marginBottom: 12, overflow: 'hidden', borderColor: 'rgba(56,189,248,.35)' }}>
@@ -2806,7 +2834,7 @@ function MarketStructureCard({ decision, signal, report, price, symbol, tf }) {
               POSTE DE STRUCTURE DE MARCHÉ & FLUX · {symbol || 'XAUUSD'} {tf || 'M5'}
             </div>
             <div style={{ fontSize: 10.5, color: '#94a3b8' }}>
-              Modèle Universel : Balayage Liquidité → Rupture Structurelle → Retest & Flux · R:R ≥ 2.0 après frais
+              Observations de structure · confirmation et risque selon la stratégie
             </div>
           </div>
         </div>
@@ -2829,11 +2857,11 @@ function MarketStructureCard({ decision, signal, report, price, symbol, tf }) {
             <span style={{ fontSize: 11, fontWeight: 800, textTransform: 'uppercase', color: 'var(--dim)' }}>
               1. Balayage (Liquidité R1)
             </span>
-            <TtPill tone={sweepValide ? 'ok' : 'neu'}>{sweepValide ? '✓ VALIDÉ' : '◷ EN ATTENTE'}</TtPill>
+            <TtPill tone={sweepValide ? 'ok' : 'neu'}>{sweepValide ? 'OBSERVÉ' : '◷ EN ATTENTE'}</TtPill>
           </div>
           <div style={{ fontSize: 12, color: '#e2e8f0' }}>
             {dernierSweep
-              ? `Mèche au-${dernierSweep.type === 'high' ? 'dessus du sommet' : 'dessous du creux'} à ${ttFmt(dernierSweep.price)}`
+              ? `Mèche au-${dernierSweep.type === 'high' ? 'dessus du sommet' : 'dessous du creux'} à ${ttFmt(dernierSweep.level ?? dernierSweep.extreme ?? dernierSweep.price)}`
               : 'Aucun balayage actif sur la fenêtre courante.'}
           </div>
           <div style={{ fontSize: 10, color: 'var(--dim)', marginTop: 4 }}>
@@ -2847,7 +2875,7 @@ function MarketStructureCard({ decision, signal, report, price, symbol, tf }) {
             <span style={{ fontSize: 11, fontWeight: 800, textTransform: 'uppercase', color: 'var(--dim)' }}>
               2. Rupture (Cassure R2)
             </span>
-            <TtPill tone={chochValide ? 'ok' : 'neu'}>{chochValide ? '✓ VALIDÉ' : '◷ EN ATTENTE'}</TtPill>
+            <TtPill tone={chochValide ? 'ok' : 'neu'}>{chochValide ? 'OBSERVÉ' : '◷ EN ATTENTE'}</TtPill>
           </div>
           <div style={{ fontSize: 12, color: '#e2e8f0' }}>
             {ev && ev.type === 'CHoCH'
@@ -2878,22 +2906,7 @@ function MarketStructureCard({ decision, signal, report, price, symbol, tf }) {
         </div>
       </div>
 
-      {/* Détail d'exécution chiffré & Frais réels */}
-      <div style={{ padding: '10px 16px', background: 'rgba(15,23,42,.6)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>
-          <span style={{ fontSize: 11, color: 'var(--dim)' }}>
-            Frais XAUUSD : <b>${spreadFixe.toFixed(2)}</b> (spread) + <b>${slipFixe.toFixed(2)}</b> (glissement) = <b>${coutTotal.toFixed(2)}</b>
-          </span>
-          {partRisque && (
-            <span style={{ fontSize: 11, color: Number(partRisque) > 15 ? '#f87171' : '#34d399' }}>
-              Impact frais / risque : <b>{partRisque}%</b> (Plafond max strict : 15%)
-            </span>
-          )}
-        </div>
-        <div style={{ fontSize: 11, color: 'var(--dim)' }}>
-          Gestion sorties partielles : <b>50% TP1</b> (passage à BE) · <b>50% TP2</b>
-        </div>
-      </div>
+      <div className="pro-radar-note">Frais et gestion des sorties : selon le profil de risque et les données vérifiées du moteur. Aucun montant fixe présumé.</div>
     </div>
   );
 }
@@ -3498,10 +3511,8 @@ function DerivPortfolio({account,enabled}){
 }
 
 function DerivModal({ ouvert, onClose, onRefresh }) {
-  const [appId, setAppId] = useState('');
+  const [appId, setAppId] = useState('1089');
   const [token, setToken] = useState('');
-  const [accountId, setAccountId] = useState('');
-  const [accounts, setAccounts] = useState([]);
   const [showToken, setShowToken] = useState(false);
   const [chargement, setChargement] = useState(false);
   const [statut, setStatut] = useState(null);
@@ -3531,8 +3542,8 @@ function DerivModal({ ouvert, onClose, onRefresh }) {
 
   const handleConnecter = async (e) => {
     e.preventDefault();
-    if (!appId.trim() || !token.trim()) {
-      setErreur('Renseignez votre App ID PAT et votre token.');
+    if (!token.trim()) {
+      setErreur('Renseignez votre Token API Deriv.');
       return;
     }
     setChargement(true);
@@ -3542,7 +3553,7 @@ function DerivModal({ ouvert, onClose, onRefresh }) {
       const res = await (await api('/deriv/config', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ appId: appId.trim(), accountId: accountId.trim() || null, apiToken: token.trim() })
+        body: JSON.stringify({ appId: appId.trim() || '1089', apiToken: token.trim() })
       })).json();
 
       if (res.success) {
@@ -3550,7 +3561,6 @@ function DerivModal({ ouvert, onClose, onRefresh }) {
         setToken('');
         await rafraichirStatut();
       } else {
-        setAccounts(Array.isArray(res.accounts) ? res.accounts : []);
         setErreur(res.error || 'Échec de connexion à Deriv.');
       }
     } catch (err) {
@@ -3695,10 +3705,10 @@ function DerivModal({ ouvert, onClose, onRefresh }) {
                   1. Deriv App ID
                 </label>
                 <input className="fld" style={{ width: '100%', fontFamily: 'monospace' }}
-                  placeholder="Votre App ID PAT"
+                  placeholder="1089 (test) ou votre App ID Deriv"
                   value={appId} onChange={e => setAppId(e.target.value)} />
                 <div style={{ fontSize: 10.5, color: 'var(--dim)', marginTop: 4 }}>
-                  Utilisez l'App ID de votre application PAT enregistrée sur developers.deriv.com.
+                  Utilisez <b>1089</b> pour tester rapidement, ou votre App ID enregistré sur developers.deriv.com.
                 </div>
               </div>
 
@@ -3707,7 +3717,7 @@ function DerivModal({ ouvert, onClose, onRefresh }) {
                   <label style={{ fontSize: 11.5, fontWeight: 700, color: '#e2e8f0' }}>
                     2. Token API Deriv
                   </label>
-                  <a href="https://developers.deriv.com/" target="_blank" rel="noopener noreferrer"
+                  <a href="https://app.deriv.com/account/api-token" target="_blank" rel="noopener noreferrer"
                     style={{ fontSize: 11, color: '#38bdf8', textDecoration: 'none' }}>
                     <i className="fas fa-external-link-alt" style={{ marginRight: 4 }}></i>Créer mon Token Deriv
                   </a>
@@ -3724,15 +3734,10 @@ function DerivModal({ ouvert, onClose, onRefresh }) {
                   </button>
                 </div>
                 <div style={{ fontSize: 10.5, color: 'var(--dim)', marginTop: 4 }}>
-                  Créez un PAT avec la permission <b>trade</b> dans le portail développeur.
+                  Dans votre compte Deriv : <b>Paramètres &gt; API Token</b> (cochez Read / Trade). Compte Démo (VRTC) recommandé.
                 </div>
               </div>
 
-              <div>
-                <label htmlFor="deriv-account-id">Compte Options (facultatif)</label>
-                <input id="deriv-account-id" className="fld" style={{ width: '100%' }} value={accountId} onChange={e => setAccountId(e.target.value)} placeholder="Compte démo par défaut" />
-                {accounts.length > 0 && <select className="fld" value={accountId} onChange={e => setAccountId(e.target.value)}><option value="">Compte démo automatique</option>{accounts.map(a => <option key={a.loginid} value={a.loginid}>{a.typeCompte} — {a.loginid}</option>)}</select>}
-              </div>
               <div style={{ marginTop: 6 }}>
                 <button type="submit" className="btn primary" style={{ width: '100%', padding: '10px 16px', fontSize: 13, justifyContent: 'center' }}
                   disabled={chargement}>
@@ -3748,7 +3753,7 @@ function DerivModal({ ouvert, onClose, onRefresh }) {
             <b style={{ color: '#38bdf8', display: 'flex', alignItems: 'center', gap: 6, marginBottom: 4 }}>
               <i className="fas fa-shield-halved"></i>Sécurité & Confidentialité
             </b>
-            Le PAT est transmis au serveur 5TRADE. Les ordres sont suspendus pendant la migration. Ne partagez jamais votre token.
+            Votre API Token est chiffré côté serveur (AES-256-GCM) et utilisé via WebSocket Deriv v3. Ne partagez jamais votre token.
           </div>
         </div>
       </div>
@@ -4544,17 +4549,27 @@ function LiveMarket({ onToJournal }) {
   }, [symbol, tf, provider]);
 
   // Bougies + structure (playbooks, vocabulaire) — rafraîchi régulièrement.
+  const marketRequest=useRef(null);
+  const marketKey=JSON.stringify([symbol,tf,provider,profondeur]);
+  const marketKeyRef=useRef(marketKey);marketKeyRef.current=marketKey;
   const load = useCallback(async () => {
+    if(marketRequest.current?.key===marketKey)return;
+    marketRequest.current?.controller.abort();
+    const controller=new AbortController();
+    const request={key:marketKey,controller};marketRequest.current=request;
+    const valid=()=>marketRequest.current===request&&marketKeyRef.current===marketKey&&!controller.signal.aborted;
     setErr('');
     try {
       const [cb, st] = await Promise.all([
-        api(`/market/candles?symbol=${encodeURIComponent(symbol)}&tf=${tf}&count=${profondeur}&provider=${provider}`)
-          .then(r => r.json()).catch(() => null),
-        api(`/market/structure?symbol=${encodeURIComponent(symbol)}&tf=${tf}&provider=${provider}`)
-          .then(r => r.json()).catch(() => null)
+        api(`/market/candles?symbol=${encodeURIComponent(symbol)}&tf=${tf}&count=${profondeur}&provider=${provider}`,{signal:controller.signal})
+          .then(r => r.ok?r.json():null).catch(() => null),
+        api(`/market/structure?symbol=${encodeURIComponent(symbol)}&tf=${tf}&provider=${provider}`,{signal:controller.signal})
+          .then(r => r.ok?r.json():null).catch(() => null)
       ]);
+      if(!valid())return;
       if (cb && cb.success && Array.isArray(cb.candles) && cb.candles.length) setCandles(cb.candles);
-      if (cb && cb.offline) setOffline(true);
+      if (cb && cb.success) setOffline(!!cb.offline);
+      else setOffline(true);
       if (st && st.success && st.report) {
         setReport(st.report);
         if (st.vocabulaire) setVocabulaire(st.vocabulaire);
@@ -4563,15 +4578,17 @@ function LiveMarket({ onToJournal }) {
       if (!cb || !cb.success) {
         setErr((cb && cb.error) || 'chargement des bougies impossible');
       }
-    } catch (e) { setErr(String(e.message || e)); }
-  }, [symbol, tf, provider, profondeur]);
+    } catch (e) { if(valid())setErr(String(e.message || e)); }
+    finally{if(marketRequest.current===request)marketRequest.current=null;}
+  }, [symbol, tf, provider, profondeur,marketKey]);
 
   useEffect(() => {
     let vivant = true;
     const recharger = () => { if (vivant) load(); };
+    setCandles([]);setReport(null);setVocabulaire(null);setPlaybooks(null);setLastUpdate(null);setOffline(true);setResult(null);
     recharger();
     const it = setInterval(recharger, 5000);
-    return () => { vivant = false; clearInterval(it); };
+    return () => { vivant = false; clearInterval(it);marketRequest.current?.controller.abort();marketRequest.current=null; };
   }, [load]);
 
   // Raccourcis clavier pro en direct (UT 1-5, Catalogue C, Deriv D, Rafraîchir R)
@@ -4595,36 +4612,38 @@ function LiveMarket({ onToJournal }) {
   // Décision complète du moteur (arbitrage 5 niveaux) — et alignement MTF.
   useEffect(() => {
     let vivant = true;
-    const chargerDecision = async () => {
+    const inflight=new Set();const controller=new AbortController();
+    const once=(key,fn)=>async()=>{if(inflight.has(key)||!vivant)return;inflight.add(key);try{await fn();}finally{inflight.delete(key);}};
+    const chargerDecision = once('decision',async () => {
       try {
-        const d = await (await api(`/decision?${paramsCommuns()}`)).json();
+        const d = await (await api(`/decision?${paramsCommuns()}`,{signal:controller.signal})).json();
         if (vivant && d.success && d.decision) { setDecision(d.decision); }
       } catch (e) { /* repli : le flux SSE garde le dernier verdict */ }
-    };
-    const chargerVerdict = async () => {
+    });
+    const chargerVerdict = once('verdict',async () => {
       try {
-        const d = await (await api(`/signals?${paramsCommuns()}`)).json();
+        const d = await (await api(`/signals?${paramsCommuns()}`,{signal:controller.signal})).json();
         if (vivant && d.success && d.verdict) setVerdict(d.verdict);
       } catch (e) { /* verdict détaillé absent : on n'affiche rien plutôt qu'un faux */ }
-    };
-    const chargerConfluence = async () => {
+    });
+    const chargerConfluence = once('confluence',async () => {
       try {
-        const d = await (await api(`/signals/confluence?${paramsCommuns()}`)).json();
+        const d = await (await api(`/signals/confluence?${paramsCommuns()}`,{signal:controller.signal})).json();
         if (vivant && d.success) setConfluence(d);
       } catch (e) { /* pas d'alignement : on n'affiche rien plutôt qu'un faux */ }
-    };
-    const chargerStatuts = async () => {
+    });
+    const chargerStatuts = once('statuts',async () => {
       try {
-        const d = await (await api('/live/statuts')).json();
+        const d = await (await api('/live/statuts',{signal:controller.signal})).json();
         if (vivant && d.success) setStatuts(Array.isArray(d.statuts) ? d.statuts : []);
       } catch (e) { /* table absente : liste vide, jamais inventée */ }
-    };
-    const chargerJournal = async () => {
+    });
+    const chargerJournal = once('journal',async () => {
       try {
-        const d = await (await api('/journal-signaux?limite=40')).json();
+        const d = await (await api('/journal-signaux?limite=40',{signal:controller.signal})).json();
         if (vivant && d.success) setJournal(Array.isArray(d.signaux) ? d.signaux : []);
       } catch (e) { /* journal absent : section vide */ }
-    };
+    });
     setDecision(null); setConfluence(null); setVerdict(null);
     chargerDecision(); chargerVerdict(); chargerConfluence(); chargerStatuts(); chargerJournal();
     const iDec = setInterval(() => { if (vivant) chargerDecision(); }, 15000);
@@ -4633,7 +4652,7 @@ function LiveMarket({ onToJournal }) {
     const iStat = setInterval(() => { if (vivant) chargerStatuts(); }, 30000);
     const iJour = setInterval(() => { if (vivant) chargerJournal(); }, 60000);
     return () => {
-      vivant = false;
+      vivant = false;controller.abort();
       clearInterval(iDec); clearInterval(iVer); clearInterval(iConf);
       clearInterval(iStat); clearInterval(iJour);
     };
@@ -4723,7 +4742,7 @@ function LiveMarket({ onToJournal }) {
     const plein = (decision.signaux || []).find(x => x.id === s.id);
     return plein ? { ...s, levels: {
       entry: plein.entree, stop: plein.stop,
-      target1: (plein.objectifs || [])[0], target2: (plein.objectifs || [])[1]
+      target1: (plein.objectifs || [])[0], target2: (plein.objectifs || [])[1], target3:(plein.objectifs||[])[2]
     } } : s;
   })();
 
@@ -4740,18 +4759,18 @@ function LiveMarket({ onToJournal }) {
         }} />
 
       {/* ── Barre des instruments actifs (XAUUSD + sélection personnalisée) ── */}
-      <div className="panel" style={{ padding: '8px 12px', marginBottom: 12, background: 'rgba(15,23,42,.75)',
-        border: '1px solid rgba(56,189,248,.25)', display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+      <div className="panel" style={{ padding: '8px 12px', marginBottom: 12, background: 'var(--panel)',
+        border: '1px solid var(--border)', display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginRight: 6 }}>
           <i className="fas fa-layer-group" style={{ color: '#38bdf8', fontSize: 13 }}></i>
-          <span style={{ fontSize: 10.5, fontWeight: 800, textTransform: 'uppercase', letterSpacing: '.06em', color: '#94a3b8' }}>
+          <span style={{ fontSize: 10.5, fontWeight: 800, textTransform: 'uppercase', letterSpacing: '.06em', color: 'var(--muted)' }}>
             Instruments actifs ({actifs.length}) :
           </span>
         </div>
         {actifs.map(act => {
-          const estSelectionne = act.symbol === symbol;
+          const estSelectionne = act.symbol === symbol && act.provider===provider && (!act.tf||act.tf===tf);
           return (
-            <div key={act.symbol} style={{
+            <div key={JSON.stringify([act.provider,act.symbol,act.tf])} style={{
               display: 'inline-flex', alignItems: 'center', gap: 6, padding: '4px 9px', borderRadius: 6,
               background: estSelectionne ? 'rgba(56,189,248,0.18)' : 'rgba(148,163,184,0.08)',
               border: `1px solid ${estSelectionne ? '#38bdf8' : 'rgba(148,163,184,0.2)'}`,
@@ -4900,6 +4919,16 @@ function LiveMarket({ onToJournal }) {
                   title={`Verdict limité aux règles de : ${(signal.strategieAppliquee.regles || []).join(', ')}`}>
                   <i className="fas fa-book" style={{ fontSize: 9 }}></i>
                   {signal.strategieAppliquee.titre}
+                </TtPill>
+              )}
+              {signal && signal.canonicalState && (
+                <TtPill tone={signal.canonicalState === 'BUY' ? 'ok' : signal.canonicalState === 'SELL' ? 'bad' : 'info'} title="État canonique Signal Engine V2">
+                  {signal.canonicalState}
+                </TtPill>
+              )}
+              {signal && signal.smcSummary && (
+                <TtPill tone="neutral" title="Zones SMC/ICT détectées sur bougies clôturées">
+                  {`SMC ${signal.smcSummary.zoneLabel || '—'} · FVG ${signal.smcSummary.fvgCount ?? 0} · OB ${signal.smcSummary.obCount ?? 0}`}
                 </TtPill>
               )}
             </div>
@@ -5063,7 +5092,7 @@ function LiveMarket({ onToJournal }) {
                 onClick={() => setCalqueStructure(!calqueStructure)}
                 title="BOS (Break of Structure) & CHoCH (Change of Character)"
               >
-                <i className="fas fa-draw-polygon"></i> 📐 Structure BOS/CHoCH
+                <i className="fas fa-draw-polygon"></i> BOS / CHoCH
               </button>
               <button
                 type="button"
@@ -5071,7 +5100,7 @@ function LiveMarket({ onToJournal }) {
                 onClick={() => setCalqueSweeps(!calqueSweeps)}
                 title="Prises de liquidités (High/Low sweeps & BSL/SSL)"
               >
-                <i className="fas fa-water"></i> 🌊 Sweeps Liquidité
+                <i className="fas fa-water"></i> Liquidity sweeps
               </button>
               <button
                 type="button"
@@ -5079,7 +5108,7 @@ function LiveMarket({ onToJournal }) {
                 onClick={() => setCalqueZones(!calqueZones)}
                 title="Order Blocks (OB) & Imbalances Fair Value Gaps (FVG)"
               >
-                <i className="fas fa-cube"></i> 📦 Order Blocks & FVG
+                <i className="fas fa-cube"></i> Order blocks / FVG
               </button>
               <button
                 type="button"
@@ -5087,7 +5116,7 @@ function LiveMarket({ onToJournal }) {
                 onClick={() => setCalqueNiveaux(!calqueNiveaux)}
                 title="Niveaux clés d'exécution (Entrée, SL, TP1, TP2)"
               >
-                <i className="fas fa-crosshairs"></i> 🎯 Niveaux Signal
+                <i className="fas fa-crosshairs"></i> Niveaux du signal
               </button>
               <button
                 type="button"
@@ -5095,7 +5124,7 @@ function LiveMarket({ onToJournal }) {
                 onClick={() => setCalqueOrderFlow(!calqueOrderFlow)}
                 title="Flux d'ordres institutionnel : POC (Point of Control) & Value Area VAH/VAL"
               >
-                <i className="fas fa-chart-simple"></i> 📊 Order Flow & POC
+                <i className="fas fa-chart-simple"></i> Order flow / POC
               </button>
             </div>
 
@@ -5163,6 +5192,8 @@ function LiveMarket({ onToJournal }) {
             providerLabel={providerLabel} confluence={confluence} />
 
           {/* Validation de Structure & Flux (Épuisement -> Cassure -> Retest) */}
+          <LiquidityRadar report={report} price={prix} symbol={symbol} tf={tf} offline={offline}/>
+          <OpportunityRadar statuts={statuts} actifs={actifs} onSelect={(sym,prov,unit)=>{setSymbol(sym);setProvider(prov);setTf(unit);}}/>
           <MarketStructureCard decision={decision} signal={meilleurSetup} report={report} price={prix}
             symbol={symbol} tf={tf} />
 
@@ -5696,10 +5727,21 @@ function ResearchWorkbench() {
       h('p',{className:'research-muted'},result.limite||'Simulation historique sans preuve de rentabilité. Aucun ordre exécuté.')));
 }
 
+function EquityCurve({values}) {
+  const width=760,height=200,pad=24;
+  const min=Math.min(0,...values),max=Math.max(0,...values);
+  const span=max-min||1;
+  const x=i=>pad+i/(values.length-1)*(width-2*pad),y=v=>height-pad-(v-min)/span*(height-2*pad);
+  const line=values.map((v,i)=>[x(i),y(v)].join(',')).join(' ');
+  const peak=values.reduce((a,v)=>Math.max(a,v),0);
+  let high=0,drawdown=0;for(const v of values){high=Math.max(high,v);drawdown=Math.max(drawdown,high-v);}
+  return <figure className="pro-equity"><figcaption><div><strong>Performance cumulée</strong><small>Simulation historique · unité R, pas un solde réel</small></div><b>{values[values.length-1].toFixed(2)} R</b></figcaption><svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label="Courbe des résultats cumulés du backtest">{[0,.25,.5,.75,1].map(v=><line key={v} x1={pad} x2={width-pad} y1={pad+v*(height-2*pad)} y2={pad+v*(height-2*pad)} stroke="var(--border)" strokeWidth="1"/>)}<line x1={pad} x2={width-pad} y1={y(0)} y2={y(0)} stroke="var(--muted)" strokeDasharray="5 5" strokeWidth="1"/><polyline points={line} stroke="var(--accent)" strokeWidth="2.5" fill="none" strokeLinejoin="round" vectorEffect="non-scaling-stroke"/></svg><div className="pro-equity-footer"><span>Minimum {min.toFixed(2)} R</span><span>Pic {peak.toFixed(2)} R</span><span>Repli max. {drawdown.toFixed(2)} R</span></div></figure>;
+}
+
 function BacktestPanel() {
   const [marches, setMarches] = useState([]);
   const [tf, setTf] = useState('5m');
-  const [cles, setCles] = useState({ symbol: 'BTCUSDT', provider: 'binance' });
+  const [cles, setCles] = useState({ symbol: 'frxXAUUSD', provider: 'deriv' });
   const [pas, setPas] = useState(2);
   const [res, setRes] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -5714,17 +5756,19 @@ function BacktestPanel() {
         if (!d.success) return;
         const s = d.symbols || [];
         setMarches(s);
-        const crypto = s.find(x => x.provider === 'binance') || s[0];
-        if (crypto) setCles({ symbol: crypto.symbol, provider: crypto.provider });
-      } catch (e) {}
+        const gold = s.find(x => x.provider === 'deriv' && /^frxXAUUSD$/i.test(x.symbol));
+        if (gold) setCles({ symbol: gold.symbol, provider: gold.provider });
+        else setCles({symbol:'',provider:''});
+      } catch (e) {setErr('Catalogue des marchés indisponible');}
     })();
   }, []);
 
   const lancer = async () => {
-    setBusy(true); setErr('');
+    if (busy || !marches.some(m=>m.provider===cles.provider&&m.symbol===cles.symbol)) return;
+    setBusy(true); setErr(''); setRes(null);
     try {
       const q = `symbol=${encodeURIComponent(cles.symbol)}&tf=${tf}&provider=${encodeURIComponent(cles.provider)}&pas=${pas}&bougies=800&mode=auto`;
-      const d = await (await api('/backtest?' + q)).json();
+      const d = await lireJsonApi(await api('/backtest?' + q), 'Backtest');
       if (!d.success) throw new Error(d.error || 'backtest impossible');
       setRes(d);
     } catch (e) { setErr(e.message); }
@@ -5775,27 +5819,28 @@ function BacktestPanel() {
       <div style={{ display:'flex', gap:9, alignItems:'center', flexWrap:'wrap' }}>
         <select className="fld" aria-label="Marché du backtest"
           style={{ width:'auto', maxWidth:'100%', fontSize:12 }}
-          value={`${cles.provider}|${cles.symbol}`}
+          value={`${cles.provider}|${cles.symbol}`} disabled={busy}
           onChange={e => {
             const [provider, symbol] = e.target.value.split('|');
-            setCles({ provider, symbol });
+            setCles({ provider, symbol });setRes(null);setErr('');
           }}>
-          {(marches.length ? marches : [{ symbol:'BTCUSDT', provider:'binance', label:'BTC / USD', providerLabel:'Binance' }])
+          <option value="|">Choisir un marché</option>
+          {marches
             .map(m => (
               <option key={`${m.provider}|${m.symbol}`} value={`${m.provider}|${m.symbol}`}>
                 {m.providerLabel ? `${m.providerLabel} · ` : ''}{m.label || m.symbol}
               </option>
             ))}
         </select>
-        <select className="fld" aria-label="Unité de temps du backtest" style={{ width:90, fontSize:12 }} value={tf} onChange={e => setTf(e.target.value)}>
+        <select className="fld" aria-label="Unité de temps du backtest" style={{ width:90, fontSize:12 }} value={tf} disabled={busy} onChange={e => {setTf(e.target.value);setRes(null);}}>
           {['1m','5m','15m','30m','1h','4h','1d'].map(t => <option key={t} value={t}>{t}</option>)}
         </select>
-        <select className="fld" aria-label="Pas d'évaluation" style={{ width:150, fontSize:12 }} value={pas} onChange={e => setPas(Number(e.target.value))}>
+        <select className="fld" aria-label="Pas d'évaluation" style={{ width:150, fontSize:12 }} value={pas} disabled={busy} onChange={e => {setPas(Number(e.target.value));setRes(null);}}>
           <option value={1}>pas 1 (précis, lent)</option>
           <option value={2}>pas 2 (recommandé)</option>
           <option value={3}>pas 3 (rapide)</option>
         </select>
-        <button className="btn sm" onClick={lancer} disabled={busy}>
+        <button className="btn sm" onClick={lancer} disabled={busy||!marches.some(m=>m.provider===cles.provider&&m.symbol===cles.symbol)}>
           {busy ? <Spinner /> : <i className="fas fa-play"></i>} Lancer le backtest
         </button>
         {res && (
@@ -5909,30 +5954,7 @@ function BacktestPanel() {
             </div>
           )}
 
-          {res.courbeR && res.courbeR.length > 1 && (() => {
-            const max = Math.max(...res.courbeR.map(Math.abs), 1);
-            const pts = res.courbeR;
-            const pasE = Math.max(1, Math.floor(pts.length / 60));
-            return (
-              <div style={{ marginTop:12 }}>
-                <div style={{ fontSize:12, color:'var(--muted)', marginBottom:5 }}>Capital cumulé en R</div>
-                <div style={{ display:'flex', alignItems:'flex-end', gap:1, height:44,
-                  padding:'0 2px', background:'rgba(148,163,184,.05)', borderRadius:6 }}>
-                  {pts.filter((_, i) => i % pasE === 0 || i === pts.length - 1).map((v, i) => (
-                    <span key={i} title={`${v} R`} style={{
-                      flex:'1 1 auto', minWidth:1,
-                      height: `${Math.max(2, (Math.abs(v) / max) * 100)}%`,
-                      background: v >= 0 ? 'rgba(52,211,153,.75)' : 'rgba(248,113,113,.75)',
-                      alignSelf: v >= 0 ? 'flex-end' : 'flex-start'
-                    }}></span>
-                  ))}
-                </div>
-                <div style={{ display:'flex', justifyContent:'space-between', fontSize:10.5, color:'var(--dim)', marginTop:3 }}>
-                  <span>début</span><span>{r2(res.courbeR[res.courbeR.length - 1])} R</span><span>fin</span>
-                </div>
-              </div>
-            );
-          })()}
+          {Array.isArray(res.courbeR) && res.courbeR.length>1 && res.courbeR.every(Number.isFinite) && <EquityCurve values={res.courbeR}/>}
 
           {bloc('Par source', res.parSource)}
           {bloc('Par stratégie / concept', res.parStrategie)}
@@ -5961,6 +5983,7 @@ function NewsPage() {
   // normalisé. Vient du cache serveur : aucune dépêche n'est réanalysée.
   const [impacts, setImpacts] = useState({});
   const [busyImpact, setBusyImpact] = useState(false);
+  const newsSeq=useRef(0);
 
   const chargerImpactCache = async () => {
     try {
@@ -6001,17 +6024,18 @@ function NewsPage() {
   };
 
   const charger = async (force = false) => {
+    const seq=++newsSeq.current;
     setBusy(true); setErr('');
     try {
       const q = `?marche=${marche}&impact=${impact}${force ? '&force=1' : ''}`;
       const res = await api('/news/panorama' + q);
       const d = await lireJsonSur(res);
       if (!d.success) throw new Error(d.error || 'flux indisponible');
-      setData(d);
-    } catch (e) { setErr(e.message); }
-    finally { setBusy(false); }
+      if(seq===newsSeq.current)setData(d);
+    } catch (e) { if(seq===newsSeq.current)setErr(e.message); }
+    finally { if(seq===newsSeq.current)setBusy(false); }
   };
-  useEffect(() => { charger(); }, [marche, impact]);
+  useEffect(() => { setData(null);charger();return()=>{newsSeq.current++;}; }, [marche, impact]);
 
   const ilYA = ts => {
     if (!Number.isFinite(ts)) return '';
@@ -6023,13 +6047,14 @@ function NewsPage() {
     return `il y a ${Math.round(h / 24)} j`;
   };
   const heure = ts => Number.isFinite(ts)
-    ? new Date(ts).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })
+    ? new Date(ts).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', timeZone:'Africa/Kinshasa' })
     : '—';
   const jourLisible = j => {
     const d = new Date(j + 'T12:00:00');
-    const auj = new Date().toISOString().slice(0, 10);
+    const dateKin=t=>new Date(t+3600000).toISOString().slice(0,10);
+    const auj = dateKin(Date.now());
     if (j === auj) return "Aujourd'hui";
-    const demain = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
+    const demain = dateKin(Date.now()+86400000);
     if (j === demain) return 'Demain';
     return d.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'short' });
   };
@@ -6045,7 +6070,7 @@ function NewsPage() {
       <div className="panel" style={{ padding:'14px 18px' }}>
         <div style={{ display:'flex', alignItems:'center', gap:10, flexWrap:'wrap' }}>
           <i className="fas fa-newspaper" style={{ color:'#60a5fa' }}></i>
-          <b style={{ fontSize:13.5, color:'#fff' }}>Actualités et calendrier économique</b>
+          <b style={{ fontSize:13.5, color:'#fff' }}>Actualités et calendrier économique</b><span className="badge">Kinshasa · UTC+1</span>
           <span className="badge" style={{ fontSize:10, background:'rgba(52,211,153,.14)', color:'#34d399' }}
             title="Flux RSS publics et calendrier ForexFactory : aucune clé, aucun abonnement.">
             sources gratuites
@@ -6285,7 +6310,7 @@ function Journal({ prefill, onPrefillUsed, strategies = [] }) {
     try {
       const r = await api('/trades');
       const d = await r.json();
-      if (!r.ok) throw new Error(d.error || 'Chargement impossible');
+      if (!r.ok || d.success===false || !Array.isArray(d.trades)) throw new Error(d.error || 'Chargement impossible');
       setTrades(d.trades || []); setStats(d.stats || null); setErr('');
     } catch (e) { setErr(e.message); }
     finally { setLoading(false); }
@@ -6304,7 +6329,7 @@ function Journal({ prefill, onPrefillUsed, strategies = [] }) {
           signalStrength: market.signalStrength })
       });
       const d = await r.json();
-      if (!r.ok) throw new Error(d.error || 'Création refusée');
+      if (!r.ok || d.success!==true) throw new Error(d.error || 'Création refusée');
       setForm({ pair:'', direction:'BUY', entry:'', sl:'', tp:'', size:'', notes:'' });
       setPicked([]); setOriginId(null);
       setMarket({ timeframe:'', provider:'', providerLabel:'', signalStatus:'', signalStrength:null });
@@ -6324,22 +6349,23 @@ function Journal({ prefill, onPrefillUsed, strategies = [] }) {
         method:'PATCH', headers:{ 'Content-Type':'application/json' }, body: JSON.stringify(payload)
       });
       const d = await r.json();
-      if (!r.ok) throw new Error(d.error || 'Clôture refusée');
+      if (!r.ok || d.success!==true) throw new Error(d.error || 'Clôture refusée');
       setClosing(s => { const n = { ...s }; delete n[id]; return n; });
       await load();
     } catch (e) { setErr(e.message); }
     finally { setBusy(false); }
   };
 
-  const del = async (id) => { await api(`/trades/${id}`, { method:'DELETE' }); load(); };
+  const del = async (id) => { if(busy||!window.confirm('Supprimer cette entrée du journal ?'))return; setBusy(true);setErr('');try{await lireJsonApi(await api('/trades/'+encodeURIComponent(id),{method:'DELETE'}),'Suppression');await load();}catch(e){setErr(e.message);}finally{setBusy(false);}};
 
-  const n2 = v => (v === null || v === undefined ? '—' : Number(v).toFixed(2));
-  const n6 = v => (v === null || v === undefined ? '—' : Number(v).toFixed(v % 1 === 0 ? 0 : 4));
+  const validNum=v=>v!==null&&v!==undefined&&v!==''&&typeof v!=='boolean'&&Number.isFinite(Number(v));
+  const n2 = v => validNum(v)?Number(v).toFixed(2):'—';
+  const n6 = v => validNum(v)?Number(v).toFixed(Number(v)%1===0?0:4):'—';
 
   // Filtre local : recherche par paire/notes + résultat
   const matches = t => {
     const q = filter.q.trim().toLowerCase();
-    if (q && !`${t.pair} ${t.notes || ''}`.toLowerCase().includes(q)) return false;
+    if (q && !`${t.pair} ${t.notes || ''} ${t.provider||''} ${t.timeframe||''} ${(t.strategyIds||[]).join(' ')}`.toLowerCase().includes(q)) return false;
     if (filter.result === 'all') return true;
     if (filter.result === 'open') return t.status === 'open';
     return t.status === 'closed' && t.result === filter.result;
@@ -6360,7 +6386,7 @@ function Journal({ prefill, onPrefillUsed, strategies = [] }) {
       {navigationJournal()}
 
       <div className="stat-grid" style={{ marginBottom:18 }}>
-        <StatTile icon="fa-receipt" label="Trades enregistrés" value={stats?.total || 0} color="#60a5fa" delay={0} />
+        <StatTile icon="fa-receipt" label="Trades enregistrés" value={stats?.total ?? '—'} color="#60a5fa" delay={0} />
         <StatTile icon="fa-bullseye" label="Taux de réussite" value={stats?.winRate ?? '—'} decimals={1} suffix=" %" color="#34d399" delay={70} />
         <StatTile icon="fa-scale-balanced" label="PnL déclaré" value={stats?.pnlTotal ?? '—'} decimals={2} color="#f59e0b" delay={140} />
         <StatTile icon="fa-wave-square" label="RR moyen" value={stats?.rrAvg ?? '—'} decimals={2} color="var(--accent2)" delay={210} />
@@ -6936,6 +6962,17 @@ function Alertes() {
     finally { setTgBusy(false); }
   };
 
+  const syncCommandesTelegram = async () => {
+    setTgBusy(true); setErr(''); setMsg('');
+    try {
+      const r = await api('/alerts/telegram/sync-commands', { method: 'POST' });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok || d.success === false) throw new Error(d.error || 'Synchronisation refusée');
+      setMsg(`${d.synced || 22} commandes Telegram synchronisées dans le menu du bot.`);
+    } catch (e) { setErr(e.message); }
+    finally { setTgBusy(false); }
+  };
+
   const load = async () => {
     try {
       const r = await api('/alerts');
@@ -7319,6 +7356,10 @@ function Alertes() {
             <button className="btn ok" onClick={testerTelegram}
               disabled={tgBusy || !cfg || !cfg.telegramToken || !cfg.telegramChat}>
               <i className="fab fa-telegram"></i>Envoyer un message d'essai
+            </button>
+            <button className="btn ghost" onClick={syncCommandesTelegram}
+              disabled={tgBusy || !cfg || !cfg.telegramToken}>
+              <i className="fas fa-terminal"></i>Synchroniser les 22 commandes
             </button>
             <span style={{ alignSelf:'center', fontSize:12, color: (cfg && cfg.telegramToken && cfg.telegramChat) ? '#6ee7b7' : 'var(--dim)' }}>
               {(cfg && cfg.telegramToken && cfg.telegramChat) ? 'Telegram est configuré' : 'à configurer'}
@@ -7773,7 +7814,7 @@ function OperationsCenter({notificationsOnly=false}){
   const [note,setNote]=useState(''),[type,setType]=useState('correction_humaine'),[days,setDays]=useState(1);
   const [pending,setPending]=useState(null),[review,setReview]=useState(null),[notice,setNotice]=useState('');
   const seq=useRef(0);
-  const paths={health:'/system/operations',notifications:'/notifications/scheduled',memory:'/memoire/souvenirs',skills:'/skills',learning:'/apprentissage/candidats'};
+  const paths={health:'/system/operations',notifications:'/notifications/scheduled',memory:'/memoire/souvenirs',skills:'/skills',learning:'/apprentissage/candidats',telemetry:'/system/metrics'};
   const load=async(key=tab)=>{
     const token=++seq.current;setBusy(true);setError('');setData(null);
     try{
@@ -7804,7 +7845,7 @@ function OperationsCenter({notificationsOnly=false}){
     try{setReview(await lireJsonApi(await api('/skills/'+encodeURIComponent(id)+'/review'),'Examen du skill'));}
     catch(e){setError(e.message);}finally{setBusy(false);}
   };
-  const tabs=[['health','État système'],['memory','Mémoire'],['skills','Compétences'],['learning','Apprentissage'],['notifications','Notifications']];
+  const tabs=[['health','État système'],['telemetry','Télémétrie V2'],['memory','Mémoire'],['skills','Compétences'],['learning','Apprentissage'],['notifications','Notifications']];
   const statuses={observed:'Observé',unavailable:'Indisponible',degraded:'Dégradé',stale:'Périmé',not_checked:'Non vérifié',pending:'En attente',sending:'Envoi',sent:'Confirmé',failed:'Échec',uncertain:'Incertain',expired:'Expiré'};
   const dt=v=>v&&Number.isFinite(new Date(v).getTime())?new Date(v).toLocaleString():'—';
   const val=v=>v===null||v===undefined?'—':String(v);
@@ -7828,7 +7869,19 @@ function OperationsCenter({notificationsOnly=false}){
     tab==='skills'&&data&&h('div',{className:'operations-stack'},h('p',{className:'research-muted'},'Les compétences générées sont déclaratives. Leur activation reste soumise au mécanisme de confirmation existant.'),
       ...(data.items||[]).map(s=>h('article',{key:s.id,className:'operations-item'},h('div',{className:'broker-title'},h('strong',null,s.nom),h('span',null,s.actif?'Actif':'Inactif')),h('p',null,s.description),h('small',null,'v'+s.version+' · '+(s.declaratif?'Déclaratif':'Natif')),h('button',{className:'btn ghost sm',disabled:busy,onClick:()=>inspect(s.id)},'Examiner'))),
       review&&h('article',{className:'operations-item'},h('h3',null,'Examen · '+review.id),h('p',null,review.raison|| (review.tests?review.tests.passed+'/'+review.tests.total+' exemples réussis':'Aucun exemple déclaré')),review.fingerprint&&h('small',null,'Empreinte : '+review.fingerprint),review.specification&&h('pre',{className:'operations-code'},JSON.stringify(review.specification,null,2)),h('p',{className:'research-muted'},'Réussir des exemples ne prouve pas une rentabilité ni une validation indépendante.'))),
-    tab==='learning'&&data&&h('div',null,h('p',{className:'research-muted'},'Promotion automatique désactivée · '+data.total+' proposition(s)'),table(['Paramètre','Référence','Candidat','Statut','Date'],(data.items||[]).map(c=>[c.parametre,val(c.baselineValue),val(c.valeur),c.statut,dt(c.decide_at)]))));
+    tab==='learning'&&data&&h('div',null,h('p',{className:'research-muted'},'Promotion automatique désactivée · '+data.total+' proposition(s)'),table(['Paramètre','Référence','Candidat','Statut','Date'],(data.items||[]).map(c=>[c.parametre,val(c.baselineValue),val(c.valeur),c.statut,dt(c.decide_at)]))),
+    tab==='telemetry'&&data&&h('div',{className:'operations-stack'},
+      h('p',{className:'research-muted'},'Télémétrie V2 (/api/system/metrics) · mesure du '+dt(data.at)),
+      h('div',{className:'research-metrics'},
+        h('div',null,h('small',null,'Uptime API'),h('strong',null,val(data.uptime)+' s')),
+        h('div',null,h('small',null,'File persistante'),h('strong',null,data.jobQueueReady?'Prête':'Indisponible')),
+        h('div',null,h('small',null,'Worker fencing'),h('strong',null,data.workerReady?'Actif':'Arrêté')),
+        h('div',null,h('small',null,'Latence P95'),h('strong',null,val(data.latency?.p95Ms ?? data.latency?.p95 ?? '—')+' ms'))
+      ),
+      data.latency&&h('article',{className:'operations-item'},h('strong',null,'Latence HTTP (P50 / P95 / P99)'),h('pre',{className:'operations-code'},JSON.stringify(data.latency,null,2))),
+      data.aiModels&&h('article',{className:'operations-item'},h('strong',null,'AI Model Registry & Circuit Breakers'),h('pre',{className:'operations-code'},JSON.stringify(data.aiModels,null,2))),
+      data.jobQueue&&h('article',{className:'operations-item'},h('strong',null,'État de la file persistante'),h('pre',{className:'operations-code'},JSON.stringify(data.jobQueue,null,2)))
+    ));
 }
 
 function Systeme() {
@@ -7853,7 +7906,7 @@ function Systeme() {
   useEffect(() => { charger(); }, []);
 
   const bloc = (titre, icone, children) => (
-    <div className="panel" style={{ padding:'14px 16px', marginBottom:14 }}>
+    <div className="panel system-card" style={{ padding:'14px 16px', marginBottom:14 }}>
       <div style={{ display:'flex', alignItems:'center', gap:9, marginBottom:10 }}>
         <i className={`fas ${icone}`} style={{ color:'#60a5fa' }}></i>
         <b style={{ fontSize:13, color:'#fff' }}>{titre}</b>
@@ -7862,7 +7915,7 @@ function Systeme() {
     </div>
   );
   const ligne = (label, valeur, teinte) => (
-    <div style={{ display:'flex', justifyContent:'space-between', gap:12, padding:'4px 0', fontSize:12.5 }}>
+    <div style={{ display:'flex', justifyContent:'space-between', flexWrap:'wrap', gap:8, padding:'4px 0', fontSize:12.5 }}>
       <span style={{ color:'var(--muted)' }}>{label}</span>
       <span style={{ color: teinte || 'var(--txt)', fontWeight:600 }}>{valeur}</span>
     </div>
@@ -7885,14 +7938,14 @@ function Systeme() {
   const sim = risque?.simulation || {};
 
   return (
-    <div>
+    <div className="system-overview">
       <div className="panel" style={{ padding:'12px 16px', marginBottom:14, display:'flex', alignItems:'center', gap:10, flexWrap:'wrap' }}>
         <i className="fas fa-shield-halved" style={{ color:'#c4b5fd' }}></i>
         <b style={{ fontSize:13, color:'#fff' }}>Système</b>
         <span className="badge" style={{ fontSize:10, background:'rgba(167,139,250,.13)', color:'#c4b5fd' }}>
           modèle v{m.version || '?'}
         </span>
-        {m.marches && <span className="badge" style={{ fontSize:10, background:'rgba(96,165,250,.13)', color:'#93c5fd' }}>
+        {m.marches && <span className="badge system-market-list" style={{ fontSize:10, background:'rgba(96,165,250,.13)', color:'#93c5fd' }}>
           {m.marches.join(' · ')}
         </span>}
         <span style={{ flex:'1 1 auto' }}></span>
@@ -7904,13 +7957,13 @@ function Systeme() {
       {modele && bloc('Modèle — R attendu', 'fa-brain', (
         <div>
           <div style={{ display:'flex', gap:24, flexWrap:'wrap', marginBottom:10 }}>
-            <div style={{ minWidth:190 }}>
+            <div style={{ minWidth:0, flex:'1 1 180px' }}>
               {ligne('Arbres', m.arbres ?? '—')}
               {ligne('Features mesurées', m.features ?? '—')}
               {ligne('Seuil appliqué', `${modele.seuilApplique} R`)}
               {ligne('Seuil du décile', `${modele.seuilTop10} R`)}
             </div>
-            <div style={{ flex:'1 1 260px', fontSize:11.5, color:'var(--dim)', lineHeight:1.5 }}>
+            <div style={{ flex:'1 1 180px', minWidth:0, fontSize:11.5, color:'var(--dim)', lineHeight:1.5 }}>
               Le modèle note chaque signal en R attendu, à partir de 6 mois d'historique.
               Il ne remplace pas les règles : il refuse ce dont l'espérance est négative
               et laisse le reste au jugement. Un seuil à 0 ne refuse que le négatif ;
@@ -7986,7 +8039,7 @@ function Systeme() {
             </div>
           )}
           <div style={{ display:'flex', gap:26, flexWrap:'wrap' }}>
-            <div style={{ minWidth:220 }}>
+            <div style={{ minWidth:0, flex:'1 1 180px' }}>
               <div style={{ fontSize:11, color:'var(--dim)', marginBottom:2 }}>
                 Performance simulée — plafonds appliqués
               </div>
@@ -7996,7 +8049,7 @@ function Systeme() {
               {ligne('Trades pris', `${sim.prises} / ${sim.tradesJournal}`)}
               {ligne('Refusés par les plafonds', sim.refusees, '#fbbf24')}
             </div>
-            <div style={{ minWidth:200 }}>
+            <div style={{ minWidth:0, flex:'1 1 180px' }}>
               <div style={{ fontSize:11, color:'var(--dim)', marginBottom:2 }}>
                 Livre courant — maintenant
               </div>
@@ -8006,7 +8059,7 @@ function Systeme() {
               {ligne('Perte du jour', `${et.perteJourPct} %`,
                 et.perteJourPct >= (pl.maxPerteJourPct || 0) ? '#f87171' : 'var(--txt)')}
             </div>
-            <div style={{ flex:'1 1 240px', fontSize:11.5, color:'var(--dim)', lineHeight:1.5 }}>
+            <div style={{ flex:'1 1 180px', minWidth:0, fontSize:11.5, color:'var(--dim)', lineHeight:1.5 }}>
               La taille se déduit du risque, pas l'inverse : un stop large donne une
               petite position. Les plafonds (perte du jour, positions simultanées,
               risque par marché, levier) bloquent AVANT la prise, avec le chiffre
@@ -8543,6 +8596,7 @@ function Pilote() {
       <div className="pilote-thread" ref={filRef} role="log" aria-live="polite"
         style={{ flex:1, minHeight:380, maxHeight:'calc(100vh - 330px)', overflowY:'auto',
           padding:'20px 18px 10px', background:'var(--bg)' }}>
+        {!messages.length && !busy && <div className="pro-chat-empty"><span><i className="fas fa-comments" aria-hidden="true"></i></span><h2>Votre espace de pilotage</h2><p>Consultez les stratégies, l'état du système et les scénarios. Les actions sensibles nécessitent une confirmation.</p><div>{PILOTE_RACCOURCIS.slice(0,4).map(r=><button className="btn ghost sm" key={r.l} onClick={()=>envoyer(r.t)}>{r.l}</button>)}</div></div>}
         {messages.map((m, i) => {
           const moi = m.role === 'user';
           const confirmation = !moi && confirmationActive && i===messages.length-1 && !!m.action;
@@ -8560,8 +8614,8 @@ function Pilote() {
                 <div style={{
                   padding:'11px 14px', borderRadius:14, whiteSpace:'pre-wrap', wordBreak:'break-word',
                   fontSize:14, lineHeight:1.5,
-                  background: moi ? 'var(--accent)' : 'var(--panel2)',
-                  color: moi ? '#fff' : 'var(--txt)',
+                  background: moi ? '#39291e' : 'var(--panel2)',
+                  color: moi ? '#ffe1c9' : 'var(--txt)',
                   border: moi ? '1px solid transparent' : '1px solid var(--border)',
                   borderBottomRightRadius: moi ? 5 : 14,
                   borderBottomLeftRadius: moi ? 14 : 5 }}>
@@ -8628,12 +8682,12 @@ function Pilote() {
         </div>
         {erreur && <div style={{ fontSize:12, color:'var(--bad)', marginBottom:8 }}>{erreur}</div>}
         <div style={{ display:'flex', gap:10, alignItems:'flex-end' }}>
-          <textarea ref={champRef} className="fld" rows={1} value={saisie}
+          <textarea ref={champRef} className="fld" rows={1} aria-label="Message au pilote IA" value={saisie}
             placeholder="Écris une commande… (« montre les scénarios », « désactive strategy_trend »)"
             style={{ flex:1, minHeight:46, maxHeight:150, resize:'none', margin:0 }}
             onChange={e => setSaisie(e.target.value)}
             onKeyDown={e => {
-              if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); envoyer(saisie); }
+              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent?.isComposing) { e.preventDefault(); envoyer(saisie); }
             }} />
           <button className="btn" onClick={() => envoyer(saisie)} disabled={busy || !saisie.trim()}
             style={{ minHeight:46 }}>
@@ -8656,9 +8710,9 @@ function WorkstationNav({ items, current, onNavigate, compact, onToggle }) {
   const h = React.createElement;
   const norm = s => String(s).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
   const groups = [
-    ['MARCHÉS',['live','analyze','news']],
-    ['RECHERCHE',['strategies','add','history','termes']],
-    ['PILOTAGE',['pilote','journal','alerts','outils','systeme']]
+    ['MARCHÉS',['live','radar','signals','macro','analyze','news']],
+    ['RECHERCHE',['strategies','quant','add','history','termes']],
+    ['PILOTAGE',['pilote','risk','journal','alerts','outils','systeme']]
   ];
   const filtered = items.filter(n => !query.trim() || norm(n.label).includes(norm(query.trim())));
   const navButton = n => h('button',{key:n.id,type:'button',title:n.label,'aria-label':n.label,className:'workspace-nav-link'+(current===n.id?' is-active':''),'aria-current':current===n.id?'page':undefined,onClick:()=>{onNavigate(n.id);setQuery('');}},h('i',{className:'fas '+n.icon,'aria-hidden':true}),h('span',null,n.label));
@@ -8687,17 +8741,80 @@ function WorkstationMetrics({activeCount, price, live, offline, tickRate, decisi
   return h('section',{className:'workspace-metrics','aria-label':'Indicateurs du terminal'},entries.map(([icon,label,value,description])=>h('div',{className:'workspace-metric',key:label},h('div',{className:'workspace-metric-label'},h('i',{className:'fas '+icon,'aria-hidden':true}),label),h('strong',null,value),h('small',null,description))));
 }
 
-function Dashboard({ user, onLogout }) {
-  const [tab, setTab] = useState('live');
+const ROUTE_TO_TAB = {
+  '/dashboard': 'live',
+  '/terminal': 'live',
+  '/radar': 'radar',
+  '/signals': 'signals',
+  '/strategies': 'strategies',
+  '/quant': 'quant',
+  '/journal': 'journal',
+  '/risk': 'risk',
+  '/macro': 'macro',
+  '/ai': 'pilote',
+  '/news': 'news',
+  '/alerts': 'alerts',
+  '/tools': 'outils',
+  '/system': 'systeme'
+};
+
+const TAB_TO_ROUTE = {
+  live: '/terminal',
+  radar: '/radar',
+  signals: '/signals',
+  strategies: '/strategies',
+  quant: '/quant',
+  journal: '/journal',
+  risk: '/risk',
+  macro: '/macro',
+  pilote: '/ai',
+  news: '/news',
+  alerts: '/alerts',
+  outils: '/tools',
+  systeme: '/system'
+};
+
+function Dashboard({ user, onLogout, pendingCommand, onCommandConsumed }) {
+  const [tab, setTab] = useState(() => ROUTE_TO_TAB[typeof window !== 'undefined' ? window.location.pathname : ''] || 'live');
+  const [plusOuvert, setPlusOuvert] = useState(false);
   const [workspaceCompact,setWorkspaceCompact] = useState(()=>{try{return localStorage.getItem('5trade_sidebar_compact')==='1';}catch{return false;}});
   const toggleWorkspace = ()=>setWorkspaceCompact(v=>{try{localStorage.setItem('5trade_sidebar_compact',v?'0':'1');}catch{}return !v;});
+  const navigateTab = useCallback((nextTab) => {
+    setTab(nextTab);
+    setPlusOuvert(false);
+    try {
+      const targetPath = TAB_TO_ROUTE[nextTab];
+      if (targetPath && window.location.pathname !== targetPath) {
+        window.history.replaceState(null, '', targetPath);
+      }
+    } catch {}
+  }, []);
+  const applyCommand = useCallback((cmd) => {
+    if (!cmd) return;
+    if (cmd.route && ROUTE_TO_TAB[cmd.route]) {
+      navigateTab(ROUTE_TO_TAB[cmd.route]);
+    } else if (cmd.symbol) {
+      navigateTab('live');
+    }
+  }, [navigateTab]);
+  useEffect(() => {
+    const onCommand = (e) => applyCommand(e?.detail);
+    window.addEventListener('5trade:command', onCommand);
+    return () => window.removeEventListener('5trade:command', onCommand);
+  }, [applyCommand]);
+  useEffect(() => {
+    if (!pendingCommand) return;
+    applyCommand(pendingCommand);
+    if (typeof onCommandConsumed === 'function') onCommandConsumed();
+  }, [pendingCommand, applyCommand, onCommandConsumed]);
   // Sur mobile, la barre du bas ne garde que l'essentiel ; le reste s'ouvre ici.
-  const [plusOuvert, setPlusOuvert] = useState(false);
   const [result, setResult] = useState(null);
   const [strategies, setStrategies] = useState([]);
   const [history, setHistory] = useState([]);
   const [stats, setStats] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [loadErrors, setLoadErrors] = useState([]);
+  const [refreshing, setRefreshing] = useState(false);
   const [derivModalGlobal, setDerivModalGlobal] = useState(false);
   const [derivStatutGlobal, setDerivStatutGlobal] = useState(null);
   const [sonMuet, setSonMuet] = useState(() => SoundEngine.isMuted());
@@ -8707,10 +8824,28 @@ function Dashboard({ user, onLogout }) {
     api('/deriv/status').then(r => r.json()).then(d => { if (d.success) setDerivStatutGlobal(d); }).catch(() => {});
   }, []);
 
+  const gChordRef = useRef(0);
   useEffect(() => {
+    const CHORD_TO_TAB = {
+      d: 'live', t: 'live', r: 'radar', s: 'signals', k: 'strategies',
+      q: 'quant', j: 'journal', x: 'risk', m: 'macro', a: 'pilote',
+      n: 'news', l: 'alerts', o: 'outils', y: 'systeme'
+    };
     const onKeyDown = (e) => {
       if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) return;
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
       const k = e.key.toLowerCase();
+      const now = Date.now();
+      if (now - gChordRef.current < 1000 && CHORD_TO_TAB[k]) {
+        gChordRef.current = 0;
+        e.preventDefault();
+        navigateTab(CHORD_TO_TAB[k]);
+        return;
+      }
+      if (k === 'g') {
+        gChordRef.current = now;
+        return;
+      }
       if (k === 'm') {
         const m = SoundEngine.toggleMute();
         setSonMuet(m);
@@ -8718,21 +8853,25 @@ function Dashboard({ user, onLogout }) {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
+  }, [navigateTab]);
 
 
   const load = useCallback(async () => {
-    try {
-      const [k,h,st] = await Promise.all([
-        api('/knowledge').then(r=>r.ok?r.json():null),
-        api('/history').then(r=>r.ok?r.json():null),
-        api('/stats').then(r=>r.ok?r.json():null)
-      ]);
-      if (k?.success) setStrategies(k.strategies);
-      if (h?.success) setHistory(h.history);
-      if (st?.success) setStats(st);
-    } catch {}
-    finally { setLoading(false); }
+    setRefreshing(true);
+    const sources = [
+      {path:'/knowledge', label:'Stratégies', key:'strategies', setter:setStrategies, array:true},
+      {path:'/history', label:'Historique', key:'history', setter:setHistory, array:true},
+      {path:'/stats', label:'Statistiques', setter:setStats}
+    ];
+    const results = await Promise.allSettled(sources.map(async source => {
+      const data = await lireJsonApi(await api(source.path,{signal:AbortSignal.timeout(20000)}), source.label);
+      const value = source.key ? data[source.key] : data;
+      if (source.array && !Array.isArray(value)) throw Error('Format invalide');
+      source.setter(value);
+    }));
+    setLoadErrors(sources.filter((_,i)=>results[i].status==='rejected').map(source=>source.label));
+    setLoading(false);
+    setRefreshing(false);
   }, []);
 
   useEffect(() => { load(); }, [load]);
@@ -8741,7 +8880,7 @@ function Dashboard({ user, onLogout }) {
   // Seuls les onglets existants sont acceptés.
   useEffect(() => {
     const onNav = (e) => {
-      if (NAV.some(n => n.id === e.detail)) { setTab(e.detail); setPlusOuvert(false); }
+      if (NAV.some(n => n.id === e.detail)) { navigateTab(e.detail); }
     };
     const onRefresh = () => load();
     const onEscape = () => setPlusOuvert(false);
@@ -8753,11 +8892,11 @@ function Dashboard({ user, onLogout }) {
       window.removeEventListener('5trade-refresh', onRefresh);
       window.removeEventListener('5trade-escape', onEscape);
     };
-  }, [load]);
+  }, [load, navigateTab]);
 
   const del = async (id) => {
-    await api(`/knowledge/${id}`, { method:'DELETE' });
-    load();
+    try { await lireJsonApi(await api(`/knowledge/${encodeURIComponent(id)}`, { method:'DELETE' }), 'Suppression'); await load(); }
+    catch { setLoadErrors(previous=>[...new Set([...previous,'Suppression de stratégie'])]); }
   };
 
   // Report d'un plan d'analyse vers le journal : on bascule d'onglet et on
@@ -8766,23 +8905,28 @@ function Dashboard({ user, onLogout }) {
   const [prefill, setPrefill] = useState(null);
   const sendToJournal = (data) => {
     setPrefill({ ...data, _t: Date.now() });
-    setTab('journal');
+    navigateTab('journal');
   };
 
   // Onglets toujours visibles sur mobile, et ceux ranges dans « Plus ».
   const NAV_PRINCIPAL = ['live', 'analyze', 'strategies', 'journal'];
-  const NAV_SECONDAIRE = ['pilote', 'add', 'history', 'news', 'termes', 'alerts', 'outils', 'systeme'];
+  const NAV_SECONDAIRE = ['radar', 'signals', 'macro', 'quant', 'risk', 'pilote', 'add', 'history', 'news', 'termes', 'alerts', 'outils', 'systeme'];
 
   const NAV = [
-    { id:'live',       label:'Terminal',    icon:'fa-satellite-dish' },
-    { id:'analyze',    label:'Analyse',   icon:'fa-crosshairs' },
+    { id:'live',       label:'Terminal',      icon:'fa-satellite-dish' },
+    { id:'radar',      label:'Market Radar',  icon:'fa-compass' },
+    { id:'signals',    label:'Signaux',       icon:'fa-bolt' },
+    { id:'macro',      label:'Macro Kinshasa',icon:'fa-earth-africa' },
+    { id:'analyze',    label:'Analyse',       icon:'fa-crosshairs' },
     // Le pilote conversationnel est une entrée de premier niveau : c'est le seul
     // endroit où l'on pilote réellement le système (CRUD complet) sans chercher
     // un bouton dans six onglets.
-    { id:'pilote',     label:'Pilote IA', icon:'fa-comments' },
-    { id:'add',        label:'Ajouter',   icon:'fa-circle-plus' },
-    { id:'strategies', label:'Stratégies',icon:'fa-book' },
-    { id:'journal',    label:'Journal',   icon:'fa-receipt' },
+    { id:'pilote',     label:'Pilote IA',     icon:'fa-comments' },
+    { id:'add',        label:'Ajouter',       icon:'fa-circle-plus' },
+    { id:'strategies', label:'Stratégies',    icon:'fa-book' },
+    { id:'quant',      label:'Quant Lab',     icon:'fa-flask' },
+    { id:'risk',       label:'Risk Center',   icon:'fa-scale-balanced' },
+    { id:'journal',    label:'Journal',       icon:'fa-receipt' },
     // Les news sont une entrée de premier niveau : un système de trading qui
     // ignore le calendrier économique trade dans le vide.
     { id:'news',       label:'News',      icon:'fa-newspaper' },
@@ -8798,6 +8942,7 @@ function Dashboard({ user, onLogout }) {
 
     return (
     <div style={{ minHeight:'100vh' }} className={`pad-mobile${workspaceCompact?" workspace-compact":""}`}>
+      <a className="workspace-skip" href="#workspace-content">Aller au contenu principal</a>
 
       <header style={{ position:'sticky', top:0, zIndex:40, borderBottom:'1px solid var(--border)',
               background:'rgba(9,13,20,.82)', backdropFilter:'blur(16px)' }}>
@@ -8852,9 +8997,10 @@ function Dashboard({ user, onLogout }) {
               </div>
             </header>
 
-      <main className="wrap">
-              <WorkstationNav items={NAV} current={tab} onNavigate={setTab} compact={workspaceCompact} onToggle={toggleWorkspace} />
+      <main className="wrap" id="workspace-content" tabIndex={-1}>
+              <WorkstationNav items={NAV} current={tab} onNavigate={navigateTab} compact={workspaceCompact} onToggle={toggleWorkspace} />
 
+        {loadErrors.length > 0 && <div className="workspace-notice" role="status"><i className="fas fa-triangle-exclamation" aria-hidden="true"></i><div><strong>Chargement partiel</strong><small>{loadErrors.join(' · ')} : données non actualisées.</small></div><button type="button" className="btn ghost sm" disabled={refreshing} onClick={load}>{refreshing?'Actualisation…':'Réessayer'}</button></div>}
         {loading ? (
           <div style={{ display:'grid', gap:14 }}>
             <div className="stat-grid">
@@ -8881,6 +9027,11 @@ function Dashboard({ user, onLogout }) {
 
           <Garde>
             {tab === 'live' && <LiveMarket onToJournal={sendToJournal} />}
+            {tab === 'radar' && (typeof MarketRadarPage === 'function' ? <MarketRadarPage api={api} onOpenTerminal={() => navigateTab('live')} /> : <div className="panel" style={{padding:18}}>Module Market Radar non chargé — rechargez avec Ctrl+Maj+R.</div>)}
+            {tab === 'signals' && (typeof SignalsCenterPage === 'function' ? <SignalsCenterPage api={api} onToJournal={sendToJournal} onOpenTerminal={() => navigateTab('live')} /> : <div className="panel" style={{padding:18}}>Module Signaux non chargé — rechargez avec Ctrl+Maj+R.</div>)}
+            {tab === 'macro' && (typeof MacroCenterPage === 'function' ? <MacroCenterPage api={api} onOpenNews={() => navigateTab('news')} /> : <div className="panel" style={{padding:18}}>Module Macro Kinshasa non chargé — rechargez avec Ctrl+Maj+R.</div>)}
+            {tab === 'quant' && (typeof QuantLabPage === 'function' ? <QuantLabPage api={api} /> : <div className="panel" style={{padding:18}}>Module Quant Lab non chargé — rechargez avec Ctrl+Maj+R.</div>)}
+            {tab === 'risk' && (typeof RiskCenterPage === 'function' ? <RiskCenterPage api={api} /> : <div className="panel" style={{padding:18}}>Module Risk Center non chargé — rechargez avec Ctrl+Maj+R.</div>)}
             {tab === 'pilote' && <Pilote />}
             {tab === 'add' && <AddKnowledge refresh={load} />}
             {tab === 'strategies' && <Strategies strategies={strategies} onDelete={del} onSaved={load} />}
@@ -8897,24 +9048,24 @@ function Dashboard({ user, onLogout }) {
 
       {/* Barre mobile : cinq cibles au maximum, la norme pour un pouce.
           Les onglets secondaires vivent dans « Plus » au lieu de s'entasser. */}
-      <nav className="mobile-nav">
+      <nav className="mobile-nav" aria-label="Navigation mobile">
         {NAV.filter(n => NAV_PRINCIPAL.includes(n.id)).map(n => (
-          <button key={n.id} className={`mnav-btn ${tab===n.id?'on':''}`}
-            onClick={()=>{setTab(n.id);setPlusOuvert(false);}}>
+          <button key={n.id} className={`mnav-btn ${tab===n.id?'on':''}`} aria-current={tab===n.id?'page':undefined}
+            onClick={()=>navigateTab(n.id)}>
             <i className={`fas ${n.icon}`} style={{ fontSize:16 }}></i>{n.label}
           </button>
         ))}
         <button className={`mnav-btn ${plusOuvert || NAV_SECONDAIRE.includes(tab) ? 'on' : ''}`}
-          onClick={()=>setPlusOuvert(o=>!o)}>
+          aria-expanded={plusOuvert} aria-controls="workspace-mobile-menu" onClick={()=>setPlusOuvert(o=>!o)}>
           <i className={`fas ${plusOuvert ? 'fa-xmark' : 'fa-ellipsis'}`} style={{ fontSize:16 }}></i>
           {plusOuvert ? 'Fermer' : 'Plus'}
         </button>
       </nav>
       {plusOuvert && (
-        <div className="mobile-plus">
+        <div className="mobile-plus" id="workspace-mobile-menu">
           {NAV.filter(n => NAV_SECONDAIRE.includes(n.id)).map(n => (
             <button key={n.id} className={tab===n.id?'on':''}
-              onClick={()=>{setTab(n.id);setPlusOuvert(false);}}>
+              onClick={()=>navigateTab(n.id)}>
               <i className={`fas ${n.icon}`}></i>{n.label}
             </button>
           ))}
@@ -8932,6 +9083,17 @@ function Dashboard({ user, onLogout }) {
 function App() {
   const [user, setUser] = useState(null);
   const [checking, setChecking] = useState(true);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [pendingCommand, setPendingCommand] = useState(null);
+  const [themeMode, setThemeMode] = useState(() => document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark');
+
+  const toggleTheme = () => {
+    const next = themeMode === 'light' ? 'dark' : 'light';
+    setThemeMode(next);
+    if (next === 'light') document.documentElement.setAttribute('data-theme', 'light');
+    else document.documentElement.removeAttribute('data-theme');
+    api('/preferences', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ theme: next }) }).catch(() => {});
+  };
 
   useEffect(() => {
     api('/me')
@@ -8939,6 +9101,31 @@ function App() {
       .then(d => { if (d?.user) setUser(d.user); })
       .catch(() => {})
       .finally(() => setChecking(false));
+  }, []);
+
+  useEffect(() => {
+    if (!user) return;
+    api('/preferences')
+      .then(r => r.ok ? r.json() : null)
+      .then(d => {
+        if (d?.preferences) {
+          window.__5tradePrefs = d.preferences;
+          if (d.preferences.theme === 'light') document.documentElement.setAttribute('data-theme', 'light');
+          else if (d.preferences.theme === 'dark') document.documentElement.removeAttribute('data-theme');
+        }
+      })
+      .catch(() => {});
+  }, [user]);
+
+  useEffect(() => {
+    const onKey = (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setPaletteOpen(v => !v);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
   }, []);
 
   const logout = async () => {
@@ -8963,8 +9150,11 @@ function App() {
   }
   return (
     <>
-      
-      {user ? <Dashboard user={user} onLogout={logout} /> : <Auth onLogin={setUser} />}
+      <CommandPaletteOverlay open={paletteOpen && !!user} onClose={() => setPaletteOpen(false)} onSelect={cmd => setPendingCommand({ ...cmd, _ts: Date.now() })} />
+      {user && typeof V2FloatingBar === 'function' && (
+        <V2FloatingBar onOpenPalette={() => setPaletteOpen(true)} themeMode={themeMode} onToggleTheme={toggleTheme} />
+      )}
+      {user ? <Dashboard user={user} onLogout={logout} pendingCommand={pendingCommand} onCommandConsumed={() => setPendingCommand(null)} /> : <Auth onLogin={setUser} />}
     </>
   );
 }

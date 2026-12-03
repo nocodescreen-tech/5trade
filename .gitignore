@@ -94,3 +94,15 @@ knowledge-base/documents/.hermes-tmp*
 # Donnees d execution : abonnements Push (endpoint + cles), etat des alertes.
 # Ne jamais versionner : ces cles identifient l appareil du proprietaire.
 data/alerts.json
+
+# Tous les fichiers de configuration locaux et clés privées
+.env.*
+!.env.example
+!.env.deploy.example
+!.env.*.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.dump
+*.sql.gz
