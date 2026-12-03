@@ -3511,7 +3511,7 @@ function DerivPortfolio({account,enabled}){
 }
 
 function DerivModal({ ouvert, onClose, onRefresh }) {
-  const [appId, setAppId] = useState('1089');
+  const [appId, setAppId] = useState('');
   const [token, setToken] = useState('');
   const [showToken, setShowToken] = useState(false);
   const [chargement, setChargement] = useState(false);
@@ -3524,7 +3524,7 @@ function DerivModal({ ouvert, onClose, onRefresh }) {
       const res = await (await api('/deriv/status')).json();
       if (res.success) {
         setStatut(res);
-        if (res.appId) setAppId(res.appId);
+        if (res.connecte && res.appId && String(res.appId) !== '1089') setAppId(String(res.appId));
         if (onRefresh) onRefresh(res);
       }
     } catch {}
@@ -3553,7 +3553,7 @@ function DerivModal({ ouvert, onClose, onRefresh }) {
       const res = await (await api('/deriv/config', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ appId: appId.trim() || '1089', apiToken: token.trim() })
+        body: JSON.stringify({ appId: appId.trim(), apiToken: token.trim() })
       })).json();
 
       if (res.success) {
@@ -3705,10 +3705,10 @@ function DerivModal({ ouvert, onClose, onRefresh }) {
                   1. Deriv App ID
                 </label>
                 <input className="fld" style={{ width: '100%', fontFamily: 'monospace' }}
-                  placeholder="1089 (test) ou votre App ID Deriv"
+                  placeholder="Votre App ID Deriv (ex: 1089)"
                   value={appId} onChange={e => setAppId(e.target.value)} />
                 <div style={{ fontSize: 10.5, color: 'var(--dim)', marginTop: 4 }}>
-                  Utilisez <b>1089</b> pour tester rapidement, ou votre App ID enregistré sur developers.deriv.com.
+                  Renseignez votre App ID enregistré sur developers.deriv.com (ou <b>1089</b> pour tester).
                 </div>
               </div>
 

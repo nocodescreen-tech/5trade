@@ -6404,7 +6404,7 @@ function DerivModal({
   onClose,
   onRefresh
 }) {
-  const [appId, setAppId] = useState('1089');
+  const [appId, setAppId] = useState('');
   const [token, setToken] = useState('');
   const [showToken, setShowToken] = useState(false);
   const [chargement, setChargement] = useState(false);
@@ -6416,7 +6416,7 @@ function DerivModal({
       const res = await (await api('/deriv/status')).json();
       if (res.success) {
         setStatut(res);
-        if (res.appId) setAppId(res.appId);
+        if (res.connecte && res.appId && String(res.appId) !== '1089') setAppId(String(res.appId));
         if (onRefresh) onRefresh(res);
       }
     } catch {}
@@ -6445,7 +6445,7 @@ function DerivModal({
           'Content-Type': 'application/json'
         },
         body: JSON.stringify({
-          appId: appId.trim() || '1089',
+          appId: appId.trim(),
           apiToken: token.trim()
         })
       })).json();
@@ -6745,7 +6745,7 @@ function DerivModal({
       width: '100%',
       fontFamily: 'monospace'
     },
-    placeholder: "1089 (test) ou votre App ID Deriv",
+    placeholder: "Votre App ID Deriv (ex: 1089)",
     value: appId,
     onChange: e => setAppId(e.target.value)
   }), /*#__PURE__*/React.createElement("div", {
@@ -6754,7 +6754,7 @@ function DerivModal({
       color: 'var(--dim)',
       marginTop: 4
     }
-  }, "Utilisez ", /*#__PURE__*/React.createElement("b", null, "1089"), " pour tester rapidement, ou votre App ID enregistr\xE9 sur developers.deriv.com.")), /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("div", {
+  }, "Renseignez votre App ID enregistr\xE9 sur developers.deriv.com (ou ", /*#__PURE__*/React.createElement("b", null, "1089"), " pour tester).")), /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("div", {
     style: {
       display: 'flex',
       justifyContent: 'space-between',
