@@ -39,13 +39,14 @@ Branche : `refactor/5trade-pro-v2`
 - **Sondes externes réelles (lecture seule, sans écriture ni ordre)** :
   - **PostgreSQL distant** : **PASS** (`db=5trade`, `schema_migrations = 2`).
   - **NVIDIA NIM** : **PASS** (`HTTP 200 OK` sur `nvidia/nemotron-3-ultra-550b-a55b`).
-  - **SMTP Email** : **PASS** (`transporter.verify()` OK sur `smtp.gmail.com`).
+  - **SMTP Email** : **PASS** (`transporter.verify()` OK + **envoi réel confirmé** sur `smtp.gmail.com`, `accepted=1`, `messageId: <fd25fbca-371c-5d5a-65e6-697d82ae7320@gmail.com>`).
   - **Calendrier économique TradingView** : **PASS** (`338` événements réels chargés via `loadMacroEvents`, heure `Africa/Kinshasa`).
-  - **Deriv démo** : **BLOQUÉ temporairement** (`ws.derivws.com` HTTP 520 Cloudflare).
-  - **Telegram live** : **NON CONFIGURÉ** (`TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID` absents de `.env`).
-- **Validation flux réel & charge soutenue (2026-12-03)** :
+  - **Deriv démo** : **BLOQUÉ externement** (`ws.derivws.com` et `ws.binaryws.com` renvoient Cloudflare **HTTP 520** même avec en-têtes `Origin`/`User-Agent` depuis ce réseau).
+  - **Telegram live** : **NON CONFIGURÉ** (`TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID` / `TELEGRAM_WEBHOOK_SECRET` absents de `.env`).
+- **Validation flux réel, hors échantillon (OOS) & charge soutenue (2026-12-03 / 2026-12-04)** :
   - **Stratégie / Moteur sur flux réel `frxXAUUSD` (5m)** : **PASS** (`150` bougies réelles REST `offline: false`, `lastPrice: 3733.4`, `DecisionEngine.decider()` exécuté : `NO_TRADE` / `BLOCKED`, `executionPermission: false`, `15` OB, `43` FVG, OTE calculés).
-  - **Charge HTTP soutenue (500 requêtes, 10 vagues × 50 concurrentes)** : **500/500 PASS** (`0` erreur, `900 ms`, `556 req/s`, `P50 = 1 ms`, `P95 = 1 ms`, `P99 = 1 ms`, delta RSS `+26.32 Mo`).
+  - **Évaluation hors échantillon (OOS / paper trading) `frxXAUUSD` 5m** : **PASS (fail-closed)** — `281` bougies réelles, `85` barres OOS, `55` évaluations glissantes : `55/55` bloquées proprement sans faux signal (`actionable: 0`, `winRate: null` sans échantillon exécuté).
+  - **Charge HTTP soutenue locale (2 000 requêtes, 40 vagues × 50 concurrentes)** : **2 000/2 000 PASS** (`0` erreur, `3 359 ms`, `595 req/s`, `P50 = 1 ms`, `P95 = 2 ms`, `P99 = 3 ms`, delta RSS `+53.09 Mo`).
   - **CI Docker (`container-integration.yml`)** : valide automatiquement `pg_dump` + restauration complète sur base jetable PostgreSQL 17 (`rc_restore`) et le smoke Playwright authentifié Desktop `1440×900` + Mobile `390×844` sur les **17/17 écrans navigables**.
 - **Validation visuelle authentifiée dans Chrome (serveur isolé JSON-mode) + Playwright CI** :
   - **17 pages navigables (Terminal, Market Radar, Signaux, Macro Kinshasa, Analyse, News, Stratégies, Quant Lab, Ajouter, Historique, Termes, Pilote IA, Risk Center, Journal, Alertes, Outils, Système + `Télémétrie V2`)** : **PASS** (aucun écran blanc, `GET /api/dynamic-risk?symbol=frxXAUUSD&tf=1h` HTTP 200, `POST /api/signals/evaluate` HTTP 200 avec `État : BLOCKED`, `R:R théorique niveaux : 2.00` et motifs `blocks`, `GET /api/system/metrics` HTTP 200).

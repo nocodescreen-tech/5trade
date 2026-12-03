@@ -8,7 +8,7 @@ Ce fichier recense uniquement les validations externes ou autorisations humaines
 - **PostgreSQL distant (`db=5trade`)** : connexion vérifiée en lecture seule, `schema_migrations = 2` (migrations V2 `001` et `002` appliquées).
 - **Sauvegarde & restauration PostgreSQL (`pg_dump` / `psql`)** : cycle complet validé automatiquement sur `postgres:17-alpine` dans le workflow CI `container-integration` (base jetable `rc_restore`, parité `schema_migrations` et `kv`).
 - **NVIDIA NIM** : sonde réelle **HTTP 200 OK** sur `nvidia/nemotron-3-ultra-550b-a55b`.
-- **SMTP Email** : `transporter.verify()` **OK** sur `smtp.gmail.com`.
+- **SMTP Email** : `transporter.verify()` **OK** + envoi réel confirmé sur `smtp.gmail.com` (`accepted=1`).
 - **Calendrier économique TradingView** : **338 événements réels** chargés en direct (heure `Africa/Kinshasa`).
 
 ## Blocages externes restants
