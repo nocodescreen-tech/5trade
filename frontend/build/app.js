@@ -4509,7 +4509,7 @@ function LiveDecisionCenter({
       fontWeight: 800,
       fontVariantNumeric: 'tabular-nums',
       letterSpacing: '-.02em',
-      color: '#fff'
+      color: 'var(--txt)'
     }
   }, ttFmt(price)), at && /*#__PURE__*/React.createElement("div", {
     style: {
@@ -8419,8 +8419,8 @@ function LiveMarket({
     style: {
       padding: '8px 12px',
       marginBottom: 12,
-      background: 'rgba(15,23,42,.75)',
-      border: '1px solid rgba(56,189,248,.25)',
+      background: 'var(--panel)',
+      border: '1px solid var(--border)',
       display: 'flex',
       alignItems: 'center',
       gap: 8,
@@ -8445,7 +8445,7 @@ function LiveMarket({
       fontWeight: 800,
       textTransform: 'uppercase',
       letterSpacing: '.06em',
-      color: '#94a3b8'
+      color: 'var(--muted)'
     }
   }, "Instruments actifs (", actifs.length, ") :")), actifs.map(act => {
     const estSelectionne = act.symbol === symbol && act.provider === provider && (!act.tf || act.tf === tf);
@@ -12603,6 +12603,23 @@ function Alertes() {
       setTgBusy(false);
     }
   };
+  const syncCommandesTelegram = async () => {
+    setTgBusy(true);
+    setErr('');
+    setMsg('');
+    try {
+      const r = await api('/alerts/telegram/sync-commands', {
+        method: 'POST'
+      });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok || d.success === false) throw new Error(d.error || 'Synchronisation refusée');
+      setMsg(`${d.synced || 22} commandes Telegram synchronisées dans le menu du bot.`);
+    } catch (e) {
+      setErr(e.message);
+    } finally {
+      setTgBusy(false);
+    }
+  };
   const load = async () => {
     try {
       const r = await api('/alerts');
@@ -13325,7 +13342,13 @@ function Alertes() {
     disabled: tgBusy || !cfg || !cfg.telegramToken || !cfg.telegramChat
   }, /*#__PURE__*/React.createElement("i", {
     className: "fab fa-telegram"
-  }), "Envoyer un message d'essai"), /*#__PURE__*/React.createElement("span", {
+  }), "Envoyer un message d'essai"), /*#__PURE__*/React.createElement("button", {
+    className: "btn ghost",
+    onClick: syncCommandesTelegram,
+    disabled: tgBusy || !cfg || !cfg.telegramToken
+  }, /*#__PURE__*/React.createElement("i", {
+    className: "fas fa-terminal"
+  }), "Synchroniser les 22 commandes"), /*#__PURE__*/React.createElement("span", {
     style: {
       alignSelf: 'center',
       fontSize: 12,

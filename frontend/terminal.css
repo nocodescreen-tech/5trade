@@ -211,7 +211,7 @@
 .pad-mobile .workstation-left,.pad-mobile .workstation-right { min-width:0; }
 .pad-mobile .chart-pro-panel { background:#101318; }
 .pad-mobile .btn.primary { background:#f58225; color:#111; border-color:#f58225; }
-.pad-mobile .layer-btn.active,.pad-mobile .nav-item.on,.pad-mobile .strategy-filter.selected { color:#ffd1a6; background:#332418; border-color:#70451f; }
+.pad-mobile .layer-btn.active,.pad-mobile .nav-item.on,.pad-mobile .strategy-filter.selected { color:var(--brand); background:var(--brand-bg); border-color:var(--brand); }
 .pad-mobile .mobile-nav .mnav-btn.on { color:var(--accent); }
 .pad-mobile :is(button,input,select,textarea,a):focus-visible { outline:2px solid var(--accent); outline-offset:3px; }
 @media(max-width:1450px) { .workspace-metrics { grid-template-columns:repeat(3,minmax(0,1fr)); } }

@@ -534,8 +534,8 @@
     flex-wrap: wrap;
     align-items: center;
     padding: 7px 12px;
-    background: rgba(15, 23, 42, 0.95);
-    border-bottom: 1px solid rgba(148, 163, 184, 0.1);
+    background: var(--panel2);
+    border-bottom: 1px solid var(--border);
   }
   .layer-btn {
     display: inline-flex;
@@ -545,15 +545,15 @@
     font-size: 11px;
     font-weight: 700;
     border-radius: 6px;
-    background: rgba(148, 163, 184, 0.06);
-    border: 1px solid rgba(148, 163, 184, 0.14);
+    background: var(--panel);
+    border: 1px solid var(--border);
     color: var(--muted);
     cursor: pointer;
     transition: all 0.15s ease;
   }
   .layer-btn:hover {
-    color: #fff;
-    background: rgba(148, 163, 184, 0.12);
+    color: var(--txt);
+    background: var(--panel2);
   }
   .layer-btn.active {
     background: rgba(56, 189, 248, 0.15);
@@ -566,7 +566,7 @@
     *{animation-duration:.001ms!important;animation-iteration-count:1!important;transition-duration:.001ms!important}
   }
 </style>
-<link rel="stylesheet" href="/terminal.css?v=18">
+<link rel="stylesheet" href="/terminal.css?v=19">
 </head>
 <body>
 <div id="root" class="shell"></div>
@@ -575,6 +575,6 @@
 <script src="/build/reactbits.js?v=2"></script>
 
 <!-- ── Application 5trade ── -->
-<script src="/build/app.js?v=25"></script>
+<script src="/build/app.js?v=26"></script>
 </body>
 </html>

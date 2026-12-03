@@ -2467,7 +2467,7 @@ function LiveDecisionCenter({ decision, sse, price, at, symbol, tf, providerLabe
           <div style={{ textAlign: 'right' }}>
             <TtLabel>Prix actuel</TtLabel>
             <div style={{ fontSize: 28, fontWeight: 800, fontVariantNumeric: 'tabular-nums',
-              letterSpacing: '-.02em', color: '#fff' }}>{ttFmt(price)}</div>
+              letterSpacing: '-.02em', color: 'var(--txt)' }}>{ttFmt(price)}</div>
             {at && <div style={{ fontSize: 10.5, color: 'var(--dim)' }}>{ttHeure(at)}</div>}
           </div>
         </div>
@@ -4759,11 +4759,11 @@ function LiveMarket({ onToJournal }) {
         }} />
 
       {/* ── Barre des instruments actifs (XAUUSD + sélection personnalisée) ── */}
-      <div className="panel" style={{ padding: '8px 12px', marginBottom: 12, background: 'rgba(15,23,42,.75)',
-        border: '1px solid rgba(56,189,248,.25)', display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+      <div className="panel" style={{ padding: '8px 12px', marginBottom: 12, background: 'var(--panel)',
+        border: '1px solid var(--border)', display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginRight: 6 }}>
           <i className="fas fa-layer-group" style={{ color: '#38bdf8', fontSize: 13 }}></i>
-          <span style={{ fontSize: 10.5, fontWeight: 800, textTransform: 'uppercase', letterSpacing: '.06em', color: '#94a3b8' }}>
+          <span style={{ fontSize: 10.5, fontWeight: 800, textTransform: 'uppercase', letterSpacing: '.06em', color: 'var(--muted)' }}>
             Instruments actifs ({actifs.length}) :
           </span>
         </div>
@@ -6962,6 +6962,17 @@ function Alertes() {
     finally { setTgBusy(false); }
   };
 
+  const syncCommandesTelegram = async () => {
+    setTgBusy(true); setErr(''); setMsg('');
+    try {
+      const r = await api('/alerts/telegram/sync-commands', { method: 'POST' });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok || d.success === false) throw new Error(d.error || 'Synchronisation refusée');
+      setMsg(`${d.synced || 22} commandes Telegram synchronisées dans le menu du bot.`);
+    } catch (e) { setErr(e.message); }
+    finally { setTgBusy(false); }
+  };
+
   const load = async () => {
     try {
       const r = await api('/alerts');
@@ -7345,6 +7356,10 @@ function Alertes() {
             <button className="btn ok" onClick={testerTelegram}
               disabled={tgBusy || !cfg || !cfg.telegramToken || !cfg.telegramChat}>
               <i className="fab fa-telegram"></i>Envoyer un message d'essai
+            </button>
+            <button className="btn ghost" onClick={syncCommandesTelegram}
+              disabled={tgBusy || !cfg || !cfg.telegramToken}>
+              <i className="fas fa-terminal"></i>Synchroniser les 22 commandes
             </button>
             <span style={{ alignSelf:'center', fontSize:12, color: (cfg && cfg.telegramToken && cfg.telegramChat) ? '#6ee7b7' : 'var(--dim)' }}>
               {(cfg && cfg.telegramToken && cfg.telegramChat) ? 'Telegram est configuré' : 'à configurer'}
