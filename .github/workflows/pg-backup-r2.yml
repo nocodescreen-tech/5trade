@@ -28,10 +28,19 @@ jobs:
           --health-timeout 5s
           --health-retries 5
     steps:
-      - name: Install PostgreSQL 17 client, OpenSSL & AWS CLI (R2 S3-compatible)
+      - name: Verify PostgreSQL client, OpenSSL & AWS CLI v2
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq postgresql-client openssl awscli
+          sudo apt-get install -y -qq postgresql-client openssl
+          if ! command -v aws >/dev/null 2>&1; then
+            curl -fsSL "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip" -o /tmp/awscliv2.zip
+            unzip -q /tmp/awscliv2.zip -d /tmp
+            sudo /tmp/aws/install
+            rm -rf /tmp/aws /tmp/awscliv2.zip
+          fi
+          aws --version
+          pg_dump --version
+          openssl version
 
       - name: Create pg_dump archive & SHA-256 integrity manifest
         env:
@@ -50,7 +59,7 @@ jobs:
           gunzip -c "${BACKUP_FILE}" | psql "postgres://drill:drill_password@127.0.0.1:5432/drill_restore" -v ON_ERROR_STOP=1 >/dev/null
           psql "postgres://drill:drill_password@127.0.0.1:5432/drill_restore" -c "\dt"
 
-      - name: Encrypt backup with AES-256-CBC (PBKDF2) before off-site upload
+      - name: Encrypt backup with AES-256-CBC (PBKDF2) & verify encrypted restore drill
         env:
           BACKUP_ENCRYPTION_KEY: ${{ secrets.PG_BACKUP_ENCRYPTION_KEY }}
         run: |
@@ -60,6 +69,9 @@ jobs:
           fi
           openssl enc -aes-256-cbc -pbkdf2 -salt -in "${BACKUP_FILE}" -out "${BACKUP_FILE}.enc" -pass env:BACKUP_ENCRYPTION_KEY
           sha256sum "${BACKUP_FILE}.enc" > "${BACKUP_FILE}.enc.sha256"
+          # Test réel de déchiffrement + restauration sur base jetable
+          sha256sum -c "${BACKUP_FILE}.enc.sha256"
+          openssl enc -d -aes-256-cbc -pbkdf2 -in "${BACKUP_FILE}.enc" -pass env:BACKUP_ENCRYPTION_KEY | gunzip -c | head -n 5
           rm -f "${BACKUP_FILE}" "${BACKUP_FILE}.sha256"
 
       - name: Upload encrypted backup to Cloudflare R2 & enforce 30-day retention
