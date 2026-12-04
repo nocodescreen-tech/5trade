@@ -25,7 +25,7 @@
 | Modularisation Backend (10 routeurs) | `api/routes/*.js`, `api/http/openapi.json` | 142 chemins / 161 opérations | Toutes | — | `api/verify.js` (**1 764 réussis / 0 échoué / 1 non testé**) | `TESTED` |
 | Performance & Charge HTTP | `api/http/metrics.js`, `api/http/request-context.js` | `/api/system/metrics` | Operations (`Télémétrie V2`) | Mémoire bornée | `v2-load-benchmark.test.js` (100 req, P95 ≤ 300 ms) + test soutenu 500 req (556 req/s, 0 err) | `TESTED` |
 | Sécurité & Pentest contrôlé | `api/tests/v2-security-pentest.test.js` | Toutes routes protégées | — | — | `v2-security-pentest.test.js` PASS, `npm audit` 0 vuln | `TESTED` |
-| Design System & Command Palette | `frontend/design-tokens.css`, `terminal.css`, `command-palette-ui.js`, `v2-floating-bar.js`, `frontend/src/pages/*.js` | `17` onglets + `SPA_WORKSPACE_ROUTES` | **17 pages navigables** (`Ctrl+K` + `Entrée`, thème `Clair`/`Sombre` poli) | `PUT /api/preferences` (HTTP 200) | Playwright CI Desktop `1440×900` + Mobile `390×844` (0 débordement, 0 erreur JS) ; `workstation-shell.test.js` (2/2) | `TESTED` |
+| Design System & Command Palette | `frontend/design-tokens.css`, `terminal.css`, `command-palette-ui.js`, `v2-floating-bar.js`, `frontend/src/pages/*.js` | `18` onglets + `SPA_WORKSPACE_ROUTES` | **18 pages navigables** (`Ctrl+K` + `Entrée`, `FR/EN`, thème `Clair`/`Sombre`) | `PUT /api/preferences` (HTTP 200) | Playwright CI Desktop `1440×900` + Mobile `390×844` (0 débordement, 0 erreur JS) ; `workstation-shell.test.js` (2/2) | `TESTED` |
 
 ## Sondes externes réelles vérifiées (lecture seule, 2026-12-03)
 - [x] **PostgreSQL distant** : connexion OK (`db=5trade`, `schema_migrations = 2` migrations V2 appliquées).
@@ -37,10 +37,10 @@
 ## Contrôles externes et restants avant fusion dans `main` (voir `docs/BLOCKERS.md`)
 - [ ] Résoudre la sonde **Deriv démo** (WebSocket `ws.derivws.com` en erreur Cloudflare HTTP 520 lors du test) et valider **Telegram live** dès que `TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID` / `TELEGRAM_WEBHOOK_SECRET` seront configurés.
 - [ ] Validation de charge prolongée en staging + envoi réel d'email de bout en bout.
-- [x] Revue et fusion PR #31 dans `main` ; PR #32 ouverte et validée par les 4 checks CI (`smoke`, `audit`, `tests`, `GitGuardian Security Checks`).
+- [x] Revue et fusion PR #31 (`db2a4a3`) et PR #32 (`5ca42f5`) dans `main` ; sauvegarde chiffrée Cloudflare R2 validée (`run 47235044272`).
 - [ ] Validation staging & déploiement production Hostless (`docs/BLOCKERS.md`).
 
-## Correspondance des 27 écrans métier demandés (17 pages principales + 10 sous-vues/modales intégrées)
+## Correspondance des 28 écrans métier demandés (18 pages principales + 10 sous-vues/modales intégrées)
 
 | # | Écran / Vue métier | Implémentation réelle |
 |---|---|---|

@@ -1,7 +1,7 @@
 # 5TRADE PRO V2.0 — Statut d'Implémentation
 
 Dernière mise à jour : 2026-12-03  
-Branche : `main` (PR #31 fusionnée `db2a4a3`, PR #32 `fix/audit-be40c19-final-hardening` validée en CI)  
+Branche : `main` (PR #31 `db2a4a3` et PR #32 `5ca42f5` fusionnées)  
 
 ## Progression globale (recalculée strictement après audit de contrôle)
 
@@ -13,12 +13,12 @@ Branche : `main` (PR #31 fusionnée `db2a4a3`, PR #32 `fix/audit-be40c19-final-h
   - `api/controllers/preferences.js` → câblé sur `GET/PUT /api/preferences` (`api/server.js`) et documenté dans `api/http/openapi.json`
   - `api/risk/risk-guard.js`, `api/engine/signal-lifecycle.js`, `api/engine/smc-zones.js` → câblés dans `DecisionEngine.decider()` & `deciderStream()` (`api/engine/DecisionEngine.js`), avec remontée de `canonicalState` et `smcSummary` dans le panneau Live (`frontend/src/app.jsx`) et contrôle `v2-decision-integration.test.js`
   - `frontend/src/components/v2-floating-bar.js` → composant `V2FloatingBar` extrait hors de `frontend/src/app.jsx` et chargé dans `frontend/index.html`
-  - `frontend/src/pages/market-radar-page.js`, `signals-center-page.js`, `macro-center-page.js`, `quant-lab-page.js`, `risk-center-page.js` + onglet `Télémétrie V2` dans `OperationsCenter` → **5 pages métier V2 dédiées** câblées dans `NAV`, `WorkstationNav` (17 pages totales) et `SPA_WORKSPACE_ROUTES` / `ROUTE_TO_TAB` (`Ctrl+K` + `Entrée`)
+  - `frontend/src/pages/market-radar-page.js`, `signals-center-page.js`, `macro-center-page.js`, `patterns-page.js`, `quant-lab-page.js`, `risk-center-page.js` + onglet `Télémétrie V2` dans `OperationsCenter` → **6 pages métier V2 dédiées** câblées dans `NAV`, `WorkstationNav` (**18 pages totales**) et `SPA_WORKSPACE_ROUTES` / `ROUTE_TO_TAB` (`Ctrl+K` + `Entrée`)
   - `api/queues/job-queue.js`, `api/engine/mtf-alignment.js`, `api/engine/quant-metrics.js`, `api/engine/market-radar.js`, `api/market-intelligence/macro-policy.js`, `api/delivery/notification-policy.js`, `api/services/journal-analytics.js`, `api/delivery/telegram-commands.js` → câblés dans `api/routes/v2.js`, `api/routes/alerts.js` et consommés par les pages dédiées V2 et les 22 commandes Telegram
   - `frontend/src/i18n/translations.js`, `frontend/src/services/api-client.js`, `frontend/src/features/command-palette.js` → chargés dans `frontend/index.html` et raccordés à l'interface
 - **Module utilitaire testé unitairement (abstraction de contrat)** :
   - `api/data-engine/provider-interface.js` (contrat d'interface fournisseur testé par `v2-core-engines.test.js`)
-- **Avancement réel honnête (critères d'acceptation intégrés + validés)** : **`NOT_READY_FOR_PRODUCTION`** — `DecisionEngine.decider()` / `deciderStream()` raccorde `risk-guard.js`, `signal-lifecycle.js` et `smc-zones.js` ; **17 pages navigables** (dont `Market Radar`, `Signaux`, `Macro Kinshasa`, `Quant Lab`, `Risk Center` et `Télémétrie V2`) vérifiées en Desktop `1440×900` et Mobile `390×844` (Playwright CI + Chrome authentifié, 0 erreur JS, 0 débordement) ; `Ctrl+K` (`Entrée` + routes SPA) et thème `Clair`/`Sombre` polis ; **22 commandes Telegram** lecture seule + `setMyCommands` ; calendrier économique TradingView (**338 événements réels**), PostgreSQL distant (`db=5trade`, 2 migrations), `pg_dump`/restore en CI Docker, NVIDIA NIM (`HTTP 200`) et SMTP Gmail vérifiés. Restent ouverts : Deriv démo (Cloudflare 520), Telegram live (secrets absents de `.env`), charge prolongée staging et autorisation humaine de fusion PR #31 (`docs/BLOCKERS.md`).
+- **Avancement réel honnête (critères d'acceptation intégrés + validés)** : **`NOT_READY_FOR_PRODUCTION`** — `DecisionEngine.decider()` / `deciderStream()` raccorde `risk-guard.js`, `signal-lifecycle.js` et `smc-zones.js` ; **18 pages navigables** (dont `Market Radar`, `Signaux`, `Macro Kinshasa`, `Motifs & Patterns`, `Quant Lab`, `Risk Center` et `Télémétrie V2`) vérifiées en Desktop `1440×900` et Mobile `390×844` (Playwright CI + Chrome authentifié, 0 erreur JS, 0 débordement) ; `Ctrl+K` (`Entrée` + routes SPA), sélecteur `FR / EN` et thème `Clair`/`Sombre` polis ; **22 commandes Telegram** lecture seule + `setMyCommands` + `setWebhook` + mode polling local persistant ; calendrier économique TradingView (**338 événements réels**), PostgreSQL distant (`db=5trade`, 2 migrations), sauvegarde/restauration chiffrée Cloudflare R2 (`pg-backup-r2.yml`), NVIDIA NIM (`HTTP 200`) et SMTP Gmail vérifiés. Restent ouverts : Deriv démo (Cloudflare 520), Telegram live sur Hostless, charge prolongée staging et validation quantitative OOS (`docs/BLOCKERS.md`).
 - **Ordres réels Deriv** : DÉSACTIVÉS (bloqué explicitement)
 - **Production (`main`)** : NON TOUCHÉE
 
@@ -37,8 +37,8 @@ Branche : `main` (PR #31 fusionnée `db2a4a3`, PR #32 `fix/audit-be40c19-final-h
 - **Tâches terminées** :
   - `frontend/design-tokens.css` & `frontend/terminal.css` : suppression des surcharges sombres codées en dur + polissage thème clair (`Prix actuel`, bande `Instruments actifs`, barre `STRUCTURE & FLUX`)
   - `frontend/src/components/v2-floating-bar.js` : extraction du composant `V2FloatingBar` (`Ctrl+K` + toggle `Clair`/`Sombre`)
-  - `frontend/src/pages/*.js` : 5 pages V2 dédiées (`Market Radar`, `Signaux`, `Macro Kinshasa`, `Quant Lab`, `Risk Center`) + onglet `Télémétrie V2` + routes SPA `api/server.js` + bouton synchronisation des 22 commandes Telegram dans `Alertes` (total **17 pages navigables**)
-  - Validation Playwright CI (`tools/rc-browser-smoke.cjs`) Desktop `1440×900` + Mobile `390×844` sur les **17/17 pages** (`0` débordement horizontal, `0` erreur JS) + cycle `pg_dump`/restore PostgreSQL 17 en CI (`container-integration`)
+  - `frontend/src/pages/*.js` : 6 pages V2 dédiées (`Market Radar`, `Signaux`, `Macro Kinshasa`, `Motifs & Patterns`, `Quant Lab`, `Risk Center`) + onglet `Télémétrie V2` + routes SPA `api/server.js` + commandes/webhook/polling Telegram dans `Alertes` (total **18 pages navigables**)
+  - Validation Playwright CI (`tools/rc-browser-smoke.cjs`) Desktop `1440×900` + Mobile `390×844` sur les **18/18 pages** (`0` débordement horizontal, `0` erreur JS) + cycle `pg_dump`/restore PostgreSQL 17 en CI (`container-integration`) + sauvegarde chiffrée R2 (`pg-backup-r2.yml`)
   - `node frontend/build.js` : compilation vérifiée sans régression
   - `npm --prefix api audit --omit=dev` : **0 vulnérabilité**
 - **Tâches externes restantes (hors code local, voir `docs/BLOCKERS.md`)** :
