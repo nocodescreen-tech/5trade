@@ -1755,21 +1755,15 @@ app.post('/api/knowledge', requireAuth, async (req, res) => {
  * (169.254.169.254), et le serveur répondait en relais.
  */
 const PublicWeb = require('./security/public-web');
+const { webSearch: multiWebSearch, stripHtml } = require('./sources/web-search');
+
 async function fetchPageText(url) {
   const html = await PublicWeb.readPage(url);
-  let cheerio;
-  try { cheerio = require('cheerio'); } catch { cheerio = null; }
-
-  if (cheerio) {
-    const $ = cheerio.load(html);
-    $('script, style, nav, header, footer, aside, noscript, iframe').remove();
-    const title = ($('title').text() || '').trim();
-    const body = $('article').length ? $('article').text() : $('body').text();
-    const clean = body.replace(/\s+/g, ' ').trim();
-    return { title, text: clean.slice(0, 40000) };
-  }
-  const text = html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
-  return { title: '', text: text.slice(0, 40000) };
+  const titleMatch = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+  const title = titleMatch ? stripHtml(titleMatch[1]) : '';
+  const bodyMatch = html.match(/<article[^>]*>([\s\S]*?)<\/article>/i) || html.match(/<body[^>]*>([\s\S]*?)<\/body>/i);
+  const clean = stripHtml(bodyMatch ? bodyMatch[1] : html);
+  return { title, text: clean.slice(0, 40000) };
 }
 
 async function structureStrategyWithAI(rawText, sourceUrl, fallbackTitle) {
@@ -1859,39 +1853,7 @@ app.post('/api/scrape-strategies', requireAuth, limiteImportWeb, async (req, res
 // 4) RECHERCHE WEB AUTONOME
 // ─────────────────────────────────────────────────────────────
 async function webSearch(query, limit = 8) {
-  const results = [];
-  // DuckDuckGo HTML (sans clé API)
-  try {
-    const res = await fetch('https://html.duckduckgo.com/html/', {
-      method: 'POST',
-      headers: {
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)',
-        'Content-Type': 'application/x-www-form-urlencoded'
-      },
-      body: `q=${encodeURIComponent(query)}`,
-      redirect: 'error', signal: AbortSignal.timeout(15000) // 15s max
-    });
-    if(!res.ok)throw Error('Recherche indisponible');
-    const html = (await PublicWeb.readBounded(res.body, res.headers.get('content-length'))).toString('utf8');
-    let cheerio;
-    try { cheerio = require('cheerio'); } catch { cheerio = null; }
-    if (cheerio) {
-      const $ = cheerio.load(html);
-      $('.result').each((i, el) => {
-        if (results.length >= limit) return;
-        const a = $(el).find('.result__a').first();
-        let href = a.attr('href') || '';
-        const m = href.match(/uddg=([^&]+)/);
-        if (m) href = decodeURIComponent(m[1]);
-        const title = a.text().trim();
-        const snippet = $(el).find('.result__snippet').text().trim();
-        if (href.startsWith('http') && title) results.push({ title, url: href, snippet });
-      });
-    }
-  } catch (e) {
-    console.error('webSearch:', e.message);
-  }
-  return results;
+  return multiWebSearch(query, limit);
 }
 
 app.post('/api/search-and-save', requireAuth, limiteImportWeb, async (req, res) => {
@@ -1901,7 +1863,12 @@ app.post('/api/search-and-save', requireAuth, limiteImportWeb, async (req, res) 
 
     const found = await webSearch(query, Math.max(limit, 5));
     if (found.length === 0) {
-      return res.json({ success: true, found: [], saved: [], message: 'Aucun résultat' });
+      return res.json({
+        success: true,
+        found: [],
+        saved: [],
+        message: 'Aucun résultat web exploitable (moteurs bloqués ou requête trop spécifique). Essayez des mots-clés plus larges ou configurez TAVILY_API_KEY / SERPER_API_KEY.'
+      });
     }
 
     const saved = [];

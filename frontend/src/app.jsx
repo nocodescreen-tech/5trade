@@ -1039,7 +1039,10 @@ function AddKnowledge({ refresh }) {
   const summary = (() => {
     if (!res) return null;
     const d = res.data;
-    if (d.saved) return `${d.saved.length} stratégie(s) sauvegardée(s) · ${d.found?.length || 0} résultat(s) trouvé(s)`;
+    if (d.saved) {
+      const base = `${d.saved.length} stratégie(s) sauvegardée(s) · ${d.found?.length || 0} résultat(s) trouvé(s)`;
+      return d.saved.length === 0 && d.message ? `${base} — ${d.message}` : base;
+    }
     if (d.results) return d.results.map(r => `${r.success ? '✓' : '✗'} ${r.url || r.strategy?.title}`).join(' · ');
     if (d.strategy) return `Ajouté : ${d.strategy.title}`;
     return 'Terminé';
@@ -1217,9 +1220,9 @@ function AddKnowledge({ refresh }) {
             <label className="lbl" style={{marginTop:0}}>Requête</label>
             <input className="fld" value={sq} onChange={e=>setSq(e.target.value)}
               placeholder="ex : order block strategy XAUUSD scalping" />
-            <label className="lbl">Pages à sauvegarder</label>
-            <select className="fld" aria-label="Niveau de détail de la réponse" value={slim} onChange={e=>setSlim(e.target.value)}>
-              {[3,5,8,10].map(n=><option key={n} value={n}>{n}</option>)}
+            <label className="lbl">Pages à sauvegarder (max 5)</label>
+            <select id="search-limit" name="searchLimit" className="fld" aria-label="Nombre de pages à sauvegarder" value={slim} onChange={e=>setSlim(e.target.value)}>
+              {[1,2,3,5].map(n=><option key={n} value={n}>{n}</option>)}
             </select>
             <button className="btn ok" style={{ marginTop:14, width:'100%' }}
               disabled={busy || !sq}

@@ -1933,7 +1933,10 @@ function AddKnowledge({
   const summary = (() => {
     if (!res) return null;
     const d = res.data;
-    if (d.saved) return `${d.saved.length} stratégie(s) sauvegardée(s) · ${d.found?.length || 0} résultat(s) trouvé(s)`;
+    if (d.saved) {
+      const base = `${d.saved.length} stratégie(s) sauvegardée(s) · ${d.found?.length || 0} résultat(s) trouvé(s)`;
+      return d.saved.length === 0 && d.message ? `${base} — ${d.message}` : base;
+    }
     if (d.results) return d.results.map(r => `${r.success ? '✓' : '✗'} ${r.url || r.strategy?.title}`).join(' · ');
     if (d.strategy) return `Ajouté : ${d.strategy.title}`;
     return 'Terminé';
@@ -2301,12 +2304,14 @@ function AddKnowledge({
     placeholder: "ex : order block strategy XAUUSD scalping"
   }), /*#__PURE__*/React.createElement("label", {
     className: "lbl"
-  }, "Pages \xE0 sauvegarder"), /*#__PURE__*/React.createElement("select", {
+  }, "Pages \xE0 sauvegarder (max 5)"), /*#__PURE__*/React.createElement("select", {
+    id: "search-limit",
+    name: "searchLimit",
     className: "fld",
-    "aria-label": "Niveau de d\xE9tail de la r\xE9ponse",
+    "aria-label": "Nombre de pages \xE0 sauvegarder",
     value: slim,
     onChange: e => setSlim(e.target.value)
-  }, [3, 5, 8, 10].map(n => /*#__PURE__*/React.createElement("option", {
+  }, [1, 2, 3, 5].map(n => /*#__PURE__*/React.createElement("option", {
     key: n,
     value: n
   }, n))), /*#__PURE__*/React.createElement("button", {
