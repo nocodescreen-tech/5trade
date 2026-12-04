@@ -68,15 +68,18 @@ jobs:
           AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
           R2_ENDPOINT: ${{ secrets.R2_ENDPOINT_URL }}
           R2_BUCKET: ${{ secrets.R2_BACKUP_BUCKET }}
+          R2_PREFIX: ${{ vars.R2_PREFIX || 'postgres/' }}
         run: |
-          aws s3 cp "${BACKUP_FILE}.enc" "s3://${R2_BUCKET}/postgres/${BACKUP_FILE}.enc" --endpoint-url "$R2_ENDPOINT"
-          aws s3 cp "${BACKUP_FILE}.enc.sha256" "s3://${R2_BUCKET}/postgres/${BACKUP_FILE}.enc.sha256" --endpoint-url "$R2_ENDPOINT"
+          PREFIX="${R2_PREFIX#/}"
+          [[ "$PREFIX" != */ ]] && PREFIX="${PREFIX}/"
+          aws s3 cp "${BACKUP_FILE}.enc" "s3://${R2_BUCKET}/${PREFIX}${BACKUP_FILE}.enc" --endpoint-url "$R2_ENDPOINT"
+          aws s3 cp "${BACKUP_FILE}.enc.sha256" "s3://${R2_BUCKET}/${PREFIX}${BACKUP_FILE}.enc.sha256" --endpoint-url "$R2_ENDPOINT"
           CUTOFF=$(date -u -d "30 days ago" +"%Y%m%dT%H%M%SZ")
-          aws s3 ls "s3://${R2_BUCKET}/postgres/" --endpoint-url "$R2_ENDPOINT" | awk '{print $4}' | while read -r key; do
+          aws s3 ls "s3://${R2_BUCKET}/${PREFIX}" --endpoint-url "$R2_ENDPOINT" | awk '{print $4}' | while read -r key; do
             if [[ "$key" =~ ^5trade-pg-([0-9]{8}T[0-9]{6}Z)\.sql\.gz\.enc ]]; then
               ts="${BASH_REMATCH[1]}"
               if [[ "$ts" < "$CUTOFF" ]]; then
-                aws s3 rm "s3://${R2_BUCKET}/postgres/${key}" --endpoint-url "$R2_ENDPOINT"
+                aws s3 rm "s3://${R2_BUCKET}/${PREFIX}${key}" --endpoint-url "$R2_ENDPOINT"
               fi
             fi
           done
