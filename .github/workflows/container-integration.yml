@@ -45,6 +45,8 @@ jobs:
           assert.equal(health.headers.get('x-content-type-options'),'nosniff');
           for(const path of ['/api/me','/api/system/health','/api/market/symbols','/api/trades','/api/config','/api/scan','/api/knowledge','/api/deriv/status','/api/deriv/portfolio','/api/backtest','/api/signals','/api/signals/stream','/api/trades/export']) await check(path,401);
           for(const path of ['/api/trades','/api/knowledge','/api/deriv/trade','/api/deriv/config','/api/scan','/api/backtest/walk-forward']) await check(path,401,{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
+          await check('/api/market/ob-five-stars',401);
+          await check('/api/market/ob-five-stars/replay',401);
           const account=await check('/api/account-exists',200);
           assert.deepEqual(Object.keys(await account.json()),['exists']);
           await check('/api/logout',403,{method:'POST',headers:{Origin:'https://untrusted.invalid','Sec-Fetch-Site':'cross-site'}});
@@ -110,6 +112,8 @@ jobs:
           assert.deepEqual(draft.marches,['symbol:xauusd','synthetique:deriv']);
           assert(draft.manquants.some(x=>x.includes('unité de temps')));
           assert.deepEqual(draft.nonImplementees,['Règle de test non traduite']);
+          const invalidReplay=await fetch(url+'/api/market/ob-five-stars/replay?symbol=ci&provider=ci&source=direct',{headers});
+          assert.equal(invalidReplay.status,400);
           JS
       - name: Authenticated workspace browser smoke
         env:

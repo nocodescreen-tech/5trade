@@ -14,6 +14,10 @@ with sync_playwright() as p:
  () => {
   const data = {
    '/system/operations':{deliveryMode:'observation'},
+   '/market/ob-five-stars':{symbol:'frxXAUUSD',provider:'deriv',tf:'15m',parametresRecherche:{displacementAtr:1.5},
+      confirmations:['EMA distincte'],candidats:[{direction:'haussier',etoiles:5,etat:'fresh',zone:{at:42,low:100,high:101},structure:{type:'BOS'},criteres:[{ok:true,label:'OB frais'}]}]},
+   '/market/ob-five-stars/replay':{coverage:{M5:{count:300}},resultats:[{ratio:3,breakeven:false,cas:0,resolues:0,ambigues:0,esperanceR:null}]},
+
    '/instruments/actifs':{instruments:[{symbol:'frxXAUUSD',provider:'deriv',tf:'15m',label:'Or test'}]},
    '/strategies/profiles':{profils:[{id:'exemple',titre:'Fiche test',executable:true,timeframesDeclares:{context:['4h'],setup:['1h'],confirmation:['15m'],execution:['5m']}},{id:'draft',titre:'Fiche à compléter',actif:false,executable:false,marches:['symbol:xauusd'],manquants:['Déclenchement à préciser'],nonImplementees:['Critère non traduit']}]},
    '/scan':{dernier:{at:'2026-12-04T15:00:00Z',tfs:['5m'],resultats:[{symbole:'frxXAUUSD',provider:'deriv',tf:'5m',decision:'ATTENTE',strategie:'Fiche test',raison:'Attendre une validation'}]}},
@@ -26,7 +30,7 @@ with sync_playwright() as p:
    window.used.push(path);
    return new Response(JSON.stringify(path.startsWith('/decision?')?{provider:'deriv',atDecision:1796396400000,
     decision:{decision:'ATTENTE',raison:'M15 : preuve manquante',risque:{ok:false}},
-    confluencesStrategie:{'strat:exemple':{aligne:false,detail:[{role:'contexte',tf:'4h'},{role:'setup',tf:'1h'},{role:'confirmation',tf:'15m',erreur:'Preuve M15 manquante'}]}}}:data[path]),{status:200});
+    confluencesStrategie:{'strat:exemple':{aligne:false,detail:[{role:'contexte',tf:'4h'},{role:'setup',tf:'1h'},{role:'confirmation',tf:'15m',erreur:'Preuve M15 manquante'}]}}}:data[path.split('?')[0]]||data[path]),{status:200});
   };
   ReactDOM.createRoot(document.getElementById('root')).render(React.createElement(SignalsCenterPage,{api}));
  }
@@ -36,6 +40,12 @@ with sync_playwright() as p:
  page.get_by_text('Fiche à compléter · inactive').click()
  page.get_by_text('Marchés déclarés : XAUUSD seulement').wait_for()
  page.get_by_text('Déclenchement à préciser',exact=True).wait_for()
+ page.get_by_role('button',name='Diagnostiquer les OB').click()
+ page.get_by_text('haussier · 5/5 étoiles · fraîche',exact=True).wait_for()
+ page.get_by_label('Coût aller-retour (prix)').fill('0.1')
+ page.get_by_label('Marge du stop (prix)').fill('0.2')
+ page.get_by_role('button',name='Comparer en simulation').click()
+ page.get_by_text('Bougies archivées : M5 : 300',exact=True).wait_for()
  page.get_by_text('Livrée',exact=True).wait_for()
  page.get_by_text('ambiguous_entry_bar').wait_for()
  page.get_by_label('Stratégie',exact=True).select_option('exemple')

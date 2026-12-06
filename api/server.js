@@ -2614,6 +2614,8 @@ app.get('/api/market/candles', requireAuth, async (req, res) => {
   } catch (e) { res.status(400).json({ error: e.message }); }
 });
 
+require('./routes/ob-five-stars')(app,{requireAuth,Market});
+
 // Analyse structurelle chiffrée (aucun modèle : que du calcul)
 app.get('/api/market/structure', requireAuth, async (req, res) => {
   try {

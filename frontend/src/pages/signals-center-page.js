@@ -16,6 +16,12 @@
     const [feeds,setFeeds]=useState({}),[loadErrors,setLoadErrors]=useState([]),[loading,setLoading]=useState(false);
     const [instrument,setInstrument]=useState(''),[profile,setProfile]=useState(''),[tf,setTf]=useState('');
     const [busy,setBusy]=useState(false),[result,setResult]=useState(null),[error,setError]=useState('');
+    const [ob,setOb]=useState(null),[obLoading,setObLoading]=useState(false),[obError,setObError]=useState('');
+    const [obTf,setObTf]=useState('');const obId=useRef(0);
+    const [cost,setCost]=useState(''),[buffer,setBuffer]=useState(''),[replaySource,setReplaySource]=useState('archive');
+    const [replay,setReplay]=useState(null),[replayError,setReplayError]=useState(''),[replayLoading,setReplayLoading]=useState(false);
+    const replayId=useRef(0);
+
     const loadId=useRef(0),analysisId=useRef(0);
     const get=useCallback(async(path)=>{
       const res=await api(path),data=await res.json().catch(()=>null);
@@ -49,6 +55,18 @@
     const units=explicit?(Array.isArray(explicit)?explicit:[explicit]).map(canonical).filter(x=>available.includes(x)):ranked.length?[ranked[0]]:available;
     const selectedTf=units.includes(tf)?tf:units.includes(selected?.tf)?selected.tf:units[0];
     const reset=()=>{analysisId.current++;setResult(null);setError('');setBusy(false);};
+    const resetOb=()=>{obId.current++;replayId.current++;setOb(null);setObError('');setObLoading(false);setReplay(null);setReplayError('');setReplayLoading(false);};
+    const selectedObTf=available.includes(obTf)?obTf:available.includes(selected?.tf)?selected.tf:'';
+    const observeOb=async()=>{
+      if(!selected||!selectedObTf)return;
+      const id=++obId.current;
+      const p=new URLSearchParams({symbol:selected.symbol,provider:selected.provider,tf:selectedObTf});
+      setOb(null);setObError('');setObLoading(true);
+      try{const d=await get('/market/ob-five-stars?'+p);if(id===obId.current)setOb(d);}
+      catch(ex){if(id===obId.current)setObError(ex.message||'Diagnostic indisponible');}
+      finally{if(id===obId.current)setObLoading(false);}
+    };
+
     const analyze=async event=>{
       event.preventDefault();
       if(!selected||!selectedTf)return;
@@ -59,6 +77,15 @@
       try{const d=await get('/decision?'+p);if(id===analysisId.current)setResult(d);}
       catch(ex){if(id===analysisId.current)setError(ex.message||'Décision indisponible');}
       finally{if(id===analysisId.current)setBusy(false);}
+    };
+    const replayOb=async ev=>{
+      ev.preventDefault();
+      if(!selected||cost===''||buffer==='')return;
+      const id=++replayId.current;setReplayLoading(true);setReplayError('');setReplay(null);
+      const p=new URLSearchParams({symbol:selected.symbol,provider:selected.provider,coutPrix:cost,bufferStop:buffer,source:replaySource});
+      try{const data=await get('/market/ob-five-stars/replay?'+p);if(id===replayId.current)setReplay(data);}
+      catch(ex){if(id===replayId.current)setReplayError(ex.message||'Rejeu indisponible');}
+      finally{if(id===replayId.current)setReplayLoading(false);}
     };
     const panel=(title,...children)=>e('section',{className:'panel',style:{padding:16,minWidth:0}},e('h3',null,title),...children);
     const table=(headers,rows,empty)=>rows.length?e('div',{className:'research-table-wrap',style:{maxWidth:'100%',overflowX:'auto'}},e('table',{className:'research-table'},
@@ -82,7 +109,7 @@
         ...loadErrors.map(([key,message])=>e('p',{key,role:'status',className:'research-error'},fmtError[key]+' : '+message))),
       panel('Analyser un instrument actif',
         e('form',{onSubmit:analyze,style:{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(100%,165px),1fr))',gap:10}},
-          e('label',null,'Instrument et fournisseur',e('select',{className:'fld','aria-label':'Instrument et fournisseur',value:selected?keyFor(selected):'',onChange:ev=>{reset();setInstrument(ev.target.value);}},
+          e('label',null,'Instrument et fournisseur',e('select',{className:'fld','aria-label':'Instrument et fournisseur',value:selected?keyFor(selected):'',onChange:ev=>{reset();resetOb();setInstrument(ev.target.value);}},
             instruments.length?instruments.map(x=>e('option',{key:keyFor(x),value:keyFor(x)},(x.label||x.symbol)+' · '+x.provider)):e('option',{value:''},'Aucun instrument actif'))),
           e('label',null,'Stratégie',e('select',{className:'fld','aria-label':'Stratégie',value:profile,onChange:ev=>{reset();setProfile(ev.target.value);setTf('');}},
             e('option',{value:''},'Auto · fiches compatibles'),...profiles.map(p=>e('option',{key:p.id,value:p.id,disabled:p.executable===false||p.partiel},(p.titre||p.id)+(p.executable===false||p.partiel?' · non opérationnelle':''))))),
@@ -97,6 +124,38 @@
           table(['Rôle','UT','Clôture','Lecture','Preuve / blocage'],[...(p.detail||[]),...(p.affinements||[])].map(d=>[roles[d.role]||d.role,d.tf,displayTime(d.candleCloseAt),d.direction||d.status,d.raison||d.erreur||(Array.isArray(d.preuves)?d.preuves.map(v=>typeof v==='string'?v:v.detail||v.condition).filter(Boolean).join(' · '):null)]),'Aucune étape vérifiée.'))),
         (result?.selection?.candidates?.length>0||result?.profilesRefuses?.length>0)&&e('details',null,e('summary',null,'Stratégies évaluées et refus'),
           table(['Fiche','État','Raison'],[...(result.selection?.candidates||[]).map(c=>[c.titre,c.statut,c.motif]),...(result.profilesRefuses||[]).map(c=>[c.id,'refusée',c.motif])],'Aucune stratégie.'))),
+      panel('OB 5 étoiles · diagnostic',
+        e('p',{className:'research-muted'},'Note de la zone, pas un signal d’entrée. Sélectionne l’unité de la zone dans ce diagnostic.'),
+        e('div',{style:{display:'flex',gap:10,alignItems:'end',flexWrap:'wrap'}},
+          e('label',null,'Unité de la zone OB',e('select',{className:'fld',value:selectedObTf,onChange:ev=>{resetOb();setObTf(ev.target.value);}},
+            e('option',{value:''},'Choisir'),...available.map(x=>e('option',{key:x,value:x},x)))),
+          e('button',{type:'button',className:'btn ghost sm',onClick:observeOb,disabled:obLoading||!selected||!selectedObTf},obLoading?'Vérification…':'Diagnostiquer les OB')),
+        obError&&e('p',{role:'alert',className:'research-error'},obError),
+        ob&&e('div',{role:'status'},
+          e('p',null,ob.symbol+' · '+ob.provider+' · '+ob.tf),
+          e('p',null,'Réglages de recherche non validés : déplacement '+ob.parametresRecherche?.displacementAtr+' × ATR ; OTE 61,8–79 %, repère 70,5 %.'),
+          e('p',null,ob.raison||(!ob.candidats?.length?'Aucune zone qualifiée dans les bougies vérifiées.':null)),
+          ...((ob.candidats||[]).map(x=>e('details',{key:x.direction+':'+x.zone.at},
+            e('summary',null,x.direction+' · '+x.etoiles+'/5 étoiles · '+({fresh:'fraîche',mitigated:'déjà testée',invalidated:'invalidée',unknown:'fraîcheur indéterminée'}[x.etat]||x.etat)),
+            e('p',null,'Zone : '+x.zone.low+' à '+x.zone.high+' · '+x.structure.type),
+            e('ul',null,...(x.criteres||[]).map(c=>e('li',{key:c.label},(c.ok?'Vérifié · ':'Non établi · ')+c.label))),
+            x.qualificationAvantRetest&&e('p',null,'Avant le premier retour : '+x.qualificationAvantRetest.etoiles+'/5 étoiles. Cela ne valide pas une entrée.')))),
+          e('details',null,e('summary',null,'Confirmations d’entrée non évaluées'),e('ul',null,...(ob.confirmations||[]).map(c=>e('li',{key:c},c)))))),
+      panel('Rejeu OB 5 étoiles · simulation',
+        e('p',{className:'research-muted'},'H4 → H1 → M15 → M5 · EMA 20/50 sur M5 · risque simulé 0,5 %. Compare 2R, 3R et 4R avec ou sans breakeven à 1R sur les archives du fournisseur sélectionné.'),
+        e('form',{onSubmit:replayOb,style:{display:'flex',gap:10,flexWrap:'wrap',alignItems:'end'}},
+          e('label',null,'Source du rejeu',e('select',{className:'fld',value:replaySource,onChange:ev=>{setReplaySource(ev.target.value);setReplay(null);setReplayError('');}},
+            e('option',{value:'archive'},'Archives vérifiées'),e('option',{value:'direct'},'Historique récent du fournisseur'))),
+          e('label',null,'Coût aller-retour (prix)',e('input',{className:'fld',type:'number',min:0,step:'any',value:cost,required:true,onChange:ev=>setCost(ev.target.value)})),
+          e('label',null,'Marge du stop (prix)',e('input',{className:'fld',type:'number',min:'0.00000001',step:'any',value:buffer,required:true,onChange:ev=>setBuffer(ev.target.value)})),
+          e('button',{type:'submit',className:'btn ghost sm',disabled:replayLoading||!selected},replayLoading?'Rejeu en cours…':'Comparer en simulation')),
+        replayError&&e('p',{role:'alert',className:'research-error'},replayError),
+        replay&&e('div',{role:'status'},
+          e('p',null,replay.raison||'Les issues ambiguës ne comptent pas comme des gains.'),
+          replay.coverage&&e('p',null,(replay.source==='direct'?'Bougies du fournisseur : ':'Bougies archivées : ')+Object.entries(replay.coverage).map(([k,v])=>k+' : '+v.count).join(' · ')),
+          table(['Ratio','Breakeven','Cas','Résolus','Ambigus','Espérance nette'],
+            (replay.resultats||[]).map(x=>[x.ratio+'R',x.breakeven?'1R':'Non',x.cas,x.resolues,x.ambigues,
+              Number.isFinite(x.esperanceR)?x.esperanceR.toFixed(2)+'R':null]),'Échantillon non disponible.'))),
       drafts.length>0&&panel('Fiches à compléter avant test',
         e('p',{className:'research-muted'},'Le texte source est conservé. Une fiche incomplète ne peut ni confirmer un signal ni envoyer une alerte.'),
         ...drafts.map(p=>e('details',{key:p.id},
