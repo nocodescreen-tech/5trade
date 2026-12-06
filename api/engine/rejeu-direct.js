@@ -120,7 +120,7 @@ function rejouer(candles, meta, opts = {}, reglages = {}) {
       const Monitoring=require('../strategy-engine/monitoring-profile');
       const classe=require('../market-intelligence/instrument-classifier').classifier(meta.symbol,meta).classe;
       const regime=require('../market-intelligence/regime-detector').detecter(fen,{classe}).regime;
-      const evaluations=profils.map(p=>({p,eligibility:Monitoring.compatible(p,{classe,timeframe:meta.timeframe,regime})}));
+      const evaluations=profils.map(p=>({p,eligibility:Monitoring.compatible(p,{classe,symbol:meta.symbol,provider:meta.provider,timeframe:meta.timeframe,regime})}));
       optionsPas.profils=evaluations.filter(e=>e.eligibility.ok).map(e=>e.p);
       if(!optionsPas.profils.length){etapes.push({at:tempsActuel,decision:'NO_TRADE',signaux:0,motif:evaluations.map(e=>e.eligibility.reason).join(' ; ')});i+=pas;continue;}
     }

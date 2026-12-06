@@ -61,6 +61,32 @@ function normaliserUnites(tfs) {
   return { timeframes, erreurs };
 }
 
+// Exact scopes are kept in the immutable market list instead of widening
+// XAUUSD to all metals or Deriv synthetics to every synthetic provider.
+const MARKET_ALIASES = new Map([
+  ['indices boursiers','indices'],
+  ['indices synthetiques deriv','synthetique:deriv'],
+  ['indice synthetique deriv','synthetique:deriv'],
+  ['xauusd','symbol:xauusd'],
+]);
+function marcheCanonique(value) {
+  const v=String(value??'').trim().toLowerCase();
+  const key=v.normalize('NFD').replace(/\p{M}/gu,'').replace(/\s+/g,' ');
+  return MARKET_ALIASES.get(key) || (CLASSES_CONNUES.includes(key)?key:v);
+}
+function marcheConnu(v) {
+  return v==='*'||CLASSES_CONNUES.includes(v)||v==='synthetique:deriv'||v==='symbol:xauusd';
+}
+function marcheCompatible(marches,{classe,symbol,symbole,provider,proxy}={}) {
+  if (!Array.isArray(marches) || !marches.length || marches.some(m=>!marcheConnu(m))) return false;
+  const sym=String(symbol??symbole??'').trim().toLowerCase();
+  const source=String(provider??'').trim().toLowerCase();
+  return marches.some(m=>m==='*'||m===classe||
+    (m==='synthetique:deriv'&&classe==='synthetique'&&source==='deriv')||
+    (m==='symbol:xauusd'&&classe==='metaux'&&!proxy&&
+       (sym==='xauusd'||sym==='xau/usd'||(source==='deriv'&&sym==='frxxauusd'))));
+}
+
 function marchesDeclares(fiche) {
   const s = fiche?.structured;
   const m = fiche?.moteur;
@@ -68,7 +94,7 @@ function marchesDeclares(fiche) {
   const brut = [fiche?.supportedMarkets, fiche?.marches, m?.supportedMarkets, m?.marches, m?.markets,
     s?.supportedMarkets, s?.marches, s?.marchesDeclares, s?.rules?.marches, complement?.supportedMarkets]
     .find(v=>Array.isArray(v) || typeof v === 'string');
-  const vals=(Array.isArray(brut)?brut:brut?[brut]:[]).map(x=>String(x).trim().toLowerCase()).filter(Boolean);
+  const vals=(Array.isArray(brut)?brut:brut?[brut]:[]).map(marcheCanonique).filter(Boolean);
   return [...new Set(vals)];
 }
 
@@ -139,7 +165,7 @@ function valider(brut) {
     avertissements.push('supportedMarkets vide : la stratégie ne sera compatible avec aucun marché');
   }
   for (const m of marches) {
-    if (m !== '*' && !CLASSES_CONNUES.includes(m)) erreurs.push(`marché inconnu « ${m} » (attendu : ${CLASSES_CONNUES.join(', ')})`);
+    if (!marcheConnu(m)) erreurs.push(`marché inconnu « ${m} » (attendu : ${CLASSES_CONNUES.join(', ')})`);
   }
 
   const regimes = brut.supportedRegimes === undefined ? null : brut.supportedRegimes;
@@ -207,8 +233,7 @@ function compatibilite(fiche, profil) {
   // n'est pas « du forex » : il n'est accepté que s'il est nommé.
   if (!instrument.reconnu) {
     bloquants.push(`instrument non identifié (${instrument.symbole}) : aucun profil à confronter`);
-  } else if (!fiche.supportedMarkets.includes(instrument.classe)
-    && !fiche.supportedMarkets.includes('*')) {
+  } else if (!marcheCompatible(marchesDeclares(fiche),{...instrument,provider:profil.provider??instrument.provider})) {
     bloquants.push(`marché « ${instrument.classe} » non déclaré par la stratégie (${fiche.supportedMarkets.join(', ')})`);
   }
 
@@ -252,8 +277,8 @@ function filtrerParClasse(matched, symbole, meta = {}) {
     const declarees = marchesDeclares(f);
     if (!declarees.length) { nonDeclarees.push(f); continue; }
     if (!instrument.reconnu) { refusees.push({ ...f, raison: `instrument non identifié : ${symbole}` }); continue; }
-    if (declarees.some(m=>m!=='*'&&!CLASSES_CONNUES.includes(m))) { refusees.push({ ...f, raison: `déclaration de marché invalide (${declarees.join(', ')})` }); continue; }
-    if (declarees.includes(instrument.classe)) compatibles.push(f);
+    if (declarees.some(m=>!marcheConnu(m))) { refusees.push({ ...f, raison: `déclaration de marché invalide (${declarees.join(', ')})` }); continue; }
+    if (marcheCompatible(declarees.filter(m=>m!=='*'),{...instrument,provider:meta.provider})) compatibles.push(f);
     // « * » : la fiche ne restreint pas son marché. Elle est compatible, mais on
     // le signale — ce n'est pas la même chose qu'un marché explicitement nommé.
     else if (declarees.includes('*')) compatibles.push({ ...f, marcheNonRestreint: true });
@@ -267,4 +292,4 @@ function filtrerParClasse(matched, symbole, meta = {}) {
   return { instrument, compatibles, refusees, nonDeclarees };
 }
 
-module.exports = { valider, compatibilite, filtrerParClasse, CLASSES_CONNUES, REGIMES_CONNUS, TF_VALIDES, marchesDeclares, normaliserUnites, normaliserEtapes };
+module.exports = { valider, compatibilite, filtrerParClasse, CLASSES_CONNUES, REGIMES_CONNUS, TF_VALIDES, marchesDeclares, marcheConnu, marcheCompatible, normaliserUnites, normaliserEtapes };

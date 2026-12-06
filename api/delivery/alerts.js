@@ -637,7 +637,7 @@ async function verifierBrut(force = false) {
         // pouvoir dire « c'est SMC/ICT qui a refusé », pas un « neutre » anonyme.
         const etiquette = profil ? (profil.titre || profil.id) : null;
         const dire = (obj) => resultats.push({ ...m, strategie: etiquette, ...obj });
-        const eligibility=Monitoring.compatible(profil,{classe,timeframe:m.tf,regime});
+        const eligibility=Monitoring.compatible(profil,{classe,symbol:m.symbol,provider:m.provider,timeframe:m.tf,regime});
         if(!eligibility.ok){dire({verdict:'signal refusé — '+eligibility.reason});continue;}
       const optionsMoteur = profil ? {
         regles: profil.regles,

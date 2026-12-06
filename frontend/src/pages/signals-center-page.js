@@ -26,7 +26,7 @@
       const id=++loadId.current;
       setLoading(true);
       const routes={instruments:'/instruments/actifs',profiles:'/strategies/profiles',scan:'/scan',
-        journal:'/journal-signaux?limite=25',publications:'/signal-publications?limit=25',paper:'/paper-observations?limit=25'};
+        journal:'/journal-signaux?limite=25',publications:'/signal-publications?limit=25',paper:'/paper-observations?limit=25',ops:'/system/operations'};
       const res=await Promise.allSettled(Object.values(routes).map(get));
       if(id!==loadId.current)return;
       const ok={},errors=[];
@@ -36,7 +36,10 @@
     useEffect(()=>{void load();return()=>{loadId.current++;analysisId.current++;};},[load]);
     const instruments=(feeds.instruments?.instruments||[]).filter(x=>x?.actif!==false&&x.symbol&&x.provider);
     const selected=instruments.find(x=>keyFor(x)===instrument)||instruments[0];
-    const profiles=(feeds.profiles?.profils||[]).filter(p=>p.id&&p.actif!==false);
+    const allProfiles=(feeds.profiles?.profils||[]).filter(p=>p.id&&p.executabilite!=='documentation');
+    const profiles=allProfiles.filter(p=>p.actif!==false);
+    const drafts=allProfiles.filter(p=>p.actif===false||p.executable===false||p.partiel);
+    const formatScope=s=>({'symbol:xauusd':'XAUUSD seulement','synthetique:deriv':'Synthétiques Deriv seulement','*':'Sans restriction déclarée'})[s]||s;
     const activeProfile=profiles.find(p=>p.id===profile);
     const declaration=activeProfile?.timeframesDeclares;
     const canonical=u=>{const raw=String(u||'').toLowerCase();const alias={m1:'1m',m5:'5m',m15:'15m',m30:'30m',h1:'1h',h4:'4h',d1:'1d'};return alias[raw]||raw;};
@@ -69,12 +72,13 @@
     const confirmed=s&&['ACHAT','VENTE'].includes(decisions.decision)&&decisions.risque?.ok===true;
     const plan=s?.levels||null;
     const paths=Object.entries(result?.confluencesStrategie||{});
-    const fmtError={scan:'Dernier scan',journal:'Journal des signaux',paper:'Observations',publications:'Livraisons',instruments:'Instruments',profiles:'Stratégies'};
+    const fmtError={scan:'Dernier scan',journal:'Journal des signaux',paper:'Observations',publications:'Livraisons',instruments:'Instruments',profiles:'Stratégies',ops:'État de fonctionnement'};
     return e('div',{style:{display:'grid',gridTemplateColumns:'minmax(0,1fr)',minWidth:0,gap:14}},
       e('section',{className:'panel',style:{padding:18,minWidth:0}},
         e('div',{className:'research-head'},e('div',null,e('div',{className:'research-eyebrow'},'5TRADE · MARCHÉS ET PREUVES'),
           e('h2',null,'Centre des signaux'),e('p',null,'Comprends la décision avant de lire les niveaux. Cet écran ne place aucun ordre.')),
           e('button',{type:'button',className:'btn ghost sm',onClick:load,disabled:loading},loading?'Actualisation…':'Actualiser')),
+        feeds.ops?.deliveryMode==='observation'&&e('p',{role:'status',className:'research-muted'},'Mode observation · aucune alerte externe'),
         ...loadErrors.map(([key,message])=>e('p',{key,role:'status',className:'research-error'},fmtError[key]+' : '+message))),
       panel('Analyser un instrument actif',
         e('form',{onSubmit:analyze,style:{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(100%,165px),1fr))',gap:10}},
@@ -93,6 +97,14 @@
           table(['Rôle','UT','Clôture','Lecture','Preuve / blocage'],[...(p.detail||[]),...(p.affinements||[])].map(d=>[roles[d.role]||d.role,d.tf,displayTime(d.candleCloseAt),d.direction||d.status,d.raison||d.erreur||(Array.isArray(d.preuves)?d.preuves.map(v=>typeof v==='string'?v:v.detail||v.condition).filter(Boolean).join(' · '):null)]),'Aucune étape vérifiée.'))),
         (result?.selection?.candidates?.length>0||result?.profilesRefuses?.length>0)&&e('details',null,e('summary',null,'Stratégies évaluées et refus'),
           table(['Fiche','État','Raison'],[...(result.selection?.candidates||[]).map(c=>[c.titre,c.statut,c.motif]),...(result.profilesRefuses||[]).map(c=>[c.id,'refusée',c.motif])],'Aucune stratégie.'))),
+      drafts.length>0&&panel('Fiches à compléter avant test',
+        e('p',{className:'research-muted'},'Le texte source est conservé. Une fiche incomplète ne peut ni confirmer un signal ni envoyer une alerte.'),
+        ...drafts.map(p=>e('details',{key:p.id},
+          e('summary',null,(p.titre||p.id)+' · '+(p.actif===false?'inactive':'incomplète')),
+          p.marches?.length>0&&e('p',null,'Marchés déclarés : '+p.marches.map(formatScope).join(', ')),
+          p.manquants?.length>0?e('ul',null,...p.manquants.map(v=>e('li',{key:v},v))):e('p',null,p.motif||'Aucun motif détaillé disponible.'),
+          p.nonImplementees?.length>0&&e('div',null,e('p',null,'À traduire en règles vérifiables :'),
+            e('ul',null,...p.nonImplementees.map((v,i)=>e('li',{key:i},v))))))),
       panel('Dernier scan · repérage sans ordre',
         e('p',null,scan?displayTime(scan.at)+' · UT : '+(scan.tfs||[]).join(', '):'Aucun cycle visible.'),
         table(['Instrument/provider','UT','État','Fiche','Raison'],(scan?.resultats||[]).slice(0,25).map(x=>[x.symbole+' · '+value(x.provider),x.tf,x.decision||x.status,x.strategie,x.raison]),'Aucune opportunité dans ce cycle.'),

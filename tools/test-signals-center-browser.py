@@ -13,8 +13,9 @@ with sync_playwright() as p:
  page.evaluate("""
  () => {
   const data = {
+   '/system/operations':{deliveryMode:'observation'},
    '/instruments/actifs':{instruments:[{symbol:'frxXAUUSD',provider:'deriv',tf:'15m',label:'Or test'}]},
-   '/strategies/profiles':{profils:[{id:'exemple',titre:'Fiche test',executable:true,timeframesDeclares:{context:['4h'],setup:['1h'],confirmation:['15m'],execution:['5m']}}]},
+   '/strategies/profiles':{profils:[{id:'exemple',titre:'Fiche test',executable:true,timeframesDeclares:{context:['4h'],setup:['1h'],confirmation:['15m'],execution:['5m']}},{id:'draft',titre:'Fiche à compléter',actif:false,executable:false,marches:['symbol:xauusd'],manquants:['Déclenchement à préciser'],nonImplementees:['Critère non traduit']}]},
    '/scan':{dernier:{at:'2026-12-04T15:00:00Z',tfs:['5m'],resultats:[{symbole:'frxXAUUSD',provider:'deriv',tf:'5m',decision:'ATTENTE',strategie:'Fiche test',raison:'Attendre une validation'}]}},
    '/journal-signaux?limite=25':{signaux:[{symbol:'EURUSD',provider:'deriv',resultat:'ambigu',timeframe:'5m',r:null}]},
    '/paper-observations?limit=25':{observations:[{snapshot:{symbol:'R_75',provider:'deriv',strategyId:'recherche'},outcome:{status:'ambiguous_entry_bar'}}]},
@@ -31,6 +32,10 @@ with sync_playwright() as p:
  }
  """)
  page.get_by_text('Attendre une validation').wait_for()
+ page.get_by_text('Mode observation · aucune alerte externe').wait_for()
+ page.get_by_text('Fiche à compléter · inactive').click()
+ page.get_by_text('Marchés déclarés : XAUUSD seulement').wait_for()
+ page.get_by_text('Déclenchement à préciser',exact=True).wait_for()
  page.get_by_text('Livrée',exact=True).wait_for()
  page.get_by_text('ambiguous_entry_bar').wait_for()
  page.get_by_label('Stratégie',exact=True).select_option('exemple')

@@ -245,11 +245,16 @@ function verifierProfil(record, doc, profile) {
  *                    refusees:Array<{id, raison, erreurs?}>, avertissements:object}>}
  */
 async function synchroniser(documents, options = {}) {
-  const rapport = { disponible: false, enregistrees: 0, identiques: 0, refusees: [], avertissements: {} };
+  const rapport = { disponible: false, enregistrees: 0, identiques: 0, refusees: [], aCompleter: [], avertissements: {} };
   if (!(await disponible())) { rapport.raison = 'schéma phase 2 absent'; return rapport; }
   rapport.disponible = true;
   for (const doc of (documents || [])) {
     if (!doc || !doc.id || !doc.moteur) continue;   // documentaires : rien à exécuter
+    if (doc.actif===false) {
+      const p=require('./monitoring-profile').profilDeclare(doc,require('../engine/signals').profilDepuisStrategie);
+      rapport.aCompleter.push({id:doc.id,marches:p.marches,blocages:p.manquants,nonImplementees:p.nonImplementees});
+      continue; // preserve the user's draft, do not treat it as a registry error or promote it
+    }
     const fiche = ficheDepuisDocument(doc, options);
     const r = await enregistrer(fiche, { etat: options.etat || 'brouillon' });
     if (r.ok && r.etat === 'creee') rapport.enregistrees++;
