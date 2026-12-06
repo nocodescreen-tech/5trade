@@ -3533,10 +3533,10 @@ function tinyPng(W = 64, H = 40) {
 
       // Une seule fabrique pour la décision ET la surveillance.
       const srv = fs.readFileSync(path.join(__dirname, 'server.js'), 'utf8');
-      ok('décision et surveillance partagent le même garde-fou de compte',
-        /function verificateurRisqueCompte\(/.test(srv)
-        && /const verificateurRisque = verificateurRisqueCompte\(\)/.test(srv)
-        && /verificateurRisque: verificateurRisqueCompte/.test(srv));
+      ok('décision et surveillance partagent le même garde-fou de portefeuille simulé',
+        /function verificateurRisqueSimule\(/.test(srv)
+        && /const verificateurRisque = verificateurRisqueSimule\(\)/.test(srv)
+        && /verificateurRisque: verificateurRisqueSimule/.test(srv));
       ok('l\'écran distingue un refus de risque d\'une simple attente',
         /ATTENTE_RISQUE/.test(uiSrc()));
     }
@@ -3559,11 +3559,10 @@ function tinyPng(W = 64, H = 40) {
       ok('l\'écran ne peut pas présenter du brut comme du net',
         /coutCritique/.test(uiSrc()));
 
-      // Bougie ambiguë : le stop est retenu AVANT l'objectif (choix défavorable).
-      ok('sur une bougie ambiguë, le stop passe avant l\'objectif',
-        /sur une même bougie, on retient le cas défavorable/.test(srcJ)
-        && srcJ.indexOf('if (long ? c.l <= stop : c.h >= stop)')
-           < srcJ.indexOf('!sig.atteintTP1 && touche1'));
+      // Test comportemental, indépendant de la syntaxe du code du journal.
+      const axe={at:1700000000000,timeframe:'1m',sens:'long',entree:100,stop:95,objectifs:[110]};
+      Jp.evaluer(axe,[{t:axe.at+60000,o:100,c:101,l:93,h:112,closed:true}],{strict:true});
+      ok('une bougie ambiguë n’est ni un gain ni une perte mesurée',axe.resultat==='ambigu' && axe.r===null);
 
       // BE : 0 R par défaut — créditer la moitié du 1er objectif serait une hypothèse.
       ok('un retour à l\'entrée vaut 0 R, sauf gestion partielle activée',
@@ -4899,19 +4898,20 @@ function tinyPng(W = 64, H = 40) {
 
       const sl = F.composerIssue({ ...sig, resultat: 'sl' }, 'ouvert');
       ok('un stop touché produit un message de gravité « bad » qui nomme le R',
-        sl && sl.gravite === 'bad' && /^Stop touché/.test(sl.texte) && /R/.test(sl.texte),
+        sl && sl.gravite === 'bad' && /Stop touché.*simulés/.test(sl.texte) && sl.meta.ordresExecutes === false,
         sl && sl.texte.slice(0, 60));
 
       const tp1 = F.composerIssue({ ...sig, resultat: 'tp1', r: 1.4 }, 'ouvert');
-      ok('TP1 annonce la part à fermer (50 %) et le stop à l’entrée',
-        tp1 && tp1.gravite === 'ok' && /ferme 50 %/i.test(tp1.texte), tp1 && tp1.texte.slice(0, 60));
+      ok('TP1 est une observation simulée, sans prescription de prise partielle',
+        tp1 && tp1.gravite === 'ok' && /TP1.*sur le graphique/.test(tp1.texte)
+        && !/ferme|place le stop/i.test(tp1.texte), tp1 && tp1.texte.slice(0, 60));
       const tp2 = F.composerIssue({ ...sig, resultat: 'tp2', r: 2.6 }, 'ouvert');
-      ok('TP2 annonce 30 % et le trailing de 1,5 ATR',
-        tp2 && /30 %/.test(tp2.texte) && /1,5 ATR/.test(tp2.texte));
+      ok('TP2 est une observation simulée, sans ordre ni trailing inventé',
+        tp2 && /TP2.*simulés/.test(tp2.texte) && !/30 %|ATR/.test(tp2.texte) && tp2.meta.ordresExecutes === false);
 
       const be = F.composerIssue({ ...sig, resultat: 'be', r: 0 }, 'ouvert');
-      ok('un retour à l’entrée est dit « protégé », jamais « gagné »',
-        be && be.gravite === 'warn' && /protégé/.test(be.texte));
+      ok('un retour à l’entrée porte la convention de simulation, sans résultat de courtier',
+        be && be.gravite === 'warn' && /convention de simulation/.test(be.texte) && be.meta.ordresExecutes === false);
 
       const scn = { id: 'scn_t', instrument: 'XAUUSD', timeframe: '15m',
         direction: 'long', niveauEntree: 2389.5 };
@@ -5129,8 +5129,8 @@ function tinyPng(W = 64, H = 40) {
       const helper=src.slice(src.indexOf('async function calculerDecisionDirecte('),src.indexOf("app.get('/api/decision'"));
       const stream=src.slice(src.indexOf("app.get('/api/signals/stream'"),src.indexOf("app.get('/api/signaux'"));
       const direct=src.slice(src.indexOf("app.get('/api/decision'"),src.indexOf("app.get('/api/zones'"));
-      ok('toute route qui décide fournit MTF et garde-fou de compte',
-        /confluencesDecision\(/.test(helper)&&/verificateurRisqueCompte\(/.test(helper)&&/exigerVerificateurRisque: true/.test(helper)
+      ok('toute route qui décide fournit MTF et garde-fou de portefeuille simulé',
+        /confluencesDecision\(/.test(helper)&&/verificateurRisqueSimule\(/.test(helper)&&/exigerVerificateurRisque: true/.test(helper)
         &&/calculerDecisionDirecte\(req.query\)/.test(stream)&&/calculerDecisionDirecte\(req.query\)/.test(direct));
       ok('les routes qui décident sont rares et nommées',
         (src.match(/DecisionEngine\.decider\(/g)||[]).length===1);
@@ -6022,7 +6022,7 @@ function tinyPng(W = 64, H = 40) {
     const srvR = fs.readFileSync(path.join(__dirname, 'server.js'), 'utf8');
     ok('le registre est synchronisé au démarrage', /Registry\.synchroniser\(await loadAllStrategies\(\)\)/.test(srvR));
     ok('la surveillance reçoit la version enregistrée',
-      /Registry\.derniere\(p\.id\)/.test(srvR) && /Registry\.empreinte\(validated\.fiche\)===enr\.hash/.test(srvR) && /p\.version = enr\.version/.test(srvR));
+      /Registry\.derniere\(p\.id\)/.test(srvR) && /Registry\.verifierProfil\(enr,doc,p\)/.test(srvR) && /p\.version=ver\.version/.test(srvR));
     ok('le registre est consultable par une route protégée',
       /app\.get\('\/api\/strategies\/registre', requireAuth/.test(srvR));
   }
@@ -6095,7 +6095,7 @@ function tinyPng(W = 64, H = 40) {
     const srvJ = fs.readFileSync(path.join(__dirname, 'server.js'), 'utf8');
     ok('le journal renvoie les preuves nommées à l\'écran',
       /preuves = await Preuves\.dernieresEvaluations/.test(srvJ)
-      && /stats: JournalSignaux\.stats\(\), preuves/.test(srvJ));
+      && /stats:\s*JournalSignaux\.stats\(\),\s*preuves/.test(srvJ));
 
     const front = uiSrc();
     ok('l\'écran affiche chaque condition par son nom',
@@ -6934,7 +6934,7 @@ function tinyPng(W = 64, H = 40) {
         const avant = [
           ['filtre économique', 'deps.filtreNews(m.symbol)'],
           ['désaccord', 'c.refuserDesaccord && v.contradiction'],
-          ['alignement MTF', 'if (c.exigerAlignement)'],
+          ['alignement MTF', 'SignalPolicy.publication('],
           ['RR', 'rr < c.rrMin']
         ];
         const fautifs = avant.filter(([, marqueur]) => {
@@ -7395,10 +7395,17 @@ function tinyPng(W = 64, H = 40) {
   // ── Où ça gagne vraiment : la croisée stratégie × marché × unité de temps ──
   {
     const J = require('./engine/journal-signaux');
+    const sauvegarde=J.charger();
+    J.sauver({version:1,signaux:[
+      {cle:'fixture-croisee',symbol:'TEST',provider:'audit',timeframe:'15m',strategie:'Statistique test',strategieVersion:'1.0.0',at:1700000000000,resultat:'tp1',r:2},
+      {cle:'fixture-non-mesurable',symbol:'TEST',provider:'audit',timeframe:'15m',strategie:'Statistique test',at:1700000060000,resultat:'sl',r:null}
+    ]});
     const s = J.stats();
+    J.sauver(sauvegarde);
     const comb = s.combinaisons || [];
     ok('la croisée stratégie × marché × unité de temps est calculée',
-      Array.isArray(comb) && comb.length > 0, `${comb.length} combinaison(s)`);
+      Array.isArray(comb) && comb.length === 1 && comb[0].provider === 'audit' && comb[0].total === 1,
+      `${comb.length} combinaison(s) mesurables`);
     ok('les combinaisons sont triées par R total décroissant',
       comb.every((c, i) => i === 0 || comb[i - 1].rTotal >= c.rTotal));
     ok('une combinaison porte son échantillon et son taux',
@@ -8233,12 +8240,12 @@ function tinyPng(W = 64, H = 40) {
       const MoteursSpec = require('./moteurs/specialises');
       const dateRollover = new Date('2026-11-25T21:30:00Z'); // Mercredi 21:30 UTC
       const diagForexRollover = MoteursSpec.analyserForex([], { symbol: 'EURUSD', date: dateRollover });
-      ok('moteur forex spécialisé : détection et refus de la fenêtre de rollover interbancaire',
-        diagForexRollover.convient === false && diagForexRollover.refus.some(r => /rollover/i.test(r)));
+      ok('moteur forex : annonce la fenêtre fournisseur non observée au lieu de l’inventer',
+        diagForexRollover.convient===false && diagForexRollover.manquants.some(x=>/rollover du courtier/i.test(x)));
+      const diagMetauxPause=MoteursSpec.analyserMetaux([],{symbol:'XAUUSD',date:dateRollover});
+      ok('moteur métaux : pas de pause du contrat supposée depuis une date seule',
+        diagMetauxPause.convient===false&&diagMetauxPause.contexte.session.verifie===false&&diagMetauxPause.contexte.session.source==='estimation_application');
 
-      const diagMetauxPause = MoteursSpec.analyserMetaux([], { symbol: 'XAUUSD', date: dateRollover });
-      ok('moteur métaux spécialisé : détection et refus de la pause quotidienne (21h-22h UTC)',
-        diagMetauxPause.convient === false && diagMetauxPause.refus.some(r => /pause/i.test(r)));
 
       const Scan = require('./delivery/scan');
       ok('scan livraison : 3 modes distincts (exploration, surveillance, trading_autorise)',
@@ -8371,7 +8378,7 @@ function tinyPng(W = 64, H = 40) {
       };
       const mockMarketRefus = {
         listSymbols: () => [{ symbol: 'EURUSD', provider: 'forex' }],
-        getCandles: async () => ({ candles: Array.from({ length: 30 }, (_, i) => ({ o: 1, h: 2, l: 0.5, c: 1.5, t: Date.now() - (30 - i) * 60000 })) }),
+        getCandles: async () => ({ candles: Array.from({ length: 30 }, (_, i) => ({ o: 1, h: 2, l: 0.5, c: 1.5, closed:true,t:Date.now()-(30-i)*900000 })) }),
         TF_MS: { '15m': 900000 }
       };
       const scanRefusRes = await ScanMod.scanComplet({

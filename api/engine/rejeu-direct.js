@@ -18,6 +18,13 @@
 
 const DecisionEngine = require('./DecisionEngine');
 const JournalSignaux = require('./journal-signaux');
+const SignalPolicy = require('./signal-policy');
+
+const traceMtf=path=>path?{
+  pipeline:path.pipeline??null,aligne:path.aligne===true,at:path.at??null,
+  etapes:(path.detail||[]).map(x=>({tf:x.tf,role:x.role,closeAt:x.candleCloseAt??null,status:x.status,raison:x.raison??x.erreur??null,
+    ...(x.preuves?.length?{preuves:x.preuves.map(p=>({type:p.type,rule:p.rule,candleAt:p.candleAt,price:p.price,id:p.id}))}:{})})),
+}:null;
 
 /**
  * @param {Array}  candles  série complète (attendu : triée, bougies clôturées)
@@ -154,6 +161,7 @@ function rejouer(candles, meta, opts = {}, reglages = {}) {
         const mtf=reglages.confluenceHistorique(fen,decisionAt,optionsPas.profils||[]);
         if(!mtf?.confluencesStrategie||mtf.manquantes?.length)throw Error('Preuves MTF historiques indisponibles : '+(mtf?.manquantes||[]).join(', '));
         optionsPas.confluencesStrategie=mtf.confluencesStrategie;
+        optionsPas.profils=(optionsPas.profils||[]).map(p=>SignalPolicy.executionProfile(p,mtf.confluencesStrategie));
         optionsPas.exigerAlignement=true;
       }
       const metaPas = Object.assign({}, meta, { at: decisionAt, date: decisionAt, time: decisionAt });
@@ -164,6 +172,8 @@ function rejouer(candles, meta, opts = {}, reglages = {}) {
       at: serie[i].t,
       decision: verdict ? verdict.decision : null,
       signaux: verdict && verdict.signaux ? verdict.signaux.length : 0,
+      ...(reglages.traceMtf===true && optionsPas.confluencesStrategie && etapes.length<100
+        ?{parcoursMtf:Object.fromEntries(Object.entries(optionsPas.confluencesStrategie).map(([id,path])=>[id,traceMtf(path)]))}:{}),
       erreur
     });
 
@@ -222,6 +232,7 @@ function rejouer(candles, meta, opts = {}, reglages = {}) {
         coutR: evalue.cout ? evalue.cout.enR : 0,
         fraisConnus:require('../core/frais').coutEnR(meta.symbol,sig.entree,Math.abs(sig.entree-sig.stop),optionsGlobales.frais).connu===true,
         bougiesSuivies: evalue.bougiesSuivies || 0,
+        ...(optionsPas.confluencesStrategie?.[s.id]?{parcoursMtf:traceMtf(optionsPas.confluencesStrategie[s.id])}:{}),
         // Fidélité : ce trade vient du moteur, pas d'un détecteur parallèle.
         source: 'DecisionEngine.decider'
       });

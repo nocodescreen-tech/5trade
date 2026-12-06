@@ -197,6 +197,7 @@ function niveauConfirmation(signaux, options = {}) {
     if (s.valide === false) {
       blocages.push('validation non acquise : signal non valide, confirmation impossible');
     }
+    if(s.diagnosticOnly===true)blocages.push('observation de structure ou de motif : non publiable seule');
     let statusFinal = s.status;
     let alignementMTF = s.confluence ? (s.confluence.aligne ? 'aligné' : 'insuffisant') : null;
 
@@ -339,6 +340,11 @@ function niveauExecution(signaux, meta, options = {}) {
     const nom = s.nom || s.id;
     const source = s.source || 'inconnu';
     const blocages = [];
+    if(s.diagnosticOnly===true){
+      details.push({source,nom,ok:false,blocages:['diagnostic sans permission de signal'],sens:s.sens});
+      nonExecutables++;
+      continue;
+    }
     // DIRECTION INCONNUE : la stratégie n'a pas dit ce qu'elle voit. Ce n'est
     // pas « neutre » (un avis sans biais), c'est une absence d'avis — et une
     // absence d'avis ne s'exécute pas.
@@ -989,7 +995,9 @@ function decider(candles, meta, options = {}) {
   }
 
   const closedCandles = Array.isArray(candles) ? candles.filter(c => c && c.closed !== false && Number.isFinite(Number(c.t))) : [];
-  const lastBarTs = closedCandles.length ? Number(closedCandles[closedCandles.length - 1].t) : Date.now();
+  const last=closedCandles.at(-1);
+  const step=require('../sources/market').TF_MS[meta?.timeframe];
+  const lastBarTs=last&&Number.isFinite(step)?Number(last.t)+step:null;
   const sig = verdict.signal;
   const dir = sig?.direction === 'BUY' || verdict.decision === 'ACHAT'
     ? 'BUY'
@@ -1010,7 +1018,7 @@ function decider(candles, meta, options = {}) {
     provider: (meta && meta.provider) || 'deriv',
     timeframe: (meta && meta.timeframe) || '5m',
     strategyId: sig?.id || 'decision-engine',
-    strategyVersion: sig?.modele?.version || '1.0.0',
+    strategyVersion:options.profils?.find(p=>'strat:'+p.id===sig?.id)?.version||null,
     bias: verdict.biais === 'haussier' ? 'BULLISH' : (verdict.biais === 'baissier' ? 'BEARISH' : 'NEUTRAL'),
     direction: dir,
     entry,
@@ -1020,7 +1028,7 @@ function decider(candles, meta, options = {}) {
     tp3,
     minRR: options.rrMin > 0 ? options.rrMin : 1,
     barTimestamp: lastBarTs,
-    timestamp: lastBarTs,
+    timestamp:lastBarTs??Date.now(),
     confirmedConditions,
     missingConditions,
     dataQualityOk: options.dataFresh !== false && closedCandles.length > 0,

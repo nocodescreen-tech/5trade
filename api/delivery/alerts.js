@@ -16,6 +16,7 @@ const path = require('path');
 // Le reseau met parfois 9 s a joindre Telegram : sans reprise, l'alerte est perdue.
 const { fetchAvecReprise } = require('../core/reseau');
 const Monitoring = require('../strategy-engine/monitoring-profile');
+const SignalPolicy=require('../engine/signal-policy');
 // Constructeur de payload push pur (aucun effet de bord) : l'envoi passe
 // par deps.sendPush injecté, comme sendMail.
 const { payloadSignal } = require('./pushAlerts');
@@ -552,23 +553,24 @@ async function verifierBrut(force = false) {
   } catch {
     return {controle:false,envoyes:0,marches:[],raison:'stratégies sélectionnées indisponibles : surveillance suspendue'};
   }
+  const patternState=typeof deps.loadPatternState==='function'?await deps.loadPatternState():undefined;
   const profilsValides=profils.filter(Monitoring.executable);
   const profilsInexecutables=profils.filter(p=>!Monitoring.executable(p));
 
   for (const m of marchesAInspecter) {
     try {
-      // Indice synthétique = générateur aléatoire cryptographique. Aucun avantage
-      // n'y est possible par construction : alerter dessus revient à alerter sur
-      // un tirage au sort. On refuse, et on le dit dans le résultat du tour.
+      // Broker-specific feed: an unvalidated historical pattern is not an edge.
+      // Keep synthetic market diagnostics and paper positions out of public alerts.
       if (require('../core/instruments').synthetique(m.symbol)) {
-        resultats.push({ ...m, verdict: 'indice synthétique (RNG) : aucun avantage possible — non surveillé' });
+        resultats.push({ ...m, verdict: 'indice synthétique : recherche et observations uniquement, pas d’alerte' });
         continue;
       }
       const r = await deps.market.getCandles(m.symbol, m.tf, 300, m.provider);
       if (r.offline===true || r.source==='cache' || (r.provider && r.provider!==m.provider)) {
         resultats.push({...m,verdict:'données hors ligne ou fournisseur incompatible'});continue;
       }
-      const closes = (r.candles || []).filter(x => x.closed !== false);
+      const step=deps.market.TF_MS?.[m.tf]||require('../sources/market').TF_MS[m.tf];
+      const closes=(r.candles||[]).filter(x=>x.closed===true&&Number.isFinite(x.t)&&step&&x.t+step<=Date.now());
       if (closes.length < 20) {
         resultats.push({ ...m, verdict: 'données insuffisantes' });
         continue;
@@ -602,6 +604,8 @@ async function verifierBrut(force = false) {
       // qu'il fallait supprimer.
       const classe = require('../market-intelligence/instrument-classifier').classifier(m.symbol,{provider:m.provider}).classe;
       const regime = require('../market-intelligence/regime-detector').detecter(closes,{classe}).regime;
+      const context=typeof deps.collectMarketContext==='function'?await deps.collectMarketContext(closes,{symbol:m.symbol,provider:m.provider,timeframe:m.tf}):null;
+      if(deps.strictPublication&&context?.ok!==true){resultats.push({...m,verdict:'contexte non vérifié : '+(context?.refus||[]).join(' · ')});continue;}
 
       if (!profils.length) {
         // Aucune stratégie : mode auto assumé, règles génériques, message honnête.
@@ -622,6 +626,7 @@ async function verifierBrut(force = false) {
       // faisait tourner qu'une, en silence. Chaque fiche rend désormais son
       // propre verdict et son propre signal, tracés sous son nom.
       // Aucune stratégie cochée = mode générique : on évalue UNE fois sans fiche.
+      if(deps.strictPublication&&!profilsValides.length){resultats.push({...m,verdict:'Aucune stratégie versionnée : diagnostic sans publication'});continue;}
       const cibles = profilsValides.length ? profilsValides : [null];
       for (const profil of cibles) {
         // Tout verdict de cette passe porte le nom de la fiche : à l'écran, on doit
@@ -647,8 +652,9 @@ async function verifierBrut(force = false) {
       // Le journal ne gardait que des compteurs (5/7). On enregistre ici le nom de
       // chaque condition, si elle était obligatoire, si elle est remplie et ce
       // qu'elle valait. C'est la réponse à « pourquoi ce signal ? ».
-      let traceEvaluation = null;
-      if (deps.preuves && typeof deps.preuves.enregistrerEvaluation === 'function') {
+      let traceEvaluation=null;
+      let autorisationPublication=null;
+      if(!deps.strictPublication&&deps.preuves&&typeof deps.preuves.enregistrerEvaluation==='function'){
         const statutTrace = v.status === 'refuse' ? 'INVALID'
           : v.status === 'confirme' ? 'VALID'
             : (v.reglesActives && v.reglesActives.length ? 'WAITING' : 'NO_DATA');
@@ -713,11 +719,12 @@ async function verifierBrut(force = false) {
             // mais transmettait la liste COMPLÈTE : avec trois stratégies, trois
             // passages réévaluaient les trois, et le signal retenu pouvait
             // appartenir à une autre fiche que celle qui signait l'alerte.
-            profils: profil ? [profil] : undefined,
+            profils: profil ? [SignalPolicy.executionProfile(profil,confluencesStrategie)] : undefined,
+            contexteMarche:context,patternState,evidenceOnly:!!deps.strictPublication,
             strategieStricte: Boolean(profil),
             confluencesStrategie,
             rrMin: c.rrMin,
-            exigerAlignement: c.exigerAlignement,
+            exigerAlignement: deps.strictPublication||c.exigerAlignement,
             refuserDesaccord: c.refuserDesaccord,
             refuserContreTendance: c.refuserContreTendance,
             verifierFrais: process.env.FRAIS_STRICT === '0' ? true : 'strict',
@@ -727,6 +734,30 @@ async function verifierBrut(force = false) {
             exigerVerificateurRisque: true
           });
         } catch { decision = null; }
+      }
+      if(deps.strictPublication){
+        const conf=confluencesStrategie?.['strat:'+profil?.id];
+        const at=closes.at(-1).t+step;
+        autorisationPublication=SignalPolicy.publication({decision,profile:profil,symbol:m.symbol,provider:m.provider,tf:m.tf,at,confluence:conf,context,minRR:c.rrMin,forceMin:c.forceMin});
+        const reasons=autorisationPublication.ok?[]:[decision?.raison,autorisationPublication.reason].filter(Boolean);
+        const stageProofs=(conf?.detail||[]).map(st=>({
+          condition:[st.role,st.tf].filter(Boolean).join(' · '),
+          obligatoire:st.obligatoire!==false&&!['refinement','surveillance'].includes(st.role),
+          remplie:st.ok===true||(['BUY','SELL'].includes(st.direction)&&st.direction===conf?.direction),
+          valeur:{direction:st.direction??null,status:st.status??null,candleCloseAt:st.candleCloseAt??null},
+          detail:st.raison||st.erreur||null
+        }));
+        try{
+          traceEvaluation=await deps.preuves?.enregistrerEvaluation({
+            strategieId:profil?.id||'generique',version:profil?.version,symbole:m.symbol,timeframe:m.tf,regime,
+            statut:autorisationPublication.ok?'VALID':decision?.decision==='ATTENTE'?'WAITING':'INVALID',
+            direction:autorisationPublication.direction||'UNKNOWN',manquantes:reasons,
+            conditions:{provider:m.provider,barClosedAt:at,contextOk:context?.ok===true,mtfOk:conf?.aligne===true,risqueSimuleOk:decision?.risque?.ok===true},
+            preuves:[...stageProofs,...(deps.preuves.preuvesDepuisVerdict?.(autorisationPublication.ok?autorisationPublication.winner:v)||[])]
+          });
+        }catch{traceEvaluation=null;}
+        if(!autorisationPublication.ok){dire({verdict:'Non publié — '+[...new Set(reasons)].join(' · ')});continue;}
+        if(!traceEvaluation?.ok){dire({verdict:'Non publié — trace de décision indisponible'});continue;}
       }
       // Fallback : si DecisionEngine indisponible, on garde l'ancien chemin (v + multi)
       if (!decision) {
@@ -797,7 +828,7 @@ async function verifierBrut(force = false) {
       // donc partir pendant une publication NFP. Et quand le calendrier est
       // injoignable, on le dit au lieu de laisser croire que tout est vérifié.
       let fondamental = null;
-      if (typeof deps.filtreNews === 'function') {
+      if (!deps.strictPublication&&typeof deps.filtreNews==='function') {
         try {
           fondamental = await deps.filtreNews(m.symbol);
         } catch (e) {
@@ -832,8 +863,8 @@ async function verifierBrut(force = false) {
       }
 
       // 2. Alignement des unités de temps : le contexte doit confirmer.
-      let confluence = null;
-      if (c.exigerAlignement) {
+      let confluence=deps.strictPublication?(confluencesStrategie?.['strat:'+profil?.id]||null):null;
+      if (!deps.strictPublication&&c.exigerAlignement) {
         // La stratégie peut imposer SES unités (M5 + M1, ou H4 + H1 + M15). On
         // les utilise telles quelles ; sinon on retombe sur la hiérarchie standard.
         // Avant, une stratégie M5/M1 était jugée sur les unités supérieures du
@@ -982,7 +1013,7 @@ async function verifierBrut(force = false) {
         : '';
       const cleBase = `${m.provider}|${m.symbol}|${m.tf}|${v.direction}|${v.at}`
         + (profil ? `|${profil.id}` : '');
-      const cle = sigKey ? `${cleBase}|${sigKey}` : cleBase;
+      const cle=autorisationPublication?.dedupKey||(sigKey?`${cleBase}|${sigKey}`:cleBase);
       // Dédoublonnage : un signal identique déjà parti ne repart pas. Le cooldown
       // est ce qui distingue « ce setup a déjà été signalé » de « il y a deux
       // minutes » : sans lui, un marché calme renvoie la même alerte à chaque cycle.
@@ -1003,23 +1034,28 @@ async function verifierBrut(force = false) {
       // Avant, le chemin de repli enregistrait la position AVANT ces filtres —
       // une position jamais annoncée restait ouverte au journal, consommait un
       // slot de `maxSimultanes` et faussait `Risque.verifierPrise` au cycle suivant.
-      if (deps.journal && typeof deps.journal.enregistrer === 'function') {
-        // On enregistre les signaux RETENUS par l'arbitrage, pas ceux qui
-        // portaient « confirme » avant les filtres. Un signal rejeté à la
-        // confirmation ou par les frais pouvait entrer au journal comme
-        // position ouverte, consommer un slot et fausser le risque suivant.
-        // Ceux en observation (surveiller) restent hors des positions ouvertes.
-        const retenus = decision && Array.isArray(decision.signauxRetenus)
-          ? decision.signauxRetenus.filter(x => x.executable === true)
-          : ((multi ? multi.signaux : []) || []).filter(x => x.status === 'confirme');
-        if (retenus.length) {
-          try {
-            deps.journal.enregistrer(retenus, {
-              symbol: m.symbol, timeframe: m.tf, provider: m.provider, at: v.at
-            });
-          } catch { /* le journal ne doit jamais bloquer une alerte */ }
-        }
+      if(deps.strictPublication){
+        try{
+          const s=autorisationPublication;
+          const claimed=await deps.publications?.claim(cle,traceEvaluation.id,{
+            symbol:m.symbol,provider:m.provider,timeframe:m.tf,atClose:closes.at(-1).t+step,
+            strategieId:profil.id,version:profil.version,ficheHash:profil.ficheHash??null,
+            direction:s.direction,levels:s.levels,rr,snapshotVersion:'signal-publication-v1'
+          });
+          if(claimed!==true){dire({verdict:'Non envoyé — déjà réservé ou registre de livraison indisponible'});continue;}
+        }catch{dire({verdict:'Non envoyé — registre de livraison indisponible'});continue;}
       }
+      const journaliser=()=>{
+        if(!deps.journal||typeof deps.journal.enregistrer!=='function')return;
+        const retenus=autorisationPublication?.ok?[{...autorisationPublication.winner,
+          strategieId:profil.id,strategieVersion:profil.version}]:
+          (decision?.signauxRetenus||[]).filter(x=>x.executable===true);
+        if(!retenus.length)return;
+        try{
+          deps.journal.enregistrer(retenus,{symbol:m.symbol,timeframe:m.tf,provider:m.provider,at:closes.at(-1).t});
+        }catch{dire({verdict:'Alerte validée mais journal indisponible'});}
+      };
+      if(!deps.strictPublication)journaliser();
 
       const msg = compose(v, m, r.candles[r.candles.length - 1].c, { confluence: decision?.confluence, rr: rr, multi: decision ? { signaux: decision.signaux, synthese: decision.synthese, carte: decision.carte } : multi });
       let emailOk = false;
@@ -1042,9 +1078,17 @@ async function verifierBrut(force = false) {
         try { telegramOk = await envoyerTelegram(c, v, m, { confluence, rr, multi }); }
         catch { dire({ verdict: 'échec du canal Telegram' }); }
       }
+      if(deps.strictPublication){
+        try{await deps.publications.finish(cle,{email:emailOk,push:pushOk>0,telegram:telegramOk});}
+        catch{dire({verdict:'Accusé non enregistré — ne pas renvoyer automatiquement'});}
+      }
       if (!emailOk && !pushOk && !telegramOk) {
-        dire({ verdict: 'aucune livraison confirmée — nouvelle tentative possible' });
+        dire({verdict:deps.strictPublication?'Livraison non confirmée — aucune relance automatique':'aucune livraison confirmée — nouvelle tentative possible'});
         continue;
+      }
+      if(deps.strictPublication){
+        journaliser();
+        if(typeof deps.journal?.viderStockage==='function'&&!await deps.journal.viderStockage())dire({verdict:'Livraison confirmée ; sauvegarde du journal non confirmée'});
       }
       c.deja.push(cle);
       c.dejaAt = { ...(c.dejaAt || {}), [cle]: Date.now() };

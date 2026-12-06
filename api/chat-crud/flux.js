@@ -78,34 +78,28 @@ function composerIssue(sig, avant) {
   if (!sig || sig.resultat === avant) return null;
   const sens = String(sig.sens || '').toLowerCase() === 'long' ? 'achat' : 'vente';
   const tete = `${sig.symbol || '?'} ${sig.timeframe || ''}`.trim();
-  const base = { symbol: sig.symbol, timeframe: sig.timeframe, sens: sig.sens,
+  const base = { symbol: sig.symbol, timeframe: sig.timeframe, provider:sig.provider || null,sens: sig.sens,
     entree: sig.entree, stop: sig.stop, objectifs: sig.objectifs,
-    resultat: sig.resultat, r: sig.r };
+    resultat: sig.resultat, r: sig.r, mode:'simulation_ohlc',ordresExecutes:false };
+  const etiquette = 'Suivi simulé · ' + tete + ' ' + sens;
 
   if (sig.resultat === 'sl') {
     return { type: 'issue', gravite: 'bad', meta: base,
-      texte: `Stop touché — ${tete} ${sens} : position close à ${rLisible(sig.r)} `
-        + `(entrée ${prix(sig.entree)}, stop ${prix(sig.stop)}). Le scénario est invalidé.` };
+      texte: `${etiquette} : Stop touché sur le graphique à ${prix(sig.stop)} (${rLisible(sig.r)} simulés).` };
   }
   if (sig.resultat === 'be') {
     return { type: 'issue', gravite: 'warn', meta: base,
-      texte: `Retour à l’entrée — ${tete} ${sens} : ${rLisible(sig.r)}. TP1 avait été pris, `
-        + `le stop à l’entrée a protégé la position.` };
+      texte: `${etiquette} : Retour à l’entrée après avoir touché TP1. La convention de simulation donne ${rLisible(sig.r)}.` };
   }
-  if (sig.resultat === 'tp1') {
+  if (sig.resultat === 'tp1' || sig.resultat === 'tp2') {
     return { type: 'objectif', gravite: 'ok', meta: base,
-      texte: `TP1 atteint — ${tete} ${sens} : ${rLisible(sig.r)}. `
-        + `Ferme 50 % et place le stop à l’entrée (${prix(sig.entree)}).` };
+      texte: `${etiquette} : ${sig.resultat.toUpperCase()} atteint sur le graphique (${rLisible(sig.r)} simulés).` };
   }
-  if (sig.resultat === 'tp2') {
-    return { type: 'objectif', gravite: 'ok', meta: base,
-      texte: `TP2 atteint — ${tete} ${sens} : ${rLisible(sig.r)}. `
-        + `Ferme 30 % et laisse courir le reste sous un trailing de 1,5 ATR.` };
-  }
-  if (sig.resultat === 'expire') {
+  if (sig.resultat === 'expire' || sig.resultat === 'expire_sans_donnees') {
     return { type: 'expiration', gravite: 'warn', meta: base,
-      texte: `Suivi terminé — ${tete} ${sens} : ${rLisible(sig.r)}, objectif non atteint `
-        + `dans la fenêtre suivie. La position sort du suivi.` };
+      texte: sig.resultat === 'expire_sans_donnees'
+        ? `${etiquette} : suivi expiré faute de cotations complètes ; résultat non mesurable.`
+        : `${etiquette} : fenêtre de suivi terminée sans objectif atteint (${rLisible(sig.r)} simulés).` };
   }
   return null;
 }

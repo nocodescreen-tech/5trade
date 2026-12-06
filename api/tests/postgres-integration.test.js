@@ -58,6 +58,15 @@ test('phase 2 migration is idempotent and persistent queues keep evidence', { sk
     assert.equal(await paper.resolve(observation.id, { status: 'expired_untriggered' }), true);
     assert.equal(await paper.resolve(observation.id, { status: 'stop_touched' }), false);
 
+    const publications=require('../delivery/signal-publications').repository(sql);
+    await publications.init();await publications.init();
+    const key='publication-'+suffix;
+    const envelope={symbol:'TEST_'+suffix,provider:'fixture',timeframe:'5m'};
+    const claims=await Promise.all([publications.claim(key,42,envelope),publications.claim(key,42,envelope)]);
+    assert.equal(claims.filter(Boolean).length,1);
+    assert.equal(await publications.finish(key,{telegram:true}),'sent');
+    assert((await publications.recent()).some(x=>x.signal.symbol===envelope.symbol&&x.state==='sent'&&x.channels.telegram===true));
+
     const outbox = Telegram.repository(sql);
     await outbox.init();
     

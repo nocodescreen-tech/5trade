@@ -23,7 +23,8 @@
  *     validée par la cassure du col.
  */
 
-const { analyse } = require('./patterns');
+const { analyse, bougiesMotifs } = require('./patterns');
+const Policy=require('./pattern-policy');
 
 /** Sens du moteur → vocabulaire de l'API historique. */
 const DIRECTION = { long: 'BUY', short: 'SELL', neutre: 'NEUTRE' };
@@ -33,6 +34,11 @@ function versLegacy(m) {
   const detail = (m.preuves || []).join(' · ');
   return {
     type: m.id,
+    catalogueId: m.catalogueId || Policy.publicId(m.id),
+    diagnosticOnly:true,
+    forceNature:m.forceNature||'heuristique_non_calibree',
+    conditions:m.conditions,
+    directionDeclaree:m.directionDeclaree,
     nom: m.nom,
     direction: DIRECTION[m.sens] || 'NEUTRE',
     force: m.force,
@@ -41,10 +47,10 @@ function versLegacy(m) {
 }
 
 /** Analyse défensive : jamais d'exception pour un endpoint d'affichage. */
-function analyseSure(candles) {
+function analyseSure(candles, options) {
   if (!Array.isArray(candles) || candles.length < 20) return null;
   try {
-    return analyse(candles);
+    return analyse(candles, options);
   } catch {
     return null;
   }
@@ -59,7 +65,7 @@ function analyseSure(candles) {
  * n'est pas une figure — c'est un range.
  */
 function epauleTeteEpaule(candles) {
-  const zone = (candles || []).slice(-90);
+  const zone = bougiesMotifs(candles).series.slice(-90);
   const n = zone.length;
   const marge = 5;                       // bougies minimales entre deux points
   if (n < 2 * marge + 3) return [];
@@ -89,7 +95,7 @@ function epauleTeteEpaule(candles) {
     // La tête doit dominer les deux épaules.
     if (!compare(eT, eG) || !compare(eT, eD)) return null;
     // Épaules symétriques : écart ≤ 25 % de la hauteur tête → épaules.
-    const hauteur = Math.abs(eT - Math.min(eG, eD));
+    const hauteur = Math.abs(eT - (haut ? Math.min(eG, eD) : Math.max(eG, eD)));
     if (!(hauteur > 0)) return null;
     if (Math.abs(eG - eD) / hauteur > 0.25) return null;
 
@@ -103,7 +109,8 @@ function epauleTeteEpaule(candles) {
     const col = haut ? Math.min(colGauche, colDroite) : Math.max(colGauche, colDroite);
 
     const dernier = zone[n - 1];
-    const casse = haut ? dernier.c < col : dernier.c > col;
+    const precedent = zone[n - 2];
+    const casse = droite < n-1 && (haut ? precedent.c >= col && dernier.c < col : precedent.c <= col && dernier.c > col);
     const direction = haut ? 'SELL' : 'BUY';
     const nom = haut ? 'Épaule–tête–épaule' : 'Épaule–tête–épaule inversée';
 
@@ -131,8 +138,8 @@ function epauleTeteEpaule(candles) {
  * @param {Array} candles - Bougies OHLCV
  * @returns {Array<{ type: string, nom: string, direction: 'BUY'|'SELL'|'NEUTRE', force: number, detail: string }>}
  */
-function patternsChandeliers(candles) {
-  const r = analyseSure(candles);
+function patternsChandeliers(candles, options) {
+  const r = analyseSure(candles, options);
   if (!r) return [];
   return r.motifs.filter(m => m.ok && m.famille === 'bougie').map(versLegacy);
 }
@@ -142,10 +149,10 @@ function patternsChandeliers(candles) {
  * @param {Array} candles - Bougies OHLCV
  * @returns {Array<{ type: string, nom: string, direction: 'BUY'|'SELL'|'NEUTRE', force: number, detail: string }>}
  */
-function patternsGraphique(candles) {
-  const r = analyseSure(candles);
+function patternsGraphique(candles, options) {
+  const r = analyseSure(candles, options);
   const base = r ? r.motifs.filter(m => m.ok && m.famille !== 'bougie').map(versLegacy) : [];
-  return [...base, ...epauleTeteEpaule(candles)];
+  return [...base, ...filtrerAnnexes(epauleTeteEpaule(candles),options)];
 }
 
 /**
@@ -158,8 +165,8 @@ function patternsGraphique(candles) {
  * @param {Array} candles - Bougies OHLCV
  * @returns {Array<{ type: string, nom: string, direction: 'BUY'|'SELL'|'NEUTRE', force: number, detail: string }>}
  */
-function patternsContinuation(candles) {
-  const zone = (candles || []).slice(-30);
+function patternsContinuation(candles, options) {
+  const zone = bougiesMotifs(candles).series.slice(-30);
   if (zone.length < 15) return [];
 
   const milieu = Math.floor(zone.length / 2);
@@ -175,7 +182,7 @@ function patternsContinuation(candles) {
       nom: 'Drapeau haussier',
       direction: 'BUY',
       force: 0.6,
-      detail: `impulsion haussière (${tendance1.toFixed(2)}) suivie d'une correction de ${tendance2.toFixed(2)} — continuation probable`
+      detail: `impulsion haussière (${tendance1.toFixed(2)}) suivie d'une correction de ${tendance2.toFixed(2)} — cassure non vérifiée`
     });
   }
   if (tendance1 < 0 && tendance2 > 0 && Math.abs(tendance2) < Math.abs(tendance1) * 0.5) {
@@ -184,10 +191,17 @@ function patternsContinuation(candles) {
       nom: 'Drapeau baissier',
       direction: 'SELL',
       force: 0.6,
-      detail: `impulsion baissière (${tendance1.toFixed(2)}) suivie d'un rebond de ${tendance2.toFixed(2)} — continuation probable`
+      detail: `impulsion baissière (${tendance1.toFixed(2)}) suivie d'un rebond de ${tendance2.toFixed(2)} — cassure non vérifiée`
     });
   }
-  return patterns;
+  return filtrerAnnexes(patterns,options);
+}
+
+function filtrerAnnexes(rows,options){
+  return rows.filter(m=>Policy.nativeAllowed(m.type,options?.patternState)).map(m=>({
+    ...m,catalogueId:Policy.publicId(m.type),diagnosticOnly:true,forceNature:'heuristique_non_calibree',
+    validation:m.type.startsWith('flag_')?'repli_sans_confirmation':'franchissement_en_cloture'
+  }));
 }
 
 /**
@@ -195,11 +209,12 @@ function patternsContinuation(candles) {
  * @param {Array} candles - Bougies OHLCV
  * @returns {Array<{ type: string, nom: string, direction: 'BUY'|'SELL'|'NEUTRE', force: number, detail: string }>}
  */
-function detecterPatterns(candles) {
+function detecterPatterns(candles,options) {
+  const r=analyseSure(candles,options);
   return [
-    ...patternsChandeliers(candles),
-    ...patternsGraphique(candles),
-    ...patternsContinuation(candles)
+    ...(r?.retenus || []).map(versLegacy),
+    ...filtrerAnnexes(epauleTeteEpaule(candles),options),
+    ...patternsContinuation(candles,options)
   ];
 }
 

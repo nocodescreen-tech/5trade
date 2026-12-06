@@ -13,7 +13,7 @@
 
 const crypto = require('crypto');
 const DB = require('../core/db');
-const { valider } = require('./strategy-contract');
+const { valider, marchesDeclares, normaliserUnites } = require('./strategy-contract');
 
 const ETATS = ['brouillon', 'testee', 'validee', 'retiree'];
 
@@ -26,7 +26,7 @@ function empreinte(fiche) {
     }
     return v;
   };
-  return crypto.createHash('sha256').update(JSON.stringify(trier(fiche))).digest('hex');
+  return crypto.createHash('sha256').update(JSON.stringify(trier(fiche ?? null))).digest('hex');
 }
 
 const disponible = async () => {
@@ -48,6 +48,8 @@ async function enregistrer(ficheBrute, { etat = 'brouillon' } = {}) {
   const v = valider(ficheBrute);
   if (!v.ok) return { ok: false, raison: 'fiche invalide', erreurs: v.erreurs, avertissements: v.avertissements };
   if (!ETATS.includes(etat)) return { ok: false, raison: `état inconnu « ${etat} » (attendu : ${ETATS.join(', ')})` };
+  if (etat !== 'brouillon' && etat !== 'retiree' && !v.fiche.supportedMarkets.length)
+    return {ok:false, raison:'marché non déclaré : conserver la fiche en brouillon'};
   if (!(await disponible())) return { ok: false, raison: 'schéma phase 2 absent' };
 
   const fiche = v.fiche;
@@ -65,10 +67,15 @@ async function enregistrer(ficheBrute, { etat = 'brouillon' } = {}) {
       return { ok: false, etat: 'conflit',
         raison: `version ${fiche.version} déjà enregistrée avec un contenu différent : publiez une nouvelle version` };
     }
-    await sql`
+    const [inserted] = await sql`
       insert into strategy_versions (strategie_id, version, fiche, hash, etat)
-      values (${fiche.id}, ${fiche.version}, ${sql.json(fiche)}, ${hash}, ${etat})`;
-    return { ok: true, etat: 'creee', avertissements: v.avertissements };
+      values (${fiche.id}, ${fiche.version}, ${sql.json(fiche)}, ${hash}, ${etat})
+      on conflict (strategie_id, version) do nothing returning hash`;
+    if (inserted) return { ok: true, etat: 'creee', avertissements: v.avertissements };
+    const [winner] = await sql`
+      select hash from strategy_versions where strategie_id = ${fiche.id} and version = ${fiche.version}`;
+    if (winner?.hash === hash) return { ok: true, etat: 'identique', avertissements: v.avertissements };
+    return { ok: false, etat: 'conflit', raison: `version ${fiche.version} déjà enregistrée avec un contenu différent : publiez une nouvelle version` };
   } catch (e) {
     return { ok: false, raison: e.message.slice(0, 160) };
   }
@@ -144,7 +151,12 @@ async function versionsValidees() {
   try {
     const lignes = await sql`
       select strategie_id, version from strategy_versions where etat in ('testee','validee')`;
-    return Object.fromEntries(lignes.map(l => [l.strategie_id, l.version]));
+    const versions=Object.create(null);
+    for (const l of lignes) {
+      if (!versions[l.strategie_id] || comparerVersions(l.version, versions[l.strategie_id])>0)
+        versions[l.strategie_id]=l.version;
+    }
+    return Object.fromEntries(Object.entries(versions));
   } catch { return {}; }
 }
 
@@ -158,32 +170,73 @@ function ficheDepuisDocument(doc, { version = '1.0.0' } = {}) {
   // Complément écrit à la main (api/strategy-engine/fiches.js) : il prime sur le
   // moteur, et chaque valeur y est justifiée. Sans lui, on n'invente rien.
   const c = require('./fiches').complement(doc && doc.id) || {};
-  const tf = Array.isArray(m.timeframes) && m.timeframes.length ? m.timeframes : [];
-  // La fiche peut ÉLARGIR les règles du moteur (variante durcie) : sans cela, une
-  // condition obligatoire ajoutée ne serait jamais évaluée et le moteur refuserait
-  // tout — ce qui masquerait le vrai résultat.
+  const timeframes = m.timeframes ?? doc?.timeframes ?? doc?.structured?.rules?.timeframes;
+  const {timeframes: normalized,erreurs} = normaliserUnites(timeframes);
   const regles = Array.isArray(c.regles) && c.regles.length ? c.regles
     : (Array.isArray(m.regles) ? m.regles : []);
-  const marches = Array.isArray(m.marches) ? m.marches
-    : (Array.isArray(m.markets) ? m.markets : (c.supportedMarkets || []));
+  const requires = Array.isArray(c.requiredConditions) && c.requiredConditions.length
+    ? c.requiredConditions
+    : (Array.isArray(m.obligatoires) && m.obligatoires.length ? m.obligatoires
+      : (regles.length===1 || m.seuilRegles===regles.length ? regles : []));
+  const optional = Array.isArray(c.optionalConditions)
+    ? c.optionalConditions
+    : regles.filter(rule=>!requires.includes(rule));
+  const roleStages=m.roleStages??doc?.roleStages;
+  // A new contract exposes explicit runtime parameters. Older contracts keep
+  // their immutable hash until an operator publishes a replacement version.
+  const auditConfig=normalized.setup?.length||normalized.refinement?.length||roleStages||doc?.version;
+  const effective=auditConfig
+    ? require('../engine/signals').normaliserMoteur({...m, regles, timeframes:erreurs.length?timeframes:normalized})
+    : null;
+  // Hash effective numeric defaults too: changing a default changes semantics
+  // even if the strategy document did not repeat that value.
+  const requiredCount=['context','setup','confirmation','execution'].reduce((n,k)=>n+(normalized[k]?.length||0),0);
   return {
-    id: String(doc.id || ''),
-    name: String(doc.title || doc.id || ''),
-    version: (c.version || version),
-    supportedMarkets: marches,
-    supportedRegimes: Array.isArray(m.regimes) ? m.regimes : (c.supportedRegimes || null),
-    timeframes: { context: [], confirmation: [], execution: tf },
-    requiredConditions: Array.isArray(c.requiredConditions) && c.requiredConditions.length
-      ? c.requiredConditions
-      : (regles.length ? regles : []),
-    optionalConditions: Array.isArray(c.optionalConditions) ? c.optionalConditions : [],
+    id: String(doc?.id || ''),
+    name: String(doc?.title || doc?.id || ''),
+    version: String(doc?.version || c.version || version),
+    supportedMarkets: marchesDeclares(doc),
+    supportedRegimes: doc?.supportedRegimes ?? doc?.regimes ?? m.regimes ?? doc?.structured?.supportedRegimes ?? c.supportedRegimes ?? null,
+    timeframes: erreurs.length ? timeframes : normalized,
+    ...(roleStages?{roleStages}:{}),
+    requiredConditions: requires,
+    optionalConditions: optional,
     riskModel: {
-      stopLoss: m.atrStop ? `atr x${m.atrStop}` : null,
-      takeProfit: m.objectifR !== undefined ? `R ${m.objectifR}` : null
+      stopLoss: Number.isFinite(m.atrStop) && m.atrStop>0 ? `atr x${m.atrStop}` : null,
+      takeProfit: Number.isFinite(m.objectifR) && m.objectifR>0 ? `R ${m.objectifR}` : null
     },
-    parameters: { seuilForce: c.seuilForce ?? m.seuilForce, seuilRegles: c.seuilRegles ?? m.seuilRegles,
-      style: m.style, justifications: c.justifications }
+    parameters: { seuilForce: c.seuilForce ?? effective?.seuilForce ?? m.seuilForce, seuilRegles: c.seuilRegles ?? effective?.seuilRegles ?? m.seuilRegles,
+      style: m.style, justifications: c.justifications,
+      ...(effective?{runtime:{filtres:effective.filtres,seuilAlignes:m.seuilAlignes??requiredCount,swingsWindow:effective.swingsWindow,
+        toleranceLiquidite:effective.toleranceLiquidite,impulsion:effective.impulsion,atrStop:effective.atrStop,objectifR:m.objectifR??null}}:{}) }
   };
+}
+
+function verifierProfil(record, doc, profile) {
+  if (!record) return {ok:false,raison:'aucune version enregistrée'};
+  if (record.etat==='retiree') return {ok:false,raison:'version retirée'};
+  const declared=valider(ficheDepuisDocument(doc,{version:record.version}));
+  if (!declared.ok || declared.fiche.version!==record.version || empreinte(declared.fiche)!==record.hash)
+    return {ok:false,raison:'le contrat actuel ne correspond pas à la version immuable'};
+  const f=declared.fiche;
+  const eq=(a,b)=>Array.isArray(a)&&Array.isArray(b)&&a.length===b.length&&a.every(x=>b.includes(x));
+  if (!profile?.executable || !eq(profile.regles,[...f.requiredConditions,...f.optionalConditions]) ||
+      !eq(profile.obligatoires || [],f.requiredConditions) ||
+      !eq(profile.marches,f.supportedMarkets) ||
+      !eq(profile.regimes??[],f.supportedRegimes??[]) ||
+      empreinte(profile.timeframesDeclares)!==empreinte(f.timeframes) ||
+      (f.roleStages && empreinte(profile.roleStages)!==empreinte(f.roleStages)) ||
+      (Number.isFinite(f.parameters.seuilForce)&&profile.seuilForce!==f.parameters.seuilForce) ||
+      (Number.isFinite(f.parameters.seuilRegles)&&profile.seuilRegles!==f.parameters.seuilRegles))
+    return {ok:false,raison:'profil réellement évalué différent des unités, règles, marchés ou seuils enregistrés'};
+  if (!f.parameters.runtime)
+    return {ok:false,raison:'contrat ancien sans empreinte des paramètres de calcul : publier une nouvelle version'};
+  const runtime=f.parameters.runtime;
+  if (!eq(profile.filtres || [],runtime.filtres) ||
+      (Number.isFinite(runtime.seuilAlignes)&&profile.seuilAlignes!==runtime.seuilAlignes) ||
+      ['swingsWindow','toleranceLiquidite','impulsion','atrStop'].some(k=>Number.isFinite(runtime[k])&&profile.parametres?.[k]!==runtime[k]))
+    return {ok:false,raison:'paramètres de calcul réellement utilisés différents du contrat enregistré'};
+  return {ok:true,version:record.version,etat:record.etat,publication:record.etat==='validee',hash:record.hash};
 }
 
 /**
@@ -209,5 +262,5 @@ async function synchroniser(documents, options = {}) {
 
 module.exports = {
   enregistrer, derniere, versionsValidees, carteVersions, comparerVersions, synchroniser,
-  ficheDepuisDocument, empreinte, disponible, ETATS
+  ficheDepuisDocument, verifierProfil, empreinte, disponible, ETATS
 };

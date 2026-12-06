@@ -77,12 +77,13 @@ function diagnostic(doc) {
       manques: ['aucun moteur : description textuelle, pas un algorithme'] };
   }
   const c = complement(doc.id) || {};
-  const marches = Array.isArray(m.marches) ? m.marches : (c.supportedMarkets || []);
-  const regles = Array.isArray(m.regles) ? m.regles : (c.requiredConditions || []);
-  const tf = Array.isArray(m.timeframes) ? m.timeframes : [];
+  const { marchesDeclares, normaliserUnites } = require('./strategy-contract');
+  const marches = marchesDeclares(doc);
+  const regles = m.regles;
+  const tfs = normaliserUnites(m.timeframes ?? doc.timeframes ?? doc.structured?.rules?.timeframes);
   if (!marches.length) manques.push('marchés non déclarés (supportedMarkets)');
-  if (!regles.length) manques.push('aucune condition obligatoire (requiredConditions)');
-  if (!tf.length) manques.push('aucune unité de temps d\'exécution');
+  if (!Array.isArray(regles) || !regles.length) manques.push('aucune règle exécutable (regles)');
+  manques.push(...tfs.erreurs);
   if (!m.seuilForce && m.seuilForce !== 0) manques.push('seuil de force non déclaré');
   return { executable: manques.length === 0, complement: Boolean(complement(doc.id)), manques };
 }

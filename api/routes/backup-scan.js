@@ -15,7 +15,7 @@ function createBackupScanRouter({
   decisionEngine,
   confluencesLive,
   filtreCalendrier,
-  loadAllStrategies
+  loadAllStrategies, loadPatternState
 }) {
   const router = express.Router();
 
@@ -52,12 +52,12 @@ function createBackupScanRouter({
         for (const id of demandees) {
           const doc = parId.get(id);
           if (!doc) { inconnues.push(id); continue; }
-          const profil = signals.profilDepuisStrategie(doc);
+          const profil=require('../strategy-engine/monitoring-profile').profilDeclare(doc,signals.profilDepuisStrategie);
           if (doc.actif === false || profil.executable === false || profil.partiel || profil.reglesEcartees?.length || profil.filtresEcartes?.length) {
             nonExecutables.push(id);
             continue;
           }
-          profils.push({ ...profil, marches: doc.supportedMarkets || doc.marches || doc.structured?.supportedMarkets || [] });
+          profils.push(profil);
         }
         const strict = req.body && req.body.strict !== false;
         if (strict && (inconnues.length || nonExecutables.length)) {
@@ -98,6 +98,9 @@ function createBackupScanRouter({
         });
       }
 
+      const MarketPolicy=require('../engine/signal-policy');
+      const allowed=InstrumentsActifs.obtenirActifs();
+      const requested=symbolesAutorises.flatMap(x=>typeof x==='string'?allowed.filter(a=>a.symbol===x):MarketPolicy.activeMatch(x,allowed)?[x]:[]);
       const r = await scan.scanComplet({
         market,
         signals,
@@ -106,8 +109,8 @@ function createBackupScanRouter({
         tf,
         strategies: profils,
         mode: scan.MODES_SCAN.TRADING_AUTORISE,
-        calendar: filtreCalendrier,
-        symbolesAutorises
+        calendar:filtreCalendrier,loadPatternState,
+        symbolesAutorises:requested
       });
       res.json({
         success: true, ...r,

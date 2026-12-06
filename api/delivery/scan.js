@@ -31,6 +31,7 @@ const MIN_BOUGIES = 20;        // en dessous, pas d'évaluation honnête
 // Plafond de stratégies par scan : au-delà, mieux vaut découper la demande que
 // faire durer un cycle pendant lequel les données changent sous les pieds.
 const MAX_STRATEGIES = 8;
+const Policy=require('../engine/signal-policy');
 
 const MODES_SCAN = {
   EXPLORATION: 'exploration',
@@ -70,7 +71,20 @@ function unitesPour(symbole, tf, tfsPour, TF_MS) {
   return [...new Set([tf, ...sup])];
 }
 
-async function scanComplet({ market, signals, tf = '15m', intervalleMin = INTERVALLE_MIN, strategies = null, tfsPour = null, mode = MODES_SCAN.EXPLORATION, symbolesAutorises = null, observer = null, calendar = null, confluencesLive = null, decisionEngine = null } = {}) {
+function unitesScan({symbole,provider,tf,tfsPour,profils,TF_MS,autoriserParDefaut}){
+ const O=require('../strategy-engine/orchestrateur-tf');
+ const canon=x=>O.tfCanonique(x);
+ const valid=x=>x&&(!TF_MS||Object.hasOwn(TF_MS,x));
+ const configured=typeof tfsPour==='function'?(tfsPour(symbole,provider)||[]):[];
+ const values=Array.isArray(configured)?configured:[configured];
+ if(values.length)return [...new Set(values.map(canon).filter(valid))];
+ const {classe}=require('../market-intelligence/instrument-classifier').classifier(symbole,{provider});
+ const applicable=(profils||[]).filter(p=>!p.marches?.length||p.marches.includes('*')||p.marches.includes(classe));
+ const frames=applicable.flatMap(p=>O.rolesDe({timeframes:p.timeframesDeclares??p.timeframes}).execution).map(canon).filter(valid);
+ return [...new Set(frames.length?frames:(autoriserParDefaut&&valid(canon(tf))?[canon(tf)]:[]))];
+}
+
+async function scanComplet({ market, signals, tf = '15m', intervalleMin = INTERVALLE_MIN, strategies = null, tfsPour = null, mode = MODES_SCAN.EXPLORATION, symbolesAutorises = null, observer = null, calendar = null, confluencesLive = null, decisionEngine = null, loadPatternState = null } = {}) {
   if (!market || !signals) throw new Error('scan complet : market et signals sont requis');
   const debut = Date.now();
   let symboles = market.listSymbols() || [];
@@ -105,6 +119,7 @@ async function scanComplet({ market, signals, tf = '15m', intervalleMin = INTERV
   }
   const profils = demandees.slice(0, MAX_STRATEGIES).filter(Monitoring.executable);
   if (demandees.length && !profils.length) erreurs.push('Aucun profil demandé exécutable');
+  const patternState=typeof loadPatternState==='function'?await loadPatternState():undefined;
   const optionsDe = p => (p ? {
     profils: [p], strategieStricte: true, strict: true,
     filtres: p.filtres || [],
@@ -123,22 +138,22 @@ async function scanComplet({ market, signals, tf = '15m', intervalleMin = INTERV
   // lesquelles il est surveillé. Sans cela, les deux parcours pouvaient juger le
   // même marché sur deux unités différentes et se contredire sans que personne
   // ne le voie. Le coût reste borné : une ou deux unités par marché.
-  const unitesDe = symbole => unitesPour(symbole, tf, tfsPour, market.TF_MS);
-  const unitesVues = new Set([tf]);
-
+  const unitesVues = new Set();
   for (const s of symboles) {
     // `s.provider` n'est pas un symbole : le prendre comme tel demandait des
     // bougies pour « deriv » et l'instrument disparaissait du scan en silence.
     const symbole = (s && s.symbol) || (typeof s === 'string' ? s : null);
     if (!symbole) { erreurs.push(`entrée de scan sans symbole : ${JSON.stringify(s)}`); continue; }
     const provider = (s && s.provider) || undefined;
-    for (const unite of unitesDe(symbole)) {
+    const unites=mode===MODES_SCAN.SURVEILLANCE?unitesScan({symbole,provider,tf,tfsPour,profils,TF_MS:market.TF_MS,autoriserParDefaut:!demandees.length}):unitesPour(symbole,tf,tfsPour,market.TF_MS);
+    if(!unites.length){erreurs.push(symbole+' : aucune unité d’exécution compatible');continue;}
+    for (const unite of unites) {
       unitesVues.add(unite);
       try {
         const r = await market.getCandles(symbole, unite, BOUGIES, provider);
         if (r.offline === true || r.source === 'cache') { erreurs.push(symbole+' '+unite+' : historique hors ligne, signal non évalué'); continue; }
-        if(provider&&r.provider&&r.provider!==provider){erreurs.push(symbole+' '+unite+' : fournisseur incompatible');continue;}
-        const closes = (r.candles || []).filter(c => c.closed !== false);
+        if((calendar&&mode!==MODES_SCAN.EXPLORATION&&!r.provider)||(provider&&r.provider&&r.provider!==provider)){erreurs.push(symbole+' '+unite+' : fournisseur incompatible');continue;}
+        const closes = (r.candles || []).filter(c => c.closed === true && Number.isFinite(c.t) && (!market.TF_MS?.[unite] || c.t + market.TF_MS[unite] <= Date.now()));
         const q = Qualite.analyser(r.candles || [], { timeframe: unite });
         if (!q.ok) {
           erreurs.push(`${symbole} ${unite} : données non fiables — `
@@ -170,7 +185,7 @@ async function scanComplet({ market, signals, tf = '15m', intervalleMin = INTERV
           contexte=await require('../moteurs/live-context').collect(closes,{symbol:symbole,provider:r.provider||provider,timeframe:unite},{calendar});
           if(!contexte.ok){erreurs.push(symbole+' '+unite+' : '+contexte.refus.join(' · '));continue;}
           diagnostic=contexte.diagnostic;
-        } else if (moteur.analyser) {
+        } else if (moteur.specialise&&moteur.analyser) {
           diagnostic = Moteurs.analyser(classe, closes.map(c => c.c), { symbol: symbole, classe, timeframe: unite });
           if (diagnostic && diagnostic.convient === false) {
             erreurs.push(`${symbole} ${unite} : lecture refusée par le moteur ${moteur.id} — `
@@ -197,7 +212,12 @@ async function scanComplet({ market, signals, tf = '15m', intervalleMin = INTERV
           // Unification du moteur : le scan et le rejeu fidèle partagent le même cerveau décisionnel
           const engine = decisionEngine || signals;
           if (typeof engine.decider === 'function' && passe.options.moteurBrut !== true) {
-            const dec = engine.decider(closes, { symbol: symbole, provider:r.provider||provider, timeframe: unite, verifierSession: true }, {...passe.options,contexteMarche:contexte,confluencesStrategie:profil?mtfParStrategie:undefined,exigerAlignement:profil&&confluencesLive?true:undefined});
+            const opts=profil?optionsDe(Policy.executionProfile(profil,mtfParStrategie)):passe.options;
+            const dec=engine.decider(closes,{symbol:symbole,provider:r.provider||provider,timeframe:unite,verifierSession:true},{
+              ...opts,contexteMarche:contexte,patternState,evidenceOnly:mode!==MODES_SCAN.EXPLORATION,
+              confluencesStrategie:profil?mtfParStrategie:undefined,exigerAlignement:!!(profil&&confluencesLive),
+              sansRisqueCompte:true,verifierFrais:mode===MODES_SCAN.EXPLORATION?undefined:(process.env.FRAIS_STRICT==='0'?true:'strict')
+            });
             if (dec) {
               if (dec.decision === 'ACHAT' || dec.decision === 'VENTE' || dec.decision === 'ATTENTE') {
                 const sig = dec.signal || dec.meilleurSignal || (dec.arbitrage && dec.arbitrage.signauxRetenus && dec.arbitrage.signauxRetenus[0]);
@@ -235,7 +255,7 @@ async function scanComplet({ market, signals, tf = '15m', intervalleMin = INTERV
           if (!v) continue;
           // On ne garde que ce qui dit quelque chose : un univers entier de
           // « NEUTRE » n'aide personne à décider.
-          if (!v.direction || v.direction === 'NEUTRE') continue;
+          if(!v.direction||(['NEUTRE','NEUTRAL'].includes(v.direction)&&v.decision!=='ATTENTE'))continue;
           // Forme COMMUNE attachée à chaque ligne : le scan parle « symbole/tf/
           // direction », le reste de l'app parle « sens/entree/stop ». Un
           // consommateur ne doit pas avoir à connaître les deux.
@@ -245,7 +265,8 @@ async function scanComplet({ market, signals, tf = '15m', intervalleMin = INTERV
             provider: r.provider || provider || null,
             tf: unite,
             decision: v.decision || null,
-            regime,
+            regime,modeAnalyse:'observation',ordersEnabled:false,
+            macro:contexte?.macro??null,
             direction: v.direction,
             status: v.status || null,
             force: typeof v.force === 'number' ? v.force : (v.strength || 0),
@@ -355,4 +376,4 @@ function dernierScan() {
   };
 }
 
-module.exports = { scanComplet, start, stop, dernierScan, unitesPour, INTERVALLE_MIN, MODES_SCAN, STATUTS_SIGNAL };
+module.exports = { scanComplet, start, stop, dernierScan, unitesPour, unitesScan, INTERVALLE_MIN, MODES_SCAN, STATUTS_SIGNAL };
