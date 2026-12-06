@@ -205,7 +205,7 @@ async function scanComplet({ market, signals, tf = '15m', intervalleMin = INTERV
         }
         for (const passe of passes) {
           const profil = passe.profil;
-          const eligible = Monitoring.compatible(profil,{classe,timeframe:unite,regime});
+          const eligible = Monitoring.compatible(profil,{classe,symbol:symbole,provider:r.provider||provider,timeframe:unite,regime});
           if (!eligible.ok) { erreurs.push(symbole+' '+unite+' : '+eligible.reason); continue; }
           let v = null;
           let refusMoteur = null;

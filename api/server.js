@@ -3419,7 +3419,7 @@ async function calculerDecisionDirecte(query) {
     const classe=require('./market-intelligence/instrument-classifier').classifier(symbol,{provider}).classe;
     options.profils=(options.profils||[]).filter(p=>{
       const doc=fichesMtf.find(d=>d.id===p.id);
-      const eligible=Monitoring.compatible(p,{classe,timeframe:tf,regime});
+      const eligible=Monitoring.compatible(p,{classe,symbol,provider,timeframe:tf,regime});
       const ok=doc&&doc.actif!==false&&eligible.ok&&Contracts.filtrerParClasse([doc],symbol,{provider}).compatibles.length>0;
       if(!ok)profilesRefuses.push({id:p.id,motif:eligible.reason||p.motif||'Profil inactif, incomplet ou marché incompatible'});
       return ok;
@@ -4086,7 +4086,7 @@ app.post('/api/backtest/validation', requireAuth, async (req,res) => {
     const doc=(docs || []).find(d=>d.id===id);
     if (!doc) return res.status(404).json({success:false,error:'Stratégie introuvable'});
     const profil=require('./strategy-engine/monitoring-profile').profilDeclare(doc,Signals.profilDepuisStrategie);
-    const compatible=require('./strategy-engine/strategy-contract').filtrerParClasse([doc],symbol);
+    const compatible=require('./strategy-engine/strategy-contract').filtrerParClasse([doc],symbol,{provider:src.provider});
     if (doc.actif===false || profil.executable===false || profil.partiel || !compatible.compatibles.length) {
       return res.status(422).json({success:false,error:'Stratégie incomplète, inactive ou incompatible'});
     }
@@ -4575,7 +4575,7 @@ async function start() {
     const r = await Registry.synchroniser(await loadAllStrategies());
     if (r.disponible) {
       console.log(`   Registre   : ${r.enregistrees} fiche(s) enregistrée(s), ` +
-        `${r.identiques} identique(s), ${r.refusees.length} refusée(s)`);
+        `${r.identiques} identique(s), ${r.refusees.length} refusée(s), ${r.aCompleter?.length || 0} inactive(s) conservée(s)`);
       for (const ref of r.refusees.slice(0, 3)) {
         console.log(`                refusée ${ref.id} : ${[ref.raison, ...(ref.erreurs || [])].join(' — ')}`);
       }

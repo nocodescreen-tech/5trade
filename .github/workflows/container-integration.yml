@@ -75,6 +75,9 @@ jobs:
             ('account','{"id":"owner","username":"rcfixture","email":"rcfixture@example.invalid","handle":"","role":"owner","verified":true}'::jsonb),
             ('sessions',jsonb_build_object(repeat('a',64),jsonb_build_object('username','rcfixture','expires',extract(epoch from now())*1000+900000)))
           ON CONFLICT(key) DO UPDATE SET data=excluded.data;
+          INSERT INTO strategies(id,data) VALUES('draft_ci',
+            '{"id":"draft_ci","title":"Fiche locale de recette","type":"strategy","actif":false,"source":"decrite","marches":["XAUUSD","indices synthétiques Deriv"],"moteur":{"regles":["R2"],"obligatoires":["R2"],"seuilRegles":1},"structured":{"conditionsNonImplementees":["Règle de test non traduite"]}}'::jsonb)
+          ON CONFLICT(id) DO UPDATE SET data=excluded.data;
           SQL
           docker restart rc-app
           for i in $(seq 1 60); do
@@ -99,6 +102,14 @@ jobs:
           assert.equal(ops.ordersEnabled,false);
           assert.equal(ops.deliveryMode,'observation');
           assert.equal(ops.checks.find(c=>c.name==='Journal des signaux').state,'observed');
+          const profiles=await fetch(url+'/api/strategies/profiles',{headers});
+          assert.equal(profiles.status,200);
+          const draft=(await profiles.json()).profils.find(p=>p.id==='draft_ci');
+          assert.equal(draft.actif,false);
+          assert.equal(draft.executable,false);
+          assert.deepEqual(draft.marches,['symbol:xauusd','synthetique:deriv']);
+          assert(draft.manquants.some(x=>x.includes('unité de temps')));
+          assert.deepEqual(draft.nonImplementees,['Règle de test non traduite']);
           JS
       - name: Authenticated workspace browser smoke
         env:
