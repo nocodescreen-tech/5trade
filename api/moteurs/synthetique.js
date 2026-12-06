@@ -15,11 +15,14 @@
  *   - la vérification que la marche reste compatible avec un processus sans
  *     mémoire : autocorrélation des rendements proche de zéro.
  *
- * Il ne prétend PAS prédire la direction. Il dit si les conditions statistiques
- * rendent une lecture chartiste défendable, et refuse de conclure quand la
- * série est dominée par des sauts ou fortement autocorrélée.
+ * Il ne prétend PAS prédire la direction. L'absence d'anomalie mesurée ne
+ * valide aucun motif ni aucune stratégie : c'est seulement un contrôle des
+ * conditions de l'échantillon avant un éventuel test expérimental.
  */
 
+const { classifier } = require('../market-intelligence/instrument-classifier');
+const { providerSession } = require('./market-context');
+const VERSION = '1.1.0';
 const MOYENNE = xs => xs.reduce((a, b) => a + b, 0) / xs.length;
 // Écart-type d'ÉCHANTILLON : diviser par n sous-estime la dispersion dès que
 // l'échantillon est petit (1,7 % à n=30, 5 % à n=10) — et cette dispersion sert
@@ -36,7 +39,7 @@ function rendements(closes) {
   const r = [];
   for (let i = 1; i < closes.length; i++) {
     const a = Number(closes[i - 1]), b = Number(closes[i]);
-    if (a > 0 && b > 0) r.push(Math.log(b / a));
+    if (a > 0 && b > 0) r.push(Math.log(b) - Math.log(a));
   }
   return r;
 }
@@ -66,7 +69,8 @@ function partDeSauts(r, k = 4) {
   if (r.length < 20) return null;
   const e = ECART(r);
   if (!(e > 0)) return null;
-  const sauts = r.filter(x => Math.abs(x) > k * e).length;
+  const mean = MOYENNE(r);
+  const sauts = r.filter(x => Math.abs(x - mean) > k * e).length;
   return sauts / r.length;
 }
 
@@ -83,9 +87,11 @@ function poidsDesSauts(r, k = 4) {
   if (r.length < 20) return null;
   const e = ECART(r);
   if (!(e > 0)) return null;
-  const total = r.reduce((a, x) => a + x * x, 0);
+  const mean = MOYENNE(r);
+  const centered = r.map(x => x - mean);
+  const total = centered.reduce((a, x) => a + x * x, 0);
   if (!(total > 0)) return null;
-  const sauts = r.filter(x => Math.abs(x) > k * e).reduce((a, x) => a + x * x, 0);
+  const sauts = centered.filter(x => Math.abs(x) > k * e).reduce((a, x) => a + x * x, 0);
   return sauts / total;
 }
 
@@ -100,17 +106,21 @@ function analyser(closes, meta = {}) {
   const faits = [];
   const refus = [];
 
-  const famille = /^(BOOM|CRASH)/i.test(sym) ? 'boom-crash'
-    : /^JD/i.test(sym) ? 'jump'
-      : /^STP/i.test(sym) ? 'step'
-        : /^1HZ/i.test(sym) ? 'haute-frequence'
-          : 'volatility';
+  const info = classifier(sym, meta);
+  const famille = info.classe !== 'synthetique' ? 'inconnue'
+    : /^(BOOM|CRASH)/i.test(sym) ? 'boom-crash'
+      : /^JD/i.test(sym) ? 'jump'
+        : /^(STEP|STP)/i.test(sym) ? 'step'
+          : /^1HZ/i.test(sym) ? 'haute-frequence' : 'volatility';
+  const session = providerSession(meta.sessionFournisseur, meta);
+  const contexte = { instrument: info, session, volumeNonApplicable: true, macroNonApplicable: true,
+    microstructure: 'prix_genere_sans_carnet', statistiquesDescriptives: true, statutMotifs: 'hypothese_non_validee' };
 
-  if (prix.length < 30) {
+  if (prix.length < 30 || famille === 'inconnue') {
     return {
-      moteur: 'synthetique', version: '1.0.0', famille,
+      moteur: 'synthetique', version: VERSION, famille, contexte, manquants: [],
       statistiques: null, regime: 'UNKNOWN', convient: false,
-      refus: ['série trop courte : moins de 30 clôtures exploitables'],
+      refus: [famille === 'inconnue' ? 'Contrat synthétique non identifié' : 'série trop courte : moins de 30 clôtures exploitables'],
       faits: []
     };
   }
@@ -134,6 +144,7 @@ function analyser(closes, meta = {}) {
   else if (ratioVol !== null && ratioVol < 0.67) regime = 'calme';
 
   faits.push(`famille ${famille} · ${prix.length} clôtures`);
+  faits.push('Un motif observé sur ce graphique ne prouve ni liquidité réelle ni avantage statistique.');
   faits.push(`volatilité par unité ${(vol * 100).toFixed(4)} %`);
   if (ratioVol !== null) {
     faits.push(`volatilité récente ${(ratioVol * 100).toFixed(0)} % de la première moitié → régime ${regime}`);
@@ -144,7 +155,7 @@ function analyser(closes, meta = {}) {
   if (ac1 !== null) faits.push(`autocorrélation d'ordre 1 : ${ac1.toFixed(3)}`);
 
   // ── Ce qui rend une lecture chartiste indéfendable ──────────────────────
-  if (famille === 'boom-crash' && poidsSauts !== null && poidsSauts > 0.5) {
+  if (['boom-crash', 'jump'].includes(famille) && poidsSauts !== null && poidsSauts > 0.5) {
     refus.push(`produit à sauts : ${(poidsSauts * 100).toFixed(0)} % de la variance vient de quelques bougies — `
       + "une structure de prix n'y décrit pas le résultat");
   }
@@ -160,12 +171,13 @@ function analyser(closes, meta = {}) {
   }
   if (vol === 0) refus.push('volatilité nulle : série figée, aucune lecture possible');
 
+  if (meta.live === true && session?.ouvert === false) refus.push(session.raison);
   const convient = refus.length === 0;
 
   return {
     moteur: 'synthetique',
-    version: '1.0.0',
-    famille,
+    version: VERSION,
+    famille, contexte, manquants: [],
     statistiques: {
       volatilite: vol, ratioVolatilite: ratioVol, zScore: z,
       partSauts: sauts, poidsSauts, autocorrelation1: ac1, rendements: r.length
@@ -177,4 +189,4 @@ function analyser(closes, meta = {}) {
   };
 }
 
-module.exports = { analyser, famille: s => analyser([], { symbol: s }).famille };
+module.exports = { VERSION, analyser, famille: s => analyser([], { symbol: s }).famille };

@@ -23,29 +23,84 @@ const Risque = require('../risk/risque');
 // Les durées d'unité de temps servent à périmer une position dont la fenêtre de
 // suivi est écoulée (voir `perimer`).
 const { TF_MS } = require('../sources/market');
+const { rValide } = require('./performance');
 
-const FICHIER = process.env.JOURNAL_SIGNAUX_FICHIER
+// Le cache doit être inscriptible même lorsque le code Hostless est en
+// lecture seule. L'ancien emplacement reste une source, jamais une cible
+// implicite. Un chemin historique configuré est conservé sauf override cache.
+const { DATA_DIR } = require('../core/dossiers');
+const SOURCE = process.env.JOURNAL_SIGNAUX_SOURCE
+  || process.env.JOURNAL_SIGNAUX_FICHIER
   || path.join(__dirname, '..', '..', 'data', 'signaux-journal.json');
+const FICHIER = process.env.JOURNAL_SIGNAUX_CACHE
+  || process.env.JOURNAL_SIGNAUX_FICHIER
+  || path.join(DATA_DIR, 'signaux-journal.json');
 const MAX_ENTREES = 800;        // au-delà, on jette les plus anciennes
 const MAX_BOUGIES_SUIVI = 60;   // au-delà, le signal est « expiré »
 
 // ─── Stockage ────────────────────────────────────────────────────────────
 // Écriture atomique (même raison que db.js) : un process tué en pleine écriture
 // ne doit pas laisser un JSON tronqué, sinon tout le journal est perdu.
+function lireFichier(fichier, obligatoire=false) {
+  let brut;
+  try { brut=fs.readFileSync(fichier,'utf8'); }
+  catch (e) { if (e.code==='ENOENT' && !obligatoire) return null; throw e; }
+  const data = JSON.parse(brut);
+  if (!data || !Array.isArray(data.signaux)) throw Error('Journal des signaux illisible ; fichier conservé');
+  return data;
+}
 function charger() {
-  try {
-    const d = JSON.parse(fs.readFileSync(FICHIER, 'utf8'));
-    if (d && Array.isArray(d.signaux)) return d;
-  } catch { /* fichier absent ou illisible : on repart proprement */ }
-  return { version: 1, signaux: [] };
+  const cache=lireFichier(FICHIER);
+  return cache || (path.resolve(FICHIER)!==path.resolve(SOURCE)
+    ? lireFichier(SOURCE,!!process.env.JOURNAL_SIGNAUX_SOURCE) : null)
+    || {version:1,signaux:[]};
+}
+function archiver(source, destination) {
+  const brut=fs.readFileSync(source);
+  fs.mkdirSync(path.dirname(destination),{recursive:true});
+  try { fs.writeFileSync(destination,brut,{flag:'wx',mode:0o600}); }
+  catch(e) { if(e.code!=='EEXIST') throw e; }
 }
 
-function sauver(data) {
+let miroir = null, stockageInitial = null;
+function sauverFichier(data) {
   fs.mkdirSync(path.dirname(FICHIER), { recursive: true });
   const tmp = `${FICHIER}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(data, null, 2));
+  fs.writeFileSync(tmp, JSON.stringify(data, null, 2), {mode:0o600});
   fs.renameSync(tmp, FICHIER);
 }
+function sauver(data) {
+  sauverFichier(data);
+  if (miroir) void miroir.planifier(data);
+}
+async function initialiserStockage(sql) {
+  if (!sql || miroir) return stockage();
+  const {postgres,creerMiroir,fusionDonnees}=require('./journal-signal-storage');
+  const instance=creerMiroir({repo:postgres(sql)});
+  try {
+    const distinct=path.resolve(SOURCE)!==path.resolve(FICHIER);
+    const cache=lireFichier(FICHIER)||{version:1,signaux:[]};
+    const original=distinct ? lireFichier(SOURCE,!!process.env.JOURNAL_SIGNAUX_SOURCE) : null;
+    const local=original ? fusionDonnees(original,cache) : cache;
+    // Préserver séparément les octets de la source ET du cache préexistant.
+    if(original) archiver(SOURCE,FICHIER+'.source-avant-postgresql');
+    if(fs.existsSync(FICHIER)) archiver(FICHIER,FICHIER+'.avant-postgresql');
+    const data=await instance.hydrater(local,MAX_ENTREES);
+    sauverFichier({...data,signaux:data.signaux.slice(-MAX_ENTREES)});
+    miroir=instance;
+  } catch {
+    // Pas de réinitialisation du cache et pas d'écriture d'un lot incomplet
+    // en base si la restauration n'a pas pu être confirmée.
+    instance.degrader();
+    stockageInitial = instance.etat();
+    return stockageInitial;
+  }
+  return stockage();
+}
+function stockage() {
+  return miroir?.etat() || stockageInitial || {mode:'fichier',synchronise:false,dernierSucces:null,erreur:null,attente:false};
+}
+async function viderStockage() { return miroir ? miroir.vider() : false; }
 
 // ─── Enregistrement ──────────────────────────────────────────────────────
 /**
@@ -55,6 +110,17 @@ function sauver(data) {
  *
  * @returns {{ajoutes:number, ignores:number}}
  */
+const cleInstrument = (provider, symbol, timeframe) => JSON.stringify([provider || null, symbol || null, timeframe || null]);
+const versionDe = s => s.strategyVersion || s.strategieVersion || s.versionStrategie || s.version || null;
+const planValide = (sens, entree, stop, objectifs) => (sens === 'long' || sens === 'short')
+  && [entree, stop, ...objectifs].every(n => Number.isFinite(n) && n > 0)
+  && objectifs.length > 0 && objectifs.length <= 2
+  && (sens === 'long' ? stop < entree : stop > entree)
+  && objectifs.every((n, i) => sens === 'long' ? n > (objectifs[i - 1] ?? entree) : n < (objectifs[i - 1] ?? entree));
+const horodatage = valeur => typeof valeur === 'number' ? (Number.isFinite(valeur) && valeur >= 0 ? valeur : null)
+  : typeof valeur === 'string' && valeur.trim() ? (rValide(valeur) ? horodatage(Number(valeur))
+    : (Number.isFinite(Date.parse(valeur)) ? Date.parse(valeur) : null)) : null;
+
 function enregistrer(signaux, meta = {}, options = {}) {
   const data = charger();
   const existants = new Set(data.signaux.map(s => s.cle));
@@ -84,54 +150,48 @@ function enregistrer(signaux, meta = {}, options = {}) {
     // ATTENTION : `Number(null)` vaut 0, pas NaN. Un signal sans niveaux (un
     // amas de stops, un extrême de range) passait donc le contrôle avec
     // entrée = 0 et stop = 0, et polluait le journal avec une ligne invérifiable.
-    if (s.entree === null || s.entree === undefined || s.stop === null || s.stop === undefined) { ignores++; continue; }
-    const e = Number(s.entree), st = Number(s.stop);
-    const objs = (s.objectifs || [])
-      .filter(o => o !== null && o !== undefined)
-      .map(Number).filter(Number.isFinite);
-    if (!Number.isFinite(e) || !Number.isFinite(st) || e === 0 || st === 0 || !objs.length) { ignores++; continue; }
-    if (!s.sens || s.sens === 'neutre') { ignores++; continue; }
+    const e = rValide(s.entree) ? Number(s.entree) : NaN;
+    const st = rValide(s.stop) ? Number(s.stop) : NaN;
+    const objs = Array.isArray(s.objectifs) ? s.objectifs.map(o=>rValide(o) ? Number(o) : NaN) : [];
+    const atSignal = horodatage(s.at ?? meta.at);
+    if (!planValide(s.sens,e,st,objs) || atSignal === null || !s.id || !meta.symbol || !meta.timeframe) { ignores++; continue; }
+    const provider = meta.provider || s.provider || null;
+    // Ne jamais associer une observation à la cotation d’un autre fournisseur.
+    if (s.provider && meta.provider && s.provider !== meta.provider) { ignores++; continue; }
+    const version = versionDe(s) || versionDe(meta);
+    const instrument = cleInstrument(provider,meta.symbol,meta.timeframe);
+    const identite = JSON.stringify([instrument,s.id,version,s.sens]);
+    const ancienId = x => x.id || (typeof x.identite === 'string' && !x.identite.startsWith('[') ? x.identite.split('|')[2] : null);
+    const memeFlux = x => cleInstrument(x.provider,x.symbol,x.timeframe) === instrument;
+    const memeDetecteur = x => memeFlux(x) && ancienId(x) === s.id
+      && (versionDe(x) === version || versionDe(x) === null) && x.sens === s.sens;
 
-    // Identité du signal : symbole + unité + détecteur + sens. C'est elle qui
-    // décide si on a déjà une ligne VIVANTE pour ce signal.
-    //
-    // Avant, la clé contenait l'horodatage de la bougie : un signal qui restait
-    // « à surveiller » pendant dix bougies créait DIX lignes, toutes encore
-    // ouvertes, et le journal se remplissait du même signal répété — jusqu'à
-    // saturer les 800 entrées et jeter l'historique utile.
-    const identite = `${meta.symbol}|${meta.timeframe}|${s.id}|${s.sens}`;
-
-    // ── Trades CORRÉLÉS : plusieurs détecteurs, une seule prise ─────────────
-    // Mesuré sur le journal réel : 13 groupes de signaux partageaient la MÊME
-    // entrée ET le MÊME stop (Harami + Pin bar + Étoile filante sur la même
-    // bougie). Trois lignes pour un trade : le taux de réussite et l'espérance
-    // comptaient trois fois le même résultat, ce qui donnait un échantillon
-    // faussement large et faussement fiable. On fusionne, en gardant la trace
-    // des concepts qui se sont rejoints.
-    const atSignal = s.at || meta.at || null;
-    const memeTrade = data.signaux.find(x =>
-      x.symbol === (meta.symbol || null)
-      && x.timeframe === (meta.timeframe || null)
-      && Number(x.at) === Number(atSignal)
-      && x.sens === s.sens
-      && Number(x.entree) === e
-      && Number(x.stop) === st);
+    // Corrélation seulement si c’est le même plan COMPLET sur le même flux.
+    // Garder les détecteurs contributeurs sans compter plusieurs issues.
+    const memeTrade = data.signaux.find(x => memeFlux(x)
+      && horodatage(x.at) === atSignal && x.sens === s.sens
+      && Number(x.entree) === e && Number(x.stop) === st
+      && Array.isArray(x.objectifs) && x.objectifs.length === objs.length
+      && objs.every((value,i)=>value === Number(x.objectifs[i]))
+      && !(ancienId(x) === s.id && versionDe(x) && version && versionDe(x) !== version));
     if (memeTrade) {
-      memeTrade.concepts = Array.isArray(memeTrade.concepts) ? memeTrade.concepts : [memeTrade.nom];
-      if (!memeTrade.concepts.includes(s.nom)) memeTrade.concepts.push(s.nom);
-      fusionnes++;
+      const detections = Array.isArray(memeTrade.detections) ? memeTrade.detections
+        : [{id:ancienId(memeTrade),version:versionDe(memeTrade),nom:memeTrade.nom || null}];
+      if (!detections.some(d=>d.id===s.id && d.version===version)) {
+        memeTrade.detections = [...detections,{id:s.id,version,nom:s.nom || null}];
+        memeTrade.concepts = [...new Set([...(memeTrade.concepts || [memeTrade.nom]),s.nom].filter(Boolean))];
+        fusionnes++;
+      }
       ignores++;
       continue;
     }
 
-    const dejaVivante = data.signaux.some(x =>
-      (x.identite || String(x.cle || '').split('|').slice(0, 4).join('|')) === identite
-      && x.resultat === 'ouvert');
-    if (dejaVivante) { ignores++; continue; }
-
-    // Clé d'occurrence : l'identité + la bougie. Deux occurrences du MÊME signal
-    // restent donc distinctes une fois la première tranchée.
-    const cle = `${identite}|${s.at || meta.at || ''}`;
+    // Une autre bougie ne recrée pas un setup déjà ouvert. Les clés v1 ne
+    // sont ni modifiées ni supprimées ; on les compare sur leurs champs.
+    if (data.signaux.some(x => memeDetecteur(x) && (x.resultat === 'ouvert' || horodatage(x.at) === atSignal))) {
+      ignores++; continue;
+    }
+    const cle = JSON.stringify([identite,atSignal]);
     if (existants.has(cle)) { ignores++; continue; }
 
     // ── Les plafonds de risque s'appliquent AVANT d'ouvrir la ligne ────────
@@ -176,22 +236,30 @@ function enregistrer(signaux, meta = {}, options = {}) {
     data.signaux.push({
       cle,
       identite,
-      at: s.at || meta.at || Date.now(),
+      at: atSignal,
       enregistreAt: Date.now(),
       symbol: meta.symbol || null,
       timeframe: meta.timeframe || null,
-      provider: meta.provider || null,
+      provider,
+      strategyVersion: version,
+      modeObservation: 'simulation_ohlc',
+      ordresExecutes: false,
       source: s.source,
       id: s.id,
       nom: s.nom,
       // Concepts qui ont rejoint ce trade (voir la fusion des signaux corrélés).
       concepts: [s.nom],
+      detections: [{id:s.id,version,nom:s.nom || null}],
       strategie: s.strategie || null,
       concept: s.concept || null,
       sens: s.sens,
       force: s.force,
-      conditions: (s.conditions || []).length,
-      conditionsOk: (s.conditions || []).filter(c => c.ok).length,
+      conditions: Array.isArray(s.conditions) ? s.conditions.length : 0,
+      conditionsOk: Array.isArray(s.conditions) ? s.conditions.filter(c => c?.ok).length : 0,
+      conditionsEvaluees: Array.isArray(s.conditions) ? s.conditions.slice(0,40).filter(c=>c&&typeof c==='object').map(c=>({
+        nom:c.nom||null,valeur:c.valeur??null,seuil:c.seuil??null,ok:c.ok===true,obligatoire:c.obligatoire===true
+      })) : [],
+      preuves: Array.isArray(s.preuves) ? s.preuves.slice(0,40) : [],
       // Ce que le MODÈLE avait prédit au moment de l'émission. Sans cette trace,
       // impossible de savoir en direct si le modèle tient ses promesses : on
       // saurait seulement qu'il « avait l'air » bon à l'entraînement.
@@ -218,6 +286,8 @@ function enregistrer(signaux, meta = {}, options = {}) {
       resultat: 'ouvert',
       leveLe: null,
       bougiesSuivies: 0,
+      suiviJusqua: null,
+      tp1At: null,
       atteintTP1: false,
       atteintTP2: false,
       toucheSL: false,
@@ -245,59 +315,78 @@ function enregistrer(signaux, meta = {}, options = {}) {
  * Parcourt les bougies dans l'ordre chronologique : le premier événement gagne.
  */
 function evaluer(sig, bougies, options = {}) {
-  const apres = (bougies || [])
-    .filter(c => c && c.t > sig.at && c.closed !== false)
-    .sort((a, b) => a.t - b.t);
-  if (!apres.length) return sig;
-
-  // Initialisation défensive : un signal peut arriver ici sans avoir transité par
-  // `enregistrer` (test, reprise d'un ancien fichier). Sans ces valeurs,
-  // `bougiesSuivies++` valait NaN et la boucle ne s'arrêtait jamais.
-  sig.resultat = sig.resultat || 'ouvert';
+  const at = horodatage(sig.at), curseur = horodatage(sig.suiviJusqua);
+  const pas = TF_MS[sig.timeframe];
+  if (sig.resultat && sig.resultat !== 'ouvert') return sig;
+  if (at === null || !Array.isArray(sig.objectifs) || !planValide(sig.sens,sig.entree,sig.stop,sig.objectifs)) return sig;
+  const now = options.maintenant ?? Date.now();
+  const candidats = (bougies || [])
+    .filter(c=>c && Number.isFinite(c.t) && c.t > (curseur ?? at)
+      && (options.strict ? c.closed === true : c.closed !== false)
+      && (!options.strict || !pas || c.t + pas <= now))
+    .sort((a,b)=>a.t-b.t);
+  if (!candidats.length) return sig;
+  // Les anciennes lignes pouvaient avoir un compteur partiellement écrit
+  // lorsqu'un autre signal se fermait. Ne pas recompter ces bougies.
+  const repriseHeritee = curseur === null && (Number(sig.bougiesSuivies) > 0 || sig.atteintTP1 === true);
+  if (repriseHeritee && options.strict && (!pas || candidats[0].t !== at + pas)) return sig;
+  if (repriseHeritee && options.strict) {
+    sig.bougiesSuivies = 0; sig.atteintTP1 = false; sig.tp1At = null;
+    sig.extremumFavorable = null; sig.extremumDefavorable = null;
+  }
+  sig.resultat = 'ouvert';
   sig.bougiesSuivies = Number(sig.bougiesSuivies) || 0;
   sig.atteintTP1 = !!sig.atteintTP1;
   sig.atteintTP2 = !!sig.atteintTP2;
   sig.toucheSL = !!sig.toucheSL;
   sig.retourEntree = !!sig.retourEntree;
 
-  // On ne réévalue pas un signal déjà tranché.
-  if (sig.resultat !== 'ouvert') return sig;
-
-  const long = sig.sens === 'long';
-  const stop = sig.stop;
-  const tp1 = sig.objectifs[0];
-  const tp2 = sig.objectifs[1];
-  let maxFav = null, maxDef = null;
-  // Bougie où TP1 a été touché : le retour à l'entrée ne peut être constaté
-  // qu'APRÈS. Le tester sur la bougie du TP1 était faux — cette bougie part
-  // souvent de l'entrée, donc son extrême défavorable touche le point d'entrée
-  // par construction et le signal était classé « BE » alors qu'il venait
-  // d'atteindre son objectif.
-  let tp1At = null;
-
-  for (const c of apres) {
+  const long = sig.sens === 'long', stop = sig.stop;
+  const [tp1,tp2] = sig.objectifs;
+  let maxFav = sig.extremumFavorable ?? null, maxDef = sig.extremumDefavorable ?? null;
+  const memeOHLC = (a,b)=>['o','h','l','c'].every(k=>a[k]===b[k]);
+  let precedent = curseur ?? at;
+  for (let i=0; i<candidats.length; i++) {
+    const c = candidats[i];
+    if (!Number.isFinite(c.h) || !Number.isFinite(c.l) || c.l > c.h) break;
+    if (options.strict && (!pas || c.t - precedent !== pas || !Number.isFinite(c.o) || !Number.isFinite(c.c)
+      || c.l <= 0 || c.l > Math.min(c.o,c.c) || c.h < Math.max(c.o,c.c))) break;
+    // Des bougies contradictoires portent un ordre impossible à connaître.
+    let j = i + 1;
+    while (j < candidats.length && candidats[j].t === c.t && memeOHLC(c,candidats[j])) j++;
+    if (candidats[j]?.t === c.t) break;
+    i = j - 1;
     sig.bougiesSuivies++;
-
-    const fav = long ? c.h : c.l;
-    const def = long ? c.l : c.h;
+    sig.suiviJusqua = precedent = c.t;
+    const fav = long ? c.h : c.l, def = long ? c.l : c.h;
     maxFav = maxFav === null ? fav : (long ? Math.max(maxFav, fav) : Math.min(maxFav, fav));
     maxDef = maxDef === null ? def : (long ? Math.min(maxDef, def) : Math.max(maxDef, def));
 
-    // 1. Le stop d'abord : sur une même bougie, on retient le cas défavorable.
-    if (long ? c.l <= stop : c.h >= stop) {
-      sig.toucheSL = true;
-      // Stop atteint alors que TP1 était déjà pris : le trade avait été protégé,
-      // il ressort au point d'entrée (BE), pas en perte pleine.
+    // Priorité conservatrice au stop. Après un TP1 sur une bougie
+    // précédente, la simulation suppose un stop à l'entrée (pas un ordre).
+    const protectionActive = sig.atteintTP1 && horodatage(sig.tp1At) !== null && c.t > sig.tp1At;
+    const retour = protectionActive && (long ? c.l <= sig.entree : c.h >= sig.entree);
+    const toucheStop=retour||(long?c.l<=stop:c.h>=stop);
+    const toucheProchainObjectif=sig.atteintTP1
+      ? Number.isFinite(tp2)&&(long?c.h>=tp2:c.l<=tp2)
+      : (long?c.h>=tp1:c.l<=tp1);
+    if(options.strict&&toucheStop&&toucheProchainObjectif){
+      sig.resultat='ambigu';sig.leveLe=c.t;sig.raisonIssue='Objectif et protection touchés dans la même bougie : ordre inconnu';
+      break;
+    }
+    if(toucheStop){
+      sig.toucheSL = !retour || (long ? c.l <= stop : c.h >= stop);
+      sig.retourEntree = retour;
       sig.resultat = sig.atteintTP1 ? 'be' : 'sl';
       sig.leveLe = c.t;
       break;
     }
 
-    // 2. Objectifs sur cette bougie (TP2 d'abord si TP1 déjà acquis).
-    const touche1 = Number.isFinite(tp1) && (long ? c.h >= tp1 : c.l <= tp1);
+    const touche1 = long ? c.h >= tp1 : c.l <= tp1;
     if (!sig.atteintTP1 && touche1) {
       sig.atteintTP1 = true;
-      tp1At = c.t;
+      sig.tp1At = c.t;
+      if (!Number.isFinite(tp2)) { sig.resultat = 'tp1'; sig.leveLe = c.t; break; }
     }
     if (sig.atteintTP1 && Number.isFinite(tp2) && (long ? c.h >= tp2 : c.l <= tp2)) {
       sig.atteintTP2 = true;
@@ -305,27 +394,15 @@ function evaluer(sig, bougies, options = {}) {
       sig.leveLe = c.t;
       break;
     }
-
-    // 3. Retour au point d'entrée APRÈS la bougie du TP1 : trade protégé (BE).
-    if (sig.atteintTP1 && tp1At !== null && c.t > tp1At
-      && (long ? c.l <= sig.entree : c.h >= sig.entree)) {
-      sig.retourEntree = true;
-      sig.resultat = 'be';
-      sig.leveLe = c.t;
-      break;
-    }
-
-    // 4. Trop vieux : on arrête de suivre. Si l'objectif 1 était acquis, le
-    // signal reste une réussite (il n'a simplement pas été jusqu'à TP2).
     if (sig.bougiesSuivies >= MAX_BOUGIES_SUIVI) {
       sig.resultat = sig.atteintTP1 ? 'tp1' : 'expire';
       sig.leveLe = c.t;
       break;
     }
   }
-
   sig.extremumFavorable = maxFav;
   sig.extremumDefavorable = maxDef;
+  if (sig.resultat === 'ouvert') return sig;
 
   // ── Coûts de transaction ────────────────────────────────────────────────
   // Le R brut est celui des prix du graphique. Le R NET retire le spread et la
@@ -400,92 +477,117 @@ function multipleR(sig) {
  *
  * @returns {number} nombre de lignes périmées
  */
-function perimer(maintenant = Date.now()) {
-  const data = charger();
+function expirerSansPreuve(data, maintenant) {
   let n = 0;
   for (const s of data.signaux) {
     if (s.resultat !== 'ouvert') continue;
     const ms = TF_MS[s.timeframe] || TF_MS['5m'];
+    const at = horodatage(s.at);
     const horizon = MAX_BOUGIES_SUIVI * ms;
-    // Marge : une bougie de plus, le temps que la mise à jour passe.
-    if (s.at && maintenant - s.at > horizon + ms) {
-      s.resultat = s.atteintTP1 ? 'tp1' : 'expire';
-      s.leveLe = s.at + horizon;
-      s.bougiesSuivies = MAX_BOUGIES_SUIVI;
-      s.r = multipleR(s);
+    if (at !== null && maintenant - at > horizon + ms) {
+      // L'horloge ne prouve ni TP ni absence de SL. Sortir du suivi sans
+      // transformer une panne de cotations en gain, break-even ou perte.
+      s.resultat = 'expire_sans_donnees';
+      s.leveLe = maintenant;
+      s.raisonSuivi = 'Fenêtre échue sans cotations complètes du fournisseur d’origine';
+      s.r = null;
+      s.rBrut = null;
       n++;
     }
   }
+  return n;
+}
+function perimer(maintenant = Date.now()) {
+  const data = charger();
+  const n = expirerSansPreuve(data, maintenant);
   if (n) sauver(data);
   return n;
 }
 
-/**
- * Met à jour les signaux encore ouverts.
- * @param {Function} getBougies async (symbol, tf, provider) => candles
- */
-async function mettreAJour(getBougies, options = {}) {
-  // D'abord : clore ce qui ne peut plus être suivi. Sans ça, un marché retiré de
-  // la surveillance laisse ses positions ouvertes pour toujours.
-  const perimes = perimer();
-  const data = charger();
-  const ouverts = data.signaux.filter(s => s.resultat === 'ouvert');
-  if (!ouverts.length) return { maj: 0, restants: 0, perimes };
+const SUIVI = ['resultat','leveLe','bougiesSuivies','suiviJusqua','tp1At','atteintTP1',
+  'atteintTP2','toucheSL','retourEntree','extremumFavorable','extremumDefavorable','r','rBrut','cout','raisonSuivi'];
+let miseAJourActive = null;
+function mettreAJour(getBougies, options = {}) {
+  // Endpoints manuels et minuteur peuvent se recouvrir dans le même process.
+  if (miseAJourActive) return miseAJourActive;
+  miseAJourActive = rafraichir(getBougies, options).finally(()=>{ miseAJourActive = null; });
+  return miseAJourActive;
+}
+async function rafraichir(getBougies, options = {}) {
+  const maintenant = options.maintenant ?? Date.now();
+  const ouverts = charger().signaux.filter(s=>s.resultat === 'ouvert');
+  if (!ouverts.length) {
+    await viderStockage();
+    return { maj: 0, restants: 0, perimes: 0, observations: 0, indisponibles: 0 };
+  }
 
-  // Regroupe par (symbol, tf, provider) pour ne charger chaque série qu'UNE fois.
   const groupes = new Map();
+  let indisponibles = 0;
   for (const s of ouverts) {
-    const k = `${s.symbol}|${s.timeframe}|${s.provider || ''}`;
-    if (!groupes.has(k)) groupes.set(k, []);
+    if (!s.provider || !s.symbol || !TF_MS[s.timeframe]) { indisponibles++; continue; }
+    const k = cleInstrument(s.provider,s.symbol,s.timeframe);
+    if (!groupes.has(k)) groupes.set(k,[]);
     groupes.get(k).push(s);
   }
-
-  let maj = 0;
-  const transitions = [];
-  for (const [k, liste] of groupes) {
-    const [symbol, timeframe, provider] = k.split('|');
-    let bougies = null;
+  const changements = new Map();
+  for (const liste of groupes.values()) {
+    const [{symbol,timeframe,provider}] = liste;
     try {
-      const r = await getBougies(symbol, timeframe, provider || undefined);
-      bougies = (r && r.candles) || r || [];
-    } catch { continue; }   // une série indisponible ne bloque pas les autres
-    if (!Array.isArray(bougies) || !bougies.length) continue;
-    for (const s of liste) {
-      const avant = s.resultat;
-      evaluer(s, bougies);
-      if (s.resultat !== avant) maj++;
-      // Une issue n'est pas une ligne de tableau : c'est un fait qui doit être
-      // DIT. Le flux publie une bulle dans la conversation (stop touché, TP1,
-      // TP2, retour à l'entrée, expiration) — une seule fois par transition.
-      if (s.resultat !== avant) transitions.push({ sig: s, avant });
-    }
+      const r = await getBougies(symbol,timeframe,provider);
+      if (!r || r.provider !== provider || r.offline || r.source === 'cache' || !Array.isArray(r.candles) || !r.candles.length) {
+        indisponibles += liste.length;
+        continue;
+      }
+      for (const s of liste) {
+        const next = evaluer({...s},r.candles,{...options,maintenant,strict:true});
+        if (SUIVI.some(k=>next[k]!==s[k])) changements.set(s.cle,{avant:s,next});
+      }
+    } catch { indisponibles += liste.length; }
   }
 
-  if (maj) {
-    data.majLe = Date.now();
+  // Un signal ou une preuve peut avoir été écrit pendant l'attente du réseau.
+  // Repartir du dernier état et reporter uniquement les champs de suivi.
+  const data = charger(), transitions = [];
+  let observations = 0;
+  for (const s of data.signaux) {
+    const c = changements.get(s.cle);
+    if (!c || s.resultat !== 'ouvert' || s.suiviJusqua !== c.avant.suiviJusqua) continue;
+    const avant = s.resultat;
+    for (const k of SUIVI) if (Object.hasOwn(c.next,k)) s[k] = c.next[k];
+    observations++;
+    if (s.resultat !== avant) transitions.push({sig:s,avant});
+  }
+  const perimes = expirerSansPreuve(data,maintenant);
+  if (observations || perimes) {
+    data.majLe = maintenant;
     sauver(data);
-    // Publication APRÈS l'écriture : si la sauvegarde échoue, on n'annonce pas
-    // une issue qui n'est pas enregistrée. Un échec d'annonce ne casse jamais
-    // la mise à jour du journal.
-    try {
-      const Flux = require('../chat-crud/flux');
-      for (const t of transitions) await Flux.issuePosition(t.sig, t.avant);
-    } catch (e) { console.error('journal : publication de l’issue impossible —', e.message); }
   }
-  return { maj, restants: data.signaux.filter(s => s.resultat === 'ouvert').length, perimes };
+  await viderStockage();
+  if (transitions.length) {
+    // Une notification n'est jamais émise avant l'écriture ni une exécution.
+    try {
+      const publier = options.notifier || require('../chat-crud/flux').issuePosition;
+      for (const t of transitions) await publier(t.sig, t.avant);
+    } catch (e) { console.error('journal : publication de l’issue impossible —',e.message); }
+  }
+  return {maj:transitions.length,restants:data.signaux.filter(s=>s.resultat==='ouvert').length,
+    perimes,observations,indisponibles};
 }
 
 // ─── Lecture et statistiques ─────────────────────────────────────────────
-function lister({ symbol, resultat, source, limite = 100 } = {}) {
+function lister({ symbol, resultat, source, provider, limite = 100 } = {}) {
   const data = charger();
   let l = data.signaux;
   if (symbol) l = l.filter(s => s.symbol === symbol);
   if (resultat) l = l.filter(s => s.resultat === resultat);
   if (source) l = l.filter(s => s.source === source);
-  return l.slice(-limite).reverse();
+  if (provider) l = l.filter(s => s.provider === provider);
+  const n = Number.isFinite(Number(limite)) ? Math.max(0, Math.trunc(Number(limite))) : 100;
+  return n ? l.slice(-n).reverse() : [];
 }
 
 const CLOS = new Set(['tp1', 'tp2', 'be', 'sl', 'expire']);
+const estMesurable = s => !!s && !s.excluHeritage && !s.conflitHistorique && CLOS.has(s.resultat) && rValide(s.r);
 
 function stats() {
   const data = charger();
@@ -493,10 +595,11 @@ function stats() {
   // elles restent tracées mais sortent des statistiques. Compter un R inventé
   // serait la seule vraie triche possible dans ce fichier.
   const tous = data.signaux.filter(s => !s.excluHeritage);
-  const clos = tous.filter(s => CLOS.has(s.resultat));
+  const resolus = tous.filter(s => CLOS.has(s.resultat));
+  const clos = resolus.filter(estMesurable);
 
   const compte = (arr, cle) => {
-    const m = {};
+    const m = Object.create(null);
     for (const s of arr) {
       const k = typeof cle === 'function' ? cle(s) : s[cle];
       if (k === null || k === undefined || k === '') continue;
@@ -515,13 +618,13 @@ function stats() {
   const perdus = clos.filter(s => s.resultat === 'sl');
   const be = clos.filter(s => s.resultat === 'be');
   const decides = gagnes.length + perdus.length;
-  const rTotal = clos.reduce((a, s) => a + (Number.isFinite(s.r) ? s.r : 0), 0);
+  const rTotal = clos.reduce((a, s) => a + Number(s.r), 0);
 
   // ── Brut contre net : on ne cache pas l'effet des frais ──────────────────
   // Les lignes écrites avant l'arrivée des coûts n'ont pas de `rBrut` : leur
   // R était déjà net de rien, donc brut === net pour elles. Les inventer
   // autrement reviendrait à réécrire l'histoire.
-  const brutDe = s => (Number.isFinite(s.rBrut) ? s.rBrut : s.r);
+  const brutDe = s => (rValide(s.rBrut) ? Number(s.rBrut) : Number(s.r));
   const rTotalBrut = clos.reduce((a, s) => a + (Number.isFinite(brutDe(s)) ? brutDe(s) : 0), 0);
   const avecCout = clos.filter(s => s.cout && Number.isFinite(s.cout.enR));
   const fraisMoyenR = avecCout.length
@@ -534,13 +637,13 @@ function stats() {
   // au spread du courtier) est calculée plus bas.
   const critique = clos.length ? +(rTotalBrut / clos.length).toFixed(4) : null;
 
-  const parStrategie = {};
+  const parStrategie = Object.create(null);
   for (const s of clos) {
     const k = s.strategie || (s.source === 'motif' ? `motif : ${s.nom}` : s.source === 'structure' ? 'structure du marché' : s.nom);
     if (!parStrategie[k]) parStrategie[k] = { total: 0, gagnes: 0, perdus: 0, be: 0, expires: 0, r: 0 };
     const p = parStrategie[k];
     p.total++;
-    p.r += Number.isFinite(s.r) ? s.r : 0;
+    p.r += Number(s.r);
     if (s.resultat === 'sl') p.perdus++;
     else if (s.resultat === 'be') p.be++;
     else if (s.resultat === 'expire') p.expires++;
@@ -561,7 +664,7 @@ function stats() {
   // s'est passé. Sans ce bloc, un modèle peut se dégrader pendant des semaines
   // sans que personne le voie.
   const notables = clos.filter(s => s.modele && Number.isFinite(s.modele.rAttendu)
-    && Number.isFinite(s.r));
+    && rValide(s.r));
   let calibration = null;
   if (notables.length >= 20) {
     const tries = notables.slice().sort((a, b) => a.modele.rAttendu - b.modele.rAttendu);
@@ -576,7 +679,7 @@ function stats() {
         rang: i + 1,
         n: lot.length,
         rAttenduMoyen: +(lot.reduce((a, s) => a + s.modele.rAttendu, 0) / lot.length).toFixed(3),
-        rReelMoyen: +(lot.reduce((a, s) => a + s.r, 0) / lot.length).toFixed(3),
+        rReelMoyen: +(lot.reduce((a, s) => a + Number(s.r), 0) / lot.length).toFixed(3),
         biais: +(lot.reduce((a, s) => a + (s.r - s.modele.rAttendu), 0) / lot.length).toFixed(3),
         tauxReussite: (() => {
           const g = lot.filter(s => s.resultat === 'tp1' || s.resultat === 'tp2').length;
@@ -617,16 +720,16 @@ function stats() {
   const parCombinaison = {};
   for (const s of clos) {
     const strat = etiquette(s);
-    const k = `${strat}\u0000${s.symbol || '?'}\u0000${s.timeframe || '?'}`;
+    const k = JSON.stringify([strat,versionDe(s),s.provider || null,s.symbol || null,s.timeframe || null]);
     if (!parCombinaison[k]) {
       parCombinaison[k] = {
-        strategie: strat, symbole: s.symbol || null, timeframe: s.timeframe || null,
+        strategie: strat, versionStrategie: versionDe(s), provider: s.provider || null, symbole: s.symbol || null, timeframe: s.timeframe || null,
         total: 0, gagnes: 0, perdus: 0, be: 0, expires: 0, rTotal: 0
       };
     }
     const c = parCombinaison[k];
     c.total++;
-    c.rTotal += Number.isFinite(s.r) ? s.r : 0;
+    c.rTotal += Number(s.r);
     if (s.resultat === 'sl') c.perdus++;
     else if (s.resultat === 'be') c.be++;
     else if (s.resultat === 'expire') c.expires++;
@@ -647,9 +750,9 @@ function stats() {
 
   // Par marché : le coût (en unités de prix) qui annulerait l'espérance — donc
   // le spread maximal acceptable, comparable à celui du courtier.
-  const critiqueParMarche = {};
+  const critiqueParMarche = Object.create(null);
   {
-    const groupes = {};
+    const groupes = Object.create(null);
     for (const s of clos) {
       if (!s.symbol) continue;
       const risque = Math.abs(Number(s.entree) - Number(s.stop));
@@ -662,7 +765,12 @@ function stats() {
   }
 
   return {
+    mode: 'simulation_ohlc',
+    ordresExecutes: false,
     total: tous.length,
+    observationsMesurables: clos.length,
+    resolusSansR: resolus.length - clos.length,
+    expiresSansDonnees: tous.filter(s=>s.resultat === 'expire_sans_donnees').length,
     ouverts: tous.filter(s => s.resultat === 'ouvert').length,
     clos: clos.length,
     parResultat: compte(tous, 'resultat'),
@@ -701,8 +809,8 @@ function stats() {
 }
 
 module.exports = {
-  FICHIER, enregistrer, evaluer, mettreAJour, perimer, lister, stats, charger, sauver,
-  MAX_BOUGIES_SUIVI,
+  FICHIER, enregistrer, evaluer, mettreAJour, perimer, lister, stats, charger, sauver, estMesurable,
+  MAX_BOUGIES_SUIVI, initialiserStockage, stockage, viderStockage,
   // La convention BE est une option, plus une valeur par défaut.
   activerGestionPartielle, gestionPartielleActive: () => gestionPartielle,
   multipleR

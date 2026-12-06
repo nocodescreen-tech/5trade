@@ -20,8 +20,8 @@ test('provider selection is exact and offline data cannot produce a candidate',a
   assert.match(r.erreurs[0],/hors ligne/);
 });
 test('selected profile is passed intact to DecisionEngine, without generic fallback',async()=>{
-  const profil={id:'test',regles:['R1'],obligatoires:['R1'],marches:['forex']};
-  const market={listSymbols:()=>[{symbol:'EURUSD',provider:'forex'}],getCandles:async()=>({candles:makeCandles()})};
+  const profil={id:'test',regles:['R1'],obligatoires:['R1'],marches:['forex'],timeframes:['15m']};
+  const market={listSymbols:()=>[{symbol:'EURUSD',provider:'forex'}],getCandles:async()=>({provider:'forex',candles:makeCandles()})};
   let seen;
   const r=await Scan.scanComplet({market,signals:{decider:(c,m,o)=>{seen=o;return {decision:'NO_TRADE',raison:'fixture'};}},mode:modes.SURVEILLANCE,symbolesAutorises:['EURUSD'],strategies:[profil]});
   assert.deepEqual(seen?.profils,[profil]);
@@ -32,7 +32,15 @@ test('selected profile is passed intact to DecisionEngine, without generic fallb
 test('scanner does not run strategies outside their declared timeframe or regime',async()=>{
  const market={listSymbols:()=>[{symbol:'EURUSD',provider:'forex'}],getCandles:async()=>({provider:'forex',candles:makeCandles()})};
  for(const profil of [{id:'tf',regles:['R1'],marches:['forex'],timeframes:['1h']},{id:'regime',regles:['R1'],marches:['forex'],regimes:['impossible']}]){
-  let called=false;const r=await Scan.scanComplet({market,signals:{decider:()=>{called=true;return {decision:'NO_TRADE'};}},mode:modes.SURVEILLANCE,symbolesAutorises:['EURUSD'],strategies:[profil]});
+  let called=false;const r=await Scan.scanComplet({market,signals:{decider:()=>{called=true;return {decision:'NO_TRADE'};}},mode:modes.SURVEILLANCE,symbolesAutorises:['EURUSD'],strategies:[profil],tfsPour:()=>['15m']});
   assert.equal(called,false);assert.equal(r.signaux,0);assert.ok(r.erreurs.some(x=>/unité hors exécution déclarée|régime incompatible/.test(x)));
  }
+});
+
+test('automatic scan uses execution frames unless the user configured specific frames',()=>{
+ const p={id:'role',regles:['R1'],marches:['forex'],timeframesDeclares:{context:['4h'],setup:['1h'],execution:['5m'],refinement:['1m']}};
+ const base={symbole:'EURUSD',provider:'forex',tf:'15m',profils:[p],TF_MS:{'5m':300000,'15m':900000,'1m':60000}};
+ assert.deepEqual(Scan.unitesScan(base),['5m']);
+ assert.deepEqual(Scan.unitesScan({...base,tfsPour:(s,p)=>s==='EURUSD'&&p==='forex'?['15m']:[]}),['15m']);
+ assert.deepEqual(Scan.unitesScan({...base,symbole:'BTCUSDT',provider:'binance'}),[]);
 });

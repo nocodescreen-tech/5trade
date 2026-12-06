@@ -58,7 +58,7 @@ function buildDeduplicationKey({ instrument, provider, timeframe, strategyId, st
     String(provider || '').toLowerCase(),
     String(timeframe || '').toLowerCase(),
     String(strategyId || ''),
-    String(strategyVersion || '1.0.0'),
+    String(strategyVersion??'non-versionnee'),
     String(direction || '').toUpperCase(),
     String(barTimestamp ?? '')
   ].join(':');
@@ -88,7 +88,7 @@ function createCanonicalSignal({
   riskDecision = { allowed: false, blocks: ['Décision de risque serveur requise'] },
   macroBlocked = false
 } = {}) {
-  const effectiveBarTs = Number.isFinite(Number(barTimestamp)) ? Number(barTimestamp) : timestamp;
+  const effectiveBarTs=barTimestamp!==null&&barTimestamp!==undefined&&barTimestamp!==''&&Number.isFinite(Number(barTimestamp))?Number(barTimestamp):timestamp;
   const dedupKey = buildDeduplicationKey({
     instrument,
     provider,

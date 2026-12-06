@@ -4,6 +4,10 @@
  * XAUUSD est utilisé par défaut sur tous les endpoints d'analyse.
  */
 const express = require('express');
+const PatternPolicy = require('../engine/pattern-policy');
+const { cloturesA } = require('../strategy-engine/orchestrateur-tf');
+const { analyserClotures } = require('../data-engine/quality');
+const { TF_MS } = require('../sources/market');
 
 function createAnalyticsRouter({
   requireAuth,
@@ -117,9 +121,23 @@ function createAnalyticsRouter({
 
   router.get('/api/patterns', requireAuth, async (req, res) => {
     try {
-      const { symbol, tf } = req.query;
-      const { candles } = await market.getCandles(symbol || 'XAUUSD', tf || '1h', 200);
-      res.json({ success: true, patterns: detecterPatterns(candles) });
+      const symbol=String(req.query.symbol||'XAUUSD').trim();
+      const tf=String(req.query.tf||'1h').trim();
+      const requestedProvider=String(req.query.provider||'').trim()||undefined;
+      if(!symbol || !Object.hasOwn(TF_MS,tf)) return res.status(400).json({success:false,error:'Instrument ou unité de temps invalide'});
+      const patternState=await PatternPolicy.loadPatternState(db);
+      if(!patternState.available) return res.status(503).json({success:false,error:'Configuration de détection indisponible'});
+      const feed=await market.getCandles(symbol,tf,200,requestedProvider);
+      if(feed.offline||feed.source==='cache'||!feed.provider||(requestedProvider&&feed.provider!==requestedProvider))
+        return res.status(503).json({success:false,error:'Cotations du fournisseur indisponibles',diagnosticOnly:true});
+      const now=Date.now();
+      const closed=cloturesA(feed.candles,tf,now);
+      const at=closed.length?closed.at(-1).t+TF_MS[tf]:null;
+      const meta={symbol,timeframe:tf,provider:feed.provider,at,diagnosticOnly:true,autorisationExecution:false};
+      const quality=analyserClotures(closed,{timeframe:tf,maintenant:now});
+      if(closed.length<20||!quality.ok)
+        return res.json({success:true,...meta,patterns:[],dataStatus:'insuffisant',qualite:quality,reason:'Bougies clôturées insuffisantes ou qualité non vérifiée'});
+      res.json({success:true,...meta,patterns:detecterPatterns(closed,{patternState}),dataStatus:'observé',qualite:quality});
     } catch (e) { res.status(500).json({ error: e.message }); }
   });
 

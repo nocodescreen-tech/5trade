@@ -24,22 +24,7 @@ const { shouldDeliverNotification, validateInteractiveButtons } = require('../de
 const { createPreferencesController } = require('../controllers/preferences');
 const { randomUUID } = require('node:crypto');
 
-const NATIVE_PATTERNS = Object.freeze([
-  { id: 'avalement-haussier', name: 'Avalement haussier (Bullish Engulfing)', category: 'chandelier', direction: 'BUY', description: 'Le corps haussier courant englobe entièrement le corps baissier précédent.' },
-  { id: 'avalement-baissier', name: 'Avalement baissier (Bearish Engulfing)', category: 'chandelier', direction: 'SELL', description: 'Le corps baissier courant englobe entièrement le corps haussier précédent.' },
-  { id: 'double-top', name: 'Double Top', category: 'graphique', direction: 'SELL', description: 'Deux sommets au même niveau validés par la cassure de la ligne de col.' },
-  { id: 'double-bottom', name: 'Double Bottom', category: 'graphique', direction: 'BUY', description: 'Deux creux au même niveau validés par la cassure de la ligne de col.' },
-  { id: 'etoile-filante', name: 'Étoile filante (Shooting Star)', category: 'chandelier', direction: 'SELL', description: 'Rejet marqué par le haut (longue mèche supérieure) après une hausse.' },
-  { id: 'marteau', name: 'Marteau (Hammer)', category: 'chandelier', direction: 'BUY', description: 'Rejet marqué par le bas (longue mèche inférieure) après une baisse.' },
-  { id: 'doji', name: 'Doji', category: 'chandelier', direction: 'NEUTRAL', description: 'Indécision du marché : ouverture et clôture quasi identiques.' },
-  { id: 'marubozu', name: 'Marubozu', category: 'chandelier', direction: 'NEUTRAL', description: 'Bougie de momentum fort dont le corps occupe presque tout le range.' },
-  { id: 'harami', name: 'Harami', category: 'chandelier', direction: 'NEUTRAL', description: 'Le corps courant est contenu dans le corps précédent (essoufflement).' },
-  { id: 'inside-bar', name: 'Inside Bar', category: 'chandelier', direction: 'NEUTRAL', description: 'Compression : la bougie tient entièrement dans le range de la précédente.' },
-  { id: 'compression-triangle', name: 'Compression (Triangle)', category: 'graphique', direction: 'NEUTRAL', description: 'Resserrement progressif des sommets et creux avant cassure.' },
-  { id: 'cassure-trendline', name: 'Cassure de Trendline / BOS', category: 'structure', direction: 'NEUTRAL', description: 'Rupture confirmée en clôture d\'une oblique ou d\'un niveau structurel.' }
-]);
-
-const PATTERNS_KV_KEY = 'patterns_catalog_v2';
+const {PATTERNS_KV_KEY,publicId,loadPatternState,presentCatalog,presentCustom,validateSpec,METRICS,OPS}=require('../engine/pattern-policy');
 
 /**
  * Clé KV des préférences. En mode fichiers JSON, la clé devient un nom de
@@ -157,21 +142,18 @@ function createV2Router({ requireAuth, db, news, apiLatencyTracker, aiModelRegis
     res.json({ success: true, decision, buttons: buttonCheck });
   });
 
-  async function loadPatternsState() {
-    const saved = await db.kvLire(PATTERNS_KV_KEY, null);
-    return {
-      disabledNative: Array.isArray(saved?.disabledNative) ? saved.disabledNative : [],
-      custom: Array.isArray(saved?.custom) ? saved.custom : []
-    };
+  const loadPatternsState = () => loadPatternState(db);
+  async function savePatternsState(state) {
+    await db.kvEcrire(PATTERNS_KV_KEY,{disabledNative:state.disabledNative,custom:state.custom});
   }
+  const unavailablePatterns = res => res.status(503).json({success:false,error:'Catalogue de motifs indisponible'});
 
   router.get('/api/patterns/catalog', requireAuth, async (req, res) => {
     try {
       const state = await loadPatternsState();
-      const disabledSet = new Set(state.disabledNative);
-      const native = NATIVE_PATTERNS.map(p => ({ ...p, native: true, enabled: !disabledSet.has(p.id) }));
-      const custom = state.custom.map(p => ({ ...p, native: false, enabled: p.enabled !== false }));
-      res.json({ success: true, native, custom, total: native.length + custom.length });
+      if(!state.available) return unavailablePatterns(res);
+      const {native,custom}=presentCatalog(state);
+      res.json({success:true,native,custom,total:native.length+custom.length,declarative:{version:1,metrics:METRICS,operators:OPS,maxConditions:4}});
     } catch (e) {
       res.status(503).json({ success: false, error: 'Catalogue de motifs indisponible' });
     }
@@ -190,7 +172,12 @@ function createV2Router({ requireAuth, db, news, apiLatencyTracker, aiModelRegis
         : 'NEUTRAL';
       const description = String(body.description || '').trim().slice(0, 400);
       const rules = String(body.rules || '').trim().slice(0, 600);
+      const declarative=validateSpec(body.declarative);
+      if(body.declarative!=null&&!declarative)return res.status(400).json({success:false,error:'Conditions déclaratives invalides (1 à 4 comparaisons autorisées)'});
       const state = await loadPatternsState();
+      if(!state.available) return unavailablePatterns(res);
+      if(declarative&&state.custom.filter(p=>validateSpec(p.declarative)).length>=200)
+        return res.status(409).json({success:false,error:'Limite de 200 diagnostics déclaratifs atteinte'});
       const pattern = {
         id: 'pat_' + randomUUID().slice(0, 8),
         name,
@@ -198,13 +185,14 @@ function createV2Router({ requireAuth, db, news, apiLatencyTracker, aiModelRegis
         direction,
         description,
         rules,
+        ...(declarative?{declarative}:{}),
         enabled: true,
         native: false,
         createdAt: new Date().toISOString()
       };
       state.custom.push(pattern);
-      await db.kvEcrire(PATTERNS_KV_KEY, state);
-      res.status(201).json({ success: true, pattern });
+      await savePatternsState(state);
+      res.status(201).json({ success: true, pattern:presentCustom(pattern) });
     } catch (e) {
       res.status(500).json({ success: false, error: e.message });
     }
@@ -214,25 +202,27 @@ function createV2Router({ requireAuth, db, news, apiLatencyTracker, aiModelRegis
     try {
       const id = String(req.params.id || '').trim();
       const state = await loadPatternsState();
-      const isNative = NATIVE_PATTERNS.some(p => p.id === id);
-      if (isNative) {
-        const idx = state.disabledNative.indexOf(id);
+      if(!state.available) return unavailablePatterns(res);
+      const nativeId=publicId(id);
+      if (nativeId) {
+        const idx = state.disabledNative.indexOf(nativeId);
         let enabled;
         if (idx >= 0) {
           state.disabledNative.splice(idx, 1);
           enabled = true;
         } else {
-          state.disabledNative.push(id);
+          state.disabledNative.push(nativeId);
           enabled = false;
         }
-        await db.kvEcrire(PATTERNS_KV_KEY, state);
-        return res.json({ success: true, id, native: true, enabled });
+        await savePatternsState(state);
+        return res.json({ success: true, id:nativeId, native: true, enabled });
       }
       const target = state.custom.find(p => p.id === id);
       if (!target) return res.status(404).json({ success: false, error: 'Motif introuvable' });
       target.enabled = target.enabled === false;
-      await db.kvEcrire(PATTERNS_KV_KEY, state);
-      res.json({ success: true, id, native: false, enabled: target.enabled });
+      await savePatternsState(state);
+      const result=presentCustom(target);
+      res.json({success:true,id,native:false,enabled:target.enabled,supportsDetection:result.supportsDetection,mode:result.mode});
     } catch (e) {
       res.status(500).json({ success: false, error: e.message });
     }
@@ -242,10 +232,11 @@ function createV2Router({ requireAuth, db, news, apiLatencyTracker, aiModelRegis
     try {
       const id = String(req.params.id || '').trim();
       const state = await loadPatternsState();
+      if(!state.available) return unavailablePatterns(res);
       const before = state.custom.length;
       state.custom = state.custom.filter(p => p.id !== id);
       if (state.custom.length === before) return res.status(404).json({ success: false, error: 'Motif personnalisé introuvable' });
-      await db.kvEcrire(PATTERNS_KV_KEY, state);
+      await savePatternsState(state);
       res.json({ success: true, deleted: id });
     } catch (e) {
       res.status(500).json({ success: false, error: e.message });

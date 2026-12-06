@@ -676,16 +676,17 @@ function normaliserTF(x) {
 }
 
 /** Unités écrites par une fiche, quelle que soit la forme : ['5m'] ou {rôle: ['5m']}. */
-const tfsBrutes = t => Array.isArray(t) ? t
-  : (t && typeof t === 'object'
-    ? ['execution', 'confirmation', 'context'].flatMap(r => (Array.isArray(t[r]) ? t[r] : []))
-    : []);
+const tfsBrutes=(t,{required=false}={})=>Array.isArray(t)?t:
+ (t&&typeof t==='object' ? [
+  t.execution??t.entree,t.confirmation,t.setup??t.configuration,t.context??t.contexte,
+  ...(!required?[t.refinement??t.raffinement,t.surveillance??t.veille]:[])
+ ].flatMap(v=>Array.isArray(v)?v:v?[v]:[]):[]);
 
 /** Sépare ce que le moteur comprend de ce qu'il refuse (jamais de rapprochement deviné). */
 function tfsLues(t) {
   const b = tfsBrutes(t);
   return {
-    ok: [...new Set(b.map(normaliserTF).filter(Boolean))].slice(0, 5),
+    ok: [...new Set(b.map(normaliserTF).filter(Boolean))],
     refusees: [...new Set(b.filter(x => x && !normaliserTF(x)).map(String))]
   };
 }
@@ -746,7 +747,8 @@ function normaliserMoteur(m = {}) {
   const refusees = lues.refusees;
   let tf = explicites.length ? [...explicites] : [];
   if (!tf.length && dStyle) tf = [...dStyle.timeframes];
-  tf = [...new Set(tf)].slice(0, 5);
+  tf = [...new Set(tf)];
+  const obligated=tfsLues(tfsBrutes(m.timeframes,{required:true})).ok.length;
 
   // Combien d'unités doivent être d'accord pour valider (jamais plus que le
   // nombre d'unités examinées, sinon la confirmation serait impossible).
@@ -754,10 +756,10 @@ function normaliserMoteur(m = {}) {
   // toutes s'aligner. Le seuil suit donc automatiquement leur nombre (2 → 2,
   // 3 → 3, 4 → 4…), sauf si la fiche impose explicitement une autre valeur.
   const seuilParDefaut = explicites.length
-    ? tf.length
+    ? obligated
     : ((dStyle && dStyle.seuilAlignes) || Math.ceil(tf.length / 2));
   const seuilAlignes = tf.length
-    ? Math.round(borner(m.seuilAlignes, 1, tf.length, seuilParDefaut))
+    ? Math.round(borner(m.seuilAlignes,1,obligated||tf.length,seuilParDefaut))
     : null;
 
   return {

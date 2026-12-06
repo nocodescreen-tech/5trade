@@ -1,0 +1,46 @@
+import os
+from pathlib import Path
+from playwright.sync_api import sync_playwright
+root=Path(__file__).resolve().parent.parent
+with sync_playwright() as p:
+ browser=p.chromium.launch(executable_path=os.getenv('PLAYWRIGHT_CHROMIUM_EXECUTABLE'),args=['--no-sandbox'])
+ page=browser.new_page(viewport={'width':390,'height':844})
+ errors=[]
+ page.on('pageerror',lambda ex:errors.append(str(ex)))
+ page.set_content('<!doctype html><meta name="viewport" content="width=device-width"><style>.research-table-wrap{overflow:auto}*{box-sizing:border-box}</style><div id="root"></div>')
+ for f in ['frontend/vendor/react.production.min.js','frontend/vendor/react-dom.production.min.js','frontend/src/pages/signals-center-page.js']:
+  page.add_script_tag(path=str(root/f))
+ page.evaluate("""
+ () => {
+  const data = {
+   '/instruments/actifs':{instruments:[{symbol:'frxXAUUSD',provider:'deriv',tf:'15m',label:'Or test'}]},
+   '/strategies/profiles':{profils:[{id:'exemple',titre:'Fiche test',executable:true,timeframesDeclares:{context:['4h'],setup:['1h'],confirmation:['15m'],execution:['5m']}}]},
+   '/scan':{dernier:{at:'2026-12-04T15:00:00Z',tfs:['5m'],resultats:[{symbole:'frxXAUUSD',provider:'deriv',tf:'5m',decision:'ATTENTE',strategie:'Fiche test',raison:'Attendre une validation'}]}},
+   '/journal-signaux?limite=25':{signaux:[{symbol:'EURUSD',provider:'deriv',resultat:'ambigu',timeframe:'5m',r:null}]},
+   '/paper-observations?limit=25':{observations:[{snapshot:{symbol:'R_75',provider:'deriv',strategyId:'recherche'},outcome:{status:'ambiguous_entry_bar'}}]},
+   '/signal-publications?limit=25':{publications:[{signal:{symbol:'XAUUSD',provider:'deriv'},channels:{telegram:true},state:'sent'}]},
+  };
+  window.used=[];
+  const api=async path=>{
+   window.used.push(path);
+   return new Response(JSON.stringify(path.startsWith('/decision?')?{provider:'deriv',atDecision:1796396400000,
+    decision:{decision:'ATTENTE',raison:'M15 : preuve manquante',risque:{ok:false}},
+    confluencesStrategie:{'strat:exemple':{aligne:false,detail:[{role:'contexte',tf:'4h'},{role:'setup',tf:'1h'},{role:'confirmation',tf:'15m',erreur:'Preuve M15 manquante'}]}}}:data[path]),{status:200});
+  };
+  ReactDOM.createRoot(document.getElementById('root')).render(React.createElement(SignalsCenterPage,{api}));
+ }
+ """)
+ page.get_by_text('Attendre une validation').wait_for()
+ page.get_by_text('Livrée',exact=True).wait_for()
+ page.get_by_text('ambiguous_entry_bar').wait_for()
+ page.get_by_label('Stratégie',exact=True).select_option('exemple')
+ assert page.get_by_label('Unité de déclenchement').input_value()=='5m'
+ page.get_by_role('button',name='Analyser maintenant').click()
+ page.get_by_text('Preuve M15 manquante',exact=True).wait_for()
+ assert any('tf=5m' in s and 'provider=deriv' in s and 'strategies=exemple' in s for s in page.evaluate('window.used'))
+ assert page.evaluate('document.documentElement.scrollWidth<=window.innerWidth')
+ page.set_viewport_size({'width':1440,'height':900})
+ assert page.get_by_text('Historique des signaux notifiés',exact=True).is_visible()
+ assert not errors,errors
+ print('5TRADE UI smoke: fixture scan/read-only histories, live payload, open pipeline, desktop/mobile PASS')
+ browser.close()

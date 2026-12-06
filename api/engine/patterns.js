@@ -20,10 +20,25 @@
  */
 
 const { atr } = require('./structure');
+const Policy = require('./pattern-policy');
+const {evaluateDocument,validateSpec}=require('./pattern-declarative');
 
 /** Bougie attendue : { t, o, h, l, c, v }. */
 const ok = c => c && Number.isFinite(c.o) && Number.isFinite(c.h) &&
-  Number.isFinite(c.l) && Number.isFinite(c.c);
+  Number.isFinite(c.l) && Number.isFinite(c.c) &&
+  c.l <= Math.min(c.o,c.c) && c.h >= Math.max(c.o,c.c);
+
+function bougiesMotifs(candles) {
+  const series = Array.isArray(candles) ? candles.filter(c=>c?.closed !== false) : [];
+  if (series.some(c=>!ok(c))) return {series:[], erreur:'OHLC invalide : détection des motifs suspendue'};
+  let before = -Infinity;
+  for(const c of series) {
+    if(c.t == null) continue; // Les séries de recherche historiques peuvent ne pas porter de date.
+    if(!Number.isFinite(c.t) || c.t<=before) return {series:[], erreur:'Bougies non ordonnées ou dupliquées'};
+    before=c.t;
+  }
+  return {series,erreur:null};
+}
 
 const corps = c => Math.abs(c.c - c.o);
 const mecheH = c => c.h - Math.max(c.o, c.c);   // mèche haute
@@ -392,7 +407,7 @@ function compression(candles, { court = 5, long = 20, seuil = 0.6 } = {}) {
   if (!aCourt || !aLong) return resultat('compression', 'Compression', 'graphique', 'neutre', false, 0, {}, [], 'ATR non calculable');
   const ratio = aCourt / aLong;
   const okFlag = ratio <= seuil;
-  return resultat('compression', 'Compression (triangle)', 'graphique', 'neutre', okFlag, 0.5 + (seuil - ratio),
+  return resultat('compression', 'Compression de volatilité', 'graphique', 'neutre', okFlag, 0.5 + (seuil - ratio),
     { atrCourt: r4(aCourt), atrLong: r4(aLong), ratio: r4(ratio), seuil },
     [`ATR ${court} périodes = ${r2(aCourt)}, ATR ${long} = ${r2(aLong)} → ${(ratio * 100).toFixed(0)} % (seuil ${(seuil * 100).toFixed(0)} %)`],
     `ATR court ${r2(aCourt)} = ${(ratio * 100).toFixed(0)} % de l'ATR long ${r2(aLong)}, au-dessus du seuil de ${(seuil * 100).toFixed(0)} %`);
@@ -469,7 +484,9 @@ function proportion(candles, n, sens) {
  * @returns {{atr:number, motifs:Array, retenus:Array, parSens:{long:Array,short:Array}}}
  */
 function analyse(candles, opts = {}) {
-  const liste = (candles || []).filter(ok);
+  const {series:liste,erreur} = bougiesMotifs(candles);
+  const state=opts.patternState;
+  if(erreur || state?.available === false) return {atr:null,motifs:[],retenus:[],parSens:{long:[],short:[],neutre:[]},raison:erreur || 'Configuration des motifs indisponible',diagnostique:true};
   if (liste.length < 20) {
     return { atr: null, motifs: [], retenus: [], parSens: { long: [], short: [] }, raison: `pas assez de bougies (${liste.length}, minimum 20)` };
   }
@@ -515,10 +532,16 @@ function analyse(candles, opts = {}) {
   motifs.push(compression(liste));
   motifs.push(supportResistance(liste, a));
 
-  const retenus = motifs.filter(m => m.ok);
+  const analyses = motifs.filter(m=>Policy.nativeAllowed(m.id,state)).map(m=>({
+    ...m, catalogueId:Policy.publicId(m.id), diagnosticOnly:true,
+    forceNature:'heuristique_non_calibree'
+  }));
+  const custom=(state?.custom || []).filter(doc=>doc.enabled!==false&&validateSpec(doc.declarative)).slice(0,200).map(doc=>evaluateDocument(doc,dernier,a)).filter(Boolean);
+  analyses.push(...custom);
+  const retenus = analyses.filter(m => m.ok);
   return {
     atr: a,
-    motifs,
+    motifs: analyses,
     retenus,
     parSens: {
       long: retenus.filter(m => m.sens === 'long'),
@@ -529,7 +552,7 @@ function analyse(candles, opts = {}) {
 }
 
 module.exports = {
-  analyse, doji, marteau, etoileFilante, marubozu, pinBar, avalement, harami,
+  analyse, bougiesMotifs, doji, marteau, etoileFilante, marubozu, pinBar, avalement, harami,
   insideBar, doubleExtreme, trendline, compression, supportResistance,
   // exposés pour les tests
   corps, mecheH, mecheB, range

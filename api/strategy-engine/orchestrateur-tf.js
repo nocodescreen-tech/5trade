@@ -12,17 +12,20 @@
  *   execution      → où et quand entrer (le plus bas, l'unité de travail)
  *   surveillance   → ce qui invaliderait le setup (facultatif)
  *
- * L'ordre compte : `Signals.confluence` prend la PREMIÈRE unité comme unité de
- * travail. On lui passe donc toujours l'exécution en tête, sinon la direction
- * affichée serait celle d'un timeframe supérieur — et l'écran contredirait le
- * graphique que l'utilisateur a sous les yeux.
+ * Le parcours part du contexte et descend vers l'entrée. Un raffinement
+ * déclaré rend une observation séparée ; il ne transforme jamais une
+ * absence de trigger en entrée. Une fiche mono-UT reste mono-UT.
  */
 
-const ORDRE_ROLES = ['execution', 'confirmation', 'contexte', 'surveillance'];
+const ORDRE_ROLES = ['contexte', 'setup', 'confirmation', 'execution', 'refinement', 'surveillance'];
+const OPTIONAL = new Set(['refinement','surveillance']);
+const isOptionalRole = role => OPTIONAL.has(role);
+const {ouvrirEtape,verifierAllocation} = require('./role-pipeline');
 
 /** Durée approximative en minutes, pour classer les unités. */
 function minutes(tf) {
   const t = String(tf || '').trim().toUpperCase();
+  if(t==='DAILY'||t==='DAILY1')return 1440;
   // Les unités de la plateforme s'écrivent LETTRE puis nombre (M15, H4, D1).
   // Une première version attendait le nombre en premier : `minutes('M15')`
   // valait null, aucun rôle n'était déduit, et une fiche qui déclarait
@@ -47,15 +50,17 @@ function rolesDe(fiche) {
   const brut = fiche && (fiche.moteur || fiche);
   const tfs = brut && (brut.timeframes || brut.unites || brut.tfs);
 
-  const roles = { contexte: [], confirmation: [], execution: [], surveillance: [] };
+  const roles = { contexte: [], setup: [], confirmation: [], execution: [], refinement: [], surveillance: [] };
 
   if (tfs && !Array.isArray(tfs) && typeof tfs === 'object') {
     const prendre = v => (Array.isArray(v) ? v : (v ? [v] : [])).map(String);
     roles.contexte = prendre(tfs.context || tfs.contexte);
+    roles.setup = prendre(tfs.setup ?? tfs.preparation);
     roles.confirmation = prendre(tfs.confirmation);
     roles.execution = prendre(tfs.execution || tfs.entree);
+    roles.refinement = prendre(tfs.refinement ?? tfs.affinement);
     roles.surveillance = prendre(tfs.surveillance || tfs.veille);
-    if (roles.contexte.length || roles.confirmation.length || roles.execution.length) {
+    if (ORDRE_ROLES.some(role => roles[role].length)) {
       return { ...roles, source: 'declares' };
     }
   }
@@ -83,7 +88,7 @@ function unitesOrdonnees(fiche) {
   const roles = rolesDe(fiche);
   const sortie = [];
   for (const role of ORDRE_ROLES) {
-    for (const tf of roles[role]) {
+    for (const tf of [...roles[role]].sort((a,b)=>minutes(b)-minutes(a))) {
       if (!sortie.some(x => x.tf === tf)) sortie.push({ tf, role });
     }
   }
@@ -111,39 +116,80 @@ async function confluenceStrategie(fiche, deps = {}) {
   for (const u of unites) {
     let verdict = null;
     let erreur = null;
-    try { verdict = await deps.chargerUnite(u.tf, u.role); } catch (e) { erreur = e.message; }
+    try { verdict = await deps.chargerUnite(u.tf, u.role, precedence(parTF)); } catch (e) { erreur = e.message; }
     parTF.push({ tf: u.tf, role: u.role, verdict, erreur });
   }
 
   return evaluerConfluence(parTF,unites,roles,deps);
 }
 
+function precedence(prior) {
+  return prior.map(x=>({
+    tf:x.tf,role:x.role,direction:x.verdict?.direction??null,support:x.verdict?.support===true,
+    contexteNeutre:x.verdict?.contexteNeutre===true,candleCloseAt:x.verdict?.candleCloseAt??null
+  }));
+}
+
+function detailsFor(parTF) {
+  return parTF.map(x => ({
+    tf:x.tf,role:x.role,direction:x.verdict?.direction || null,status:x.verdict?.status || null,erreur:x.erreur,
+    ...(x.verdict?.pipelineRole ? {
+      support:x.verdict.support===true,contexteNeutre:x.verdict.contexteNeutre===true,
+      candleAt:x.verdict.candleAt,candleCloseAt:x.verdict.candleCloseAt,
+      raison:x.verdict.raison,preuves:x.verdict.preuves??[],regles:x.verdict.regles??[],
+      ...(x.role==='refinement'?{indicatif:true,niveauxIndicatifs:x.verdict.niveauxIndicatifs??null}:{})
+    }:{})
+  }));
+}
+
 function evaluerConfluence(parTF,unites,roles,deps={}) {
-  const requises = parTF.filter(x => x.role !== 'surveillance');
-  const detailComplet = parTF.map(x => ({tf:x.tf,role:x.role,direction:x.verdict?.direction || null,status:x.verdict?.status || null,erreur:x.erreur}));
-  const manquantes = requises.filter(x => !x.verdict || !['BUY','SELL'].includes(x.verdict.direction) || (deps.exigerConfirmation === true && ['execution','confirmation'].includes(x.role) && x.verdict.status !== 'confirme'));
-  if (!roles.execution.length || !requises.some(x=>x.role==='execution') || manquantes.length) {
-    return {aligne:false,score:0,direction:'NEUTRE',detail:detailComplet,parRole:{},source:roles.source,
+  const requises = parTF.filter(x => !isOptionalRole(x.role));
+  const enEtapes=deps.enEtapes===true;
+  const execution=requises.find(x=>x.role==='execution');
+  const detailComplet = detailsFor(!enEtapes&&execution?[execution,...parTF.filter(x=>x!==execution)]:parTF);
+  const meta=enEtapes?{
+    pipeline:'role-v1',executionProfile:execution?.verdict?.executionProfile??null,
+    affinements:detailComplet.filter(x=>x.role==='refinement')
+  }:{};
+  const manquantes = requises.filter(x => !x.verdict ||
+    (!['BUY','SELL'].includes(x.verdict.direction) && !(x.role==='contexte' && x.verdict.contexteNeutre===true)) ||
+    (deps.exigerConfirmation === true && ['execution','confirmation','setup'].includes(x.role) && x.verdict.status !== 'confirme'));
+  const refuserConflit = (exec,conflict) => ({
+    ...meta,aligne:false,score:0,direction:exec||'NEUTRE',detail:detailComplet,parRole:{},source:roles.source,
+    unites:unites.map(u=>u.tf),conflit:conflict,motif:'conflit de timeframes : '+conflict
+  });
+  if(enEtapes&&execution&&['BUY','SELL'].includes(execution.verdict?.direction)){
+    const opposition=requises.find(x=>x!==execution&&['BUY','SELL'].includes(x.verdict?.direction)&&x.verdict.direction!==execution.verdict.direction);
+    if(opposition)return refuserConflit(execution.verdict.direction,opposition.role+' '+opposition.tf+' '+opposition.verdict.direction+' contre exécution '+execution.verdict.direction);
+  }
+  if (!roles.execution.length || !execution || manquantes.length) {
+    return {...meta,aligne:false,score:0,direction:'NEUTRE',detail:detailComplet,parRole:{},source:roles.source,
       unites:unites.map(u=>u.tf),manquantes:manquantes.map(x=>x.tf),
       motif:!roles.execution.length?'unité d’exécution non déclarée':'unités requises absentes, sans direction ou non confirmées : '+manquantes.map(x=>x.tf).join(', ')};
   }
-  const exploitables = requises.filter(x => x.verdict);
-  if (!exploitables.length) {
-    return { aligne: false, score: 0, direction: 'NEUTRE', detail: parTF, parRole: {},
-      motif: 'aucune unité exploitable (données absentes)', source: roles.source };
+  if(enEtapes){
+    const direction=execution.verdict.direction,stats={};
+    for(const x of requises)(stats[x.role]??=[]).push(x.tf);
+    const directionnelles=requises.filter(x=>x.verdict?.contexteNeutre!==true);
+    const appuis=directionnelles.filter(x=>x.verdict?.support===true&&x.verdict.direction===direction);
+    const aligne=appuis.length>0&&requises.every(x=>x.verdict.contexteNeutre===true||appuis.includes(x));
+    return {...meta,aligne,direction,score:directionnelles.length?+(appuis.length/directionnelles.length).toFixed(3):0,
+      nbAlignes:appuis.length,nbConfirmees:appuis.filter(x=>x.verdict.status==='confirme').length,
+      total:directionnelles.length,seuilAlignes:directionnelles.length,tfTravail:execution.tf,
+      tfSuperieure:requises[0]?.tf??execution.tf,tendanceSuperieure:requises[0]?.verdict?.trend??null,
+      contreTendance:false,conflit:null,parRole:stats,source:roles.source,detail:detailComplet,unites:unites.map(x=>x.tf),
+      ...(aligne?{}:{motif:'Preuves d’une ou plusieurs étapes requises non concordantes.'})};
   }
 
+  // Compatibilité des analyseurs injectés : l'ancienne fonction appelle
+  // l'exécution en tête même si la collecte réelle descend depuis le contexte.
+  const exploitables = [execution,...requises.filter(x=>x!==execution).reverse()];
   const Signals = require('../engine/signals');
-  // L'exécution est TOUJOURS en tête : c'est elle qui porte la direction.
   const conf = Signals.confluence(exploitables, {
     seuilAlignes: Number.isFinite(deps.seuilAlignes) ? deps.seuilAlignes : undefined
   });
-
   const parRole = {};
-  for (const x of exploitables) {
-    parRole[x.role] = parRole[x.role] || [];
-    parRole[x.role].push(x.tf);
-  }
+  for (const x of exploitables) (parRole[x.role]??=[]).push(x.tf);
 
   // Conflit explicite : le contexte et l'exécution ne disent pas la même chose.
   const dirRole = role => {
@@ -200,6 +246,55 @@ function tfCanonique(tf) {
   const m = minutes(tf);
   return ({1:'1m',5:'5m',15:'15m',30:'30m',60:'1h',240:'4h',1440:'1d'})[m] || null;
 }
+function contratParcours(fiche, tf) {
+  const tfTravail=tfCanonique(tf);
+  const {unites,roles}=unitesOrdonnees(fiche);
+  const rawUnits=ORDRE_ROLES.flatMap(role=>roles[role]);
+  const canonical=rawUnits.map(tfCanonique);
+  if ((Array.isArray(fiche.timeframes)&&fiche.timeframes.some(x=>!tfCanonique(x)))||
+      canonical.some(x=>!x)||new Set(canonical).size!==canonical.length)
+    return {erreur:'unités invalides ou répétées sous plusieurs rôles'};
+  if(!roles.execution.map(tfCanonique).includes(tfTravail))
+    return {erreur:'unité de décision hors exécution déclarée'};
+  const actives=unites.filter(u=>u.role!=='execution'||tfCanonique(u.tf)===tfTravail);
+  // Plusieurs UT d'exécution sont des alternatives déclarées, pas des
+  // confirmations à accumuler. Les autres rôles respectent la hiérarchie.
+  let duree=Infinity;
+  for(const u of actives.filter(x=>x.role!=='surveillance')){
+    const d=minutes(u.tf);
+    if(d>=duree)return {erreur:'les unités doivent décroître du contexte au raffinement'};
+    duree=d;
+  }
+  return {unites:actives,roles:{...roles,execution:actives.filter(x=>x.role==='execution').map(x=>x.tf)}};
+}
+
+function lireEtape(deps,bars,unit,profil,role,precedents) {
+  if(deps.symbol&&deps.signals) {
+    return ouvrirEtape({bars,tf:unit,role,profile:profil,symbol:deps.symbol,provider:deps.provider,at:deps.at,
+      closeAt:bars.at(-1)?.t+minutes(unit)*60000,precedents,signals:deps.signals});
+  }
+  return deps.detecter(bars,unit,profil,role,precedents);
+}
+function ignorerAffinement(role,parTF,deps) {
+  if(role!=='refinement'||!deps.symbol||!deps.signals)return false;
+  const execution=parTF.find(x=>x.role==='execution')?.verdict;
+  return execution?.support!==true||execution?.status!=='confirme';
+}
+const affinageEnAttente = () => ({
+  pipelineRole:'refinement',status:'non_evalue',direction:'NEUTRE',
+  candleAt:null,candleCloseAt:null,raison:'Affinement facultatif : déclenchement principal non confirmé.'
+});
+const erreurUnite = 'Historique insuffisant ou non fiable';
+function collecterBougies(feed,unit,deps){
+  if(!feed||feed.offline||feed.source==='cache'||!deps.provider||feed.provider!==deps.provider)
+    throw Error('Fournisseur de données indisponible ou différent.');
+  const bars=cloturesA(feed.candles,unit,deps.at).slice(-300);
+  if(bars.length<20||!deps.qualite(bars,unit,deps.at))throw Error(erreurUnite);
+  return bars;
+}
+const params = (profil,deps) => ({seuilAlignes:profil.seuilAlignes??undefined,exigerConfirmation:true,enEtapes:!!(deps.symbol&&deps.signals)});
+const profilValide=p=>p.executable!==false&&p.actif!==false&&!p.partiel&&!p.timeframesRefusees?.length;
+
 async function confluencesDecision(profils, docs, deps) {
   const result = Object.create(null);
   const cache = new Map();
@@ -213,33 +308,30 @@ async function confluencesDecision(profils, docs, deps) {
     const doc = (docs || []).find(d => d.id === profil.id);
     const declared = doc?.moteur?.timeframes ?? doc?.timeframes ?? doc?.structured?.rules?.timeframes;
     const fiche = {timeframes: declared ?? profil.timeframesDeclares ?? profil.timeframes};
-    const {unites,roles} = unitesOrdonnees(fiche);
+    const effective=profil.roleStages?profil:{...profil,roleStages:doc?.moteur?.roleStages??doc?.roleStages};
     const refusal = motif => ({aligne:false,score:0,direction:'NEUTRE',detail:[],motif,at:deps.at});
-    if (profil.executable === false || profil.partiel || profil.timeframesRefusees?.length) {
-      result[key] = refusal('profil de stratégie non exécutable'); continue;
-    }
-    if (!Number.isFinite(deps.at) || !roles.execution.map(tfCanonique).includes(deps.tf)) {
-      result[key] = refusal('unité de décision hors exécution déclarée'); continue;
-    }
-    const rawUnits = ORDRE_ROLES.flatMap(role=>roles[role]);
-    const canonical = rawUnits.map(tfCanonique);
-    if (canonical.some(x=>!x) || new Set(canonical).size!==canonical.length) {
-      result[key] = refusal('unités invalides ou répétées sous plusieurs rôles'); continue;
-    }
+    if (!profilValide(profil)) { result[key] = refusal('profil de stratégie non exécutable'); continue; }
+    if (!Number.isFinite(deps.at)) { result[key]=refusal('instant de décision invalide');continue; }
+    const {unites,roles,erreur}=contratParcours(fiche,deps.tf);
+    if(erreur){result[key]=refusal(erreur);continue;}
+    const allocation=deps.symbol&&deps.signals?verifierAllocation(effective,roles):null;
+    if(allocation){result[key]=refusal(allocation);continue;}
     try {
-      const conf = await confluenceStrategie(fiche, {
-        seuilAlignes: profil.seuilAlignes ?? undefined,
-        exigerConfirmation: true,
-        chargerUnite: async (tf,role) => {
-          const unit = tfCanonique(tf);
-          const feed = await charger(unit);
-          if (!feed || feed.offline || feed.source === 'cache' || feed.provider !== deps.provider) return null;
-          const bars = cloturesA(feed.candles, unit, deps.at).slice(-300);
-          if (bars.length < 20 || !deps.qualite(bars,unit,deps.at)) return null;
-          return deps.detecter(bars,unit,profil,role);
+      const parTF=[];
+      for(const {tf,role} of unites){
+        if(ignorerAffinement(role,parTF,deps)){parTF.push({tf,role,verdict:affinageEnAttente(),erreur:null});continue;}
+        const unit=tfCanonique(tf);
+        try{
+          const feed=await charger(unit), bars=collecterBougies(feed,unit,deps);
+          const ref=lireEtape(deps,bars,unit,effective,role,precedence(parTF));
+          parTF.push({tf,role,verdict:ref,erreur:null});
+        }catch(e){
+          // Load failures previously returned null without a reason. Keep the
+          // detailed reason in the staged API, and preserve legacy parity.
+          parTF.push({tf,role,verdict:null,erreur:String(e.message).slice(0,160)});
         }
-      });
-      result[key] = {...conf,at:deps.at};
+      }
+      result[key]={...evaluerConfluence(parTF,unites,roles,params(profil,deps)),at:deps.at};
     } catch (e) { result[key] = refusal('confluence indisponible : '+String(e.message).slice(0,160)); }
   }
   return result;
@@ -250,40 +342,40 @@ async function confluencesLive({profils,market,signals,quality,symbol,tf,provide
   const duration = minutes(tf)*60000;
   const at = base.length ? base.at(-1).t+duration : NaN;
   return confluencesDecision(profils,docs,{
-    tf,provider,at,
+    tf,provider,at,symbol,signals,
     chargerBougies: unit=>unit===tf?feed:market.getCandles(symbol,unit,300,provider),
-    qualite:(bars,unit,time)=>quality.analyserClotures(bars,{timeframe:unit,maintenant:time}).ok,
-    detecter:(bars,unit,profil)=>signals.detect(bars,{symbol,timeframe:unit},{...profil,strict:true})
+    qualite:(bars,unit,time)=>quality.analyserClotures(bars,{timeframe:unit,maintenant:time}).ok
   });
 }
-// Research uses the very same role evaluator. No fetch, live cache or future
-// candle is accessible from a historical step.
-function confluencesHistoriques(profils,{tf,at,provider,base,series,qualite,detecter}) {
+// Replay calls the same staged evaluator, but cannot acquire a live cache or
+// inspect a candle whose interval had not finished at the decision timestamp.
+function confluencesHistoriques(profils,{tf,at,provider,base,series,qualite,detecter,symbol,signals}) {
   const result=Object.create(null), missing=[];
+  const deps={tf,at,provider,qualite,detecter,symbol,signals};
   for(const p of profils||[]) {
     if(!p?.id)continue;
     const key='strat:'+p.id;
-    const {unites,roles}=unitesOrdonnees({timeframes:p.timeframesDeclares??p.timeframes});
-    const units=ORDRE_ROLES.flatMap(role=>roles[role]).map(tfCanonique);
+    const {unites,roles,erreur}=contratParcours({timeframes:p.timeframesDeclares??p.timeframes},tf);
     const refuse=motif=>({aligne:false,score:0,direction:'NEUTRE',detail:[],motif,at});
-    if(p.executable===false||p.partiel||p.timeframesRefusees?.length||!Number.isFinite(at)||
-      !roles.execution.map(tfCanonique).includes(tf)||units.some(x=>!x)||new Set(units).size!==units.length) {
-      result[key]=refuse('Contrat MTF historique invalide');missing.push(key+':contrat');continue;
+    if(!profilValide(p)||!Number.isFinite(at)||erreur) {
+      result[key]=refuse('Contrat MTF historique invalide'+(erreur?' : '+erreur:''));missing.push(key+':contrat');continue;
     }
-    const parTF=unites.map(u=>{
+    const allocation=deps.symbol&&deps.signals?verifierAllocation(p,roles):null;
+    if(allocation){result[key]=refuse(allocation);missing.push(key+':contrat');continue;}
+    const parTF=[];
+    for(const u of unites){
+      if(ignorerAffinement(u.role,parTF,deps)){parTF.push({...u,verdict:affinageEnAttente(),erreur:null});continue;}
       const unit=tfCanonique(u.tf);
-      const input=unit===tf?base:series[unit]?.candles;
-      const sameSource=unit===tf||series[unit]?.provider===provider;
-      const bars=sameSource?cloturesA(input,unit,at).slice(-300):[];
+      const feed=unit===tf?{provider,candles:base}:series?.[unit];
       let verdict=null,erreur=null;
       try{
-        if(bars.length<20||!qualite(bars,unit,at))throw Error('Historique insuffisant ou non fiable');
-        verdict=detecter(bars,unit,p,u.role);
-      }catch(e){erreur=String(e.message);if(u.role!=='surveillance')missing.push(key+':'+unit);}
-      return {...u,verdict,erreur};
-    });
-    result[key]={...evaluerConfluence(parTF,unites,roles,{seuilAlignes:p.seuilAlignes,exigerConfirmation:true}),at};
+        const bars=collecterBougies(feed,unit,deps);
+        verdict=lireEtape(deps,bars,unit,p,u.role,precedence(parTF));
+      }catch(e){erreur=String(e.message).slice(0,160);if(!isOptionalRole(u.role))missing.push(key+':'+unit);}
+      parTF.push({...u,verdict,erreur});
+    }
+    result[key]={...evaluerConfluence(parTF,unites,roles,params(p,deps)),at};
   }
   return {confluencesStrategie:result,manquantes:missing};
 }
-module.exports = { rolesDe, unitesOrdonnees, confluenceStrategie, minutes, ORDRE_ROLES, cloturesA, tfCanonique, confluencesDecision, confluencesLive, confluencesHistoriques };
+module.exports = { rolesDe, unitesOrdonnees, confluenceStrategie, minutes, ORDRE_ROLES, cloturesA, tfCanonique, confluencesDecision, confluencesLive, confluencesHistoriques, contratParcours, isOptionalRole };

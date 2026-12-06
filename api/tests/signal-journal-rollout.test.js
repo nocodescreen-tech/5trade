@@ -1,0 +1,24 @@
+'use strict';
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const os=require('node:os');
+const path=require('node:path');
+const dir=fs.mkdtempSync(path.join(os.tmpdir(),'5trade-restore-'));
+const source=process.env.JOURNAL_SIGNAUX_SOURCE=path.join(dir,'original.json');
+const cache=process.env.JOURNAL_SIGNAUX_CACHE=path.join(dir,'cache','journal.json');
+process.env.DATA_DIR=path.join(dir,'data');
+process.env.KNOWLEDGE_BASE_DIR=path.join(dir,'knowledge');
+process.env.UPLOADS_DIR=path.join(dir,'uploads');
+const Journal=require('../engine/journal-signaux');
+require('node:test').after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+test('the configured legacy snapshot is read exactly and never overwritten by cache writes',()=>{
+  assert.throws(()=>Journal.charger(),{code:'ENOENT'});
+  const original='{"version":1, "signaux":[{"cle":"legacy-01","at":120}]}\n';
+  fs.writeFileSync(source,original,{mode:0o400});
+  assert.equal(Journal.charger().signaux[0].cle,'legacy-01');
+  Journal.sauver({version:1,signaux:[{cle:'cache-01'}]});
+  assert.equal(Journal.charger().signaux[0].cle,'cache-01');
+  assert.equal(fs.readFileSync(source,'utf8'),original);
+  assert.equal(fs.statSync(cache).mode & 0o777,0o600);
+});

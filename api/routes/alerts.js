@@ -9,6 +9,11 @@
  */
 module.exports = function monterAlertes(app, deps) {
   const { requireAuth, Alerts, sendMail, DB, Audit, ia } = deps;
+  const Rollout = require('../delivery/rollout-mode');
+  const allowDelivery = (_req, res, next) => {
+    if (Rollout.allowed()) return next();
+    return res.status(409).json({success:false,deliveryMode:'observation',error:'Envois externes bloqués en mode observation'});
+  };
   const MASK='••••••••';
   const safeConfig=c=>({...c,telegramToken:c.telegramToken?MASK:null,telegramConfigured:!!c.telegramToken});
 
@@ -73,7 +78,7 @@ module.exports = function monterAlertes(app, deps) {
    * conversation qui vient de lui parler. Sans cela il devrait pêcher cet
    * identifiant à la main dans une URL d'API — ce que personne ne fait.
    */
-  app.post('/api/alerts/telegram/trouver', requireAuth, async (req, res) => {
+  app.post('/api/alerts/telegram/trouver', requireAuth, allowDelivery, async (req, res) => {
     try {
       const supplied=req.body?.token;
       const jeton=String(supplied && supplied!==MASK ? supplied : Alerts.get().telegramToken || '').trim();
@@ -113,7 +118,7 @@ module.exports = function monterAlertes(app, deps) {
   });
 
   /** Test d'envoi : vérifie que les canaux configurés fonctionnent vraiment. */
-  app.post('/api/alerts/test', requireAuth, async (req, res) => {
+  app.post('/api/alerts/test', requireAuth, allowDelivery, async (req, res) => {
     try {
       const c = Alerts.get();
       const canal = String((req.body && req.body.canal) || 'email');
@@ -220,7 +225,7 @@ module.exports = function monterAlertes(app, deps) {
       await processTelegramUpdate(update, c, String(chat));
     }
   });
-  if (process.env.TELEGRAM_POLLING === '1' || process.env.TELEGRAM_POLLING === 'true') {
+  if (Rollout.allowed() && (process.env.TELEGRAM_POLLING === '1' || process.env.TELEGRAM_POLLING === 'true')) {
     telegramPoller.start().catch(() => {});
   }
 
@@ -232,7 +237,7 @@ module.exports = function monterAlertes(app, deps) {
     const update = req.body || {};
     const authorization = authorizeUpdate(update, req.get('X-Telegram-Bot-Api-Secret-Token'), process.env.TELEGRAM_WEBHOOK_SECRET, c.telegramChat);
     if (!authorization.ok) return res.status(authorization.status).json({ ok: false });
-    if (!c.telegramToken) return res.status(503).json({ ok: false });
+    if (!Rollout.allowed() || !c.telegramToken) return res.status(503).json({ ok: false });
     try {
       // Exclusion mutuelle : la réception webhook coupe tout polling local actif
       if (telegramPoller.status().running) {
@@ -256,7 +261,7 @@ module.exports = function monterAlertes(app, deps) {
   });
 
   /** Enregistre le menu complet des commandes dans Telegram (Bot API setMyCommands). */
-  app.post('/api/alerts/telegram/sync-commands', requireAuth, async (req, res) => {
+  app.post('/api/alerts/telegram/sync-commands', requireAuth, allowDelivery, async (req, res) => {
     try {
       const c = Alerts.get();
       if (!c.telegramToken) return res.status(400).json({ success: false, error: 'Jeton du bot Telegram manquant.' });
@@ -278,7 +283,7 @@ module.exports = function monterAlertes(app, deps) {
   });
 
   /** Enregistre le webhook HTTPS Telegram (Bot API setWebhook) avec le secret serveur. */
-  app.post('/api/alerts/telegram/set-webhook', requireAuth, async (req, res) => {
+  app.post('/api/alerts/telegram/set-webhook', requireAuth, allowDelivery, async (req, res) => {
     try {
       const c = Alerts.get();
       if (!c.telegramToken) return res.status(400).json({ success: false, error: 'Jeton du bot Telegram manquant.' });
@@ -313,7 +318,7 @@ module.exports = function monterAlertes(app, deps) {
     res.json({ success: true, polling: telegramPoller.status() });
   });
 
-  app.post('/api/alerts/telegram/polling/start', requireAuth, async (req, res) => {
+  app.post('/api/alerts/telegram/polling/start', requireAuth, allowDelivery, async (req, res) => {
     const c = Alerts.get();
     if (!c.telegramToken || !c.telegramChat) {
       return res.status(400).json({ success: false, error: 'Jeton et identifiant chat Telegram requis pour le polling local.' });
@@ -355,7 +360,7 @@ module.exports = function monterAlertes(app, deps) {
   /**
    * Envoi immédiat du récapitulatif sur Telegram depuis l'interface
    */
-  app.post('/api/recap/envoyer-telegram', requireAuth, async (req, res) => {
+  app.post('/api/recap/envoyer-telegram', requireAuth, allowDelivery, async (req, res) => {
     try {
       const c = Alerts.get();
       if (!c.telegramToken || !c.telegramChat) {
@@ -381,7 +386,7 @@ module.exports = function monterAlertes(app, deps) {
   /**
    * Déclenchement manuel ou planifié du briefing matinal Telegram
    */
-  app.post('/api/alerts/telegram/briefing', requireAuth, async (req, res) => {
+  app.post('/api/alerts/telegram/briefing', requireAuth, allowDelivery, async (req, res) => {
     try {
       const c = Alerts.get();
       if (!c.telegramToken || !c.telegramChat) {

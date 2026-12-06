@@ -2,7 +2,7 @@
 const test=require('node:test'),assert=require('node:assert/strict');
 const M=require('../strategy-engine/monitoring-profile');
 test('explicit missing and disabled selections remain rejected',()=>{
- const p=M.selectedProfiles(['missing','disabled','valid'],[{id:'disabled',actif:false},{id:'valid',moteur:{marches:['forex'],regimes:['ranging']}}],d=>({id:d.id,regles:['R1'],executable:true}));
+ const p=M.selectedProfiles(['missing','disabled','valid'],[{id:'disabled',actif:false},{id:'valid',moteur:{marches:['forex'],regimes:['ranging'],regles:['R1'],timeframes:['5m']}}],d=>({id:d.id,regles:['R1'],executable:true}));
  assert.equal(p.length,3);assert.equal(M.executable(p[0]),false);assert.equal(M.executable(p[1]),false);
  assert.deepEqual(p[2].marches,['forex']);assert.deepEqual(p[2].regimes,['ranging']);
  assert.equal(M.compatible(p[2],{classe:'metaux',regime:'ranging'}).ok,false);

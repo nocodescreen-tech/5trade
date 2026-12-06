@@ -1,145 +1,75 @@
-/**
- * 5TRADE — Moteurs Spécialisés Complémentaires par Famille
- *
- * Fournit l'intelligence contextuelle spécifique pour :
- *   1. FOREX   : sessions (Asie/Londres/NY), corrélations devises, spread et liquidité
- *   2. METAUX  : XAUUSD/XAGUSD (sessions Londres/NY, sensibilité USD, pause quotidienne)
- *   3. INDICES : US30, NAS100, SPX500, GER40 (heures cash, gaps d'ouverture)
- *   4. CRYPTO  : BTC, ETH (cotation 24/7, régimes de volatilité, funding/liquidations)
- */
+'use strict';
 
-const { classifier } = require('../market-intelligence/instrument-classifier');
-const Sessions = require('../temporal/sessions');
+const { base, macro, attachVolume } = require('./market-context');
 
-/**
- * Analyse contextuelle Forex
- */
+function dateCompat(meta) {
+  return !Number.isFinite(meta.now) && meta.date instanceof Date
+    ? { ...meta, now: meta.date.getTime(), live: meta.live ?? true }
+    : meta;
+}
+
 function analyserForex(closes, meta = {}) {
-  const sym = String(meta.symbol || 'EURUSD').toUpperCase();
-  const date = meta.date ? new Date(meta.date) : new Date();
-  const sessionInfo = typeof Sessions.verifierSession === 'function'
-    ? Sessions.verifierSession(sym, date)
-    : Sessions.statutMarche(sym, date);
-
-  const faits = [];
-  const refus = [];
-
-  // 1. Contrôle de session
-  if (!sessionInfo.ouvert) {
-    refus.push(`Marché Forex fermé (${sessionInfo.raison})`);
-  }
-
-  // 2. Détection de la session active (Asie / Londres / NY / Chevauchement)
-  const heureUTC = date.getUTCHours();
-  let sessionNom = 'Asie (Faible liquidité)';
-  if (heureUTC >= 8 && heureUTC < 13) sessionNom = 'Londres (Forte liquidité)';
-  else if (heureUTC >= 13 && heureUTC < 17) sessionNom = 'Chevauchement Londres-NY (Liquidité maximale)';
-  else if (heureUTC >= 17 && heureUTC < 21) sessionNom = 'New York (Modérée)';
-  else if (heureUTC >= 21 && heureUTC < 22) sessionNom = 'Rollover interbancaire (Spread élargi)';
-
-  faits.push(`Session active : ${sessionNom}`);
-  if (heureUTC >= 21 && heureUTC < 22) {
-    refus.push('Période de rollover (21h-22h UTC) : spread artificiellement élevé');
-  }
-
-  return {
-    famille: 'forex',
-    session: sessionNom,
-    convient: refus.length === 0,
-    refus,
-    faits
-  };
+  meta = dateCompat(meta);
+  const result = base('forex', closes, meta);
+  const info = result.contexte.instrument;
+  macro(result, meta, [info.deviseBase, info.deviseCote].filter(Boolean));
+  result.contexte.microstructure = { type: 'OTC', volumeGlobalObserve: false };
+  result.manquants.push('Spread bid/ask du contrat et fenêtre de rollover du courtier', 'Force relative multi-devises horodatée');
+  return result;
 }
 
-/**
- * Analyse contextuelle Métaux Précieux (XAUUSD / XAGUSD)
- */
-function analyserMetaux(closes, meta = {}) {
-  const sym = String(meta.symbol || 'XAUUSD').toUpperCase();
-  const date = meta.date ? new Date(meta.date) : new Date();
-  const sessionInfo = typeof Sessions.verifierSession === 'function'
-    ? Sessions.verifierSession(sym, date)
-    : Sessions.statutMarche(sym, date);
-
-  const faits = [];
-  const refus = [];
-
-  if (!sessionInfo.ouvert) {
-    refus.push(`Marché des métaux fermé (${sessionInfo.raison})`);
-  }
-
-  const heureUTC = date.getUTCHours();
-  if (heureUTC === 21) {
-    refus.push('Pause quotidienne des métaux (21:00-22:00 UTC) : cotation suspendue');
-  }
-
-  faits.push('Corrélation inverse active avec le Dollar Index (DXY)');
-  faits.push('Fixings de Londres à 10:30 UTC (AM) et 15:00 UTC (PM)');
-
-  return {
-    famille: 'metaux',
-    convient: refus.length === 0,
-    refus,
-    faits
-  };
-}
-
-/**
- * Analyse contextuelle Indices Réels
- */
 function analyserIndices(closes, meta = {}) {
-  const sym = String(meta.symbol || 'US30').toUpperCase();
-  const date = meta.date ? new Date(meta.date) : new Date();
-  const sessionInfo = typeof Sessions.verifierSession === 'function'
-    ? Sessions.verifierSession(sym, date)
-    : Sessions.statutMarche(sym, date);
-
-  const faits = [];
-  const refus = [];
-
-  if (!sessionInfo.ouvert) {
-    refus.push(`Séance d'indices fermée (${sessionInfo.raison})`);
-  }
-
-  const heureUTC = date.getUTCHours();
-  const minuteUTC = date.getUTCMinutes();
-  const estCashUS = (heureUTC > 14 || (heureUTC === 14 && minuteUTC >= 30)) && heureUTC < 21;
-
-  if (estCashUS) {
-    faits.push('Séance cash principale Wall Street en cours (14:30 - 21:00 UTC)');
-  } else {
-    faits.push('Séance électronique / futures (liquidité plus faible que le cash)');
-  }
-
-  return {
-    famille: 'indices',
-    convient: refus.length === 0,
-    refus,
-    faits
-  };
+  meta = dateCompat(meta);
+  const result = base('indices', closes, meta);
+  attachVolume(result, meta);
+  const candles = Array.isArray(meta.candles) ? meta.candles : [];
+  const last = candles.at(-1), prior = candles.at(-2);
+  result.contexte.gapDerniereBougie = Number.isFinite(last?.o) && Number.isFinite(prior?.c) && prior.c > 0
+    ? (last.o - prior.c) / prior.c : null;
+  result.contexte.gapDeSeanceVerifie = false;
+  result.manquants.push('Calendrier officiel de la place et correspondance cash/CFD/futures', 'Référence de clôture et d’ouverture de séance');
+  if (meta.macro?.applicable === true) macro(result, meta);
+  return result;
 }
 
-/**
- * Analyse contextuelle Crypto-actifs
- */
 function analyserCrypto(closes, meta = {}) {
-  const faits = [];
-  const refus = [];
-
-  faits.push('Cotation continue 24/7 sans interruption de session');
-  faits.push('Surveillance des cascades de liquidations et du funding rate');
-
-  return {
-    famille: 'crypto',
-    convient: refus.length === 0,
-    refus,
-    faits
-  };
+  meta = dateCompat(meta);
+  const result = base('crypto', closes, meta);
+  attachVolume(result, meta);
+  // Do not guess the type from a ticker. Spot and perpetual can share names.
+  const type = ['spot', 'perpetuel', 'future', 'cfd', 'option'].includes(meta.typeContrat) ? meta.typeContrat : null;
+  result.contexte.typeContrat = type;
+  result.contexte.cotationTheoriqueContinue = true;
+  if (type === 'perpetuel') result.manquants.push('Funding, open interest et liquidations de ce contrat');
+  else if (!type) result.manquants.push('Nature du contrat non vérifiée (spot, perpétuel ou autre)');
+  result.manquants.push('Carnet et liquidité de la plateforme');
+  if (meta.macro?.applicable === true) macro(result, meta);
+  return result;
 }
 
-module.exports = {
-  analyserForex,
-  analyserMetaux,
-  analyserIndices,
-  analyserCrypto
-};
+function analyserMetaux(closes, meta = {}) {
+  meta = dateCompat(meta);
+  const result = base('metaux', closes, meta);
+  const { instrument } = result.contexte;
+  if (instrument.proxy === true) {
+    attachVolume(result, meta);
+    result.contexte.marcheSousJacentVerifie = false;
+    result.manquants.push('Prime/décote du jeton et conditions de remboursement');
+  } else {
+    macro(result, meta, [instrument.deviseCote].filter(Boolean));
+    result.manquants.push('Spread, portage et microstructure du fournisseur');
+  }
+  return result;
+}
+
+function analyserEnergies(closes, meta = {}) {
+  meta = dateCompat(meta);
+  const result = base('energies', closes, meta);
+  attachVolume(result, meta);
+  if (meta.macro?.applicable === true) macro(result, meta);
+  result.contexte.contratIdentifie = result.contexte.instrument.contrat ?? null;
+  result.manquants.push('Échéance, roulement et horaires du produit coté', 'Calendrier des stocks et publications énergie (EIA selon le contrat)');
+  return result;
+}
+
+module.exports = { analyserForex, analyserMetaux, analyserIndices, analyserCrypto, analyserEnergies };

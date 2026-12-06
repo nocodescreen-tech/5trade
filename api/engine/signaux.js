@@ -449,7 +449,7 @@ function signauxMotifs(candles, meta, analyseMotifs) {
       // Le seuil de fiabilité est explicite (0,6) et affiché.
       status: m.ok ? (m.force >= 0.6 ? 'confirme' : 'surveiller') : 'rejete',
       force: m.force,
-      conditions: conditionsMotif(m),
+      conditions: m.conditions || conditionsMotif(m),
       preuves: m.preuves || [],
       entree: niv ? niv.entree : null,
       stop: niv ? niv.stop : null,
@@ -458,6 +458,9 @@ function signauxMotifs(candles, meta, analyseMotifs) {
       base: niv ? niv.base : null,
       raison: m.raison || null,
       // Exposé pour que l'écran montre le détail chiffré brut.
+      catalogueId:m.catalogueId || null,
+      forceNature:m.forceNature || 'heuristique_non_calibree',
+      ...(m.famille==='personnalise'?{diagnosticOnly:true,autorisationExecution:false,executable:false,directionDeclaree:m.directionDeclaree}:{}),
       chiffres: m.chiffres
     };
   });
@@ -889,8 +892,8 @@ function detecterTout(candles, meta = {}, options = {}) {
   let analyseMotifs = null;
   if (avecMotifs) {
     try {
-      analyseMotifs = Patterns.analyse(candles);
-      if (analyseMotifs.atr) signaux.push(...signauxMotifs(candles, meta, analyseMotifs));
+      analyseMotifs = Patterns.analyse(candles,{patternState:options.patternState});
+      if (analyseMotifs.atr) signaux.push(...signauxMotifs(Patterns.bougiesMotifs(candles).series, meta, analyseMotifs));
     } catch (e) {
       analyseMotifs = { atr: null, motifs: [], retenus: [], raison: e.message };
     }
@@ -907,6 +910,15 @@ function detecterTout(candles, meta = {}, options = {}) {
     try {
       signaux.push(...signauxStructure(carte, candles));
     } catch { /* une carte incomplète ne doit pas vider la liste */ }
+  }
+
+  if(options.evidenceOnly===true){
+    for(const s of signaux){
+      if(s.source==='strategie')continue;
+      s.statutDetection=s.status;
+      if(s.status==='confirme')s.status='surveiller';
+      s.diagnosticOnly=true;s.autorisationExecution=false;s.executable=false;
+    }
   }
 
   // 4. Contexte structurel appliqué à CHAQUE signal : tendance, position dans le

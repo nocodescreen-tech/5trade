@@ -1,208 +1,115 @@
 'use strict';
-/**
- * 5TRADE PRO V2.0 — Centre des Signaux Canoniques (Lot 07).
- * Consomme GET /api/scan, GET /api/history et POST /api/signals/evaluate (fail-closed).
- */
+
+/** Server-side decision replay, not an editable trading ticket. */
 (function (global) {
-  function SignalsCenterPage({ api, onToJournal, onOpenTerminal }) {
-    const React = global.React;
-    const { useState, useEffect, useCallback } = React;
-    const e = React.createElement;
-
-    const [scanSignals, setScanSignals] = useState([]);
-    const [history, setHistory] = useState([]);
-    const [loading, setLoading] = useState(true);
-    const [error, setError] = useState('');
-
-    const [form, setForm] = useState({
-      instrument: 'XAUUSD',
-      timeframe: '5m',
-      direction: 'BUY',
-      entry: '',
-      stopLoss: '',
-      tp1: '',
-      tp2: '',
-      tp3: '',
-      minRR: '1.5'
-    });
-    const [evalBusy, setEvalBusy] = useState(false);
-    const [evalError, setEvalError] = useState('');
-    const [evalResult, setEvalResult] = useState(null);
-
-    const loadData = useCallback(async () => {
+  const roles={contexte:'Contexte',context:'Contexte',setup:'Configuration',confirmation:'Confirmation',
+    execution:'Déclenchement',refinement:'Raffinement (facultatif)',surveillance:'Veille'};
+  const displayTime=value=>{
+    const d=new Date(value??NaN);
+    return Number.isFinite(d.getTime())?new Intl.DateTimeFormat('fr-CD',{dateStyle:'short',timeStyle:'short',timeZone:'Africa/Kinshasa'}).format(d)+' · Kinshasa':'Non disponible';
+  };
+  const value=v=>v===null||v===undefined||v===''?'—':v;
+  const keyFor=x=>JSON.stringify([x.provider,x.symbol]);
+  function SignalsCenterPage({api,onOpenTerminal}) {
+    const {useState,useEffect,useCallback,useRef}=global.React;
+    const e=global.React.createElement;
+    const [feeds,setFeeds]=useState({}),[loadErrors,setLoadErrors]=useState([]),[loading,setLoading]=useState(false);
+    const [instrument,setInstrument]=useState(''),[profile,setProfile]=useState(''),[tf,setTf]=useState('');
+    const [busy,setBusy]=useState(false),[result,setResult]=useState(null),[error,setError]=useState('');
+    const loadId=useRef(0),analysisId=useRef(0);
+    const get=useCallback(async(path)=>{
+      const res=await api(path),data=await res.json().catch(()=>null);
+      if(!res.ok||!data||data.success===false)throw Error(data?.error||'Données indisponibles');
+      return data;
+    },[api]);
+    const load=useCallback(async()=>{
+      const id=++loadId.current;
       setLoading(true);
-      setError('');
-      try {
-        const [sRes, hRes] = await Promise.all([api('/scan'), api('/history')]);
-        const sData = await sRes.json().catch(() => ({}));
-        const hData = await hRes.json().catch(() => ({}));
-        setScanSignals(Array.isArray(sData?.signaux) ? sData.signaux : []);
-        setHistory(Array.isArray(hData?.history) ? hData.history : []);
-      } catch (err) {
-        setError(err.message || 'Impossible de charger les signaux');
-      } finally {
-        setLoading(false);
-      }
-    }, [api]);
-
-    useEffect(() => { loadData(); }, [loadData]);
-
-    const evaluateSignal = async (ev) => {
-      ev.preventDefault();
-      setEvalBusy(true);
-      setEvalError('');
-      setEvalResult(null);
-      try {
-        const payload = {
-          instrument: form.instrument,
-          timeframe: form.timeframe,
-          strategyId: 'manual-check',
-          bias: form.direction,
-          direction: form.direction,
-          entry: form.entry ? Number(form.entry) : null,
-          stopLoss: form.stopLoss ? Number(form.stopLoss) : null,
-          tp1: form.tp1 ? Number(form.tp1) : null,
-          tp2: form.tp2 ? Number(form.tp2) : null,
-          tp3: form.tp3 ? Number(form.tp3) : null,
-          minRR: Number(form.minRR) || 1.5
-        };
-        const r = await api('/signals/evaluate', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload)
-        });
-        const d = await r.json().catch(() => ({}));
-        if (!r.ok || d.success === false) throw new Error(d.error || 'Évaluation refusée');
-        setEvalResult(d.signal || null);
-      } catch (err) {
-        setEvalError(err.message || 'Erreur lors de l\'évaluation');
-      } finally {
-        setEvalBusy(false);
-      }
+      const routes={instruments:'/instruments/actifs',profiles:'/strategies/profiles',scan:'/scan',
+        journal:'/journal-signaux?limite=25',publications:'/signal-publications?limit=25',paper:'/paper-observations?limit=25'};
+      const res=await Promise.allSettled(Object.values(routes).map(get));
+      if(id!==loadId.current)return;
+      const ok={},errors=[];
+      Object.keys(routes).forEach((key,i)=>{if(res[i].status==='fulfilled')ok[key]=res[i].value;else errors.push([key,res[i].reason?.message||'Indisponible']);});
+      setFeeds(ok);setLoadErrors(errors);setLoading(false);
+    },[get]);
+    useEffect(()=>{void load();return()=>{loadId.current++;analysisId.current++;};},[load]);
+    const instruments=(feeds.instruments?.instruments||[]).filter(x=>x?.actif!==false&&x.symbol&&x.provider);
+    const selected=instruments.find(x=>keyFor(x)===instrument)||instruments[0];
+    const profiles=(feeds.profiles?.profils||[]).filter(p=>p.id&&p.actif!==false);
+    const activeProfile=profiles.find(p=>p.id===profile);
+    const declaration=activeProfile?.timeframesDeclares;
+    const canonical=u=>{const raw=String(u||'').toLowerCase();const alias={m1:'1m',m5:'5m',m15:'15m',m30:'30m',h1:'1h',h4:'4h',d1:'1d'};return alias[raw]||raw;};
+    const available=['1m','5m','15m','30m','1h','4h','1d'];
+    const explicit=declaration&&!Array.isArray(declaration)?(declaration.execution??declaration.entree):null;
+    const ranked=Array.isArray(declaration)?declaration.map(canonical).filter(x=>available.includes(x)).sort((a,b)=>available.indexOf(a)-available.indexOf(b)):[];
+    const units=explicit?(Array.isArray(explicit)?explicit:[explicit]).map(canonical).filter(x=>available.includes(x)):ranked.length?[ranked[0]]:available;
+    const selectedTf=units.includes(tf)?tf:units.includes(selected?.tf)?selected.tf:units[0];
+    const reset=()=>{analysisId.current++;setResult(null);setError('');setBusy(false);};
+    const analyze=async event=>{
+      event.preventDefault();
+      if(!selected||!selectedTf)return;
+      const id=++analysisId.current;
+      const p=new URLSearchParams({symbol:selected.symbol,provider:selected.provider,tf:selectedTf,mode:profile?'manuel':'auto'});
+      if(profile)p.set('strategies',profile);
+      setBusy(true);setResult(null);setError('');
+      try{const d=await get('/decision?'+p);if(id===analysisId.current)setResult(d);}
+      catch(ex){if(id===analysisId.current)setError(ex.message||'Décision indisponible');}
+      finally{if(id===analysisId.current)setBusy(false);}
     };
-
-    const stateColor = (st) => {
-      const s = String(st || '').toUpperCase();
-      if (s === 'BUY') return 'var(--ok)';
-      if (s === 'SELL' || s === 'BLOCKED' || s === 'INVALIDATED') return 'var(--bad)';
-      return 'var(--warn)';
-    };
-
-    const computeTheoreticalRR = (res) => {
-      if (!res) return null;
-      const en = Number(res.entry);
-      const sl = Number(res.stopLoss);
-      const t1 = Number(res.tp1);
-      if (!Number.isFinite(en) || !Number.isFinite(sl) || !Number.isFinite(t1)) return null;
-      const risk = Math.abs(en - sl);
-      const reward = Math.abs(t1 - en);
-      if (risk <= 0) return null;
-      const dir = String(res.direction || '').toUpperCase();
-      if (dir === 'BUY' && !(sl < en && en < t1)) return null;
-      if (dir === 'SELL' && !(sl > en && en > t1)) return null;
-      return (reward / risk).toFixed(2);
-    };
-    const theoreticalRR = computeTheoreticalRR(evalResult);
-
-    return e('div', { style: { display: 'grid', gap: 16 } },
-      e('section', { className: 'panel', style: { padding: 18 } },
-        e('div', { className: 'research-head' },
-          e('div', null,
-            e('div', { className: 'research-eyebrow' }, 'SIGNAL ENGINE V2 · FAIL-CLOSED'),
-            e('h2', null, 'Centre des signaux canoniques'),
-            e('p', null, 'Valide la cohérence Entry / Stop Loss / TP et le R:R minimum côté serveur. Les évaluations consultatives restent bloquées pour l\'exécution tant que le flux marché et le Risk Guard serveur ne sont pas validés.')
-          ),
-          e('button', { type: 'button', className: 'btn ghost sm', disabled: loading, onClick: loadData },
-            loading ? 'Chargement…' : 'Actualiser'
-          )
-        ),
-        error && e('p', { role: 'alert', className: 'research-error', style: { marginTop: 10 } }, error)
-      ),
-      e('section', { className: 'panel', style: { padding: 18 } },
-        e('h3', { style: { marginTop: 0, fontSize: 15, color: 'var(--txt)' } }, 'Évaluateur de Signal Canonique (POST /api/signals/evaluate)'),
-        e('form', { onSubmit: evaluateSignal, style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10, marginTop: 12 } },
-          e('label', { style: { fontSize: 12, color: 'var(--muted)' } }, 'Instrument',
-            e('select', { className: 'fld', value: form.instrument, onChange: ev => setForm(f => ({ ...f, instrument: ev.target.value })) },
-              ['XAUUSD', 'EURUSD', 'GBPUSD', 'USDJPY', 'BTCUSD', 'US100'].map(sym => e('option', { key: sym, value: sym }, sym))
-            )
-          ),
-          e('label', { style: { fontSize: 12, color: 'var(--muted)' } }, 'Unité de temps',
-            e('select', { className: 'fld', value: form.timeframe, onChange: ev => setForm(f => ({ ...f, timeframe: ev.target.value })) },
-              ['5m', '15m', '30m', '1h', '4h'].map(u => e('option', { key: u, value: u }, u))
-            )
-          ),
-          e('label', { style: { fontSize: 12, color: 'var(--muted)' } }, 'Direction',
-            e('select', { className: 'fld', value: form.direction, onChange: ev => setForm(f => ({ ...f, direction: ev.target.value })) },
-              e('option', { value: 'BUY' }, 'BUY'),
-              e('option', { value: 'SELL' }, 'SELL')
-            )
-          ),
-          e('label', { style: { fontSize: 12, color: 'var(--muted)' } }, 'Entry',
-            e('input', { className: 'fld', type: 'number', step: 'any', required: true, placeholder: 'ex: 3640', value: form.entry, onChange: ev => setForm(f => ({ ...f, entry: ev.target.value })) })
-          ),
-          e('label', { style: { fontSize: 12, color: 'var(--muted)' } }, 'Stop Loss',
-            e('input', { className: 'fld', type: 'number', step: 'any', required: true, placeholder: 'ex: 3630', value: form.stopLoss, onChange: ev => setForm(f => ({ ...f, stopLoss: ev.target.value })) })
-          ),
-          e('label', { style: { fontSize: 12, color: 'var(--muted)' } }, 'TP1',
-            e('input', { className: 'fld', type: 'number', step: 'any', required: true, placeholder: 'ex: 3660', value: form.tp1, onChange: ev => setForm(f => ({ ...f, tp1: ev.target.value })) })
-          ),
-          e('label', { style: { fontSize: 12, color: 'var(--muted)' } }, 'R:R min',
-            e('input', { className: 'fld', type: 'number', step: '0.1', min: '0.5', value: form.minRR, onChange: ev => setForm(f => ({ ...f, minRR: ev.target.value })) })
-          ),
-          e('div', { style: { display: 'flex', alignItems: 'flex-end' } },
-            e('button', { type: 'submit', className: 'btn sm', disabled: evalBusy, style: { width: '100%' } },
-              evalBusy ? 'Vérification…' : 'Évaluer côté serveur'
-            )
-          )
-        ),
-        evalError && e('p', { role: 'alert', className: 'research-error', style: { marginTop: 10 } }, evalError),
-        evalResult && e('div', { className: 'panel', style: { marginTop: 14, padding: 14, background: 'var(--panel2)', border: '1px solid var(--border)' } },
-          e('div', { style: { display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'center' } },
-            e('strong', { style: { color: stateColor(evalResult.state), fontSize: 15 } }, `État : ${evalResult.state}`),
-            e('span', { className: 'badge' }, `R:R serveur : ${evalResult.rr ?? 'N/A (bloqué)'}`),
-            theoreticalRR && e('span', { className: 'badge' }, `R:R théorique niveaux : ${theoreticalRR}`),
-            e('span', { className: 'badge' }, `Exécution autorisée : ${evalResult.executionPermission ? 'OUI' : 'NON (fail-closed)'}`)
-          ),
-          Array.isArray(evalResult.blocks) && evalResult.blocks.length > 0 && e('div', { style: { marginTop: 8, fontSize: 12.5, color: 'var(--muted)' } },
-            `Motifs de blocage serveur : ${evalResult.blocks.join(' · ')}`
-          ),
-          onToJournal && e('div', { style: { marginTop: 10, display: 'flex', gap: 8 } },
-            e('button', {
-              type: 'button',
-              className: 'btn ghost sm',
-              onClick: () => onToJournal({
-                pair: evalResult.instrument,
-                direction: evalResult.direction,
-                entry: evalResult.entry,
-                sl: evalResult.stopLoss,
-                tp: evalResult.tp1
-              })
-            }, 'Pré-remplir le Journal')
-          )
-        )
-      ),
-      e('section', { className: 'panel', style: { padding: 18 } },
-        e('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 } },
-          e('h3', { style: { margin: 0, fontSize: 15, color: 'var(--txt)' } }, `Signaux du dernier scan (${scanSignals.length}) · Historique analyses (${history.length})`),
-          onOpenTerminal && e('button', { type: 'button', className: 'btn ghost sm', onClick: onOpenTerminal }, 'Voir sur le Terminal')
-        ),
-        scanSignals.length
-          ? e('div', { className: 'research-table-wrap' },
-              e('table', { className: 'research-table' },
-                e('thead', null, e('tr', null, e('th', null, 'Symbole'), e('th', null, 'UT'), e('th', null, 'Statut'), e('th', null, 'Direction'), e('th', null, 'Stratégie'))),
-                e('tbody', null, scanSignals.slice(0, 20).map((s, idx) => e('tr', { key: idx },
-                  e('td', null, s.symbole || s.symbol || '—'),
-                  e('td', null, s.timeframe || '—'),
-                  e('td', null, s.statut || s.etat || '—'),
-                  e('td', null, s.direction || '—'),
-                  e('td', null, s.strategie || '—')
-                )))
-              )
-            )
-          : e('p', { className: 'research-muted' }, 'Aucun signal dans le dernier scan enregistré.')
-      )
+    const panel=(title,...children)=>e('section',{className:'panel',style:{padding:16,minWidth:0}},e('h3',null,title),...children);
+    const table=(headers,rows,empty)=>rows.length?e('div',{className:'research-table-wrap',style:{maxWidth:'100%',overflowX:'auto'}},e('table',{className:'research-table'},
+      e('thead',null,e('tr',null,...headers.map(x=>e('th',{key:x,scope:'col'},x)))),
+      e('tbody',null,...rows.map((row,i)=>e('tr',{key:i},...row.map((x,j)=>e('td',{key:j},value(x))))))))
+      :e('p',{className:'research-muted'},empty);
+    const badge=(text)=>e('span',{className:'badge'},text);
+    const scan=feeds.scan?.dernier;
+    const decisions=result?.decision;
+    const s=decisions?.signal;
+    const confirmed=s&&['ACHAT','VENTE'].includes(decisions.decision)&&decisions.risque?.ok===true;
+    const plan=s?.levels||null;
+    const paths=Object.entries(result?.confluencesStrategie||{});
+    const fmtError={scan:'Dernier scan',journal:'Journal des signaux',paper:'Observations',publications:'Livraisons',instruments:'Instruments',profiles:'Stratégies'};
+    return e('div',{style:{display:'grid',gridTemplateColumns:'minmax(0,1fr)',minWidth:0,gap:14}},
+      e('section',{className:'panel',style:{padding:18,minWidth:0}},
+        e('div',{className:'research-head'},e('div',null,e('div',{className:'research-eyebrow'},'5TRADE · MARCHÉS ET PREUVES'),
+          e('h2',null,'Centre des signaux'),e('p',null,'Comprends la décision avant de lire les niveaux. Cet écran ne place aucun ordre.')),
+          e('button',{type:'button',className:'btn ghost sm',onClick:load,disabled:loading},loading?'Actualisation…':'Actualiser')),
+        ...loadErrors.map(([key,message])=>e('p',{key,role:'status',className:'research-error'},fmtError[key]+' : '+message))),
+      panel('Analyser un instrument actif',
+        e('form',{onSubmit:analyze,style:{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(100%,165px),1fr))',gap:10}},
+          e('label',null,'Instrument et fournisseur',e('select',{className:'fld','aria-label':'Instrument et fournisseur',value:selected?keyFor(selected):'',onChange:ev=>{reset();setInstrument(ev.target.value);}},
+            instruments.length?instruments.map(x=>e('option',{key:keyFor(x),value:keyFor(x)},(x.label||x.symbol)+' · '+x.provider)):e('option',{value:''},'Aucun instrument actif'))),
+          e('label',null,'Stratégie',e('select',{className:'fld','aria-label':'Stratégie',value:profile,onChange:ev=>{reset();setProfile(ev.target.value);setTf('');}},
+            e('option',{value:''},'Auto · fiches compatibles'),...profiles.map(p=>e('option',{key:p.id,value:p.id,disabled:p.executable===false||p.partiel},(p.titre||p.id)+(p.executable===false||p.partiel?' · non opérationnelle':''))))),
+          e('label',null,'Unité de déclenchement',e('select',{className:'fld','aria-label':'Unité de déclenchement',value:selectedTf||'',onChange:ev=>{reset();setTf(ev.target.value);}},...units.map(x=>e('option',{key:x,value:x},x)))),
+          e('button',{type:'submit',className:'btn sm',disabled:busy||!selected||!selectedTf},busy?'Lecture en cours…':'Analyser maintenant')),
+        error&&e('p',{role:'alert',className:'research-error'},error),
+        result&&e('div',{role:'status'},e('p',null,displayTime(result.atDecision)+' · '+value(result.provider)),
+          badge(decisions?.decision||'Données insuffisantes'),e('p',null,decisions?.raison||result.note||'Décision indisponible')),
+        confirmed&&table(['Entrée','Stop','TP1','TP2','TP3','Ratio'],[[plan?.entry??s.entree,plan?.stop??s.stop,plan?.target1??s.objectifs?.[0],plan?.target2??s.objectifs?.[1],plan?.target3??s.objectifs?.[2],s.rr]],'Niveaux non vérifiés.'),
+        paths.map(([id,p])=>e('details',{key:id,open:true},e('summary',null,id.replace(/^strat:/,'')+' · '+(p.aligne?'séquence confirmée':'non confirmée')),
+          e('p',null,p.motif||p.raison||''),
+          table(['Rôle','UT','Clôture','Lecture','Preuve / blocage'],[...(p.detail||[]),...(p.affinements||[])].map(d=>[roles[d.role]||d.role,d.tf,displayTime(d.candleCloseAt),d.direction||d.status,d.raison||d.erreur||(Array.isArray(d.preuves)?d.preuves.map(v=>typeof v==='string'?v:v.detail||v.condition).filter(Boolean).join(' · '):null)]),'Aucune étape vérifiée.'))),
+        (result?.selection?.candidates?.length>0||result?.profilesRefuses?.length>0)&&e('details',null,e('summary',null,'Stratégies évaluées et refus'),
+          table(['Fiche','État','Raison'],[...(result.selection?.candidates||[]).map(c=>[c.titre,c.statut,c.motif]),...(result.profilesRefuses||[]).map(c=>[c.id,'refusée',c.motif])],'Aucune stratégie.'))),
+      panel('Dernier scan · repérage sans ordre',
+        e('p',null,scan?displayTime(scan.at)+' · UT : '+(scan.tfs||[]).join(', '):'Aucun cycle visible.'),
+        table(['Instrument/provider','UT','État','Fiche','Raison'],(scan?.resultats||[]).slice(0,25).map(x=>[x.symbole+' · '+value(x.provider),x.tf,x.decision||x.status,x.strategie,x.raison]),'Aucune opportunité dans ce cycle.'),
+        !!scan?.erreurs?.length&&e('details',null,e('summary',null,'Refus et données indisponibles'),e('ul',null,...scan.erreurs.map((x,i)=>e('li',{key:i},x))))),
+      panel('Historique des signaux notifiés',
+        e('p',null,'Issues simulées sur cotations, distinctes des trades réellement exécutés.'),
+        table(['Heure','Instrument/provider','UT','Stratégie','Issue','R simulé'],(feeds.journal?.signaux||[]).map(x=>[displayTime(x.at),x.symbol+' · '+value(x.provider),x.timeframe,x.strategie||x.nom,x.resultat,x.r]),'Aucune entrée disponible.')),
+      panel('Livraison des alertes',
+        table(['Heure','Instrument / fournisseur','Fiche','État','Canaux confirmés'],(feeds.publications?.publications||[]).map(x=>{
+          const s=x.signal||{};return [displayTime(s.atClose),s.symbol+' · '+value(s.provider),[s.strategieId,s.version].filter(Boolean).join(' · '),
+            {sending:'Envoi réservé',sent:'Livrée',uncertain:'Réception incertaine'}[x.state]||x.state,Object.keys(x.channels||{}).filter(k=>x.channels[k]).join(', ')];
+        }),'Aucune livraison enregistrée.')),
+      panel('Observations prospectives · paper',
+        e('p',null,'Un prix touché dans les bougies ne prouve pas une exécution. Les cas ambigus restent distincts.'),
+        table(['Heure','Instrument/provider','UT','Fiche','Résultat'],(feeds.paper?.observations||[]).map(x=>{const a=x.snapshot||x;return [displayTime(a.observedAt),a.symbol+' · '+value(a.provider),a.timeframe,[a.strategyId,a.strategyVersion].filter(Boolean).join(' · '),x.outcome?.status||'En observation'];}),'Aucune observation disponible.'),
+        onOpenTerminal&&e('button',{type:'button',className:'btn ghost sm',onClick:onOpenTerminal},'Ouvrir le Terminal'))
     );
   }
-
-  global.SignalsCenterPage = SignalsCenterPage;
-})(typeof window !== 'undefined' ? window : globalThis);
+  global.SignalsCenterPage=SignalsCenterPage;
+})(typeof window!=='undefined'?window:globalThis);

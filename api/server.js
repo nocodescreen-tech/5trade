@@ -533,6 +533,7 @@ const Selector = require('./strategy-engine/selector');
 // Moteur multi-signaux : une liste de signaux (un par stratégie, un par motif)
 // au lieu d'un verdict unique. Voir signaux.js et patterns.js.
 const Multi = require('./engine/signaux');
+const SignalPolicy = require('./engine/signal-policy');
 // Decision Engine — arbitrage central : Détection → Validation → Confirmation → Exécution → Arbitrage
 const DecisionEngine = require('./engine/DecisionEngine');
 const Patterns = require('./engine/patterns');
@@ -553,6 +554,7 @@ const NewsImpact = require('./delivery/news-impact');
 // que les signaux du multi (une seule lecture pour l'écran, les alertes, le journal).
 const Contrat = require('./engine/contrat');
 const Alerts = require('./delivery/alerts');
+const AlertRollout = require('./delivery/rollout-mode');
 const Scan = require('./delivery/scan');
 const Lexique = require('./delivery/lexique');
 // Base de concepts : les définitions des termes, injectées dans l'analyse IA.
@@ -1550,7 +1552,8 @@ app.post('/api/logout', async (req, res) => {
 app.use(require('./routes/backup-scan').createBackupScanRouter({
   requireAuth, backup: Backup, scan: Scan, audit: Audit,
   market: Market, signals: Signals, decisionEngine: DecisionEngine,
-  confluencesLive, filtreCalendrier, loadAllStrategies
+  confluencesLive, filtreCalendrier, loadAllStrategies,
+  loadPatternState:()=>require('./engine/pattern-policy').loadPatternState(DB)
 }));
 
 // Restaure la session au rechargement (remplace localStorage)
@@ -2871,11 +2874,11 @@ async function strategiesForSignal(verdict) {
 async function profilsStrategies() {
   const strategies = await loadAllStrategies();
   return (strategies || []).map(x => {
-    const p=Signals.profilDepuisStrategie(x);
+    const p=require('./strategy-engine/monitoring-profile').profilDeclare(x,Signals.profilDepuisStrategie);
     const actif=x.actif !== false;
     const executabilite = !actif ? 'inactive' : x.type && x.type !== 'strategy' ? 'documentation'
       : p.executable === false || p.partiel || p.reglesEcartees?.length || p.filtresEcartes?.length || p.timeframesRefusees?.length || !p.regles?.length ? 'incomplete' : 'executable';
-    return {...p,actif,executabilite,marches:x.supportedMarkets || x.marches || x.structured?.supportedMarkets || [],rentabiliteVerifiee:false};
+    return {...p,actif,executabilite,rentabiliteVerifiee:false};
   });
 }
 
@@ -3318,22 +3321,16 @@ async function profilsSurveillance() {
   // Une indisponibilité de la base est un refus, jamais une analyse générique.
   const docs=await loadAllStrategies();
   const profils=Monitoring.selectedProfiles(ids,docs,Signals.profilDepuisStrategie);
-  // Only attach a registry version if its published contract actually matches
-  // the current document AND the rules used by this runtime profile.
   for(const p of profils){
     if(!Monitoring.executable(p))continue;
     const doc=docs.find(d=>d.id===p.id);
     const enr=await Registry.derniere(p.id);
-    if(!enr)continue;
-    if(enr.etat==='retiree'){p.executable=false;p.motif='version retirée';continue;}
-    const declared=Registry.ficheDepuisDocument(doc,{version:enr.version});
-    const validated=require('./strategy-engine/strategy-contract').valider(declared);
-    const allRules=[...(enr.fiche?.requiredConditions||[]),...(enr.fiche?.optionalConditions||[])];
-    const sameRules=allRules.length>0&&allRules.every(r=>p.regles.includes(r))&&p.regles.every(r=>allRules.includes(r));
-    if(validated.ok&&Registry.empreinte(validated.fiche)===enr.hash&&sameRules){
-      p.version = enr.version;
-      p.versionEtat=enr.etat;
-    }
+    const ver=Registry.verifierProfil(enr,doc,p);
+    p.version=null;
+    p.versionEtat=null;
+    p.validationPublication=ver;
+    if(enr?.etat==='retiree'){p.executable=false;p.motif='version retirée';continue;}
+    if(ver.ok){p.version=ver.version;p.versionEtat=ver.etat;p.ficheHash=ver.hash;}
   }
   return profils;
 }
@@ -3343,7 +3340,7 @@ async function profilsSurveillance() {
  * surveillance. Elle lit l'état réel depuis le journal et rend une fonction
  * `(contrat) => verdict de risque`. Un même refus, partout.
  */
-function verificateurRisqueCompte() {
+function verificateurRisqueSimule() {
   try {
     const Risque = require('./risk/risque');
     const journal = JournalSignaux.charger();
@@ -3404,68 +3401,43 @@ async function calculerDecisionDirecte(query) {
     if(!quality.ok)return {status:422,body:{success:false,error:'Cotations non fiables',quality}};
     const atDecision=closed.at(-1).t+Market.TF_MS[tf];
 
-    // SÉLECTION RÉELLE EN MODE AUTO. Avant, `optionsAnalyse` renvoyait
-    // `{ mode: 'auto' }` : le moteur analysait avec ses règles génériques sans
-    // jamais comparer les fiches. Chaque fiche est maintenant évaluée seule, avec
-    // ses règles et son marché, et l'exclusion est motivée.
-    let selection = null;
-    if (options.mode === 'auto') {
-      try {
-        const fiches = await loadAllStrategies();
-        let statsPerformances = null;
-        try {
-          const js = JournalSignaux.stats();
-          statsPerformances = js && js.parStrategie ? js.parStrategie : null;
-        } catch {}
-        let regDetecte = null;
-        try {
-          const Regime = require('./market-intelligence/regime-detector');
-          const det = Regime.detecter(closed);
-          if (det && det.regime && det.regime !== 'UNKNOWN') regDetecte = det.regime;
-        } catch {}
-        selection = Selector.selectionner({
-          candles: closed,
-          meta: { symbol, timeframe: tf,provider },
-          strategies: fiches || [],
-          regime: regDetecte,
-          performances: statsPerformances
-        });
-        options.profils = (fiches || []).filter(d => d.id === selection.retenues[0]).map(d => Signals.profilDepuisStrategie(d));
-      } catch (e) { options.profils = []; selection = { candidates: [], retenues: [], motif: `sélection impossible : ${e.message}` }; }
-    }
-
-    // LE RISQUE GARDE LA DÉCISION — le même contrôle que l'inscription au
-    // journal, mais AVANT publication. Sans état de compte lisible, la décision
-    // le dira (`risque.consulte = false`) au lieu de faire semblant de vérifier.
-    // MTF PAR STRATÉGIE — la confluence de la fiche RETENUE remplace la
-    // confluence globale. Une fiche qui exige H1+M15 ne peut plus être validée
-    // par les unités d'une autre fiche (H4+M5) : chacune est jugée sur ses
-    // propres unités et ses rôles (contexte, confirmation, exécution).
-    // Coût maîtrisé : une seule fiche est orchestrée (la retenue n°1), sinon la
-    // route repayerait un téléchargement par unité et par fiche.
     const fichesMtf=await loadAllStrategies();
-    const Contracts=require('./strategy-engine/strategy-contract');
     const Monitoring=require('./strategy-engine/monitoring-profile');
+    const Contracts=require('./strategy-engine/strategy-contract');
+    const profileFor=doc=>Monitoring.profilDeclare(doc,Signals.profilDepuisStrategie);
     const profilesRefuses=[];
+    let selection=null;
+    const regime=require('./market-intelligence/regime-detector').detecter(closed,{
+      classe:require('./market-intelligence/instrument-classifier').classifier(symbol,{provider}).classe
+    }).regime;
+    if(options.mode==='auto'){
+      selection=Selector.selectionner({candles:closed,meta:{symbol,timeframe:tf,provider},strategies:fichesMtf,regime});
+      options.profils=selection.retenues.map(id=>fichesMtf.find(d=>d.id===id)).filter(Boolean).map(profileFor);
+    }else{
+      options.profils=(options.profils||[]).map(p=>fichesMtf.find(d=>d.id===p.id)).filter(Boolean).map(profileFor);
+    }
+    const classe=require('./market-intelligence/instrument-classifier').classifier(symbol,{provider}).classe;
     options.profils=(options.profils||[]).filter(p=>{
       const doc=fichesMtf.find(d=>d.id===p.id);
-      const ok=doc&&doc.actif!==false&&Monitoring.executable(p)&&Contracts.filtrerParClasse([doc],symbol,{provider}).compatibles.length>0;
-      if(!ok)profilesRefuses.push({id:p.id,motif:'Profil inactif, incomplet ou marché incompatible'});
+      const eligible=Monitoring.compatible(p,{classe,timeframe:tf,regime});
+      const ok=doc&&doc.actif!==false&&eligible.ok&&Contracts.filtrerParClasse([doc],symbol,{provider}).compatibles.length>0;
+      if(!ok)profilesRefuses.push({id:p.id,motif:eligible.reason||p.motif||'Profil inactif, incomplet ou marché incompatible'});
       return ok;
     });
     const confluencesStrategie=await Orchestrateur.confluencesDecision(options.profils || [],fichesMtf,{
-      tf,provider,at:atDecision,
+      tf,provider,symbol,signals:Signals,at:atDecision,
       chargerBougies: unite=>unite===tf?feed:Market.getCandles(symbol,unite,300,provider),
       qualite:(bars,unite,at)=>Qualite.analyserClotures(bars,{timeframe:unite,maintenant:at}).ok,
-      detecter:(bars,unite,profil)=>Signals.detect(bars,{symbol,timeframe:unite},{...profil,strict:true})
+      detecter:(bars,unite,profil)=>Signals.detect(bars,{symbol,timeframe:unite}, {...profil,strict:true})
     });
     if(selection)selection.parStrategie=Object.fromEntries(Object.entries(confluencesStrategie).map(([k,v])=>[k.slice(6),v]));
-    const verificateurRisque = verificateurRisqueCompte();
+    const verificateurRisque = verificateurRisqueSimule();
     const contexteMarche=await require('./moteurs/live-context').collect(closed,{symbol,provider,timeframe:tf},{calendar:filtreCalendrier});
 
-    const decision = DecisionEngine.decider(closed, { symbol, provider,timeframe: tf }, {
-      contexteMarche,
-      profils: options.profils || [],
+    const patternState=await require('./engine/pattern-policy').loadPatternState(DB);
+    const decision = DecisionEngine.decider(closed, { symbol, provider,timeframe: tf,at:atDecision }, {
+      contexteMarche,patternState,evidenceOnly:true,
+      profils: options.profils.map(p=>SignalPolicy.executionProfile(p,confluencesStrategie)),
       strategieStricte: options.mode === 'auto' || options.mode === 'manuel',
       confluencesStrategie,
       verificateurRisque,
@@ -3481,6 +3453,7 @@ async function calculerDecisionDirecte(query) {
       verifierModele: true
     });
 
+    if(decision?.risque)decision.risque.scope='portefeuille_simule';
     return {status:200,body:{
       success: true,
       provider,
@@ -3488,7 +3461,8 @@ async function calculerDecisionDirecte(query) {
       symbol,
       timeframe: tf,
       mode: options.mode,
-      strategieAppliquee: options.strategie || null,
+      strategieAppliquee: decision.signal?.source==='strategie'?{id:decision.signal.id?.replace(/^strat:/,''),titre:decision.signal.nom}:null,
+      ordersEnabled:false,
       // Qui a été comparé, qui est retenu, et pourquoi les autres sont écartées.
       // Sans ce bloc, la sélection restait invisible : l'écran affichait une
       // décision sans jamais dire sur quelle stratégie elle reposait.
@@ -3823,7 +3797,8 @@ app.get('/api/signaux', requireAuth, async (req, res) => {
     const options = await optionsAnalyse(req.query);
     if(options.mode==='manuel'&&(!options.profils?.length||options.strategiesIntrouvables?.length))
       return res.status(422).json({success:false,error:'Sélection manuelle incomplète'});
-    const multi = Multi.detecterTout(done, { symbol, timeframe: tf }, {profils:options.profils||[],motifs:options.mode!=='manuel',structure:options.mode!=='manuel'});
+    const patternState=await require('./engine/pattern-policy').loadPatternState(DB);
+    const multi = Multi.detecterTout(done, { symbol, timeframe: tf }, {patternState,evidenceOnly:true,profils:options.profils||[],motifs:options.mode!=='manuel',structure:options.mode!=='manuel'});
     // Diagnostic brut, jamais une autorisation d'exécution.
     for(const sig of multi.signaux||[]){sig.executable=false;sig.diagnosticOnly=true;if(sig.status==='confirme')sig.status='surveiller';}
     if(multi.synthese){multi.synthese.confirmes=0;multi.synthese.aSurveiller=(multi.signaux||[]).filter(x=>x.status==='surveiller').length;}
@@ -4029,7 +4004,9 @@ async function executerBacktest(src = {}) {
       const doc=docs.find(d=>d.id===p.id);
       if(!doc||doc.actif===false||!Contracts.filtrerParClasse([doc],symbol,{provider:feed.provider}).compatibles.length)
         throw Object.assign(new Error('Stratégie incompatible ou inactive : '+p.id),{code:422});
-      return p;
+      const profile=require('./strategy-engine/monitoring-profile').profilDeclare(doc,Signals.profilDepuisStrategie);
+      if(!profile.executable)throw Object.assign(new Error(profile.motif||'Fiche incomplète'),{code:422});
+      return profile;
     });
     const H=require('./strategy-engine/mtf-history');
     const history=await H.prepare({candles,profiles,symbol,tf,provider:feed.provider,market:Market,quality:Qualite,signals:Signals});
@@ -4108,7 +4085,7 @@ app.post('/api/backtest/validation', requireAuth, async (req,res) => {
     const docs=await loadAllStrategies();
     const doc=(docs || []).find(d=>d.id===id);
     if (!doc) return res.status(404).json({success:false,error:'Stratégie introuvable'});
-    const profil=Signals.profilDepuisStrategie(doc);
+    const profil=require('./strategy-engine/monitoring-profile').profilDeclare(doc,Signals.profilDepuisStrategie);
     const compatible=require('./strategy-engine/strategy-contract').filtrerParClasse([doc],symbol);
     if (doc.actif===false || profil.executable===false || profil.partiel || !compatible.compatibles.length) {
       return res.status(422).json({success:false,error:'Stratégie incomplète, inactive ou incompatible'});
@@ -4149,7 +4126,7 @@ app.post('/api/backtest/walk-forward',requireAuth,limiteBacktest,async(req,res)=
     for(const id of ids){
       const doc=docs.find(d=>d.id===id);
       if(!doc||doc.actif===false)return res.status(422).json({success:false,error:'Stratégie absente ou inactive : '+id});
-      const p=Signals.profilDepuisStrategie(doc),c=Contracts.filtrerParClasse([doc],symbol,{provider});
+      const p=Monitoring.profilDeclare(doc,Signals.profilDepuisStrategie),c=Contracts.filtrerParClasse([doc],symbol,{provider});
       const roles=O.rolesDe({timeframes:p.timeframesDeclares??p.timeframes});
       const units=O.ORDRE_ROLES.flatMap(role=>roles[role]).map(O.tfCanonique);
       if(!Monitoring.executable(p)||!c.compatibles.length||!roles.execution.map(O.tfCanonique).includes(tf)||units.some(x=>!x)||new Set(units).size!==units.length)
@@ -4157,10 +4134,9 @@ app.post('/api/backtest/walk-forward',requireAuth,limiteBacktest,async(req,res)=
       const version=await Registry.derniere(id);
       // Use the exact runtime profile hash in the report; a registry version
       // is only attributed if the current declared contract has the same hash.
-      const declared=version&&Contracts.valider(Registry.ficheDepuisDocument(doc,{version:version.version}));
-      const matched=declared?.ok&&Registry.empreinte(declared.fiche)===version.hash;
+      const ver=Registry.verifierProfil(version,doc,p);
       if(version?.etat==='retiree')return res.status(422).json({success:false,error:'Stratégie retirée : '+id});
-      profiles.push({...p,id,version:matched?version.version:'snapshot-non-publie'});
+      profiles.push({...p,id,version:ver.ok?ver.version:'snapshot-non-publie'});
     }
     let candles,archive;
     if(archived){archive=require('./data-engine/provider-candles').repository();await archive.init();candles=await archive.read(symbol,tf,provider,{limite:count});}
@@ -4388,16 +4364,16 @@ app.get('/api/performance', requireAuth, (req, res) => {
     const limite = Math.min(Number(req.query.limite) || 2000, 5000);
     const bruts = JournalSignaux.lister({ limite });
     const trades = (bruts || [])
-      .filter(s => Number.isFinite(Number(s.r)))
+      .filter(JournalSignaux.estMesurable)
       .map(s => ({
         id: s.cle, r: Number(s.r),
         at: typeof s.at === 'number' ? new Date(s.at).toISOString() : s.at,
         strategie: s.strategie || (s.source === 'strategie' ? s.nom : null),
-        symbole: s.symbol, timeframe: s.timeframe
+        symbole:s.symbol,timeframe:s.timeframe,provider:s.provider||null,closAt:s.leveLe
       }));
     const avecStrategie = trades.filter(t => t.strategie).length;
     res.json({
-      success: true, trades: trades.length,
+      success:true,trades:trades.length,mode:'signaux_simules',ordersExecuted:false,
       global: Performance.metriques(trades),
       parStrategie: Performance.parDimension(trades, 'strategie'),
       parSymbole: Performance.parDimension(trades, 'symbole'),
@@ -4503,13 +4479,14 @@ app.get('/api/journal-signaux', requireAuth, async (req, res) => {
     const signaux = JournalSignaux.lister({
       symbol: req.query.symbol ? String(req.query.symbol) : undefined,
       resultat: req.query.resultat ? String(req.query.resultat) : undefined,
-      source: req.query.source ? String(req.query.source) : undefined,
+      source:req.query.source?String(req.query.source):undefined,
+      provider:req.query.provider?String(req.query.provider):undefined,
       limite
     });
     // Pourquoi un signal est sorti (ou pas) : les conditions NOMMÉES, lues en base.
     // Absent du schéma phase 2 ⇒ tableau vide, l'écran n'affiche simplement rien.
     const preuves = await Preuves.dernieresEvaluations({ limite: 8 }).catch(() => []);
-    res.json({ success: true, signaux, stats: JournalSignaux.stats(), preuves });
+    res.json({success:true,signaux,stats:JournalSignaux.stats(),preuves,mode:'observations_de_signaux',stockage:JournalSignaux.stockage(),ordersExecuted:false});
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
@@ -4562,6 +4539,19 @@ app.get('/api/config', requireAuth, (req, res) => {
 async function start() {
   await ensureDirs();
   await DB.init();
+  await JournalSignaux.initialiserStockage(DB.client());
+  let signalPublications=null;
+  try {
+    signalPublications=require('./delivery/signal-publications').repository(DB.client());
+    await signalPublications.init();
+  } catch {
+    signalPublications=null; // No notification without a durable claim.
+  }
+  app.get('/api/signal-publications',requireAuth,async(req,res)=>{
+    if(!signalPublications)return res.status(503).json({success:false,error:'Registre de livraison indisponible'});
+    try{res.json({success:true,ordersExecuted:false,publications:await signalPublications.recent(req.query.limit)});}
+    catch{res.status(503).json({success:false,error:'Registre de livraison indisponible'});}
+  });
   backgroundJobQueue = createJobQueue({ sql: DB.client(), allowMemory: process.env.NODE_ENV !== 'production' });
   backgroundJobWorker = createJobWorker({
     queue: backgroundJobQueue,
@@ -4614,6 +4604,10 @@ async function start() {
     // Filtre économique : branché dans la boucle d'alertes (il ne l'était que
     // sur le chemin IA). Un signal ne doit pas partir pendant une publication.
     filtreNews: filtreCalendrier,
+    collectMarketContext:(bars,meta)=>require('./moteurs/live-context').collect(bars,meta,{calendar:filtreCalendrier}),
+    loadPatternState:()=>require('./engine/pattern-policy').loadPatternState(DB),
+    strictPublication:process.env.NODE_ENV==='production',
+    publications:signalPublications,
     // Multi-signaux : permet à la surveillance de dire QUELLE stratégie s'est
     // déclenchée, et de lister les motifs, au lieu d'un verdict anonyme.
     signaux: Multi,
@@ -4623,7 +4617,7 @@ async function start() {
     // le MÊME calcul que l'écran et le direct — un seul chiffre, trois parcours.
     alignementMtf: (symbole, unite, prov) => alignementMtf(symbole, unite, prov),
     // Garde-fou de compte : la surveillance refuse ce que la décision refuse.
-    verificateurRisque: verificateurRisqueCompte,
+    verificateurRisque: verificateurRisqueSimule,
     // Traçabilité phase 2 : conditions nommées et preuves en base. Absent ou en
     // panne, la surveillance continue — la trace n'est jamais bloquante.
     preuves: Preuves,
@@ -4657,6 +4651,7 @@ async function start() {
     confluencesLive,
     decisionEngine: DecisionEngine,
     observer: paperMonitor.observe,
+    loadPatternState:()=>require('./engine/pattern-policy').loadPatternState(DB),
     calendar:filtreCalendrier,
     market: Market,
     signals: Signals,
@@ -4665,8 +4660,8 @@ async function start() {
     symbolesAutorises: () => InstrumentsActifs.obtenirActifs(),
     // Les stratégies de la surveillance : le scan cesse d'être un radar anonyme.
     strategies: profilsSurveillance,
-    tfsPour: symbole => (Alerts.get().marches || [])
-      .filter(m => m && m.symbol === symbole)
+    tfsPour: (symbole,provider) => (Alerts.get().marches || [])
+      .filter(m => m && m.symbol === symbole && m.provider === provider)
       .map(m => m.tf)
   });
 
@@ -4802,7 +4797,7 @@ async function start() {
   const NotificationTracker = require('./delivery/notification-tracker');
   const scheduledTelegram = require('./delivery/scheduled-telegram').create({sql:DB.client(),config:()=>Alerts.get()});
   await scheduledTelegram.init();
-  scheduledTelegram.start();
+  if (AlertRollout.allowed()) scheduledTelegram.start();
   app.get('/api/notifications/scheduled',requireAuth,async(req,res)=>{
     try{const status=await scheduledTelegram.status();res.status(status.ready?200:503).json({success:status.ready,...status});}
     catch{res.status(503).json({success:false,error:'File de notifications indisponible'});}
@@ -4820,15 +4815,17 @@ async function start() {
     const sql=DB.client();
     try{if(sql){await sql`select 1`;checks.push({name:'PostgreSQL',state:'observed'});}else checks.push({name:'PostgreSQL',state:'unavailable',error:'Mode fichiers'});}
     catch{checks.push({name:'PostgreSQL',state:'unavailable',error:'Lecture SQL impossible'});}
-    checks.push({name:'Scanner',state:!scan.actif?'unavailable':!scan.dernier?'not_checked':scan.erreurs?.length?'degraded':'observed',lastRun:scan.dernier?.at||null,error:scan.erreurs?.length?String(scan.erreurs.length)+' erreur(s)':'',busy:scan.enCours});
+    checks.push({name:'Scanner',state:!scan.actif?'unavailable':!scan.dernier?'not_checked':scan.erreurs?.length?'degraded':age(scan.dernier.at)>Math.max(120000,3*(Number(scan.intervalleMin)||15)*60000)?'stale':'observed',lastRun:scan.dernier?.at||null,error:scan.erreurs?.length?String(scan.erreurs.length)+' erreur(s)':'',busy:scan.enCours});
+    const journal=JournalSignaux.stockage();
+    checks.push({name:'Journal des signaux',state:journal.synchronise?'observed':journal.erreur?'degraded':'unavailable',lastRun:journal.dernierSucces,error:journal.erreur});
     checks.push(worker('Observations prospectives',paper,600000));
     try{checks.push(worker('Notifications programmées',await scheduledTelegram.status(),120000));}
     catch{checks.push({name:'Notifications programmées',state:'unavailable',error:'File indisponible'});}
-    res.json({success:true,at:new Date(now).toISOString(),checks,ordersEnabled:false,externalDeliveryVerified:false});
+    res.json({success:true,at:new Date(now).toISOString(),checks,ordersEnabled:false,deliveryMode:AlertRollout.mode(),externalDeliveryVerified:false});
   });
   let surveillanceTemporelleEnCours = false;
   const surveillanceTemporelle = async () => {
-    if (surveillanceTemporelleEnCours) return;
+    if (!AlertRollout.allowed() || surveillanceTemporelleEnCours) return;
     surveillanceTemporelleEnCours = true;
     try {
       const d = new Date();
@@ -4932,7 +4929,7 @@ async function start() {
     }
     console.log('═══════════════════════════════════════');
   });
-  lifecycle.attach(httpServer,{stop:[()=>Alerts.stop(),()=>Scan.stop(),()=>Backup.stop(),()=>paperMonitor.stop(),()=>scheduledTelegram.stop(),()=>backgroundJobWorker?.stop(),()=>Market.closeStream()],drain:[()=>sessionWrites,()=>DB.close()]});
+  lifecycle.attach(httpServer,{stop:[()=>Alerts.stop(),()=>Scan.stop(),()=>Backup.stop(),()=>paperMonitor.stop(),()=>scheduledTelegram.stop(),()=>backgroundJobWorker?.stop(),()=>Market.closeStream()],drain:[()=>sessionWrites,async()=>{await JournalSignaux.viderStockage();await DB.close();}]});
 }
 
 start().catch(() => {
