@@ -93,7 +93,7 @@ async function tick() {
       try {
         const { Alerts } = etatParDefaut();
         const cfg = (Alerts.get && Alerts.get()) || {};
-        if (cfg.telegramToken && cfg.telegramChat) {
+        if (require('../delivery/rollout-mode').allowed() && cfg.telegramToken && cfg.telegramChat) {
           const fetchRef = globalThis.fetch || require('node-fetch');
           await fetchRef(`https://api.telegram.org/bot${cfg.telegramToken}/sendMessage`, {
             method: 'POST',
@@ -181,7 +181,7 @@ async function tick() {
             texte: `Annonce imminente (${ev.devise}) : ${ev.titre} à ${dateLisible} (dans ${diffMin} min). Biais : ${decisionDirectionnelle}.`
           });
 
-          if (cfg.telegramToken && cfg.telegramChat) {
+          if (require('../delivery/rollout-mode').allowed() && cfg.telegramToken && cfg.telegramChat) {
             const fetchRef = globalThis.fetch || require('node-fetch');
             await fetchRef(`https://api.telegram.org/bot${cfg.telegramToken}/sendMessage`, {
               method: 'POST',

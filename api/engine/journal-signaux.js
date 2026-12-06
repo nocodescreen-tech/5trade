@@ -25,33 +25,48 @@ const Risque = require('../risk/risque');
 const { TF_MS } = require('../sources/market');
 const { rValide } = require('./performance');
 
-// JSON historique inchangé : ne déplace pas ce fichier lors d’un déploiement
-// sans avoir préservé, vérifié et restauré ses lignes en préproduction.
-const FICHIER = process.env.JOURNAL_SIGNAUX_FICHIER
+// Le cache doit être inscriptible même lorsque le code Hostless est en
+// lecture seule. L'ancien emplacement reste une source, jamais une cible
+// implicite. Un chemin historique configuré est conservé sauf override cache.
+const { DATA_DIR } = require('../core/dossiers');
+const SOURCE = process.env.JOURNAL_SIGNAUX_SOURCE
+  || process.env.JOURNAL_SIGNAUX_FICHIER
   || path.join(__dirname, '..', '..', 'data', 'signaux-journal.json');
+const FICHIER = process.env.JOURNAL_SIGNAUX_CACHE
+  || process.env.JOURNAL_SIGNAUX_FICHIER
+  || path.join(DATA_DIR, 'signaux-journal.json');
 const MAX_ENTREES = 800;        // au-delà, on jette les plus anciennes
 const MAX_BOUGIES_SUIVI = 60;   // au-delà, le signal est « expiré »
 
 // ─── Stockage ────────────────────────────────────────────────────────────
 // Écriture atomique (même raison que db.js) : un process tué en pleine écriture
 // ne doit pas laisser un JSON tronqué, sinon tout le journal est perdu.
-function charger() {
+function lireFichier(fichier, obligatoire=false) {
   let brut;
-  try { brut = fs.readFileSync(FICHIER, 'utf8'); }
-  catch (e) {
-    if (e.code === 'ENOENT') return { version: 1, signaux: [] };
-    throw e;
-  }
+  try { brut=fs.readFileSync(fichier,'utf8'); }
+  catch (e) { if (e.code==='ENOENT' && !obligatoire) return null; throw e; }
   const data = JSON.parse(brut);
   if (!data || !Array.isArray(data.signaux)) throw Error('Journal des signaux illisible ; fichier conservé');
   return data;
+}
+function charger() {
+  const cache=lireFichier(FICHIER);
+  return cache || (path.resolve(FICHIER)!==path.resolve(SOURCE)
+    ? lireFichier(SOURCE,!!process.env.JOURNAL_SIGNAUX_SOURCE) : null)
+    || {version:1,signaux:[]};
+}
+function archiver(source, destination) {
+  const brut=fs.readFileSync(source);
+  fs.mkdirSync(path.dirname(destination),{recursive:true});
+  try { fs.writeFileSync(destination,brut,{flag:'wx',mode:0o600}); }
+  catch(e) { if(e.code!=='EEXIST') throw e; }
 }
 
 let miroir = null, stockageInitial = null;
 function sauverFichier(data) {
   fs.mkdirSync(path.dirname(FICHIER), { recursive: true });
   const tmp = `${FICHIER}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(data, null, 2));
+  fs.writeFileSync(tmp, JSON.stringify(data, null, 2), {mode:0o600});
   fs.renameSync(tmp, FICHIER);
 }
 function sauver(data) {
@@ -60,15 +75,16 @@ function sauver(data) {
 }
 async function initialiserStockage(sql) {
   if (!sql || miroir) return stockage();
-  const {postgres,creerMiroir}=require('./journal-signal-storage');
+  const {postgres,creerMiroir,fusionDonnees}=require('./journal-signal-storage');
   const instance=creerMiroir({repo:postgres(sql)});
   try {
-    const local=charger();
-    if (fs.existsSync(FICHIER)) {
-      // Une copie en lecture de l'ancien fichier reste disponible au besoin.
-      try { fs.copyFileSync(FICHIER,FICHIER+'.avant-postgresql',fs.constants.COPYFILE_EXCL); }
-      catch (e) { if (e.code!=='EEXIST') throw e; }
-    }
+    const distinct=path.resolve(SOURCE)!==path.resolve(FICHIER);
+    const cache=lireFichier(FICHIER)||{version:1,signaux:[]};
+    const original=distinct ? lireFichier(SOURCE,!!process.env.JOURNAL_SIGNAUX_SOURCE) : null;
+    const local=original ? fusionDonnees(original,cache) : cache;
+    // Préserver séparément les octets de la source ET du cache préexistant.
+    if(original) archiver(SOURCE,FICHIER+'.source-avant-postgresql');
+    if(fs.existsSync(FICHIER)) archiver(FICHIER,FICHIER+'.avant-postgresql');
     const data=await instance.hydrater(local,MAX_ENTREES);
     sauverFichier({...data,signaux:data.signaux.slice(-MAX_ENTREES)});
     miroir=instance;

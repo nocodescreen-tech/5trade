@@ -554,6 +554,7 @@ const NewsImpact = require('./delivery/news-impact');
 // que les signaux du multi (une seule lecture pour l'écran, les alertes, le journal).
 const Contrat = require('./engine/contrat');
 const Alerts = require('./delivery/alerts');
+const AlertRollout = require('./delivery/rollout-mode');
 const Scan = require('./delivery/scan');
 const Lexique = require('./delivery/lexique');
 // Base de concepts : les définitions des termes, injectées dans l'analyse IA.
@@ -4796,7 +4797,7 @@ async function start() {
   const NotificationTracker = require('./delivery/notification-tracker');
   const scheduledTelegram = require('./delivery/scheduled-telegram').create({sql:DB.client(),config:()=>Alerts.get()});
   await scheduledTelegram.init();
-  scheduledTelegram.start();
+  if (AlertRollout.allowed()) scheduledTelegram.start();
   app.get('/api/notifications/scheduled',requireAuth,async(req,res)=>{
     try{const status=await scheduledTelegram.status();res.status(status.ready?200:503).json({success:status.ready,...status});}
     catch{res.status(503).json({success:false,error:'File de notifications indisponible'});}
@@ -4814,15 +4815,17 @@ async function start() {
     const sql=DB.client();
     try{if(sql){await sql`select 1`;checks.push({name:'PostgreSQL',state:'observed'});}else checks.push({name:'PostgreSQL',state:'unavailable',error:'Mode fichiers'});}
     catch{checks.push({name:'PostgreSQL',state:'unavailable',error:'Lecture SQL impossible'});}
-    checks.push({name:'Scanner',state:!scan.actif?'unavailable':!scan.dernier?'not_checked':scan.erreurs?.length?'degraded':'observed',lastRun:scan.dernier?.at||null,error:scan.erreurs?.length?String(scan.erreurs.length)+' erreur(s)':'',busy:scan.enCours});
+    checks.push({name:'Scanner',state:!scan.actif?'unavailable':!scan.dernier?'not_checked':scan.erreurs?.length?'degraded':age(scan.dernier.at)>Math.max(120000,3*(Number(scan.intervalleMin)||15)*60000)?'stale':'observed',lastRun:scan.dernier?.at||null,error:scan.erreurs?.length?String(scan.erreurs.length)+' erreur(s)':'',busy:scan.enCours});
+    const journal=JournalSignaux.stockage();
+    checks.push({name:'Journal des signaux',state:journal.synchronise?'observed':journal.erreur?'degraded':'unavailable',lastRun:journal.dernierSucces,error:journal.erreur});
     checks.push(worker('Observations prospectives',paper,600000));
     try{checks.push(worker('Notifications programmées',await scheduledTelegram.status(),120000));}
     catch{checks.push({name:'Notifications programmées',state:'unavailable',error:'File indisponible'});}
-    res.json({success:true,at:new Date(now).toISOString(),checks,ordersEnabled:false,externalDeliveryVerified:false});
+    res.json({success:true,at:new Date(now).toISOString(),checks,ordersEnabled:false,deliveryMode:AlertRollout.mode(),externalDeliveryVerified:false});
   });
   let surveillanceTemporelleEnCours = false;
   const surveillanceTemporelle = async () => {
-    if (surveillanceTemporelleEnCours) return;
+    if (!AlertRollout.allowed() || surveillanceTemporelleEnCours) return;
     surveillanceTemporelleEnCours = true;
     try {
       const d = new Date();

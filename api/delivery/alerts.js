@@ -15,6 +15,7 @@ const fs = require('fs');
 const path = require('path');
 // Le reseau met parfois 9 s a joindre Telegram : sans reprise, l'alerte est perdue.
 const { fetchAvecReprise } = require('../core/reseau');
+const Rollout = require('./rollout-mode');
 const Monitoring = require('../strategy-engine/monitoring-profile');
 const SignalPolicy=require('../engine/signal-policy');
 // Constructeur de payload push pur (aucun effet de bord) : l'envoi passe
@@ -162,12 +163,14 @@ async function hydrater() {
 function diagnostic() {
   const c = config;
   const manques = [];
+  if (!Rollout.allowed()) manques.push('mode observation : envois externes bloqués');
   if (!c.actif) manques.push('alertes désactivées');
   if (!c.telegramToken) manques.push('jeton Telegram absent');
   if (!c.telegramChat) manques.push('chat id absent');
   if (!Array.isArray(c.marches) || !c.marches.length) manques.push('aucun marché surveillé');
   return {
     actif: !!c.actif,
+    deliveryMode: Rollout.mode(),
     telegram: !!(c.telegramToken && c.telegramChat),
     strategies: (c.strategies || []).length,
     marches: (c.marches || []).length,
@@ -515,6 +518,7 @@ async function verifier(force = false) {
 
 /** Un tour de verification. Separe de la boucle pour etre testable directement. */
 async function verifierBrut(force = false) {
+  if (!Rollout.allowed()) return { controle:false, envoyes:0, marches:[], raison:'mode observation : envois externes bloqués' };
   // Pas d'exception ici : un contrôle demandé avant le démarrage de la
   // surveillance doit répondre « rien à faire », pas casser l'appelant.
   if (!deps) return { controle: false, raison: 'surveillance non démarrée' };
@@ -1035,6 +1039,10 @@ async function verifierBrut(force = false) {
       // une position jamais annoncée restait ouverte au journal, consommait un
       // slot de `maxSimultanes` et faussait `Risque.verifierPrise` au cycle suivant.
       if(deps.strictPublication){
+        if (deps.journal?.stockage?.().synchronise!==true) {
+          dire({verdict:'Non envoyé — journal durable indisponible'});
+          continue;
+        }
         try{
           const s=autorisationPublication;
           const claimed=await deps.publications?.claim(cle,traceEvaluation.id,{

@@ -112,3 +112,42 @@ test('legacy backup restore validates input and preserves transactional integrit
     } finally { await sql.end({ timeout: 5 }); }
   }
 });
+
+test('legacy journal survives import and an empty writable cache on restart', {skip:!url}, async()=>{
+  assert.equal(disposableDatabase(url),true);
+  const fs=require('node:fs'), path=require('node:path'), os=require('node:os');
+  const {execFileSync}=require('node:child_process');
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'5trade-pg-journal-'));
+  const inspect=path.join(__dirname,'../engine/journal-signaux.js');
+  const source=path.join(dir,'legacy.json'), cache=path.join(dir,'cache','signals.json');
+  const key='journal-rollout-'+process.pid+'-'+Date.now();
+  const row={cle:key,at:Date.now(),provider:'fixture',symbol:'CI',resultat:'stop',r:-1};
+  const raw=JSON.stringify({version:1,signaux:[row]},null,3)+'\n';
+  fs.writeFileSync(source,raw,{mode:0o400});
+  const conn=postgres(url,{max:1,onnotice:()=>{}});
+  const env={...process.env,DATA_DIR:path.join(dir,'data'),KNOWLEDGE_BASE_DIR:path.join(dir,'kb'),
+    UPLOADS_DIR:path.join(dir,'uploads'),JOURNAL_SIGNAUX_CACHE:cache};
+  delete env.JOURNAL_SIGNAUX_FICHIER;
+  delete env.JOURNAL_SIGNAUX_SOURCE;
+  const script=`const assert=require('node:assert/strict'), j=require(${JSON.stringify(inspect)});
+    const db=require('postgres')(process.env.TEST_DATABASE_URL,{max:1,onnotice:()=>{}});
+    (async()=>{try{assert.equal((await j.initialiserStockage(db)).synchronise,true);
+    assert(j.charger().signaux.some(s=>s.cle===${JSON.stringify(key)}));}finally{await db.end();}})()
+    .catch(e=>{console.error(e);process.exitCode=1;});`;
+  function boot(extra={}){
+    execFileSync(process.execPath,['-e',script],{cwd:path.join(__dirname,'..'),env:{...env,...extra},timeout:10000});
+  }
+  try{
+    boot({JOURNAL_SIGNAUX_SOURCE:source});
+    assert.equal(fs.readFileSync(source,'utf8'),raw);
+    assert.equal(fs.readFileSync(cache+'.source-avant-postgresql','utf8'),raw);
+    const persisted=await conn`select data from signal_journal_records where cle=${key}`;
+    assert.deepEqual(persisted[0].data,row);
+    fs.rmSync(path.dirname(cache),{recursive:true,force:true});
+    boot();
+    assert(JSON.parse(fs.readFileSync(cache,'utf8')).signaux.some(s=>s.cle===key));
+  }finally{
+    try{await conn`delete from signal_journal_records where cle=${key}`;}
+    finally{await conn.end({timeout:5});fs.rmSync(dir,{recursive:true,force:true});}
+  }
+});

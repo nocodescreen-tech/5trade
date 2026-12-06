@@ -82,6 +82,24 @@ jobs:
             sleep 2
           done
           curl --max-time 5 -fsS http://127.0.0.1:3001/healthz
+      - name: Verify observation mode blocks outbound notifications
+        run: |
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          const url='http://127.0.0.1:3001';
+          const headers={Cookie:'s5_session='+ 'a'.repeat(64),'Content-Type':'application/json'};
+          for (const path of ['/api/alerts/test','/api/recap/envoyer-telegram','/api/alerts/telegram/polling/start']) {
+            const res=await fetch(url+path,{method:'POST',headers,body:'{}'});
+            assert.equal(res.status,409,path);
+            assert.equal((await res.json()).deliveryMode,'observation');
+          }
+          const res=await fetch(url+'/api/system/operations',{headers});
+          assert.equal(res.status,200);
+          const ops=await res.json();
+          assert.equal(ops.ordersEnabled,false);
+          assert.equal(ops.deliveryMode,'observation');
+          assert.equal(ops.checks.find(c=>c.name==='Journal des signaux').state,'observed');
+          JS
       - name: Authenticated workspace browser smoke
         env:
           NODE_PATH: ${{ runner.temp }}/5trade-browser/node_modules

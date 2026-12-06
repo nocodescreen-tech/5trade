@@ -43,6 +43,7 @@ jobs:
           openssl version
 
       - name: Create pg_dump archive & SHA-256 integrity manifest
+        shell: bash
         env:
           DATABASE_URL: ${{ secrets.PROD_DATABASE_URL }}
         run: |
@@ -54,12 +55,14 @@ jobs:
           ls -lh "${BACKUP_FILE}"
 
       - name: Verify restore integrity on ephemeral PostgreSQL 17 instance
+        shell: bash
         run: |
           sha256sum -c "${BACKUP_FILE}.sha256"
           gunzip -c "${BACKUP_FILE}" | psql "postgres://drill:drill_password@127.0.0.1:5432/drill_restore" -v ON_ERROR_STOP=1 >/dev/null
           psql "postgres://drill:drill_password@127.0.0.1:5432/drill_restore" -c "\dt"
 
-      - name: Encrypt backup with AES-256-CBC (PBKDF2) & verify encrypted restore drill
+      - name: Encrypt backup with AES-256-CBC (PBKDF2) & verify encrypted bytes
+        shell: bash
         env:
           BACKUP_ENCRYPTION_KEY: ${{ secrets.PG_BACKUP_ENCRYPTION_KEY }}
         run: |
@@ -69,13 +72,20 @@ jobs:
           fi
           openssl enc -aes-256-cbc -pbkdf2 -salt -in "${BACKUP_FILE}" -out "${BACKUP_FILE}.enc" -pass env:BACKUP_ENCRYPTION_KEY
           sha256sum "${BACKUP_FILE}.enc" > "${BACKUP_FILE}.enc.sha256"
-          # Test réel de déchiffrement + restauration sur base jetable
+          # Restauré avant chiffrement : vérifier la totalité des octets
+          # déchiffrés sans créer de nouvelle copie en clair.
           sha256sum -c "${BACKUP_FILE}.enc.sha256"
-          openssl enc -d -aes-256-cbc -pbkdf2 -in "${BACKUP_FILE}.enc" -pass env:BACKUP_ENCRYPTION_KEY | gunzip -c | head -n 5
+          EXPECTED="$(awk '{print $1}' "${BACKUP_FILE}.sha256")"
+          ACTUAL="$(openssl enc -d -aes-256-cbc -pbkdf2 -in "${BACKUP_FILE}.enc" -pass env:BACKUP_ENCRYPTION_KEY | sha256sum | awk '{print $1}')"
+          test "$ACTUAL" = "$EXPECTED"
           rm -f "${BACKUP_FILE}" "${BACKUP_FILE}.sha256"
 
       - name: Upload encrypted backup to Cloudflare R2 & enforce 30-day retention
+        shell: bash
         env:
+          AWS_REGION: auto
+          AWS_DEFAULT_REGION: auto
+          APPLY_RETENTION: ${{ github.event_name == 'schedule' }}
           AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
           R2_ENDPOINT: ${{ secrets.R2_ENDPOINT_URL }}
@@ -86,6 +96,11 @@ jobs:
           [[ "$PREFIX" != */ ]] && PREFIX="${PREFIX}/"
           aws s3 cp "${BACKUP_FILE}.enc" "s3://${R2_BUCKET}/${PREFIX}${BACKUP_FILE}.enc" --endpoint-url "$R2_ENDPOINT"
           aws s3 cp "${BACKUP_FILE}.enc.sha256" "s3://${R2_BUCKET}/${PREFIX}${BACKUP_FILE}.enc.sha256" --endpoint-url "$R2_ENDPOINT"
+          # Vérifier l'archive distante avant rotation. Une relance manuelle
+          # ne supprime aucune ancienne sauvegarde.
+          ACTUAL_SIZE="$(aws s3api head-object --bucket "$R2_BUCKET" --key "${PREFIX}${BACKUP_FILE}.enc" --endpoint-url "$R2_ENDPOINT" --query 'ContentLength' --output text)"
+          test "$ACTUAL_SIZE" = "$(wc -c < "${BACKUP_FILE}.enc")"
+          test "$APPLY_RETENTION" = true || exit 0
           CUTOFF=$(date -u -d "30 days ago" +"%Y%m%dT%H%M%SZ")
           aws s3 ls "s3://${R2_BUCKET}/${PREFIX}" --endpoint-url "$R2_ENDPOINT" | awk '{print $4}' | while read -r key; do
             if [[ "$key" =~ ^5trade-pg-([0-9]{8}T[0-9]{6}Z)\.sql\.gz\.enc ]]; then
