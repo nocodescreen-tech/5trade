@@ -71,7 +71,7 @@ function selectionner({ candles, meta, strategies, regime = null, max = 3, perfo
     //    `actif` serait décoratif et « désactive X » ne désactiverait rien.
     if (doc.actif === false) {
       return { ...base, compatible: false, retenue: false, score: 0,
-        statut: 'inactive', motif: profil.motif || 'désactivée manuellement' };
+        statut: 'inactive', motif: 'désactivée manuellement' };
     }
 
     // 1. Le marché ou le plan explicite peuvent interdire toute détection.
