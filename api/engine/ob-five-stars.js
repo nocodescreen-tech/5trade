@@ -51,7 +51,7 @@ function bandeOte(c,depart,arrivee,dir){
   high:Math.max(n(RECHERCHE.oteLow),n(RECHERCHE.oteHigh)),
   preferred:n(RECHERCHE.otePreferred),startAt:c[start].t,endAt:c[stop].t};
 }
-function analyser(candles,{step,at=Date.now()}={}){
+function analyser(candles,{step,at=Date.now(),traceFrom=null}={}){
  if(!Number.isFinite(step)||step<=0||!Number.isFinite(at))return no('horloge ou unité invalide');
  // Never let the current (unfinished) bar or a future bar complete a setup.
  const c=(Array.isArray(candles)?candles:[]).filter(x=>x?.closed===true&&Number.isFinite(x.t)&&x.t+step<=at).slice(-300);
@@ -64,7 +64,7 @@ function analyser(candles,{step,at=Date.now()}={}){
  const pivots=Structure.swings(c,w);
  const history=i=>pivots.filter(s=>s.i+w<i);
  const trs=c.map((b,i)=>i?Math.max(b.h-b.l,Math.abs(b.h-c[i-1].c),Math.abs(b.l-c[i-1].c)):b.h-b.l);
- const candidates=[],zones=new Set();
+ const candidates=[],zones=new Set(),traceCases=[];
  for(let i=p+1;i<c.length;i++){
   const b=c[i],hi=history(i).filter(s=>s.type==='high'),lo=history(i).filter(s=>s.type==='low');
   const regime=medianTrend(hi,lo);
@@ -79,7 +79,17 @@ function analyser(candles,{step,at=Date.now()}={}){
   if(j<Math.max(0,i-RECHERCHE.originLookback)||zones.has(dir+':'+c[j].t))continue;
   const zone={low:c[j].l,high:c[j].h,at:c[j].t};
   const firstDeparture=c.findIndex((x,k)=>k>j&&k<=i&&(up?x.l>zone.high:x.h<zone.low));
-  if(firstDeparture<0)continue;
+  if(firstDeparture<0){
+   if(Number.isFinite(traceFrom)&&b.t+step>=traceFrom){
+    const niveaux=c.slice(j+1,i+1).map(x=>up?x.l:x.h);
+    traceCases.push({at:b.t+step,direction:up?'haussier':'baissier',zone,
+     structure:{type:regime===dir?'BOS':'CHoCH',level:up?refH.price:refL.price,
+       displacementMultiple:+(Math.abs(b.c-b.o)/atr).toFixed(3)},
+     meilleurExtreme:up?Math.max(...niveaux):Math.min(...niveaux),
+     bordRequis:up?zone.high:zone.low,raison:'Aucune bougie entière hors de la zone au plus tard à la cassure.'});
+   }
+   continue;
+  }
   // Reject an observed data hole inside the setup's own formation window.
   // After formation, a gap makes freshness indeterminate, never an awarded star.
   if(c.slice(Math.max(0,j-RECHERCHE.sweepLookback),i+1).some((x,k,a)=>k>0&&x.t-a[k-1].t!==step))continue;
@@ -112,6 +122,7 @@ function analyser(candles,{step,at=Date.now()}={}){
     premierRetourAt:ret>=0?c[ret].t:null,invalidationAt:inv>=0?c[inv].t:null,
     qualificationAvantRetest:prior,ote, ...grade(c.length-1,state==='fresh')});
  }
- return {...no(null),candidats:candidates.reverse().slice(0,8)};
+ const trace=Number.isFinite(traceFrom)?{nbSortiesRefusees:traceCases.length,exemples:traceCases.slice(-3).reverse()}:undefined;
+ return {...no(null),candidats:candidates.reverse().slice(0,8),...(trace?{trace}:{})};
 }
 module.exports={analyser,etoiles,bandeOte,preuveFvg,RECHERCHE};

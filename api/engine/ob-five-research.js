@@ -30,8 +30,9 @@ function prochaineLiquidite(c,dir,entry){
   dir*(p.price-entry)>0&&!c.slice(p.i+3).some(x=>dir>0?x.h>=p.price:x.l<=p.price));
  return pivots.sort((a,b)=>dir*(a.price-b.price))[0]||null;
 }
-function evaluer(series,{at,ratio=CONFIG.ratioMin,coutPrix,bufferStop,zoneCache}={}){
- const no=(etape,raison,extras={})=>({...META,statut:'non_confirme',etape,raison,...extras});
+function evaluer(series,{at,ratio=CONFIG.ratioMin,coutPrix,bufferStop,zoneCache,expliquer=false}={}){
+ let preuve;
+ const no=(etape,raison)=>({...META,statut:'non_confirme',etape,raison,...(expliquer&&preuve?{preuve}:{})});
  if(!Number.isFinite(at)||![2,3,4].includes(ratio))return no('configuration','Horodatage et ratio 2, 3 ou 4 requis.');
  const h4=clos(series?.H4,UT.H4,at),h1=clos(series?.H1,UT.H1,at),m15=clos(series?.M15,UT.M15,at),m5=clos(series?.M5,UT.M5,at);
  if(h4.length<10||h1.length<19||m15.length<8||m5.length<50)return no('donnees','Historique clôturé insuffisant.');
@@ -49,6 +50,11 @@ function evaluer(series,{at,ratio=CONFIG.ratioMin,coutPrix,bufferStop,zoneCache}
  let candidates=key===null?[]:zoneCache?.get(key);
  if(!candidates){candidates=Ob.analyser(known,{step:UT.H1,at:b.t}).candidats;zoneCache?.set(key,candidates);}
  const zone=candidates.find(z=>side(z.direction)===dir&&z.etat==='fresh'&&z.etoiles===5&&intersects(b,z.zone));
+ if(expliquer){
+  const contact=zone||candidates.filter(z=>intersects(b,z.zone)).sort((a,b)=>b.etoiles-a.etoiles)[0];
+  if(contact)preuve={biais,zone:contact.zone,direction:contact.direction,note:contact.etoiles,etat:contact.etat,
+    criteres:contact.criteres.map(({label,ok})=>({label,ok}))};
+ }
  if(!zone)return no('H1','Aucune zone fraîche de cinq étoiles et du bon sens sur le retour actuel.');
  const qualification=Math.max(zone.structure.confirmedAt,
   (zone.criteres[3]?.preuve?.at??-Infinity)+UT.H1);
@@ -59,12 +65,14 @@ function evaluer(series,{at,ratio=CONFIG.ratioMin,coutPrix,bufferStop,zoneCache}
   return no('M5','Premier retour déjà consommé ou zone invalidée.');
  const m15avant=m15.filter(x=>x.t+UT.M15<at);
  const structure=Structure.marketStructure(m15avant,2).event;
+ if(preuve)preuve.structureM15=structure||null;
  if(!structure||!['BOS','CHoCH'].includes(structure.type)||structure.direction!==biais||
     structure.confirmedAt+UT.M15<qualification)
   return no('M15','Pas de BOS ou CHoCH clôturé dans le sens H4 depuis la qualification H1.');
  const last50=m5.slice(-50);
  if(last50.some((x,i)=>i>0&&x.t-last50[i-1].t!==UT.M5))return no('M5','Historique EMA incomplet.');
  const fast=ema(m5.map(x=>x.c),20),slow=ema(m5.map(x=>x.c),50);
+ if(preuve)Object.assign(preuve,{ema20:fast,ema50:slow,cloture:b.c});
  if(dir*(fast-slow)<=0||dir*(b.c-fast)<=0||!rejet(b,zone.zone,dir))
   return no('M5','Le rejet, la clôture et les EMA 20/50 ne confirment pas ensemble.');
  if(!Number.isFinite(bufferStop)||bufferStop<=0||!Number.isFinite(coutPrix)||coutPrix<0)
@@ -73,6 +81,7 @@ function evaluer(series,{at,ratio=CONFIG.ratioMin,coutPrix,bufferStop,zoneCache}
  if(r<=0||stop<=0||dir*(b.c-stop)<=0)return no('risque','Stop invalide ou du mauvais côté.');
  const liquidity=prochaineLiquidite(h1,dir,b.c);
  const target=b.c+dir*(ratio*(r+coutPrix)+coutPrix);
+ if(preuve)Object.assign(preuve,{liquidite:liquidity?.price??null,objectifMinimal:target});
  if(!liquidity||target<=0||dir*(liquidity.price-target)<0||((dir*(liquidity.price-b.c)-coutPrix)/(r+coutPrix))<ratio)
   return no('liquidite','La prochaine liquidité ne laisse pas le ratio minimal après coûts.');
  return {...META,statut:'setup_simule',direction:zone.direction,at,entree:b.c,stop,target,
@@ -96,6 +105,9 @@ function suivi(plan,bars,{breakeven=false,maxBars=60}={}){
  }
  return {statut:after.length===maxBars?'expire':'ouvert',rNet:null};
 }
+function fenetre(bars,step,at){
+ return (bars||[]).filter(b=>valid(b)&&b.t+step<=at).slice(-20).map(({t,o,h,l,c})=>({t,o,h,l,c}));
+}
 function* calculComparatif(series,{coutPrix,bufferStop,maxBars=60}={}){
  // Research only; caller must supply fee/slippage in price points. A fixed
  // simulation risk is reported, not a broker position size or return promise.
@@ -103,16 +115,28 @@ function* calculComparatif(series,{coutPrix,bufferStop,maxBars=60}={}){
  if(!Array.isArray(bars)||bars.length>3000||!Number.isInteger(maxBars)||maxBars<1||maxBars>240||
    !Number.isFinite(coutPrix)||coutPrix<0||!Number.isFinite(bufferStop)||bufferStop<=0)
    return {...META,resultats:[],raison:'Historique borné, coûts et marge de stop requis.'};
- const resultats=[],plans=[],zoneCache=new Map();
+ const resultats=[],plans=[],zoneCache=new Map(),refus=new Map();
+ let valides=0,invalides=0;
  if(bars.some((x,i)=>i>0&&Number(x?.t)<=Number(bars[i-1]?.t)))
    return {...META,resultats,raison:'Historique M5 non ordonné ou dupliqué.'};
  // Compute the same chronology/EMA/zone for every variant once. A candidate
  // rejected at 2R net cannot reach 3R or 4R net at its nearest liquidity.
  for(const [i,b] of bars.entries()){
   if(i%24===0)yield;
-  if(!valid(b))continue;
-  const p=evaluer(series,{at:b.t+UT.M5,ratio:2,coutPrix,bufferStop,zoneCache});
+  if(!valid(b)){invalides++;continue;}
+  valides++;
+  const at=b.t+UT.M5;
+  const p=evaluer(series,{at,ratio:2,coutPrix,bufferStop,zoneCache,expliquer:true});
   if(p.statut==='setup_simule')plans.push(p);
+  else{
+   const k=p.etape,old=refus.get(k)||{etape:k,nombre:0,exemples:new Map()};
+   old.nombre++;
+   if(old.exemples.has(p.raison)||old.exemples.size<3){
+    const avant=old.exemples.get(p.raison);
+    if(!avant?.preuve||p.preuve)old.exemples.set(p.raison,{at,raison:p.raison,preuve:p.preuve});
+   }
+   refus.set(k,old);
+  }
  }
  for(const ratio of [2,3,4])for(const breakeven of [false,true]){
   const observations=[];let occupeJusqua=-Infinity;const zonesVues=new Set();
@@ -131,7 +155,24 @@ function* calculComparatif(series,{coutPrix,bufferStop,maxBars=60}={}){
     ambigues:observations.filter(x=>x.statut==='ambigu').length,netR:resolues.length?net:null,
     esperanceR:resolues.length?net/resolues.length:null,observations});
  }
- return {...META,resultats};
+ const last=bars.filter(valid).at(-1),first=bars.find(valid);
+ // Separate H1 audit: this counts breaks, not M5 evaluation passes.
+ const atH1=last?tClotureH1(series.H1,last.t+UT.M5):null;
+ const trace=first&&atH1?Ob.analyser(series.H1,{step:UT.H1,at:atH1,traceFrom:first.t}).trace:null;
+ const auditH1=trace?{nbSortiesRefusees:trace.nbSortiesRefusees,exemples:trace.exemples.map(x=>({...x,tf:'H1',bougies:fenetre(series.H1,UT.H1,x.at)}))}:null;
+ const etapes=[...refus.values()].map(r=>({etape:r.etape,nombre:r.nombre,
+  exemples:[...r.exemples.values()].map(x=>{
+   const tf=r.etape==='M15'?'M15':r.etape==='H4'?'H4':'M5';
+   const atChart=tf==='M15'?x.at-1:x.at; // same strict cut as M15 confirmation
+   return {...x,tf,bougies:fenetre(series[tf],UT[tf],atChart)};
+  })}));
+ return {...META,resultats,diagnostic:{ratioDiagnostic:2,bougiesEvaluees:valides,bougiesIgnorees:invalides,
+  admissiblesAvantSimulation:plans.length,etapes,auditH1}};
+
+}
+function tClotureH1(bars,at){
+ const a=(bars||[]).filter(b=>valid(b)&&b.t+UT.H1<=at).at(-1);
+ return a?a.t+UT.H1:null;
 }
 function comparer(series,options) {
  const g=calculComparatif(series,options);let p=g.next();while(!p.done)p=g.next();return p.value;

@@ -18,3 +18,14 @@ Il y a deux évaluations indépendantes. Le diagnostic d'une zone se lit en éto
 - Les hypothèses de coûts incluent écart, commission et glissement aller-retour en unités de prix. Marge de stop et coûts doivent être déclarés. Le risque nominal de 0,5 % est une hypothèse de simulation, pas une taille de position chez le courtier ; les résultats sont mesurés en R.
 - Le passage au seuil d'entrée à 1R est comparé avec la variante sans passage. L'ajustement ne prend effet qu'à la bougie suivante. Une bougie touchant stop et objectif sans ordre d'exécution connu est notée ambiguë ; une sortie au seuil d'entrée coûte tout de même les frais.
 - Le rejeu peut lire les archives vérifiées ou une fenêtre récente du même fournisseur, au choix. Il ne fusionne jamais plusieurs sources. Le rapport indique les bougies disponibles, le nombre de cas et les issues ambiguës ; aucun échantillon vide n'est présenté comme un résultat rentable. La fenêtre récente n'est ni un test hors échantillon ni une validation de la stratégie. Les réglages de pivot, de déplacement, de rejet et d'OTE ci-dessus sont des conventions à éprouver, pas une définition universelle des order blocks.
+
+### Lire les refus dans le Centre des signaux
+
+Le rejeu compte le premier filtre bloquant par bougie M5 valide, avec le ratio
+diagnostique 2R (le plus permissif des trois). Les bougies ignorées, les passages
+admissibles avant simulation et les entrées des variantes sont distincts.
+Les exemples affichent jusqu’à 20 bougies connues à l’instant de la décision,
+jamais les bougies futures. Un contrôle séparé montre les cassures H1 avec
+déplacement qui échouent à la règle de sortie complète. Ce compteur n’est pas
+additionné aux refus M5. Les seuils, notes, conditions d’entrée et règles de
+publication demeurent inchangés.
