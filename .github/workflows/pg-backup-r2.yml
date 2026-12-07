@@ -4,6 +4,12 @@ on:
   schedule:
     - cron: '0 3 * * *'
   workflow_dispatch:
+  # Vérification immédiate après une modification du workflow sur main.
+  # Comme le lancement manuel, elle ne déclenche aucune rotation.
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/pg-backup-r2.yml'
   pull_request:
     paths:
       - '.github/workflows/pg-backup-r2.yml'
