@@ -45,7 +45,6 @@
 
     const [quant, setQuant] = useState(null);
     const [modele, setModele] = useState(null);
-    const [profils, setProfils] = useState([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState('');
 
@@ -53,43 +52,61 @@
     const [wfSymbol, setWfSymbol] = useState('frxXAUUSD');
     const [wfProvider, setWfProvider] = useState('deriv');
     const [wfTf, setWfTf] = useState('5m');
-    const [wfSource, setWfSource] = useState('archive');
+    const [wfSource, setWfSource] = useState('live');
     const [wfStrategyId, setWfStrategyId] = useState('');
     const [wfRunning, setWfRunning] = useState(false);
     const [wfError, setWfError] = useState('');
     const [wfResult, setWfResult] = useState(null);
+    const [wfCandidates, setWfCandidates] = useState(null);
+    const scope = wfSymbol.trim() ? new URLSearchParams({symbol:wfSymbol.trim(),provider:wfProvider,tf:wfTf}).toString() : '';
+    const scoped = scope && wfCandidates?.scope === scope ? wfCandidates : null;
+    const eligible = (scoped?.list || []).filter(p => p.eligible === true);
+    const blocked = (scoped?.list || []).filter(p => p.eligible !== true);
+    const selected = eligible.find(p => p.id === wfStrategyId);
+    useEffect(() => {
+      let current = true;
+      setWfStrategyId('');
+      setWfError('');
+      setWfResult(null);
+      setWfCandidates(null);
+      if (!scope) return undefined;
+      const timer = setTimeout(async () => {
+        try {
+          const r = await api('/backtest/walk-forward/candidates?' + scope);
+          const d = await r.json();
+          if (!r.ok || !Array.isArray(d.candidats)) throw new Error(d.error || 'Stratégies indisponibles.');
+          if (current) setWfCandidates({scope,list:d.candidats});
+        } catch (err) {
+          if (current) setWfCandidates({scope,list:[],error:err.message || 'Stratégies indisponibles.'});
+        }
+      }, 200);
+      return () => { current = false; clearTimeout(timer); };
+    }, [api, scope]);
 
     const load = useCallback(async () => {
       setLoading(true);
       setError('');
       try {
-        const [qRes, mRes, pRes] = await Promise.all([
-          api('/trades/quant-metrics'),
-          api('/modele'),
-          api('/strategies/profiles').catch(() => null)
-        ]);
+        const [qRes, mRes] = await Promise.all([api('/trades/quant-metrics'), api('/modele')]);
         const qData = await qRes.json().catch(() => ({}));
         const mData = await mRes.json().catch(() => ({}));
-        const pData = pRes ? await pRes.json().catch(() => ({})) : {};
         if (!qRes.ok || qData.success === false) throw new Error(qData.error || 'Métriques quant indisponibles');
         setQuant(qData);
         setModele(mRes.ok && mData?.success ? mData : null);
-        const list = Array.isArray(pData?.profils) ? pData.profils : [];
-        setProfils(list);
-        if (list.length > 0 && !wfStrategyId) setWfStrategyId(list[0].id || '');
       } catch (err) {
         setError(err.message || 'Erreur lors du chargement Quant Lab');
       } finally {
         setLoading(false);
       }
-    }, [api, wfStrategyId]);
+    }, [api]);
 
     useEffect(() => { load(); }, [load]);
 
     const runWalkForward = async (ev) => {
       ev.preventDefault();
-      if (!wfStrategyId) {
-        setWfError('Sélectionnez au moins une stratégie active.');
+      if (wfRunning) return;
+      if (!selected) {
+        setWfError('Choisissez une stratégie admissible pour ce marché et cette unité.');
         return;
       }
       setWfRunning(true);
@@ -100,12 +117,12 @@
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            symbol: wfSymbol,
+            symbol: wfSymbol.trim(),
             provider: wfProvider,
             tf: wfTf,
             source: wfSource,
-            strategyIds: [wfStrategyId],
-            bougies: wfSource === 'archive' ? 1000 : 600,
+            strategyIds: [selected.id],
+            bougies: wfSource === 'archive' ? 1000 : 800,
             train: 400,
             test: 200,
             pas: wfSource === 'archive' ? 10 : 5
@@ -185,18 +202,18 @@
         )
       ),
       e('section', { className: 'panel', style: { padding: 18 } },
-        e('h3', { style: { marginTop: 0, fontSize: 15, color: 'var(--txt)' } }, 'Backtest Walk-Forward (frais, spread & slippage réels)'),
+        e('h3', { style: { marginTop: 0, fontSize: 15, color: 'var(--txt)' } }, 'Backtest walk-forward · coûts configurés'),
         e('p', { className: 'research-muted', style: { marginTop: 0, marginBottom: 12, fontSize: 12 } },
-          'Exécute POST /api/backtest/walk-forward sur fenêtres chronologiques train/test strictes sans promotion live.'
+          'Fenêtres chronologiques distinctes. Spread, commission et slippage configurés, pas un historique d’exécutions Deriv. Aucun ordre ni activation.'
         ),
         e('form', { onSubmit: runWalkForward, style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10, alignItems: 'end' } },
           e('label', { htmlFor: 'wf-symbol', style: { display: 'grid', gap: 4, fontSize: 12 } },
             'Instrument',
-            e('input', { id: 'wf-symbol', name: 'wfSymbol', className: 'inp', value: wfSymbol, onChange: (ev) => setWfSymbol(ev.target.value) })
+            e('input', { id: 'wf-symbol', name: 'wfSymbol', disabled: wfRunning, className: 'inp', value: wfSymbol, onChange: (ev) => setWfSymbol(ev.target.value) })
           ),
           e('label', { htmlFor: 'wf-provider', style: { display: 'grid', gap: 4, fontSize: 12 } },
             'Fournisseur',
-            e('select', { id: 'wf-provider', name: 'wfProvider', className: 'inp', value: wfProvider, onChange: (ev) => setWfProvider(ev.target.value) },
+            e('select', { id: 'wf-provider', name: 'wfProvider', disabled: wfRunning, className: 'inp', value: wfProvider, onChange: (ev) => setWfProvider(ev.target.value) },
               e('option', { value: 'deriv' }, 'deriv'),
               e('option', { value: 'yahoo' }, 'yahoo'),
               e('option', { value: 'binance' }, 'binance')
@@ -204,35 +221,46 @@
           ),
           e('label', { htmlFor: 'wf-tf', style: { display: 'grid', gap: 4, fontSize: 12 } },
             'Timeframe',
-            e('select', { id: 'wf-tf', name: 'wfTf', className: 'inp', value: wfTf, onChange: (ev) => setWfTf(ev.target.value) },
+            e('select', { id: 'wf-tf', name: 'wfTf', disabled: wfRunning, className: 'inp', value: wfTf, onChange: (ev) => setWfTf(ev.target.value) },
               ['5m', '15m', '1h', '4h'].map((t) => e('option', { key: t, value: t }, t))
             )
           ),
           e('label', { htmlFor: 'wf-source', style: { display: 'grid', gap: 4, fontSize: 12 } },
             'Source historique',
-            e('select', { id: 'wf-source', name: 'wfSource', className: 'inp', value: wfSource, onChange: (ev) => setWfSource(ev.target.value) },
+            e('select', { id: 'wf-source', name: 'wfSource', disabled: wfRunning, className: 'inp', value: wfSource, onChange: (ev) => { setWfSource(ev.target.value); setWfError(''); setWfResult(null); } },
               e('option', { value: 'archive' }, 'Archive locale'),
               e('option', { value: 'live' }, 'Fournisseur live')
             )
           ),
           e('label', { htmlFor: 'wf-strategy', style: { display: 'grid', gap: 4, fontSize: 12 } },
             'Stratégie candidate',
-            e('select', { id: 'wf-strategy', name: 'wfStrategyId', className: 'inp', value: wfStrategyId, onChange: (ev) => setWfStrategyId(ev.target.value) },
-              profils.length === 0
-                ? e('option', { value: '' }, 'Aucune stratégie chargée')
-                : profils.map((p) => e('option', { key: p.id, value: p.id }, p.nom || p.id))
+            e('select', { id: 'wf-strategy', name: 'wfStrategyId', className: 'inp', disabled: wfRunning || !eligible.length,
+              value: selected?.id || '', onChange: (ev) => { setWfStrategyId(ev.target.value); setWfError(''); setWfResult(null); } },
+              e('option', { value: '' }, eligible.length ? 'Choisir une stratégie' : 'Aucune stratégie admissible'),
+              ...eligible.map(p => e('option', { key: p.id, value: p.id }, p.titre || p.id))
             )
           ),
-          e('button', { type: 'submit', className: 'btn primary', disabled: wfRunning || !wfStrategyId },
+          e('button', { type: 'submit', className: 'btn primary', disabled: wfRunning || !selected },
             wfRunning ? 'Calcul walk-forward…' : 'Lancer Walk-Forward'
           )
         ),
+        !scope && e('p', {className:'research-muted'}, 'Saisissez un instrument.'),
+        scope && !scoped && e('p', {role:'status',className:'research-muted'}, 'Vérification des stratégies pour ce marché…'),
+        scoped?.error && e('p', {role:'alert',className:'research-error'}, scoped.error),
+        scoped && !scoped.error && !eligible.length && e('p',{className:'research-muted'}, 'Aucune stratégie testable sur cet instrument, ce fournisseur et cette unité.'),
+        blocked.length>0 && e('details', {style:{marginTop:12},open:!eligible.length || undefined},
+          e('summary', null, 'Fiches non admissibles (' + blocked.length + ')'),
+          e('ul', null, ...blocked.map(p=>e('li',{key:p.id},e('strong',null,p.titre||p.id), ' : ' + (p.motif || 'contrat incomplet'))))),
         wfError && e('p', { role: 'alert', className: 'research-error', style: { marginTop: 10 } }, wfError),
         wfResult && e('div', { style: { marginTop: 12, padding: 12, borderRadius: 8, background: 'var(--panel2)', border: '1px solid var(--border)', fontSize: 12 } },
           e('div', { style: { fontWeight: 700, marginBottom: 6, color: 'var(--ok)' } },
             `Walk-Forward terminé · ${wfResult.instrument?.symbol || wfSymbol} (${wfResult.instrument?.timeframe || wfTf}) · ${wfResult.data?.count || 0} bougies`
           ),
-          e('div', { style: { color: 'var(--dim)' } }, wfResult.limite || 'Validation chronologique hors échantillon.')
+          e('div', { style: { color: 'var(--dim)' } }, wfResult.limite || 'Validation chronologique hors échantillon.'),
+          e('div',null,'Hors échantillon : ' + (wfResult.outOfSample?.n ?? 0) + ' résultat(s) clôturé(s). ' +
+            (Number.isFinite(wfResult.outOfSample?.expectancyR) ? 'Espérance nette : ' + wfResult.outOfSample.expectancyR.toFixed(2) + ' R.' : 'Espérance non mesurable.')),
+          (wfResult.folds||[]).length>0 && e('ul',null,...wfResult.folds.map((f,i)=>e('li',{key:i},
+            'Fenêtre ' + (i+1) + ' : ' + (f.reason || (f.validation?.n ?? 0) + ' résultat(s) hors échantillon.'))))
         )
       ),
       !loading && quant && e('section', { className: 'panel', style: { padding: 18 } },

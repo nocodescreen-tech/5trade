@@ -1,0 +1,49 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs');
+const Candidate=require('../strategy-engine/walk-forward-candidate');
+const Signals=require('../engine/signals');
+const scope={symbol:'frxXAUUSD',provider:'deriv',tf:'5m'};
+const active={id:'good',title:'Or test',type:'strategy',actif:true,marches:['symbol:xauusd'],
+ moteur:{regles:['R2'],obligatoires:['R2'],seuilRegles:1,seuilForce:.4,timeframes:{context:['1h'],execution:['5m']}}};
+const bad={id:'trend',title:'Brouillon de tendance',type:'strategy',actif:false,content:'Trader dans le sens de la tendance.'};
+test('walk-forward eligibility distinguishes draft, incomplete, wrong market/UT and retired version',()=>{
+ const inspect=(doc,s=scope,v)=>Candidate.inspecter(doc,s,Signals.profilDepuisStrategie,v);
+ assert.equal(inspect(active).ok,true);
+ assert.match(inspect(bad).motif,/désactivée.*moteur de règles explicite/);
+ assert.equal(inspect({...bad,actif:true}).ok,false);
+ assert.match(inspect(active,{...scope,provider:'yahoo'}).motif,/instrument ou fournisseur/);
+ assert.match(inspect(active,{...scope,symbol:'frxXAGUSD'}).motif,/instrument ou fournisseur/);
+ assert.match(inspect(active,{...scope,tf:'1h'}).motif,/déclenchement/);
+ assert.match(inspect(active,scope,{etat:'retiree'}).motif,/version retirée/);
+});
+test('the actual candidate GET and POST use the same rejection before accessing history',async()=>{
+ const auth=()=>{}, routes={}, app={get:(p,...args)=>routes[p]=args,post:(p,...args)=>routes[p]=args};
+ const src=fs.readFileSync(require.resolve('../server'),'utf8');
+ const code=src.slice(src.indexOf("const WFCandidate=require("),src.indexOf('// Prototype mathématique isolé'));
+ const Registry={carteVersions:async()=>({}),derniere:async()=>null,verifierProfil:()=>({ok:false})};
+ const Market={TF_MS:{'5m':300000},getCandles:()=>{historyReads++;throw Error('test interrompu après éligibilité');}};
+ let docs=[bad,active],historyReads=0;
+ new Function('app','requireAuth','limiteBacktest','loadAllStrategies','Market','Registry','Signals','require',
+  'let validationChronologiqueEnCours=false;\n'+code)(app,auth,()=>{},async()=>docs,Market,Registry,Signals,p=>require('../'+p.slice(2)));
+ const base='/api/backtest/walk-forward';
+ async function run(path,input){
+  let status=200, body=null;
+  const res={status(s){status=s;return this;},json(x){body=x;return this;}};
+  assert.equal(routes[path][0],auth);
+  await routes[path].at(-1)(input,res);
+  return {status,...body};
+ }
+ const choices=await run(base+'/candidates',{query:scope});
+ assert.equal(choices.status,200);
+ assert.deepEqual(choices.candidats.map(({id,eligible})=>[id,eligible]),[['trend',false],['good',true]]);
+ const r=await run(base,{body:{...scope,strategyIds:['trend']}});
+ assert.equal(r.status,422);
+ assert.ok(r.error.includes(choices.candidats[0].motif));
+ assert.equal(historyReads,0);
+ docs=[{...active,actif:false}];
+ assert.equal((await run(base,{body:{...scope,strategyIds:['good']}})).status,422);
+ assert.equal(historyReads,0);
+ docs=[active];
+ assert.match((await run(base,{body:{...scope,strategyIds:['good']}})).error,/interrompu après éligibilité/);
+ assert.equal(historyReads,1);
+});

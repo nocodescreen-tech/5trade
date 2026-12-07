@@ -2297,6 +2297,23 @@
         }
       }
     },
+    "/api/backtest/walk-forward/candidates": {
+      "get": {
+        "summary": "Lister les candidats admissibles et les motifs de blocage",
+        "security": [{ "session": [] }],
+        "parameters": [
+          { "name": "symbol", "in": "query", "required": true, "schema": { "type": "string" } },
+          { "name": "provider", "in": "query", "required": true, "schema": { "type": "string" } },
+          { "name": "tf", "in": "query", "required": true, "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": { "description": "Candidats et motifs de non-admissibilité" },
+          "400": { "description": "Périmètre invalide" },
+          "401": { "description": "Non authentifié" },
+          "503": { "description": "Liste indisponible" }
+        }
+      }
+    },
     "/api/backtest/walk-forward": {
       "post": {
         "summary": "POST /api/backtest/walk-forward",

@@ -4112,6 +4112,26 @@ app.post('/api/backtest/validation', requireAuth, async (req,res) => {
   } finally {validationChronologiqueEnCours=false;}
 });
 
+const WFCandidate=require('./strategy-engine/walk-forward-candidate');
+
+app.get('/api/backtest/walk-forward/candidates',requireAuth,async(req,res)=>{
+  const symbol=typeof req.query.symbol==='string'?req.query.symbol.trim():'';
+  const provider=typeof req.query.provider==='string'?req.query.provider.trim():'';
+  const tf=typeof req.query.tf==='string'?req.query.tf:'';
+  if(!symbol||!provider||!Object.hasOwn(Market.TF_MS,tf))
+    return res.status(400).json({success:false,error:'Instrument, fournisseur et unité de déclenchement requis'});
+  try{
+    const [docs,versions]=await Promise.all([loadAllStrategies(),Registry.carteVersions()]);
+    const candidats=docs.filter(d=>d?.id&&(!d.type||d.type==='strategy')).map(doc=>{
+      const e=WFCandidate.inspecter(doc,{symbol,provider,tf},Signals.profilDepuisStrategie,versions?.[doc.id]);
+      return {id:doc.id,titre:doc.title||doc.id,eligible:e.ok,motif:e.motif};
+    });
+    return res.json({success:true,candidats});
+  }catch{
+    return res.status(503).json({success:false,error:'Liste des stratégies indisponible.'});
+  }
+});
+
 // Research only: exact declared candidates, fixed configuration, no live promotion.
 app.post('/api/backtest/walk-forward',requireAuth,limiteBacktest,async(req,res)=>{
   if(validationChronologiqueEnCours)return res.status(429).json({success:false,error:'Recherche déjà en cours'});
@@ -4121,23 +4141,16 @@ app.post('/api/backtest/walk-forward',requireAuth,limiteBacktest,async(req,res)=
   if(!symbol||!provider||!Market.TF_MS[tf]||!Array.isArray(ids)||ids.length<1||ids.length>4||ids.some(id=>typeof id!=='string'||!id||id.length>120)||new Set(ids).size!==ids.length||![count,train,test,pas].every(Number.isInteger)||count>(archived?2400:800)||train<200||test<150||train+test>count||pas<(archived?10:5)||pas>10)return res.status(400).json({success:false,error:'Paramètres de recherche invalides (1–4 stratégies, 800 bougies live ou 2400 archivées maximum)'});
   validationChronologiqueEnCours=true;
   try{
-    const Monitoring=require('./strategy-engine/monitoring-profile');
-    const Contracts=require('./strategy-engine/strategy-contract');
     const docs=await loadAllStrategies(),profiles=[];
     const O=require('./strategy-engine/orchestrateur-tf');
     for(const id of ids){
       const doc=docs.find(d=>d.id===id);
-      if(!doc||doc.actif===false)return res.status(422).json({success:false,error:'Stratégie absente ou inactive : '+id});
-      const p=Monitoring.profilDeclare(doc,Signals.profilDepuisStrategie),c=Contracts.filtrerParClasse([doc],symbol,{provider});
-      const roles=O.rolesDe({timeframes:p.timeframesDeclares??p.timeframes});
-      const units=O.ORDRE_ROLES.flatMap(role=>roles[role]).map(O.tfCanonique);
-      if(!Monitoring.executable(p)||!c.compatibles.length||!roles.execution.map(O.tfCanonique).includes(tf)||units.some(x=>!x)||new Set(units).size!==units.length)
-        return res.status(422).json({success:false,error:'Contrat MTF incompatible ou incomplet : '+id});
+      if(!doc)return res.status(422).json({success:false,error:'Stratégie introuvable : '+id});
       const version=await Registry.derniere(id);
-      // Use the exact runtime profile hash in the report; a registry version
-      // is only attributed if the current declared contract has the same hash.
+      const candidat=WFCandidate.inspecter(doc,{symbol,provider,tf},Signals.profilDepuisStrategie,version);
+      if(!candidat.ok)return res.status(422).json({success:false,error:(doc.title||id)+' : '+candidat.motif});
+      const p=candidat.profil;
       const ver=Registry.verifierProfil(version,doc,p);
-      if(version?.etat==='retiree')return res.status(422).json({success:false,error:'Stratégie retirée : '+id});
       profiles.push({...p,id,version:ver.ok?ver.version:'snapshot-non-publie'});
     }
     let candles,archive;
