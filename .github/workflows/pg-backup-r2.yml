@@ -4,6 +4,15 @@ on:
   schedule:
     - cron: '0 3 * * *'
   workflow_dispatch:
+  # Vérification immédiate après une modification du workflow sur main.
+  # Comme le lancement manuel, elle ne déclenche aucune rotation.
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/pg-backup-r2.yml'
+  pull_request:
+    paths:
+      - '.github/workflows/pg-backup-r2.yml'
 
 permissions:
   contents: read
@@ -12,7 +21,11 @@ jobs:
   backup-and-verify:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
-    if: ${{ vars.ENABLE_PG_BACKUP_R2 == 'true' }}
+    if: ${{ github.event_name == 'pull_request' || (github.ref == 'refs/heads/main' && vars.ENABLE_PG_BACKUP_R2 == 'true') }}
+    env:
+      DRILL_URL: postgres://drill:drill_password@127.0.0.1:5432/drill_restore
+      FIXTURE_URL: postgres://drill:drill_password@127.0.0.1:5432/drill_fixture
+      CI_FIXTURE: ${{ github.event_name == 'pull_request' }}
     services:
       postgres-drill:
         image: postgres:17-alpine
@@ -20,8 +33,6 @@ jobs:
           POSTGRES_USER: drill
           POSTGRES_PASSWORD: drill_password
           POSTGRES_DB: drill_restore
-        ports:
-          - 5432:5432
         options: >-
           --health-cmd pg_isready
           --health-interval 10s
@@ -29,9 +40,14 @@ jobs:
           --health-retries 5
     steps:
       - name: Verify PostgreSQL client, OpenSSL & AWS CLI v2
+        shell: bash
+        env:
+          PG_CONTAINER: ${{ job.services.postgres-drill.id }}
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq postgresql-client openssl
+          echo "PG_CONTAINER=$PG_CONTAINER" >> "$GITHUB_ENV"
+          docker exec "$PG_CONTAINER" pg_dump --version
+          docker exec "$PG_CONTAINER" psql --version
+          openssl version
           if ! command -v aws >/dev/null 2>&1; then
             curl -fsSL "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip" -o /tmp/awscliv2.zip
             unzip -q /tmp/awscliv2.zip -d /tmp
@@ -39,18 +55,28 @@ jobs:
             rm -rf /tmp/aws /tmp/awscliv2.zip
           fi
           aws --version
-          pg_dump --version
-          openssl version
+
+      - name: Create sample database for PR restore drill (no production access)
+        if: github.event_name == 'pull_request'
+        shell: bash
+        run: |
+          docker exec "$PG_CONTAINER" psql "$DRILL_URL" -v ON_ERROR_STOP=1 -c 'CREATE DATABASE drill_fixture'
+          docker exec "$PG_CONTAINER" psql "$FIXTURE_URL" -v ON_ERROR_STOP=1 \
+            -c "CREATE TABLE backup_fixture (value text NOT NULL); INSERT INTO backup_fixture VALUES ('5TRADE restore verified')"
 
       - name: Create pg_dump archive & SHA-256 integrity manifest
         shell: bash
         env:
-          DATABASE_URL: ${{ secrets.PROD_DATABASE_URL }}
+          DATABASE_URL: ${{ github.event_name != 'pull_request' && secrets.PROD_DATABASE_URL || '' }}
         run: |
+          if [[ "$CI_FIXTURE" == true ]]; then
+            export DATABASE_URL="$FIXTURE_URL"
+          fi
+          test -n "$DATABASE_URL" || { echo 'PROD_DATABASE_URL is not configured.' >&2; exit 1; }
           STAMP=$(date -u +"%Y%m%dT%H%M%SZ")
           BACKUP_FILE="5trade-pg-${STAMP}.sql.gz"
           echo "BACKUP_FILE=${BACKUP_FILE}" >> "$GITHUB_ENV"
-          pg_dump "$DATABASE_URL" --no-owner --no-acl | gzip -9 > "${BACKUP_FILE}"
+          docker exec -e DATABASE_URL "$PG_CONTAINER" sh -ec 'exec pg_dump --no-owner --no-acl --dbname="$DATABASE_URL"' | gzip -9 > "${BACKUP_FILE}"
           sha256sum "${BACKUP_FILE}" > "${BACKUP_FILE}.sha256"
           ls -lh "${BACKUP_FILE}"
 
@@ -58,14 +84,21 @@ jobs:
         shell: bash
         run: |
           sha256sum -c "${BACKUP_FILE}.sha256"
-          gunzip -c "${BACKUP_FILE}" | psql "postgres://drill:drill_password@127.0.0.1:5432/drill_restore" -v ON_ERROR_STOP=1 >/dev/null
-          psql "postgres://drill:drill_password@127.0.0.1:5432/drill_restore" -c "\dt"
+          gunzip -c "${BACKUP_FILE}" | docker exec -i "$PG_CONTAINER" psql "$DRILL_URL" -v ON_ERROR_STOP=1 >/dev/null
+          if [[ "$CI_FIXTURE" == true ]]; then
+            RESULT="$(docker exec "$PG_CONTAINER" psql "$DRILL_URL" -v ON_ERROR_STOP=1 -Atc 'SELECT value FROM backup_fixture')"
+            test "$RESULT" = '5TRADE restore verified'
+          fi
+          echo 'Restore drill verified.'
 
       - name: Encrypt backup with AES-256-CBC (PBKDF2) & verify encrypted bytes
         shell: bash
         env:
-          BACKUP_ENCRYPTION_KEY: ${{ secrets.PG_BACKUP_ENCRYPTION_KEY }}
+          BACKUP_ENCRYPTION_KEY: ${{ github.event_name != 'pull_request' && secrets.PG_BACKUP_ENCRYPTION_KEY || '' }}
         run: |
+          if [[ "$CI_FIXTURE" == true ]]; then
+            export BACKUP_ENCRYPTION_KEY="$(openssl rand -hex 32)"
+          fi
           if [ -z "$BACKUP_ENCRYPTION_KEY" ]; then
             echo "ERREUR: secret PG_BACKUP_ENCRYPTION_KEY requis pour le chiffrement avant upload R2."
             exit 1
@@ -80,33 +113,50 @@ jobs:
           test "$ACTUAL" = "$EXPECTED"
           rm -f "${BACKUP_FILE}" "${BACKUP_FILE}.sha256"
 
-      - name: Upload encrypted backup to Cloudflare R2 & enforce 30-day retention
+      - name: Upload and verify encrypted backup on Cloudflare R2
+        if: github.event_name != 'pull_request'
         shell: bash
         env:
           AWS_REGION: auto
           AWS_DEFAULT_REGION: auto
-          APPLY_RETENTION: ${{ github.event_name == 'schedule' }}
           AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
           R2_ENDPOINT: ${{ secrets.R2_ENDPOINT_URL }}
           R2_BUCKET: ${{ secrets.R2_BACKUP_BUCKET }}
           R2_PREFIX: ${{ vars.R2_PREFIX || 'postgres/' }}
         run: |
+          r2() { aws --region auto --endpoint-url "$R2_ENDPOINT" "$@"; }
           PREFIX="${R2_PREFIX#/}"
           [[ "$PREFIX" != */ ]] && PREFIX="${PREFIX}/"
-          aws s3 cp "${BACKUP_FILE}.enc" "s3://${R2_BUCKET}/${PREFIX}${BACKUP_FILE}.enc" --endpoint-url "$R2_ENDPOINT"
-          aws s3 cp "${BACKUP_FILE}.enc.sha256" "s3://${R2_BUCKET}/${PREFIX}${BACKUP_FILE}.enc.sha256" --endpoint-url "$R2_ENDPOINT"
-          # Vérifier l'archive distante avant rotation. Une relance manuelle
-          # ne supprime aucune ancienne sauvegarde.
-          ACTUAL_SIZE="$(aws s3api head-object --bucket "$R2_BUCKET" --key "${PREFIX}${BACKUP_FILE}.enc" --endpoint-url "$R2_ENDPOINT" --query 'ContentLength' --output text)"
-          test "$ACTUAL_SIZE" = "$(wc -c < "${BACKUP_FILE}.enc")"
-          test "$APPLY_RETENTION" = true || exit 0
+          DEST="s3://${R2_BUCKET}/${PREFIX}${BACKUP_FILE}.enc"
+          r2 s3 cp "${BACKUP_FILE}.enc" "$DEST" --only-show-errors
+          r2 s3 cp "${BACKUP_FILE}.enc.sha256" "$DEST.sha256" --only-show-errors
+          EXPECTED="$(awk '{print $1}' "${BACKUP_FILE}.enc.sha256")"
+          ACTUAL="$(r2 s3 cp "$DEST" - --only-show-errors | sha256sum | awk '{print $1}')"
+          test "$ACTUAL" = "$EXPECTED"
+          MANIFEST="$(r2 s3 cp "$DEST.sha256" - --only-show-errors)"
+          test "$MANIFEST" = "$(cat "${BACKUP_FILE}.enc.sha256")"
+          echo 'Encrypted R2 archive and manifest verified by SHA-256.'
+
+      - name: Enforce configured 30-day retention
+        if: github.event_name == 'schedule'
+        shell: bash
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT_URL }}
+          R2_BUCKET: ${{ secrets.R2_BACKUP_BUCKET }}
+          R2_PREFIX: ${{ vars.R2_PREFIX || 'postgres/' }}
+        run: |
+          r2() { aws --region auto --endpoint-url "$R2_ENDPOINT" "$@"; }
+          PREFIX="${R2_PREFIX#/}"
+          [[ "$PREFIX" != */ ]] && PREFIX="${PREFIX}/"
           CUTOFF=$(date -u -d "30 days ago" +"%Y%m%dT%H%M%SZ")
-          aws s3 ls "s3://${R2_BUCKET}/${PREFIX}" --endpoint-url "$R2_ENDPOINT" | awk '{print $4}' | while read -r key; do
-            if [[ "$key" =~ ^5trade-pg-([0-9]{8}T[0-9]{6}Z)\.sql\.gz\.enc ]]; then
+          r2 s3 ls "s3://${R2_BUCKET}/${PREFIX}" | awk '{print $4}' | while read -r key; do
+            if [[ "$key" =~ ^5trade-pg-([0-9]{8}T[0-9]{6}Z)\.sql\.gz\.enc(\.sha256)?$ ]]; then
               ts="${BASH_REMATCH[1]}"
               if [[ "$ts" < "$CUTOFF" ]]; then
-                aws s3 rm "s3://${R2_BUCKET}/${PREFIX}${key}" --endpoint-url "$R2_ENDPOINT"
+                r2 s3 rm "s3://${R2_BUCKET}/${PREFIX}${key}"
               fi
             fi
           done
