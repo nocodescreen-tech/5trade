@@ -2438,56 +2438,91 @@ function Strategies({
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const [profilsReels, setProfilsReels] = useState(null);
+  const [chargementProfils, setChargementProfils] = useState('loading');
+  const [rafraichirProfils, setRafraichirProfils] = useState(0);
   const [etatFiltre, setEtatFiltre] = useState('all');
   useEffect(() => {
     let alive = true;
     setProfilsReels(null);
+    setChargementProfils('loading');
     api('/strategies/profiles').then(async r => {
       const d = await r.json();
-      if (alive && r.ok && d.success && Array.isArray(d.profils)) setProfilsReels(new Map(d.profils.map(p => [p.id, p])));
-    }).catch(() => {});
+      if (!r.ok || !d.success || !Array.isArray(d.profils)) throw Error('Profils indisponibles');
+      if (alive) {
+        setProfilsReels(new Map(d.profils.map(p => [p.id, p])));
+        setChargementProfils('ready');
+      }
+    }).catch(() => {
+      if (alive) setChargementProfils('error');
+    });
     return () => {
       alive = false;
     };
-  }, [strategies]);
-  const readiness = s => profilsReels?.get(s.id)?.executabilite || 'unknown';
+  }, [strategies, rafraichirProfils]);
+  const readiness = s => {
+    const p = profilsReels?.get(s.id);
+    if (s.type && s.type !== 'strategy' || p?.executabilite === 'documentation') return 'documentation';
+    if (p?.actif === false || p?.executabilite === 'inactive' || !p && s.actif === false) return 'inactive';
+    if (p?.executabilite === 'executable') return p.version != null && String(p.version).trim() ? 'executable' : 'unversioned';
+    return p?.executabilite === 'incomplete' ? 'incomplete' : 'unknown';
+  };
   const labels = {
     all: 'Toutes',
     executable: 'Contrat exécutable',
-    incomplete: 'Incomplète',
-    inactive: 'Inactive',
+    unversioned: 'Règles sans version indiquée',
+    incomplete: 'À compléter',
+    inactive: 'Désactivée',
     documentation: 'Documentation',
-    unknown: 'Non vérifiée'
+    unknown: 'État indisponible'
   };
   const readinessPanel = s => {
     const p = profilsReels?.get(s.id);
     const statut = readiness(s);
+    const technique = {
+      executable: 'Le moteur sait lire ces règles. Cela ne veut pas dire qu’un signal est validé.',
+      unversioned: 'Les règles sont lisibles, mais la fiche n’indique aucune version. Quant Lab peut, si la fiche est admissible, tester une copie figée non publiée.',
+      incomplete: 'Le moteur ne peut pas appliquer la fiche telle quelle. Corrige les points ci-dessous.',
+      inactive: 'Le moteur n’utilise pas cette fiche. Elle ne produit ni signal ni alerte.',
+      documentation: 'Cette fiche sert de référence. Elle n’est pas une stratégie exécutable.',
+      unknown: chargementProfils === 'loading' ? 'Vérification du profil en cours…' : 'Le profil n’a pas été obtenu. Aucune décision sur son état.'
+    };
+    const manquants = (Array.isArray(p?.manquants) && p.manquants.length ? p.manquants : p?.motif ? [p.motif] : []).filter(x => typeof x === 'string' && x.trim() && x.trim().toLowerCase() !== 'stratégie désactivée');
+    const version = p?.version != null && String(p.version).trim() ? String(p.version) : null;
+    const versionLabel = version ? 'Version : ' + version : p ? 'Version : non indiquée' : 'Version : non lue';
+    const usage = statut === 'documentation' ? 'Référence uniquement' : p?.actif === false || statut === 'inactive' ? 'Désactivée' : p?.actif === true ? 'Autorisée par la fiche, soumise aux règles du moteur' : 'Non confirmé';
     return React.createElement('div', {
       className: 'strategy-readiness'
     }, React.createElement('div', {
       className: 'strategy-readiness-heading'
     }, React.createElement('span', {
       className: 'strategy-state',
-      'data-state': statut
-    }, labels[statut]), React.createElement('span', {
+      'data-state': statut === 'unversioned' ? 'incomplete' : statut
+    }, labels[statut]), statut !== 'documentation' && React.createElement('span', {
       className: 'strategy-version'
-    }, p?.version ? 'v' + p.version : 'Version non renseignée')), React.createElement('div', {
+    }, versionLabel)), React.createElement('div', {
       className: 'strategy-meta'
-    }, p?.regles?.length ? 'Règles : ' + p.regles.join(' · ') : 'Règles non vérifiées'), p?.obligatoires?.length ? React.createElement('div', {
+    }, 'Utilisation : ' + usage), React.createElement('div', {
       className: 'strategy-meta'
-    }, 'Obligatoires : ' + p.obligatoires.join(' · ')) : null, p?.marches?.length ? React.createElement('div', {
+    }, technique[statut]), manquants.length > 0 && React.createElement('ul', {
+      className: 'strategy-meta',
+      'aria-label': 'Points à corriger'
+    }, ...manquants.map((x, i) => React.createElement('li', {
+      key: i
+    }, x))), p?.regles?.length > 0 && React.createElement('div', {
       className: 'strategy-meta'
-    }, 'Marchés : ' + p.marches.join(' · ')) : null, React.createElement('div', {
+    }, 'Règles : ' + p.regles.join(' · ')), p?.obligatoires?.length > 0 && React.createElement('div', {
       className: 'strategy-meta'
-    }, p?.motif || 'Profil non disponible'), React.createElement('div', {
+    }, 'Obligatoires : ' + p.obligatoires.join(' · ')), p?.marches?.length > 0 && React.createElement('div', {
+      className: 'strategy-meta'
+    }, 'Marchés : ' + p.marches.join(' · ')), statut !== 'documentation' && React.createElement('div', {
       className: 'strategy-evidence'
-    }, 'Rentabilité indépendante non démontrée'));
+    }, 'Rentabilité : non démontrée'));
   };
   const readinessToolbar = () => React.createElement('div', {
     className: 'strategy-toolbar'
   }, React.createElement('div', {
     className: 'strategy-filter-heading'
-  }, 'État des contrats'), React.createElement('div', {
+  }, 'État des fiches'), React.createElement('div', {
     className: 'strategy-filter-row'
   }, ...Object.entries(labels).map(([k, label]) => React.createElement('button', {
     key: k,
@@ -2495,7 +2530,15 @@ function Strategies({
     className: 'strategy-filter' + (etatFiltre === k ? ' selected' : ''),
     'aria-pressed': etatFiltre === k,
     onClick: () => setEtatFiltre(k)
-  }, label + ' · ' + (k === 'all' ? strategies.length : strategies.filter(s => readiness(s) === k).length)))), React.createElement('p', null, profilsReels ? 'Un contrat exécutable ne garantit ni signal valide ni rentabilité.' : 'Profils en attente ou indisponibles : aucun état exécutable présumé.'));
+  }, label + ' · ' + (k === 'all' ? strategies.length : strategies.filter(s => readiness(s) === k).length)))), React.createElement('p', null, 'Une fiche exécutable n’est ni un signal validé ni une preuve de rentabilité. Une fiche ou une version ne réactive pas les ordres Deriv.'), chargementProfils === 'loading' && React.createElement('p', {
+    role: 'status'
+  }, 'Chargement des profils…'), chargementProfils === 'error' && React.createElement('div', {
+    role: 'status'
+  }, 'Impossible de vérifier les profils. Aucun changement appliqué. ', React.createElement('button', {
+    type: 'button',
+    className: 'btn ghost sm',
+    onClick: () => setRafraichirProfils(n => n + 1)
+  }, 'Réessayer')));
   const MOTEUR_VIDE = {
     style: '',
     regles: ['R1', 'R2', 'R3', 'R4'],
@@ -4877,13 +4920,13 @@ function TradeSetupCard({
       }
     },
     disabled: true,
-    title: "Ex\xE9cution Deriv suspendue : int\xE9gration courtier non valid\xE9e"
+    title: "Ex\xE9cution d\u2019ordres d\xE9sactiv\xE9e : l\u2019analyse et la recherche restent disponibles"
   }, /*#__PURE__*/React.createElement("i", {
     className: "fas fa-bolt",
     style: {
       marginRight: 5
     }
-  }), derivTradeMsg || 'Ordres Deriv suspendus'), /*#__PURE__*/React.createElement("button", {
+  }), derivTradeMsg || 'Ordres Deriv désactivés'), /*#__PURE__*/React.createElement("button", {
     className: "btn sm ghost",
     style: {
       padding: '5px 8px',
@@ -16186,7 +16229,7 @@ function WorkstationNav({
   }, h('i', {
     className: 'fas fa-shield-halved',
     'aria-hidden': true
-  }), h('span', null, 'Observation & recherche')), h('small', null, 'Ordres Deriv suspendus')));
+  }), h('span', null, 'Observation & recherche')), h('small', null, 'Ordres Deriv désactivés')));
 }
 function WorkstationMetrics({
   activeCount,
