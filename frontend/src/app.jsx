@@ -1313,13 +1313,13 @@ function Strategies({ strategies, onDelete, onSaved }) {
     if(p?.executabilite==='executable')return p.version!=null && String(p.version).trim()?'executable':'unversioned';
     return p?.executabilite==='incomplete'?'incomplete':'unknown';
   };
-  const labels={all:'Toutes',executable:'Contrat exécutable',unversioned:'Version requise',incomplete:'À compléter',inactive:'Désactivée',documentation:'Documentation',unknown:'État indisponible'};
+  const labels={all:'Toutes',executable:'Contrat exécutable',unversioned:'Règles sans version indiquée',incomplete:'À compléter',inactive:'Désactivée',documentation:'Documentation',unknown:'État indisponible'};
   const readinessPanel=s=>{
     const p=profilsReels?.get(s.id);
     const statut=readiness(s);
     const technique={
       executable:'Le moteur sait lire ces règles. Cela ne veut pas dire qu’un signal est validé.',
-      unversioned:'Les règles sont lisibles, mais aucune version n’est indiquée. Le Walk-forward exige une version.',
+      unversioned:'Les règles sont lisibles, mais la fiche n’indique aucune version. Quant Lab peut, si la fiche est admissible, tester une copie figée non publiée.',
       incomplete:'Le moteur ne peut pas appliquer la fiche telle quelle. Corrige les points ci-dessous.',
       inactive:'Le moteur n’utilise pas cette fiche. Elle ne produit ni signal ni alerte.',
       documentation:'Cette fiche sert de référence. Elle n’est pas une stratégie exécutable.',

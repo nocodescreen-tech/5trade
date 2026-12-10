@@ -24,7 +24,7 @@ with sync_playwright() as p:
             if(path==='/backtest/walk-forward'){
               const input=JSON.parse(options.body);window.posts.push(input);
               return new Response(JSON.stringify({instrument:{symbol:input.symbol,timeframe:input.tf}, data:{count:800},
-                outOfSample:{n:0,expectancyR:null},folds:[{reason:'Aucun candidat admissible sur entraînement'}]}));
+                candidates:[{id:'good',version:'snapshot-non-publie',sha256:'123456789abcdef0'}],outOfSample:{n:0,expectancyR:null},folds:[{reason:'Aucun candidat admissible sur entraînement'}]}));
             }
             return new Response(JSON.stringify({success:true}));
           };
@@ -41,6 +41,8 @@ with sync_playwright() as p:
         chooser.select_option('good')
         button.click()
         page.get_by_text('Espérance non mesurable.', exact=False).wait_for()
+        page.get_by_text('Copie figée non publiée (recherche uniquement)', exact=False).wait_for()
+        page.get_by_text('Empreinte 123456789abc', exact=False).wait_for()
         req = page.evaluate('window.posts')
         assert len(req) == 1 and req[0]['strategyIds'] == ['good'] and req[0]['source'] == 'live' and req[0]['bougies'] == 800
         page.get_by_label('Timeframe').select_option('15m')

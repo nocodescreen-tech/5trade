@@ -259,6 +259,13 @@
           e('div', { style: { color: 'var(--dim)' } }, wfResult.limite || 'Validation chronologique hors échantillon.'),
           e('div',null,'Hors échantillon : ' + (wfResult.outOfSample?.n ?? 0) + ' résultat(s) clôturé(s). ' +
             (Number.isFinite(wfResult.outOfSample?.expectancyR) ? 'Espérance nette : ' + wfResult.outOfSample.expectancyR.toFixed(2) + ' R.' : 'Espérance non mesurable.')),
+          Array.isArray(wfResult.candidates) && wfResult.candidates.length>0 && e('ul',{'aria-label':'Fiches réellement testées'},...wfResult.candidates.map(c=>{
+            const name=eligible.find(p=>p.id===c.id)?.titre || c.id;
+            const version=c.version==='snapshot-non-publie'?'Copie figée non publiée (recherche uniquement)':
+              c.version!=null?'Version enregistrée : '+c.version:'Version non indiquée';
+            return e('li',{key:c.id},e('strong',null,name),' : '+version,
+              c.sha256&&e('span',{title:c.sha256},' · Empreinte '+c.sha256.slice(0,12)));
+          })),
           (wfResult.folds||[]).length>0 && e('ul',null,...wfResult.folds.map((f,i)=>e('li',{key:i},
             'Fenêtre ' + (i+1) + ' : ' + (f.reason || (f.validation?.n ?? 0) + ' résultat(s) hors échantillon.'))))
         )
