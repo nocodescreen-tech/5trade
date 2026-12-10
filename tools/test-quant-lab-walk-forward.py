@@ -14,12 +14,13 @@ with sync_playwright() as p:
             page.add_script_tag(path=str(root / name))
         page.evaluate("""() => {
           window.posts=[];
+          let costsChecks=0;
           const api=async(path, options)=>{
             if(path.startsWith('/backtest/walk-forward/candidates?')){
               const args=new URLSearchParams(path.split('?')[1]);
               const fixture=[{id:'trend',titre:'Brouillon de tendance',eligible:false,motif:'stratégie désactivée · moteur de règles explicite requis'}];
               if(args.get('tf')==='5m')fixture.push({id:'good',titre:'Fiche testable',eligible:true});
-              return new Response(JSON.stringify({candidats:fixture}));
+              return new Response(JSON.stringify({candidats:fixture,blocage:costsChecks++===0?{code:'WALK_FORWARD_COSTS_REQUIRED',message:'Coûts non configurés pour frxXAUUSD.'}:null}));
             }
             if(path==='/backtest/walk-forward'){
               const input=JSON.parse(options.body);window.posts.push(input);
@@ -38,6 +39,11 @@ with sync_playwright() as p:
         assert 'Brouillon de tendance' not in chooser.inner_text()
         page.get_by_text('Fiches non admissibles (1)').click()
         page.get_by_text('stratégie désactivée · moteur de règles explicite requis', exact=False).wait_for()
+        chooser.select_option('good')
+        page.get_by_text('Coûts non configurés pour frxXAUUSD.',exact=False).wait_for()
+        assert button.is_disabled() and page.evaluate('window.posts.length')==0
+        page.get_by_role('button',name='Revérifier les coûts').click()
+        chooser.locator('option',has_text='Fiche testable').wait_for(state='attached')
         chooser.select_option('good')
         button.click()
         page.get_by_text('Espérance non mesurable.', exact=False).wait_for()

@@ -22,9 +22,10 @@ test('the actual candidate GET and POST use the same rejection before accessing 
  const code=src.slice(src.indexOf("const WFCandidate=require("),src.indexOf('// Prototype mathématique isolé'));
  const Registry={carteVersions:async()=>({}),derniere:async()=>null,verifierProfil:()=>({ok:false})};
  const Market={TF_MS:{'5m':300000},getCandles:()=>{historyReads++;throw Error('test interrompu après éligibilité');}};
- let docs=[bad,active],historyReads=0;
+ let docs=[bad,active],historyReads=0,coutsConfigures=false;
+ const Frais={configuration:()=>({}),fraisPour:()=>({connu:coutsConfigures})};
  new Function('app','requireAuth','limiteBacktest','loadAllStrategies','Market','Registry','Signals','require',
-  'let validationChronologiqueEnCours=false;\n'+code)(app,auth,()=>{},async()=>docs,Market,Registry,Signals,p=>require('../'+p.slice(2)));
+  'let validationChronologiqueEnCours=false;\n'+code)(app,auth,()=>{},async()=>docs,Market,Registry,Signals,p=>p==='./core/frais'?Frais:require('../'+p.slice(2)));
  const base='/api/backtest/walk-forward';
  async function run(path,input){
   let status=200, body=null;
@@ -44,6 +45,15 @@ test('the actual candidate GET and POST use the same rejection before accessing 
  assert.equal((await run(base,{body:{...scope,strategyIds:['good']}})).status,422);
  assert.equal(historyReads,0);
  docs=[active];
+ assert.equal(choices.blocage.code,'WALK_FORWARD_COSTS_REQUIRED');
+ const noFee=await run(base,{body:{...scope,strategyIds:['good'],source:'live'}});
+ assert.equal(noFee.status,422);
+ assert.equal(noFee.code,choices.blocage.code);
+ assert.equal(noFee.error,choices.blocage.message);
+ assert.equal((await run(base,{body:{...scope,strategyIds:['good'],source:'invalid'}})).code,'WALK_FORWARD_SOURCE_INVALID');
+ assert.equal(historyReads,0);
+ coutsConfigures=true;
+ assert.equal((await run(base+'/candidates',{query:scope})).blocage,null);
  assert.match((await run(base,{body:{...scope,strategyIds:['good']}})).error,/interrompu après éligibilité/);
  assert.equal(historyReads,1);
 });

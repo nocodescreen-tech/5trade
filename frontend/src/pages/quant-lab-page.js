@@ -58,6 +58,7 @@
     const [wfError, setWfError] = useState('');
     const [wfResult, setWfResult] = useState(null);
     const [wfCandidates, setWfCandidates] = useState(null);
+    const [wfRefresh, setWfRefresh] = useState(0);
     const scope = wfSymbol.trim() ? new URLSearchParams({symbol:wfSymbol.trim(),provider:wfProvider,tf:wfTf}).toString() : '';
     const scoped = scope && wfCandidates?.scope === scope ? wfCandidates : null;
     const eligible = (scoped?.list || []).filter(p => p.eligible === true);
@@ -75,13 +76,13 @@
           const r = await api('/backtest/walk-forward/candidates?' + scope);
           const d = await r.json();
           if (!r.ok || !Array.isArray(d.candidats)) throw new Error(d.error || 'Stratégies indisponibles.');
-          if (current) setWfCandidates({scope,list:d.candidats});
+          if (current) setWfCandidates({scope,list:d.candidats,blocage:d.blocage || null});
         } catch (err) {
           if (current) setWfCandidates({scope,list:[],error:err.message || 'Stratégies indisponibles.'});
         }
       }, 200);
       return () => { current = false; clearTimeout(timer); };
-    }, [api, scope]);
+    }, [api, scope, wfRefresh]);
 
     const load = useCallback(async () => {
       setLoading(true);
@@ -109,6 +110,7 @@
         setWfError('Choisissez une stratégie admissible pour ce marché et cette unité.');
         return;
       }
+      if (scoped?.blocage) return;
       setWfRunning(true);
       setWfError('');
       setWfResult(null);
@@ -240,13 +242,15 @@
               ...eligible.map(p => e('option', { key: p.id, value: p.id }, p.titre || p.id))
             )
           ),
-          e('button', { type: 'submit', className: 'btn primary', disabled: wfRunning || !selected },
+          e('button', { type: 'submit', className: 'btn primary', disabled: wfRunning || !selected || !!scoped?.blocage },
             wfRunning ? 'Calcul walk-forward…' : 'Lancer Walk-Forward'
           )
         ),
         !scope && e('p', {className:'research-muted'}, 'Saisissez un instrument.'),
         scope && !scoped && e('p', {role:'status',className:'research-muted'}, 'Vérification des stratégies pour ce marché…'),
         scoped?.error && e('p', {role:'alert',className:'research-error'}, scoped.error),
+        scoped?.blocage && e('div',{role:'status',className:'research-muted'},scoped.blocage.message,' ',
+          e('button',{type:'button',className:'btn ghost sm',onClick:()=>setWfRefresh(n=>n+1)},'Revérifier les coûts')),
         scoped && !scoped.error && !eligible.length && e('p',{className:'research-muted'}, 'Aucune stratégie testable sur cet instrument, ce fournisseur et cette unité.'),
         blocked.length>0 && e('details', {style:{marginTop:12},open:!eligible.length || undefined},
           e('summary', null, 'Fiches non admissibles (' + blocked.length + ')'),
