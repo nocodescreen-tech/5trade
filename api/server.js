@@ -4113,6 +4113,13 @@ app.post('/api/backtest/validation', requireAuth, async (req,res) => {
 });
 
 const WFCandidate=require('./strategy-engine/walk-forward-candidate');
+const WFFrais=require('./core/frais');
+function fraisWalkForward(symbol,configuration) {
+  return WFFrais.fraisPour(symbol,1,configuration).connu ? null : {
+    code:'WALK_FORWARD_COSTS_REQUIRED',
+    message:'Coûts non configurés pour '+symbol+'. Renseignez les frais de cet instrument avant le Walk-forward.'
+  };
+}
 
 app.get('/api/backtest/walk-forward/candidates',requireAuth,async(req,res)=>{
   const symbol=typeof req.query.symbol==='string'?req.query.symbol.trim():'';
@@ -4126,7 +4133,7 @@ app.get('/api/backtest/walk-forward/candidates',requireAuth,async(req,res)=>{
       const e=WFCandidate.inspecter(doc,{symbol,provider,tf},Signals.profilDepuisStrategie,versions?.[doc.id]);
       return {id:doc.id,titre:doc.title||doc.id,eligible:e.ok,motif:e.motif};
     });
-    return res.json({success:true,candidats});
+    return res.json({success:true,candidats,blocage:fraisWalkForward(symbol,WFFrais.configuration())});
   }catch{
     return res.status(503).json({success:false,error:'Liste des stratégies indisponible.'});
   }
@@ -4136,6 +4143,8 @@ app.get('/api/backtest/walk-forward/candidates',requireAuth,async(req,res)=>{
 app.post('/api/backtest/walk-forward',requireAuth,limiteBacktest,async(req,res)=>{
   if(validationChronologiqueEnCours)return res.status(429).json({success:false,error:'Recherche déjà en cours'});
   const b=req.body||{},symbol=typeof b.symbol==='string'?b.symbol.trim():'',provider=typeof b.provider==='string'?b.provider.trim():'',tf=typeof b.tf==='string'?b.tf:'5m';
+  if(b.source!==undefined && !['archive','live'].includes(b.source))
+    return res.status(400).json({success:false,code:'WALK_FORWARD_SOURCE_INVALID',error:'Source historique invalide : choisissez Fournisseur live ou Archive locale.'});
   const archived=b.source==='archive';
   const ids=b.strategyIds,count=b.bougies??800,train=b.train??400,test=b.test??200,pas=b.pas??(archived?10:5);
   if(!symbol||!provider||!Market.TF_MS[tf]||!Array.isArray(ids)||ids.length<1||ids.length>4||ids.some(id=>typeof id!=='string'||!id||id.length>120)||new Set(ids).size!==ids.length||![count,train,test,pas].every(Number.isInteger)||count>(archived?2400:800)||train<200||test<150||train+test>count||pas<(archived?10:5)||pas>10)return res.status(400).json({success:false,error:'Paramètres de recherche invalides (1–4 stratégies, 800 bougies live ou 2400 archivées maximum)'});
@@ -4153,6 +4162,9 @@ app.post('/api/backtest/walk-forward',requireAuth,limiteBacktest,async(req,res)=
       const ver=Registry.verifierProfil(version,doc,p);
       profiles.push({...p,id,version:ver.ok?ver.version:'snapshot-non-publie'});
     }
+    const fees=WFFrais.configuration();
+    const blocage=fraisWalkForward(symbol,fees);
+    if(blocage)return res.status(422).json({success:false,code:blocage.code,error:blocage.message});
     let candles,archive;
     if(archived){archive=require('./data-engine/provider-candles').repository();await archive.init();candles=await archive.read(symbol,tf,provider,{limite:count});}
     else{const data=await Market.getCandles(symbol,tf,count,provider);if(data.offline||data.source==='cache'||data.provider!==provider)return res.status(503).json({success:false,error:'Historique fournisseur indisponible'});candles=O.cloturesA(data.candles,tf,Date.now());}
@@ -4161,8 +4173,6 @@ app.post('/api/backtest/walk-forward',requireAuth,limiteBacktest,async(req,res)=
     candles=O.cloturesA(candles,tf,Date.now());
     if(candles.length<train+test)return res.status(422).json({success:false,error:'Historique insuffisant pour les fenêtres demandées'});
     const {dataMtf,confluenceHistorique}=await require('./strategy-engine/mtf-history').prepare({candles,profiles,symbol,tf,provider,archive,market:Market,quality:Qualite,signals:Signals});
-    const fees=require('./core/frais').configuration();
-    if(!require('./core/frais').fraisPour(symbol,1,fees).connu)return res.status(422).json({success:false,error:'Frais spécifiques à cet instrument requis'});
     const Replay=require('./engine/rejeu-direct'),WF=require('./engine/walk-forward');
     const risk=require('./risk/risque').configuration();
     const result=await WF.walkForward({candles,candidates:profiles,train,test,maxFolds:3,
