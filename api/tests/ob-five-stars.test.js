@@ -21,6 +21,27 @@ test('qualified zone has five ordered, directional and separately auditable star
  const y=analyze(a).candidats[0];
  assert.equal(y.etoiles,5);assert.equal(y.direction,'baissier');assert.equal(y.criteres[2].preuve.side,'BSL');
 });
+test('refusing each OB proof prevents a five-star grade without inventing evidence',async t=>{
+ const zone=a=>analyze(a).candidats.find(z=>z.zone.at===24*S);
+ assert.equal(zone(setup()).etoiles,5);
+ await t.test('weak displacement does not produce this candidate',()=>{
+  const a=setup();a[25].o=123;
+  assert.equal(zone(a),undefined);
+ });
+ const cases=[
+  ['freshness',a=>{a[26].l=105.5;},[true,false,true,true,true],1,1],
+  ['sweep and its dependent OTE anchor',a=>{Object.assign(a[23],{o:104.5,l:104.4});},[true,true,false,true,false],2,2],
+  ['overlapping active FVG',a=>{a[23].h=106;},[true,true,true,false,true],3,3],
+  ['OTE containment',a=>{a[18].l=103.4;},[true,true,true,true,false],4,4],
+ ];
+ for(const [name,change,flags,score,index] of cases)await t.test(name,()=>{
+  const a=setup();change(a);const result=analyze(a),z=zone(a);
+  assert.ok(z);assert.deepEqual(z.criteres.map(c=>c.ok),flags);
+  assert.equal(z.etoiles,score);assert.equal(z.criteres[index].preuve,null);
+  assert.equal(result.publishable,false);assert.equal(result.ordersExecuted,false);
+ });
+});
+
 test('first return consumes freshness, records prior classification and preserves future isolation',()=>{
  const a=setup(),before=analyze(a);
  a.push({...bar(a.length,112,113,105.5,110),closed:false});
