@@ -20,18 +20,31 @@ test('ne compte pas une issue sans données ; double touche, stop et gap correct
 });
 test('routes authentifiées et sans repli : aucun client broker ni écriture',async()=>{
  const rows=new Map(),app={get:(p,a,h)=>rows.set('GET '+p,[a,h]),post:(p,a,h)=>rows.set('POST '+p,[a,h])};
- let source='deriv';const auth=()=>{};
- require('../routes/paper-ticket')(app,{requireAuth:auth,Market:{TF_MS:{'5m':step},getCandles:async()=>({
-  provider:source,source:'rest',candles:[anchor,bar(1,105,110,104,109)]})},actifs:()=>[{symbol:'frxXAUUSD',provider:'deriv'}],clock:()=>T+2*step});
+ let source='rest',now=T+2*step,calls=0;const auth=()=>{};
+ require('../routes/paper-ticket')(app,{requireAuth:auth,Market:{TF_MS:{'5m':step},getCandles:async()=>{calls++;return {
+  provider:'deriv',source,offline:source==='cache',candles:[anchor,bar(1,105,110,104,109)]};}},actifs:()=>[{symbol:'frxXAUUSD',provider:'deriv'},{symbol:'frxEURUSD',provider:'deriv'}],clock:()=>now});
  const scope={symbol:'frxXAUUSD',provider:'deriv',tf:'5m'};
- const call=async(m,params)=>{
+ const call=async(m,params,token='sessionA')=>{
   const [guard,h]=rows.get(m+' /api/backtest/paper-ticket');assert.equal(guard,auth);
-  const res={code:200,status(x){this.code=x;return this;},json(x){this.body=x;return this;}};
-  await h({query:params,body:params},res);return res;
+  const res={set(k,v){assert.equal(k,'Cache-Control');assert.equal(v,'no-store');},code:200,status(x){this.code=x;return this;},json(x){this.body=x;return this;}};
+  await h({query:params,body:params,session:{token}},res);return res;
  };
- assert.deepEqual((await call('GET',scope)).body.clotures,[T+step]);
- assert.equal((await call('POST',{...scope,...order})).body.resultatNet,7);
- assert.equal((await call('POST',{...scope,...order,provider:'binance'})).code,422);
- source='cacheproxy';
- assert.equal((await call('POST',{...scope,...order})).code,503);
+ const opened=await call('GET',scope);
+ assert.deepEqual(opened.body.clotures,[T+step]);
+ const request={...scope,...order,windowId:opened.body.windowId};
+ assert.equal((await call('POST',request)).body.resultatNet,7);
+ assert.equal((await call('POST',{...request,provider:'binance'})).code,422);
+ assert.equal((await call('POST',{...request,symbol:'frxEURUSD'})).code,409);
+ assert.equal((await call('POST',request,'sessionB')).code,409);
+ assert.equal((await call('POST',{...request,decisionAt:T+2*step})).code,422);
+ assert.equal((await call('POST',{...request,windowId:undefined})).code,409);
+ source='cache'; // the provider fails after opening the verified window
+ assert.equal((await call('POST',request)).body.resultatNet,7);
+ assert.equal(calls,1);
+ assert.equal((await call('GET',scope)).code,503);
+ now+=600000;
+ const expired=await call('POST',request);
+ assert.equal(expired.code,409);
+ assert.equal(expired.body.code,'PAPER_WINDOW_UNAVAILABLE');
+ assert.equal(calls,2);
 });
