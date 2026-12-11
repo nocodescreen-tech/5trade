@@ -18,3 +18,7 @@ Quant Lab rejetait tout le rejeu frxXAUUSD M5 parce que deux bougies de début/f
 ### Fenêtre de simulation
 
 Le rejeu utilise strictement les clôtures vérifiées lors du chargement, même si le fournisseur devient ensuite indisponible. La fenêtre ne vit que dix minutes, pour la même session, paire, source et unité. En cas de redémarrage, expiration ou éviction, rechargez les clôtures. Aucun basculement vers un autre historique.
+
+### Choix explicite de la source du ticket
+
+Le ticket distingue l’historique récent de l’archive PostgreSQL de la même paire, du même fournisseur et de la même unité. Aucun repli silencieux n'est autorisé. La période et le nombre de bougies vérifiées sont indiqués ; seules les clôtures suivies d’une ouverture contiguë sont sélectionnables. Le bouton rejoue la fenêtre chargée sans relire ni le fournisseur ni l’archive. La présence d’archives dépend des données déjà ingérées et le choix ne crée aucune donnée.

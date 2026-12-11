@@ -20,9 +20,11 @@ test('ne compte pas une issue sans données ; double touche, stop et gap correct
 });
 test('routes authentifiées et sans repli : aucun client broker ni écriture',async()=>{
  const rows=new Map(),app={get:(p,a,h)=>rows.set('GET '+p,[a,h]),post:(p,a,h)=>rows.set('POST '+p,[a,h])};
- let source='rest',now=T+2*step,calls=0;const auth=()=>{};
+ let source='rest',now=T+5*step,calls=0,archiveCalls=0,archiveRows=[];const auth=()=>{};
  require('../routes/paper-ticket')(app,{requireAuth:auth,Market:{TF_MS:{'5m':step},getCandles:async()=>{calls++;return {
-  provider:'deriv',source,offline:source==='cache',candles:[anchor,bar(1,105,110,104,109)]};}},actifs:()=>[{symbol:'frxXAUUSD',provider:'deriv'},{symbol:'frxEURUSD',provider:'deriv'}],clock:()=>now});
+  provider:'deriv',source,offline:source==='cache',candles:[anchor,bar(1,105,110,104,109)]};}},actifs:()=>[{symbol:'frxXAUUSD',provider:'deriv'},{symbol:'frxEURUSD',provider:'deriv'}],clock:()=>now,archive:()=>({read:async(symbol,tf,provider,opts)=>{
+  archiveCalls++;assert.deepEqual([symbol,tf,provider,opts.limite],['frxXAUUSD','5m','deriv',200]); return archiveRows;
+ }})});
  const scope={symbol:'frxXAUUSD',provider:'deriv',tf:'5m'};
  const call=async(m,params,token='sessionA')=>{
   const [guard,h]=rows.get(m+' /api/backtest/paper-ticket');assert.equal(guard,auth);
@@ -46,5 +48,21 @@ test('routes authentifiées et sans repli : aucun client broker ni écriture',as
  const expired=await call('POST',request);
  assert.equal(expired.code,409);
  assert.equal(expired.body.code,'PAPER_WINDOW_UNAVAILABLE');
+ assert.equal(calls,2);
+ assert.equal(archiveCalls,0);
+ const archived={...scope,source:'archive'};
+ assert.equal((await call('GET',archived)).body.code,'PAPER_HISTORY_EMPTY');
+ archiveRows=[anchor,bar(1,105,110,104,109),bar(3,105,106,104,105)].map(x=>({...x,provider:'deriv'}));
+ const fromArchive=await call('GET',archived);
+ assert.deepEqual(fromArchive.body.clotures,[T+step]);
+ assert.deepEqual(fromArchive.body.historique,{source:'archive',du:T,au:T+4*step,bougies:3});
+ const archiveTicket={...archived,...order,windowId:fromArchive.body.windowId};
+ assert.equal((await call('POST',archiveTicket)).body.resultatNet,7);
+ assert.equal((await call('POST',{...archiveTicket,source:'direct'})).code,409);
+ assert.equal(calls,2);assert.equal(archiveCalls,2);
+ archiveRows[0].provider='yahoo';
+ assert.equal((await call('GET',archived)).body.code,'PAPER_HISTORY_INVALID');
+ archiveRows[0].provider='deriv';archiveRows[0].l=200;
+ assert.equal((await call('GET',archived)).body.code,'PAPER_HISTORY_INVALID');
  assert.equal(calls,2);
 });
