@@ -18,6 +18,12 @@
     const [busy,setBusy]=useState(false),[result,setResult]=useState(null),[error,setError]=useState('');
     const [ob,setOb]=useState(null),[obLoading,setObLoading]=useState(false),[obError,setObError]=useState('');
     const [obTf,setObTf]=useState('');const obId=useRef(0);
+    const [researchTf,setResearchTf]=useState('5m');
+    const [research,setResearch]=useState(null),[researchError,setResearchError]=useState(''),[researchLoading,setResearchLoading]=useState(false);
+    const researchId=useRef(0);
+    const resetResearch=()=>{researchId.current++;setResearch(null);setResearchError('');setResearchLoading(false);};
+    useEffect(()=>()=>{researchId.current++;},[]);
+
     const loadId=useRef(0),analysisId=useRef(0);
     const get=useCallback(async(path)=>{
       const res=await api(path),data=await res.json().catch(()=>null);
@@ -63,6 +69,21 @@
       finally{if(id===obId.current)setObLoading(false);}
     };
 
+    const observeResearch=async()=>{
+      if(!selected||researchLoading)return;
+      const id=++researchId.current;
+      setResearch(null);setResearchError('');setResearchLoading(true);
+      try{
+        const params=new URLSearchParams({symbol:selected.symbol,provider:selected.provider,tf:researchTf});
+        const d=await get('/backtest/research-strategies/observation?'+params);
+        if(d?.mode!=='observation_recherche'||d.symbol!==selected.symbol||d.provider!==selected.provider||
+          d.tf!==researchTf||d.publication?.eligible!==false||d.publication?.envoiEffectue!==false||d.ordres!==false)
+          throw Error('La réponse ne correspond pas à cette observation.');
+        if(id===researchId.current)setResearch(d);
+      }catch(err){if(id===researchId.current)setResearchError(err.message||'Observation indisponible.');}
+      finally{if(id===researchId.current)setResearchLoading(false);}
+    };
+
     const analyze=async event=>{
       event.preventDefault();
       if(!selected||!selectedTf)return;
@@ -96,7 +117,7 @@
         ...loadErrors.map(([key,message])=>e('p',{key,role:'status',className:'research-error'},fmtError[key]+' : '+message))),
       panel('Analyser un instrument actif',
         e('form',{onSubmit:analyze,style:{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(100%,165px),1fr))',gap:10}},
-          e('label',null,'Instrument et fournisseur',e('select',{className:'fld','aria-label':'Instrument et fournisseur',value:selected?keyFor(selected):'',onChange:ev=>{reset();resetOb();setInstrument(ev.target.value);}},
+          e('label',null,'Instrument et fournisseur',e('select',{className:'fld','aria-label':'Instrument et fournisseur',value:selected?keyFor(selected):'',onChange:ev=>{reset();resetOb();resetResearch();setInstrument(ev.target.value);}},
             instruments.length?instruments.map(x=>e('option',{key:keyFor(x),value:keyFor(x)},(x.label||x.symbol)+' · '+x.provider)):e('option',{value:''},'Aucun instrument actif'))),
           e('label',null,'Stratégie',e('select',{className:'fld','aria-label':'Stratégie',value:profile,onChange:ev=>{reset();setProfile(ev.target.value);setTf('');}},
             e('option',{value:''},'Auto · fiches compatibles'),...profiles.map(p=>e('option',{key:p.id,value:p.id,disabled:p.executable===false||p.partiel},(p.titre||p.id)+(p.executable===false||p.partiel?' · non opérationnelle':''))))),
@@ -111,6 +132,18 @@
           table(['Rôle','UT','Clôture','Lecture','Preuve / blocage'],[...(p.detail||[]),...(p.affinements||[])].map(d=>[roles[d.role]||d.role,d.tf,displayTime(d.candleCloseAt),d.direction||d.status,d.raison||d.erreur||(Array.isArray(d.preuves)?d.preuves.map(v=>typeof v==='string'?v:v.detail||v.condition).filter(Boolean).join(' · '):null)]),'Aucune étape vérifiée.'))),
         (result?.selection?.candidates?.length>0||result?.profilesRefuses?.length>0)&&e('details',null,e('summary',null,'Stratégies évaluées et refus'),
           table(['Fiche','État','Raison'],[...(result.selection?.candidates||[]).map(c=>[c.titre,c.statut,c.motif]),...(result.profilesRefuses||[]).map(c=>[c.id,'refusée',c.motif])],'Aucune stratégie.'))),
+      panel('Six stratégies · observation du flux',
+        e('p',{className:'research-muted'},'Vérifie les six motifs sur la dernière bougie clôturée du fournisseur choisi. Une détection n’est pas un signal validé.'),
+        e('div',{style:{display:'flex',gap:10,alignItems:'end',flexWrap:'wrap'}},
+          e('label',null,'Unité de recherche',e('select',{className:'fld',value:researchTf,onChange:ev=>{resetResearch();setResearchTf(ev.target.value);}},
+            ...[['5m','M5'],['15m','M15'],['1h','H1'],['4h','H4']].map(([v,label])=>e('option',{key:v,value:v},label)))),
+          e('button',{type:'button',className:'btn ghost sm',disabled:researchLoading||!selected,onClick:observeResearch},researchLoading?'Vérification…':'Vérifier la dernière clôture')),
+        researchError&&e('p',{role:'alert',className:'research-error'},researchError),
+        research&&e('div',{role:'status'},
+          e('p',null,research.symbol+' · '+research.provider+' · clôture : '+displayTime(research.clotureAt)),
+          table(['Stratégie','Version','Lecture'],(research.lectures||[]).map(x=>[x.titre,x.version,
+            ({detection_haussiere:'Motif haussier',detection_baissiere:'Motif baissier',aucun_motif:'Aucun motif'})[x.lecture]]),'Aucune lecture disponible.'),
+          e('p',null,'Alertes externes : non éligibles. Aucun envoi ni ordre.'),e('p',{className:'research-muted'},research.publication.motif))),
       panel('OB 5 étoiles · diagnostic',
         e('p',{className:'research-muted'},'Note de la zone, pas un signal d’entrée. Sélectionne l’unité de la zone dans ce diagnostic.'),
         e('div',{style:{display:'flex',gap:10,alignItems:'end',flexWrap:'wrap'}},

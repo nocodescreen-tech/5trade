@@ -42,3 +42,7 @@ Ce tableau atteste uniquement que les six parcours d’exécution ont produit de
 
 `GET /api/backtest/research-strategies` renvoie le catalogue, la version, les unités et les conventions.
 `POST /api/backtest/research-strategies` accepte `symbol`, `provider`, `tf`, `source` (`direct` ou `archive`), `strategyIds` et `coutPrix` numérique. La réponse retourne la provenance, l’empreinte de l’historique, les cas simulés et les résultats agrégés par stratégie. Cette requête calcule sans écrire dans les registres.
+
+## Observer le flux dans le Centre des signaux
+
+**Six stratégies · observation du flux** exécute les mêmes règles sur la dernière clôture vérifiée du couple instrument/fournisseur sélectionné. Pas de signal pendant une bougie ouverte, ni si la clôture est périmée, récente mais discontinue ou provient d’un cache ou d’un autre fournisseur. La réponse indique l’heure, la version et le motif. Même lorsqu’un motif est détecté, le diagnostic reste non éligible aux alertes externes : il ne l’inscrit pas au scan ni au registre et ne place aucun ordre.

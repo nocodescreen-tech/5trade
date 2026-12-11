@@ -64,6 +64,24 @@ const strategies=Object.freeze(definitions.map(([id,titre,famille,regle])=>Objec
 const valid=b=>b?.closed===true&&Number.isSafeInteger(b.t)&&b.t>=0&&[b.o,b.h,b.l,b.c].every(x=>Number.isFinite(x)&&x>0)&&b.l<=Math.min(b.o,b.c)&&b.h>=Math.max(b.o,b.c);
 const identity=bars=>createHash('sha256').update(JSON.stringify(bars.map(({t,o,h,l,c})=>[t,o,h,l,c]))).digest('hex');
 
+// Diagnostic de la dernière clôture disponible, sans changement de registre.
+function observer(candles,{step,now}={}){
+ if(!Number.isSafeInteger(step)||step<=0||!Number.isSafeInteger(now)||
+  !Array.isArray(candles)||candles.length<CONFIG.chauffe||candles.length>800||
+  !candles.every(valid)||candles.some((b,i)=>b.t+step>now||(i>0&&(b.t<=candles[i-1].t||(b.t-candles[i-1].t)%step!==0))))
+  throw new Error('Historique clôturé insuffisant, incohérent ou futur.');
+ const i=candles.length-1,b=candles[i],clotureAt=b.t+step;
+ if(now-clotureAt>=step)throw new Error('Dernière clôture périmée.');
+ if(candles.slice(-3).some((x,j,arr)=>j>0&&x.t-arr[j-1].t!==step))
+  throw new Error('Dernières bougies discontinues.');
+ const lectures=strategies.map(({id,titre,version})=>{
+  const side=methods.get(id)(candles)(i);
+  return {id,titre,version,lecture:side>0?'detection_haussiere':side<0?'detection_baissiere':'aucun_motif'};
+ });
+ return {clotureAt,lectures,empreinte:identity(candles),mode:'observation_recherche',
+   publication:{eligible:false,envoiEffectue:false,motif:'Les stratégies de recherche ne publient aucune alerte externe.'},ordres:false};
+}
+
 function replay(candles,id,{step,coutPrix}={}){
  const preparer=methods.get(id);
  if(!preparer||!Number.isSafeInteger(step)||step<=0||!Number.isFinite(coutPrix)||coutPrix<0||coutPrix>1e6)
@@ -122,4 +140,4 @@ function replay(candles,id,{step,coutPrix}={}){
    profitFactor:pertes.length?gains.reduce((s,t)=>s+t.netR,0)/-pertes.reduce((s,t)=>s+t.netR,0):null},
   trades};
 }
-module.exports={strategies,CONFIG,VERSION,replay,identity};
+module.exports={strategies,CONFIG,VERSION,replay,observer,identity};

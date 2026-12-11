@@ -108,3 +108,49 @@ test('pré-calculer les indicateurs ne fait jamais dépendre une sortie passée 
   assert.deepEqual(long.trades.filter(x=>x.sortieAt<=a.at(-1).t+STEP),first.trades);
  }
 });
+
+test('observation de clôture : six lectures identiques au déclencheur historique, aucune livraison',()=>{
+ const id='donchian-20',bars=fixture(id),next=bar(bars.length,105),now=next.t+100;
+ const r=R.observer(bars,{step:STEP,now});
+ assert.equal(r.lectures.length,6);
+ assert.equal(r.clotureAt,next.t);
+ assert.equal(r.lectures.find(x=>x.id===id).lecture,'detection_haussiere');
+ assert.deepEqual(r.publication,{eligible:false,envoiEffectue:false,motif:'Les stratégies de recherche ne publient aucune alerte externe.'});
+ assert.equal(r.ordres,false);
+ assert.equal(R.replay([...bars,next],id,opts).signaux>=1,true);
+ assert.equal(r.empreinte,R.identity(bars));
+});
+
+test('une clôture périmée, future ou discontinue ne produit pas une observation utilisable',()=>{
+ const a=fixture('ema-9-21'),close=a.at(-1).t+STEP;
+ assert.throws(()=>R.observer(a,{step:STEP,now:close+STEP}),/périmée/);
+ assert.throws(()=>R.observer(a,{step:STEP,now:close-1}),/futur/);
+ assert.throws(()=>R.observer([...a.slice(0,-2),a.at(-1)],{step:STEP,now:close}),/discontinues/);
+});
+
+test('route observation : autorisation, couple exact, clôture fraîche, refus du cache et des sources de substitution',async()=>{
+ const handlers=new Map(),calls=[];
+ const app={get:(p,auth,h)=>handlers.set(p,{auth,h}),post:()=>{}},requireAuth=()=>{};
+ const bars=fixture('donchian-20'),close=bars.at(-1).t+STEP;
+ let mode='rest',source='deriv',at=close,foreign=false;
+ require('../routes/strategies-research')(app,{requireAuth,Market:{TF_MS:{'5m':STEP},getCandles:async(...args)=>{
+  calls.push(args);
+  return {source:mode,provider:source,candles:[...bars,{...bar(bars.length,50),closed:false,provider:foreign?'autre':source}]};
+ }},actifs:()=>[{symbol:'frxXAUUSD',provider:'deriv'}],clock:()=>at});
+ const route=handlers.get('/api/backtest/research-strategies/observation');
+ assert.equal(route.auth,requireAuth);
+ async function run(query){
+  const res={code:200,status(x){this.code=x;return this;},json(x){this.body=x;return this;}};
+  await route.h({query},res);return res;
+ }
+ const q={symbol:'frxXAUUSD',provider:'deriv',tf:'5m'};
+ assert.equal((await run({...q,provider:'autre'})).code,422);
+ assert.equal(calls.length,0);
+ const v=await run(q);
+ assert.equal(v.code,200);assert.equal(v.body.ordres,false);assert.equal(v.body.clotureAt,close);
+ assert.equal(v.body.publication.eligible,false);assert.equal(v.body.lectures.length,6);
+ mode='cache';assert.equal((await run(q)).code,503);mode='rest';
+ source='autre';assert.equal((await run(q)).code,503);source='deriv';
+ foreign=true;assert.equal((await run(q)).code,503);foreign=false;
+ at+=STEP;assert.equal((await run(q)).code,422);
+});

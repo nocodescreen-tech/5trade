@@ -10,6 +10,26 @@ const meta={strategies:Research.strategies,configuration:Research.CONFIG,unites:
 
 module.exports=function monter(app,{requireAuth,Market,actifs=Instruments.obtenirActifs,archive=()=>Archive.repository(),clock=Date.now}){
  app.get('/api/backtest/research-strategies',requireAuth,(_req,res)=>res.json({success:true,...meta}));
+ app.get('/api/backtest/research-strategies/observation',requireAuth,async(req,res)=>{
+  const {symbol,provider,tf}=req.query??{},step=UNITS.includes(tf)&&Market.TF_MS[tf];
+  if(typeof symbol!=='string'||typeof provider!=='string'||!symbol||!provider||!step)
+    return res.status(400).json({success:false,error:'Instrument, fournisseur et unité requis.'});
+  if(!actifs().some(x=>x?.actif!==false&&x.symbol===symbol&&x.provider===provider))
+    return res.status(422).json({success:false,error:'Sélectionne une paire instrument/fournisseur active, sans alias.'});
+  let data;
+  try {
+   data=await Market.getCandles(symbol,tf,800,provider);
+   if(data.provider!==provider||data.offline||data.source==='cache'||!Array.isArray(data.candles)||
+    data.candles.length>800||data.candles.some(x=>x?.provider&&x.provider!==provider))
+      throw Error('source incohérente');
+  }catch{return res.status(503).json({success:false,error:'Le flux exact du fournisseur n’a pas pu être vérifié.'});}
+  const closed=data.candles.filter(x=>x?.closed===true);
+  try{
+   return res.json({success:true,symbol,provider,tf,...Research.observer(closed,{step,now:clock()})});
+  }catch(e){
+   return res.status(422).json({success:false,error:e.message});
+  }
+ });
  let running=false;
  app.post('/api/backtest/research-strategies',requireAuth,async(req,res)=>{
   const {symbol,provider,tf,source,strategyIds,coutPrix}=req.body??{};
