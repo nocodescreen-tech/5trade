@@ -3298,6 +3298,7 @@ function PriceChart({
   height,
   symbol,
   tf,
+  provider,
   report,
   calques = {}
 }) {
@@ -3314,7 +3315,7 @@ function PriceChart({
   // rechargement COMPLET de la série. Sans cela, un simple update() sur un
   // symbole dont l'échelle de prix est très différente (BTC ≈ 83 000 →
   // Volatility 75 ≈ 43 000) laissait un graphique vide.
-  const keyRef = useRef(null);
+  const snapshotRef = useRef(null);
   // Sans la bibliothèque, mieux vaut le dire que laisser un cadre vide.
   const [libMissing, setLibMissing] = useState(!window.LightweightCharts);
   // La bibliothèque peut arriver APRÈS le premier rendu (repli CDN) : on guette
@@ -3435,13 +3436,23 @@ function PriceChart({
         bottom: 0
       }
     });
+    const line = color => chart.addLineSeries({
+      color,
+      lineWidth: 2,
+      priceLineVisible: false,
+      lastValueVisible: false,
+      crosshairMarkerVisible: false
+    });
     api.current = {
       chart,
       series,
       vol,
+      ema9: line('#fbbf24'),
+      ema21: line('#38bdf8'),
       lines: [],
       full: true
     };
+    snapshotRef.current = null;
 
     // La taille ne doit jamais rester à zéro : dans un onglet en arrière-plan
     // ou un panneau pas encore disposé, clientWidth vaut 0 et le graphique
@@ -3483,62 +3494,49 @@ function PriceChart({
       const {
         chart,
         series,
-        vol
+        vol,
+        ema9,
+        ema21
       } = api.current;
-      if (!series || !candles || !candles.length) return;
-      const sigKey = `${symbol}|${tf}`;
-      if (keyRef.current !== sigKey) {
-        api.current.full = true;
-        keyRef.current = sigKey;
-      }
-      const toTime = c => Math.floor(c.t / 1000);
+      const graph = window.FiveTradeChartSeries;
+      if (!series || !graph) return;
+      const scoped = JSON.stringify([symbol, tf, provider]),
+        old = api.current.full ? null : snapshotRef.current;
+      const next = graph.snapshot(old, candles, scoped),
+        bars = next.state.bars;
       const point = c => ({
-        time: toTime(c),
+        time: graph.toTime(c),
         open: c.o,
         high: c.h,
         low: c.l,
         close: c.c
       });
-      const bar = c => ({
-        time: toTime(c),
-        value: c.v || 0,
-        color: c.c >= c.o ? 'rgba(34,211,138,.32)' : 'rgba(242,84,91,.32)'
-      });
-      if (api.current.full) {
-        series.setData(candles.map(point));
-        if (vol) vol.setData(candles.map(bar));
-        api.current.chart.timeScale().fitContent();
-        api.current.full = false;
-        api.current.lastTime = toTime(candles[candles.length - 1]);
-      } else {
-        const last = candles[candles.length - 1];
-        const t = toTime(last);
-        // PIÈGE (erreur vécue) : après une reconnexion ou un rechargement, la
-        // bougie reçue peut être PLUS ANCIENNE que le dernier point affiché. Un
-        // update() lève alors « Cannot update oldest data » — une exception que
-        // React ne rattrape pas, et toute l'application tombe. On recharge donc
-        // la série complète dans ce cas.
-        if (api.current.lastTime !== undefined && t < api.current.lastTime) {
-          series.setData(candles.map(point));
-          if (vol) vol.setData(candles.map(bar));
-        } else {
-          series.update(point(last));
-          if (vol) vol.update(bar(last));
-        }
-        api.current.lastTime = t;
+      if (next.mode === 'clear' || next.mode === 'replace') {
+        series.setData(bars.map(point));
+        if (vol) vol.setData(bars.map(graph.volume));
+        if (next.fit) chart.timeScale().fitContent();
+        if (!bars.length) series.setMarkers([]);
+      } else if (next.mode === 'update') {
+        const last = bars.at(-1);
+        series.update(point(last));
+        if (vol) vol.update(graph.volume(last));
       }
-      // Prix de référence pour hiérarchiser les niveaux : le dernier close connu.
-      const dernierClose = candles[candles.length - 1];
-      if (dernierClose && Number.isFinite(dernierClose.c)) api.current.lastClose = dernierClose.c;
+      const before = (old?.bars || []).filter(x => x.closed === true),
+        after = bars.filter(x => x.closed === true);
+      const refreshEma = before.length !== after.length || after.some((x, i) => x.t !== before[i]?.t || x.c !== before[i]?.c);
+      if (!old || refreshEma || api.current.emaVisible !== !!calques.ema) {
+        ema9?.setData(calques.ema ? graph.ema(bars, 9) : []);
+        ema21?.setData(calques.ema ? graph.ema(bars, 21) : []);
+        api.current.emaVisible = !!calques.ema;
+      }
+      api.current.lastClose = bars.at(-1)?.c ?? null;
+      api.current.lastTime = bars.length ? graph.toTime(bars.at(-1)) : null;
+      snapshotRef.current = next.state;
+      api.current.full = false;
     } catch (e) {
-      // On repart d'un rechargement complet au prochain rendu.
       api.current.full = true;
     }
-  }, [candles, symbol, tf]);
-
-  // (Le rechargement complet au changement de symbole/timeframe est géré
-  //  dans l'effet des données via keyRef — un effet séparé s'exécutait dans
-  //  le mauvais ordre et laissait la série précédente à l'écran.)
+  }, [candles, symbol, tf, provider, libPrete, calques.ema]);
 
   // Niveaux calculés (FVG, order blocks, swings, liquidité) en lignes de prix
   useEffect(() => {
@@ -3552,7 +3550,7 @@ function PriceChart({
       } catch (e) {}
     });
     api.current.lines = [];
-    if (calques.niveaux === false) return;
+    if (calques.niveaux === false || !candles?.length) return;
     // L'axe ne supporte pas vingt-cinq étiquettes : elles se chevauchaient, se
     // superposaient au prix et rendaient le graphique illisible. On garde les
     // niveaux qui décident — les plus proches du prix — plus le support et la
@@ -3585,7 +3583,7 @@ function PriceChart({
         title: l.kind
       });
     });
-  }, [levels, calques.niveaux]);
+  }, [levels, calques.niveaux, candles?.length, symbol, tf, provider, libPrete]);
 
   // Repère du signal sur la bougie concernée
   useEffect(() => {
@@ -3593,25 +3591,34 @@ function PriceChart({
       series
     } = api.current;
     if (!series) return;
-    if (!signal) {
+    const graph = window.FiveTradeChartSeries;
+    const step = {
+      '1m': 60000,
+      '5m': 300000,
+      '15m': 900000,
+      '30m': 1800000,
+      '1h': 3600000,
+      '4h': 14400000,
+      '1d': 86400000
+    }[tf];
+    const tAt = signal && graph?.markerTime(candles, signal, step);
+    if (!Number.isFinite(tAt)) {
       try {
         series.setMarkers([]);
       } catch (e) {}
       return;
     }
     const buy = signal.direction === 'BUY' || signal.sens === 'long' || signal.direction === 'long';
-    const tAt = signal.at || signal.timestamp || (candles && candles.length ? candles[candles.length - 1].time * 1000 : null);
-    if (!tAt) return;
     try {
       series.setMarkers([{
-        time: Math.floor(tAt / 1000),
+        time: tAt,
         position: buy ? 'belowBar' : 'aboveBar',
         color: signal.status === 'confirme' && signal.levels ? buy ? '#22d38a' : '#f2545b' : '#94a3b8',
         shape: buy ? 'arrowUp' : 'arrowDown',
         text: (signal.status === 'confirme' && signal.levels ? 'SETUP ' : 'RÈGLES ') + (buy ? 'ACHAT' : 'VENTE')
       }]);
     } catch (e) {}
-  }, [signal, candles]);
+  }, [signal, candles, symbol, tf, provider, libPrete]);
 
   // ── Calque de zones : OB, FVG, liquidité, premium/discount, OTE ──
   // Tout est redessiné quand les données changent, quand on zoome ou qu'on
@@ -8007,6 +8014,7 @@ function LiveMarket({
   const [reglages, setReglages] = useState(false); // panneau de réglages replié
 
   const [candles, setCandles] = useState([]);
+  const [observedChartScope, setObservedChartScope] = useState(null);
   const [report, setReport] = useState(null);
   const [vocabulaire, setVocabulaire] = useState(null);
   const [playbooks, setPlaybooks] = useState(null);
@@ -8075,6 +8083,7 @@ function LiveMarket({
   const [calqueZones, setCalqueZones] = useState(true);
   const [calqueNiveaux, setCalqueNiveaux] = useState(true);
   const [calqueOrderFlow, setCalqueOrderFlow] = useState(true);
+  const [calqueEma, setCalqueEma] = useState(false);
   useEffect(() => {
     const maj = () => setEtroit(window.innerWidth < 820);
     window.addEventListener('resize', maj);
@@ -8173,6 +8182,7 @@ function LiveMarket({
 
   // Bougies + structure (playbooks, vocabulaire) — rafraîchi régulièrement.
   const marketRequest = useRef(null);
+  const chartScope = JSON.stringify([symbol, tf, provider]);
   const marketKey = JSON.stringify([symbol, tf, provider, profondeur]);
   const marketKeyRef = useRef(marketKey);
   marketKeyRef.current = marketKey;
@@ -8194,22 +8204,34 @@ function LiveMarket({
         signal: controller.signal
       }).then(r => r.ok ? r.json() : null).catch(() => null)]);
       if (!valid()) return;
-      if (cb && cb.success && Array.isArray(cb.candles) && cb.candles.length) setCandles(cb.candles);
-      if (cb && cb.success) setOffline(!!cb.offline);else setOffline(true);
-      if (st && st.success && st.report) {
-        setReport(st.report);
-        if (st.vocabulaire) setVocabulaire(st.vocabulaire);
-        if (st.playbooks) setPlaybooks(st.playbooks);
+      const same = x => x?.success === true && x.symbol === symbol && x.timeframe === tf && x.provider === provider;
+      if (same(cb) && Array.isArray(cb.candles)) {
+        setCandles(cb.candles);
+        setObservedChartScope(chartScope);
+        setOffline(!!cb.offline);
+      } else {
+        if (cb?.success === true) {
+          setCandles([]);
+          setObservedChartScope(null);
+        }
+        setOffline(true);
+        setErr(cb && cb.error || 'chargement des bougies de ce fournisseur impossible');
       }
-      if (!cb || !cb.success) {
-        setErr(cb && cb.error || 'chargement des bougies impossible');
+      if (same(st) && st.report) {
+        setReport(st.report);
+        setVocabulaire(st.vocabulaire || null);
+        setPlaybooks(st.playbooks || null);
+      } else {
+        setReport(null);
+        setVocabulaire(null);
+        setPlaybooks(null);
       }
     } catch (e) {
       if (valid()) setErr(String(e.message || e));
     } finally {
       if (marketRequest.current === request) marketRequest.current = null;
     }
-  }, [symbol, tf, provider, profondeur, marketKey]);
+  }, [symbol, tf, provider, profondeur, marketKey, chartScope]);
   useEffect(() => {
     let vivant = true;
     const recharger = () => {
@@ -8333,28 +8355,48 @@ function LiveMarket({
     };
   }, [paramsCommuns]);
 
-  // Bougies en direct (SSE).
+  // Le flux ne peut alimenter le graphique qu'après un hello du périmètre demandé.
   useEffect(() => {
     setLive(false);
+    let alive = true,
+      verified = false;
     const es = new EventSource(`/api/market/stream?symbol=${encodeURIComponent(symbol)}&tf=${tf}&provider=${provider}`);
-    es.addEventListener('hello', () => setLive(true));
+    es.addEventListener('hello', event => {
+      if (!alive) return;
+      try {
+        const d = JSON.parse(event.data);
+        verified = d.symbol === symbol && d.tf === tf && d.provider === provider;
+      } catch {
+        verified = false;
+      }
+      setLive(verified);
+    });
     es.addEventListener('candle', ev => {
+      if (!alive || !verified) return;
       try {
         const c = JSON.parse(ev.data);
+        if (!Number.isSafeInteger(c?.t) || c.provider && c.provider !== provider) return;
+        setObservedChartScope(chartScope);
         setCandles(prev => {
           if (!prev.length) return [c];
           const last = prev[prev.length - 1];
           if (last.t === c.t) return [...prev.slice(0, -1), c];
-          if (c.t > last.t) return [...prev, c].slice(-400);
+          if (c.t > last.t) return [...prev, c].slice(-profondeur);
           return prev;
         });
         setTicks(n => n + 1);
         setLastUpdate(Date.now());
       } catch (e) {/* trame illisible : ignorée */}
     });
-    es.addEventListener('error', () => setLive(false));
-    return () => es.close();
-  }, [symbol, tf, provider]);
+    es.addEventListener('error', () => {
+      verified = false;
+      if (alive) setLive(false);
+    });
+    return () => {
+      alive = false;
+      es.close();
+    };
+  }, [symbol, tf, provider, profondeur, chartScope]);
 
   // Ticks bruts (prix réel).
   useEffect(() => {
@@ -9135,10 +9177,30 @@ function LiveMarket({
     type: "button",
     className: `layer-btn ${calqueOrderFlow ? 'active' : ''}`,
     onClick: () => setCalqueOrderFlow(!calqueOrderFlow),
-    title: "Flux d'ordres institutionnel : POC (Point of Control) & Value Area VAH/VAL"
+    title: "Profil estim\xE9 des volumes disponibles sur ce flux, pas un carnet d\u2019ordres institutionnel"
   }, /*#__PURE__*/React.createElement("i", {
     className: "fas fa-chart-simple"
-  }), " Order flow / POC")), /*#__PURE__*/React.createElement("div", {
+  }), " Profil de volume / POC"), /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    className: `layer-btn ${calqueEma ? 'active' : ''}`,
+    "aria-pressed": calqueEma,
+    onClick: () => setCalqueEma(x => !x),
+    title: "Moyennes calcul\xE9es sur les cl\xF4tures, jamais sur la bougie ouverte"
+  }, /*#__PURE__*/React.createElement("i", {
+    className: "fas fa-wave-square"
+  }), " EMA 9 / 21"), calqueEma && /*#__PURE__*/React.createElement("span", {
+    style: {
+      fontSize: 11
+    }
+  }, /*#__PURE__*/React.createElement("span", {
+    style: {
+      color: '#fbbf24'
+    }
+  }, "EMA 9"), " \xB7 ", /*#__PURE__*/React.createElement("span", {
+    style: {
+      color: '#38bdf8'
+    }
+  }, "EMA 21"), " \xB7 cl\xF4tures")), /*#__PURE__*/React.createElement("div", {
     style: {
       display: 'flex',
       justifyContent: 'space-between',
@@ -9172,19 +9234,21 @@ function LiveMarket({
       padding: 10
     }
   }, vue === 'app' ? /*#__PURE__*/React.createElement(PriceChart, {
-    candles: candles,
-    report: report,
-    levels: report ? report.levels : [],
-    signal: meilleurSetup || decision && decision.signal,
+    candles: observedChartScope === chartScope ? candles : [],
+    report: observedChartScope === chartScope ? report : null,
+    levels: observedChartScope === chartScope && report ? report.levels : [],
+    signal: observedChartScope === chartScope ? meilleurSetup || decision && decision.signal : null,
     height: big ? etroi ? 460 : 620 : etroi ? 300 : 430,
     symbol: symbol,
     tf: tf,
+    provider: provider,
     calques: {
       structure: calqueStructure,
       sweeps: calqueSweeps,
       zones: calqueZones,
       niveaux: calqueNiveaux,
-      orderflow: calqueOrderFlow
+      orderflow: calqueOrderFlow,
+      ema: calqueEma
     }
   }) : /*#__PURE__*/React.createElement(TradingViewChart, {
     symbole: cur && cur.tv,
@@ -12588,6 +12652,24 @@ function Alertes() {
   const [chatsTg, setChatsTg] = useState([]);
   const [aideTg, setAideTg] = useState('');
   const [tgBusy, setTgBusy] = useState(false);
+  const [alerteDiagnostic, setAlerteDiagnostic] = useState(null);
+  const [alerteDiagnosticLoading, setAlerteDiagnosticLoading] = useState(false);
+  const [alerteDiagnosticError, setAlerteDiagnosticError] = useState('');
+  const verifierSansEnvoi = async () => {
+    setAlerteDiagnostic(null);
+    setAlerteDiagnosticLoading(true);
+    setAlerteDiagnosticError('');
+    try {
+      const r = await api('/alerts/diagnostic');
+      const d = await r.json();
+      if (!r.ok || !d.success) throw Error(d.error || 'Diagnostic indisponible');
+      setAlerteDiagnostic(d);
+    } catch (e) {
+      setAlerteDiagnosticError(e.message);
+    } finally {
+      setAlerteDiagnosticLoading(false);
+    }
+  };
   // Push navigateur : actif | inactif | refuse | non-supporte | non-configure | inconnu
   const [pushEtat, setPushEtat] = useState('inconnu');
   const [pushInfo, setPushInfo] = useState('');
@@ -12939,7 +13021,36 @@ function Alertes() {
       display: 'grid',
       gap: 16
     }
-  }, /*#__PURE__*/React.createElement(Reveal, null, /*#__PURE__*/React.createElement("div", {
+  }, /*#__PURE__*/React.createElement("section", {
+    className: "panel",
+    "aria-label": "Diagnostic alertes Telegram",
+    style: {
+      padding: 16
+    }
+  }, /*#__PURE__*/React.createElement("h2", {
+    style: {
+      fontSize: 17,
+      margin: '0 0 7px'
+    }
+  }, "Diagnostic alertes Telegram"), /*#__PURE__*/React.createElement("p", {
+    style: {
+      color: 'var(--muted)'
+    }
+  }, "V\xE9rifie la configuration enregistr\xE9e, sans envoyer de message. Cela ne prouve pas la livraison."), /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    className: "btn ghost sm",
+    disabled: alerteDiagnosticLoading,
+    onClick: verifierSansEnvoi
+  }, alerteDiagnosticLoading ? 'Vérification…' : 'Vérifier sans envoyer'), alerteDiagnosticError && /*#__PURE__*/React.createElement("p", {
+    role: "alert"
+  }, alerteDiagnosticError), alerteDiagnostic && /*#__PURE__*/React.createElement("div", {
+    role: "status",
+    style: {
+      marginTop: 10
+    }
+  }, /*#__PURE__*/React.createElement("b", null, alerteDiagnostic.pret ? 'Configuration prête, livraison non testée' : 'Configuration non prête pour Telegram'), /*#__PURE__*/React.createElement("p", null, "March\xE9s surveill\xE9s : ", alerteDiagnostic.marches, " \xB7 ", alerteDiagnostic.strategies, " fiche(s) s\xE9lectionn\xE9e(s)"), alerteDiagnostic.manques?.length > 0 && /*#__PURE__*/React.createElement("ul", null, alerteDiagnostic.manques.map(motif => /*#__PURE__*/React.createElement("li", {
+    key: motif
+  }, motif))))), /*#__PURE__*/React.createElement(Reveal, null, /*#__PURE__*/React.createElement("div", {
     className: "panel",
     style: {
       padding: 20
