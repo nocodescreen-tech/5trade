@@ -141,6 +141,7 @@
         researchError&&e('p',{role:'alert',className:'research-error'},researchError),
         research&&e('div',{role:'status'},
           e('p',null,research.symbol+' · '+research.provider+' · clôture : '+displayTime(research.clotureAt)),
+          research.horsGrille>0&&e('p',null,research.horsGrille+' bougie(s) Deriv hors grille écartée(s).'),
           table(['Stratégie','Version','Lecture'],(research.lectures||[]).map(x=>[x.titre,x.version,
             ({detection_haussiere:'Motif haussier',detection_baissiere:'Motif baissier',aucun_motif:'Aucun motif'})[x.lecture]]),'Aucune lecture disponible.'),
           e('p',null,'Alertes externes : non éligibles. Aucun envoi ni ordre.'),e('p',{className:'research-muted'},research.publication.motif))),

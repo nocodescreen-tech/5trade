@@ -2701,7 +2701,7 @@ app.get('/api/market/stream', requireAuth, (req, res) => {
     res.write(`event: error\ndata: ${JSON.stringify({ error: e.message })}\n\n`);
     return res.end();
   }
-  res.write(`event: hello\ndata: ${JSON.stringify({ symbol, tf, provider: Market.activeProvider() })}\n\n`);
+  res.write(`event: hello\ndata: ${JSON.stringify({ symbol, tf, provider: provider || Market.providerFor(symbol) })}\n\n`);
 
   const keepAlive = setInterval(() => { try { res.write(': ping\n\n'); } catch {} }, 20000);
   req.on('close', () => { clearInterval(keepAlive); try { stop(); } catch {} });
@@ -3744,7 +3744,7 @@ app.get('/api/signals/stream', requireAuth, (req, res) => {
   };
 
   evaluate();
-  res.write(`event: hello\ndata: ${JSON.stringify({ symbol, tf, provider: Market.activeProvider() })}\n\n`);
+  res.write(`event: hello\ndata: ${JSON.stringify({ symbol, tf, provider: provider || Market.providerFor(symbol) })}\n\n`);
 
   let stop = () => {};
   try {
@@ -4182,6 +4182,7 @@ app.post('/api/backtest/walk-forward',requireAuth,limiteBacktest,async(req,res)=
   finally{validationChronologiqueEnCours=false;}
 });
 require('./routes/strategies-research')(app,{requireAuth,Market});
+require('./routes/paper-ticket')(app,{requireAuth,Market});
 
 // Prototype mathématique isolé du moteur live : paramètres et coûts explicites.
 app.post('/api/backtest/sweep-volume',requireAuth,limiteBacktest,async(req,res)=>{

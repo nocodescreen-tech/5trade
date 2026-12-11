@@ -799,6 +799,7 @@ module.exports = {
   // la vérification d'appartenance d'un symbole doivent être vérifiables.
   providerById, verifierSymbole,
   activeProvider: () => activeProvider().id,
+  providerFor: symbol => fournisseurPour(symbol).id,
   createMarketProviderAdapter,
   closeStream,
   loadCache, cacheInfo,

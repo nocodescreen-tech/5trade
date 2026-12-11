@@ -67,6 +67,7 @@
         e('p',{className:'research-muted'},'Comparaison historique à paramètres fixes, non Walk-forward. Les coûts saisis ne sont pas mesurés.'),
         e('details',null,e('summary',null,'Données du test'),
           e('p',null,'Source : '+(result.source==='archive'?'archives vérifiées':'historique récent du fournisseur')+' · Coût aller-retour : '+result.coutPrix),
+          result.historique.horsGrille>0&&e('p',null,result.historique.horsGrille+' bougie(s) Deriv hors grille écartée(s).'),
           e('p',null,'Empreinte des bougies : ',e('code',{style:{overflowWrap:'anywhere'}},result.historique.sha256))),
         e('div',{className:'research-table-wrap',style:{maxWidth:'100%',overflowX:'auto'}},
           e('table',{className:'research-table'},
