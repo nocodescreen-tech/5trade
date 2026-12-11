@@ -94,7 +94,7 @@
           e('div', null,
             e('div', { className: 'research-eyebrow' }, 'MACRO ENGINE · AFRICA/KINSHASA'),
             e('h2', null, 'Macro Center (Kinshasa)'),
-            e('p', null, `Horloge locale : ${kinshasaNow}. Aucun événement n'est inventé si le calendrier économique est indisponible.`)
+            e('p', null, `Horloge locale : ${kinshasaNow}. Événements selon le dernier calendrier fournisseur vérifiable.`)
           ),
           e('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' } },
             e('select', {
@@ -116,8 +116,9 @@
         ),
         error && e('p', { role: 'alert', className: 'research-error', style: { marginTop: 10 } }, error)
       ),
-      !loading && policy && renderEvents('Événements actifs dans la fenêtre de restriction', policy.activeEvents || []),
-      !loading && policy && renderEvents('Prochains événements vérifiables', policy.upcomingEvents || []),
+      !loading && policy?.dataAvailable && renderEvents('Événements actifs dans la fenêtre de restriction', policy.activeEvents || []),
+      !loading && policy?.dataAvailable && renderEvents('Prochains événements vérifiables', policy.upcomingEvents || []),
+      !loading && policy && !policy.dataAvailable && e('p',{className:'research-muted'},'Impossible de vérifier les annonces pour le moment. Ce statut ne confirme pas une fenêtre macro libre.'),
       cot && e('section', { className: 'panel', style: { padding: 18 } },
         e('h3', { style: { marginTop: 0, fontSize: 15, color: 'var(--txt)' } }, 'Positionnement COT (/api/cot)'),
         e('p', { className: 'research-muted', style: { margin: 0 } },

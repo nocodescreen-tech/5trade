@@ -198,7 +198,7 @@ app.get('/api/system/health',requireAuth,async(req,res)=>{
   }catch{res.status(503).json({success:false,error:'Stockage indisponible'});}
 });
 
-app.use(createV2Router({ requireAuth, db: DB, news: { calendrier: () => (typeof News !== 'undefined' && typeof News?.calendrier === 'function' ? News.calendrier() : null) }, apiLatencyTracker, aiModelRegistry, getJobQueue: () => backgroundJobQueue, getJobWorker: () => backgroundJobWorker }));
+app.use(createV2Router({ requireAuth, db: DB, news: { chargerCalendrier: force => News.chargerCalendrier(force) }, apiLatencyTracker, aiModelRegistry, getJobQueue: () => backgroundJobQueue, getJobWorker: () => backgroundJobWorker }));
 
 // Sonde de l'IA — montée UNIQUEMENT si IA_SELFTEST=1.
 // Elle prouve, en un appel, que la chaîne NVIDIA NIM répond, et dit QUEL modèle
@@ -4619,6 +4619,9 @@ async function start() {
   // perdait ses stratégies et ses marchés à chaque redémarrage, sans rien dire.
   Alerts.load();
   await Alerts.hydrater();
+  await require('./core/instruments-actifs').initialiserStockage(DB.client(),{
+    catalogue:Market.listSymbols(),marchesPrecedents:Alerts.get().marches||[]
+  });
   // Sauvegarde de la base vers R2 : planifiée ici, donc elle hérite de
   // l'environnement (aucun cron à configurer sur l'hébergeur).
   Backup.start();

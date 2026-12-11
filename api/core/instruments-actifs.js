@@ -2,8 +2,8 @@
  * 5TRADE — GESTIONNAIRE DES INSTRUMENTS ACTIFS
  *
  * Règle fondamentale du système :
- * 1. Première ouverture : UNIQUEMENT XAUUSD (frxXAUUSD sur Deriv) est actif par défaut.
- * 2. Les indices Deriv (R_10, R_25, R_75, etc.) ou paires Forex/Crypto n'apparaissent QUE
+ * 1. Première initialisation durable : XAUUSD et les paires Forex du catalogue réel.
+ * 2. Les indices Deriv et les cryptos supplémentaires n'apparaissent QUE
  *    lorsque l'utilisateur les sélectionne explicitement dans le catalogue.
  * 3. Lorsqu'un instrument est retiré/désactivé, il disparaît de l'écran live ET son scan/alertes s'arrêtent.
  * 4. Si l'utilisateur désactive tout : état « Aucun instrument actif », aucun scan ni nouvelle alerte.
@@ -17,6 +17,10 @@ const path = require('path');
 const { DATA_DIR } = require('./dossiers');
 
 const FICHIER_ACTIFS = path.join(DATA_DIR, 'instruments-actifs.json');
+const CLE_PERSISTANCE = 'instruments-actifs-v2';
+let sqlStockage = null, listeMemoire = null;
+const identite = a => String(a.provider).toLowerCase()+'|'+String(a.symbol).toUpperCase();
+const copie = liste => liste.map(x=>({...x}));
 
 // Instrument par défaut initial (Première ouverture : XAUUSD uniquement)
 const DEFAUT_INITIAL = [
@@ -61,6 +65,7 @@ function ecrireFichier(liste) {
  * @returns {Array<object>}
  */
 function obtenirActifs() {
+  if (listeMemoire!==null) return copie(listeMemoire);
   const existant = lireFichier();
   if (existant !== null) {
     return existant;
@@ -75,7 +80,7 @@ function obtenirActifs() {
  * @param {Array<object>} liste
  * @returns {Array<object>} la liste normalisée enregistrée
  */
-function definirActifs(liste) {
+function normaliser(liste) {
   if (!Array.isArray(liste)) {
     throw new Error('La liste des instruments actifs doit être un tableau');
   }
@@ -103,10 +108,81 @@ function definirActifs(liste) {
       ajouteLe: item.ajouteLe || new Date().toISOString()
     });
   }
+  return propres;
+}
+
+function definirActifs(liste) {
+  const propres=normaliser(liste);
   ecrireFichier(propres);
-  // Synchroniser le gestionnaire d'alertes
+  listeMemoire=null;
   synchroniserAlertes(propres);
   return propres;
+}
+
+function pairesForex(catalogue) {
+  return normaliser((catalogue||[]).filter(x=>x?.kind==='forex' &&
+    ((x.provider==='deriv' && /^frx[A-Z]{6}$/.test(x.symbol)) ||
+     (x.provider==='twelvedata' && /^[A-Z]{3}\/[A-Z]{3}$/.test(x.symbol))))
+    .map(x=>({...x,famille:'forex',tf:'5m'})));
+}
+
+function fusionnerForex(liste,catalogue) {
+  return normaliser([...liste,...pairesForex(catalogue)]);
+}
+
+async function modifierStockage(calcul, initiale, hydratation=false) {
+  if(!sqlStockage) return definirActifs(calcul(obtenirActifs()));
+  const {suivante,change}=await sqlStockage.begin(async tx=>{
+    await tx`select pg_advisory_xact_lock(hashtext(${CLE_PERSISTANCE}))`;
+    const lignes=await tx`select data from kv where key = ${CLE_PERSISTANCE}`;
+    const precedente=lignes.length?normaliser(lignes[0].data):initiale;
+    if(hydratation&&lignes.length)return {suivante:precedente,change:false};
+    if(!Array.isArray(precedente))throw new Error('Sélection durable non initialisée');
+    const propre=normaliser(calcul(copie(precedente)));
+    await tx`insert into kv (key, data) values (${CLE_PERSISTANCE}, ${tx.json(propre)})
+      on conflict (key) do update set data=excluded.data`;
+    return {suivante:propre,change:true};
+  });
+  listeMemoire=copie(suivante);
+  if(change)synchroniserAlertes(suivante);
+  return copie(suivante);
+}
+
+let file = Promise.resolve();
+function enSerie(action) {
+  const r=file.then(action);
+  file=r.catch(()=>{});
+  return r;
+}
+
+async function initialiserStockage(sql,{catalogue=[],marchesPrecedents=[]}={}) {
+  return enSerie(async()=>{
+    sqlStockage=sql||null;
+    listeMemoire=null;
+    const legacy=lireFichier();
+    if(!sqlStockage) {
+      if(process.env.NODE_ENV==='production'&&process.env.DATABASE_URL)throw Error('Stockage PostgreSQL des instruments indisponible');
+      return legacy??definirActifs(fusionnerForex(DEFAUT_INITIAL,catalogue));
+    }
+    const restaurables=marchesPrecedents.filter(x=>catalogue.some(c=>identite(c)===identite(x)));
+    const initiale=fusionnerForex(legacy??[...DEFAUT_INITIAL,...restaurables],catalogue);
+    return modifierStockage(x=>x,initiale,true);
+  });
+}
+
+function persisterActifs(liste) {
+  return enSerie(()=>modifierStockage(()=>liste));
+}
+function persisterToggle(inst,actif) {
+  return enSerie(()=>modifierStockage(liste=>{
+    const key=identite(inst), prec=liste.find(a=>identite(a)===key);
+    if(!actif)return liste.filter(a=>identite(a)!==key);
+    if(prec)return liste.map(a=>identite(a)===key?{...a,tf:inst.tf||a.tf}:a);
+    return [...liste,inst];
+  }));
+}
+function activerForex(catalogue) {
+  return enSerie(()=>modifierStockage(liste=>fusionnerForex(liste,catalogue)));
 }
 
 /**
@@ -171,5 +247,6 @@ module.exports = {
   ajouterInstrument,
   retirerInstrument,
   synchroniserAlertes,
+  initialiserStockage, persisterActifs, persisterToggle, activerForex, pairesForex,
   DEFAUT_INITIAL
 };
