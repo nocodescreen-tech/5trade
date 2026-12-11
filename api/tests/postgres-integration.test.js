@@ -38,6 +38,11 @@ test('phase 2 migration is idempotent and persistent queues keep evidence', { sk
 
     const suffix = `${process.pid}-${Date.now()}`;
     const archive=require('../data-engine/provider-candles').repository(sql);
+    const migrator=require('../db/migrator');
+    await migrator.runMigrations(sql);
+    const versions=await migrator.runMigrations(sql);
+    assert(versions.skipped.includes('003-provider-candles'));
+    assert.deepEqual(await archive.read('CI_EMPTY_'+suffix,'1m','provider-a'),[]);
     await archive.init();await archive.init();
     const symbol='CI_'+suffix,bar={t:60000,o:100,h:101,l:99,c:100,closed:true};
     assert.equal((await archive.write(symbol,'1m','provider-a',[bar])).ecrites,1);

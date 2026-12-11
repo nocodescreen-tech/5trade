@@ -18,12 +18,7 @@ function prepare(candles,tf,provider,now=Date.now()){
 function repository(sql=DB.client()){
  if(!sql)throw Error('PostgreSQL requis pour les archives vérifiées');
  async function init(){
-  await sql`create table if not exists provider_candles(
-   provider text not null,symbol text not null,timeframe text not null,t bigint not null,
-   o numeric not null,h numeric not null,l numeric not null,c numeric not null,v numeric,
-   ingested_at timestamptz not null default now(),
-   primary key(provider,symbol,timeframe,t),
-   check(t>=0 and l>0 and h>=l and o between l and h and c between l and h and (v is null or v>=0)))`;
+  await sql.unsafe(require('node:fs').readFileSync(require('node:path').join(__dirname,'../db/migrations/003-provider-candles.sql'),'utf8'));
  }
  async function write(symbol,timeframe,provider,candles,now=Date.now()){
   if(!validKey(symbol,timeframe,provider))throw Error('Identité de série invalide');
