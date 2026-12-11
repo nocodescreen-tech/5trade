@@ -42,7 +42,7 @@
     const name=id=>rows.find(x=>x.id===id)?.titre||id;
     return e('section',{className:'panel',style:{padding:18,minWidth:0},'aria-label':'Stratégies de recherche'},
       e('h3',null,'Stratégies de recherche · simulation'),
-      e('p',null,symbol?[symbol,provider,tf].join(' · '):'Renseigne l’instrument dans le formulaire Walk-forward ci-dessus.'),
+      e('p',null,symbol?[symbol,provider,tf].join(' · '):'Choisis d’abord un instrument actif et son fournisseur.'),
       e('p',{className:'research-muted'},'Ces stratégies se testent séparément des fiches importées. Aucun signal, ordre, classement automatique ni activation en direct.'),
       catalogError&&e('div',{role:'alert'},e('p',{className:'research-error'},catalogError),
         e('button',{type:'button',className:'btn ghost sm',onClick:()=>{setCatalogError('');setRevision(x=>x+1);}},'Réessayer')),
@@ -53,7 +53,7 @@
           e('div',{style:{display:'grid',gridTemplateColumns:'repeat(auto-fit, minmax(min(100%,235px),1fr))',gap:8,margin:'10px 0'}},
             ...rows.map(item=>e('label',{key:item.id,style:{display:'flex',alignItems:'start',gap:8,border:'1px solid var(--border)',borderRadius:8,padding:10}},
               e('input',{type:'checkbox',checked:ids.includes(item.id),onChange:ev=>{const on=ev.target.checked;reset();setIds(prev=>on?[...prev,item.id]:prev.filter(x=>x!==item.id));}}),
-              e('span',null,e('strong',null,item.titre),e('br'),e('small',{className:'research-muted'},item.famille+' · v'+item.version),e('br'),item.regle)))),
+              e('span',null,e('strong',null,item.titre),e('br'),e('small',{className:'research-muted'},item.famille+' · v'+item.version+' · Active en simulation'),e('br'),item.regle)))),
           e('div',{style:{display:'flex',gap:10,alignItems:'end',flexWrap:'wrap'}},
             e('button',{type:'button',className:'btn ghost sm',onClick:()=>{reset();setIds(rows.map(x=>x.id));}},'Tout sélectionner'),
             e('label',null,'Source des stratégies',e('select',{className:'fld',value:source,onChange:ev=>{reset();setSource(ev.target.value);}},
@@ -75,9 +75,40 @@
               ...[name(x.id),x.clotures,fmt(x.metriques.netR,' R'),fmt(x.metriques.esperanceR,' R'),fmt(x.metriques.drawdownR,' R'),fmt(x.metriques.profitFactor)].map((v,i)=>e('td',{key:i},v))))))),
         ...result.resultats.map(x=>e('details',{key:x.id},
           e('summary',null,name(x.id)+' · '+x.signaux+' détection(s)'),
+          e('p',{className:'research-muted'},'Exécution vérifiée sur cette fenêtre. Rentabilité non démontrée.'),
           e('p',null,x.suspens+' non clôturé(s) ou en attente · '+x.gapEntrees+' entrée(s) et '+x.gapPositions+' position(s) exclues pour discontinuité · '+x.stopsAmbigus+' bougie(s) stop et objectif, comptée(s) au stop · '+x.plansRefuses+' niveau(x) invalide(s).'),
           x.trades?.length>0&&e('ul',null,...x.trades.slice(-10).reverse().map(t=>e('li',{key:t.entreeAt},
             date(t.entreeAt)+' · '+t.direction+' simulé · '+t.motif.replace(/_/g,' ')+' · '+fmt(t.netR,' R'))))))));
   }
+  function StrategyResearchLibrary({api}){
+    const {createElement:e,useState,useEffect}=global.React;
+    const [list,setList]=useState(null),[error,setError]=useState(''),[revision,refresh]=useState(0);
+    const [scope,setScope]=useState(''),[tf,setTf]=useState('5m');
+    const key=x=>JSON.stringify([x.symbol,x.provider]);
+    useEffect(()=>{
+      let alive=true;
+      api('/instruments/actifs').then(async r=>{
+        const d=await r.json();
+        if(!r.ok||!Array.isArray(d.instruments))throw Error('Liste des instruments indisponible.');
+        if(alive){
+          const items=d.instruments.filter(x=>x?.actif!==false&&typeof x?.symbol==='string'&&x.symbol&&typeof x.provider==='string'&&x.provider);
+          setList([...new Map(items.map(x=>[key(x),x])).values()]);setError('');
+        }
+      }).catch(err=>{if(alive){setList([]);setError(err.message||'Liste des instruments indisponible.');}});
+      return ()=>{alive=false;};
+    },[api,revision]);
+    const selected=list?.find(x=>key(x)===scope)||list?.find(x=>x.symbol==='frxXAUUSD'&&x.provider==='deriv')||list?.[0];
+    return e('div',{style:{display:'grid',gap:8,marginBottom:20}},
+      e('div',{style:{display:'flex',alignItems:'end',flexWrap:'wrap',gap:10}},
+        e('label',null,'Instrument de simulation',e('select',{className:'fld',value:selected?key(selected):'',disabled:!selected,
+          onChange:ev=>setScope(ev.target.value)},...((list?.length?list:[null]).map(x=>x?
+            e('option',{key:key(x),value:key(x)},(x.label||x.symbol)+' · '+x.provider):
+            e('option',{key:'none',value:''},list?'Aucun instrument actif':'Chargement des instruments…'))))),
+        e('label',null,'Unité de simulation',e('select',{className:'fld',value:tf,onChange:ev=>setTf(ev.target.value)},
+          ...[['5m','M5'],['15m','M15'],['1h','H1'],['4h','H4']].map(([v,label])=>e('option',{key:v,value:v},label)))),
+        error&&e('div',{role:'alert'},error,' ',e('button',{type:'button',className:'btn ghost sm',onClick:()=>{setError('');setList(null);refresh(n=>n+1);}},'Réessayer'))),
+      e(StrategyResearchPanel,{key:JSON.stringify([selected&&key(selected),tf]),api,symbol:selected?.symbol,provider:selected?.provider,tf}));
+  }
+  global.StrategyResearchLibrary=StrategyResearchLibrary;
   global.StrategyResearchPanel=StrategyResearchPanel;
 })(typeof window!=='undefined'?window:globalThis);

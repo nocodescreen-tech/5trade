@@ -1456,6 +1456,7 @@ function Strategies({ strategies, onDelete, onSaved }) {
         </div>
       </Reveal>
 
+      {typeof StrategyResearchLibrary === 'function' && <StrategyResearchLibrary api={api} />}
       {readinessToolbar()}
       {searchError && <div className="workspace-notice" role="status">{searchError}</div>}
       <div className="pro-library-toolbar"><span>{list.length} résultat(s) · {strategies.length} documents</span><label>Tri <select className="fld" value={sortMode} onChange={e=>setSortMode(e.target.value)}><option value="relevance">Pertinence</option><option value="recent">Plus récents</option><option value="title">Titre A–Z</option></select></label></div>

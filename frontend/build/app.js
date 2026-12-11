@@ -2727,7 +2727,9 @@ function Strategies({
     placeholder: "Rechercher (accents ignor\xE9s)\u2026",
     value: q,
     onChange: e => setQ(e.target.value)
-  })))), readinessToolbar(), searchError && /*#__PURE__*/React.createElement("div", {
+  })))), typeof StrategyResearchLibrary === 'function' && /*#__PURE__*/React.createElement(StrategyResearchLibrary, {
+    api: api
+  }), readinessToolbar(), searchError && /*#__PURE__*/React.createElement("div", {
     className: "workspace-notice",
     role: "status"
   }, searchError), /*#__PURE__*/React.createElement("div", {

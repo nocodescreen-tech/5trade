@@ -13,6 +13,8 @@ Les stratégies ci-dessous sont des hypothèses codées et versionnées, pas des
 
 ## Mode d’emploi et conventions
 
+Le même catalogue est disponible dans **Stratégies**. Les six fiches sont actives pour les simulations à la demande, avec choix de la paire active et de l’unité directement sur cette page. La mention « Exécution vérifiée sur cette fenêtre » apparaît après un résultat valide ; elle ne signifie ni validation live ni rentabilité.
+
 Dans **Quant Lab**, choisir un instrument actif et son fournisseur exact dans les contrôles existants, puis une unité (M5, M15, H1 ou H4). Dans **Stratégies de recherche · simulation**, choisir les stratégies, la source et saisir le coût total aller-retour estimé, dans la même unité que le cours. Les six utilisent la même série de bougies et la même convention d’exécution, chacune avec sa position simulée indépendante. Le Walk-forward des fiches importées n’est pas affecté.
 
 - Historique récent : 800 bougies au plus ; archives : 2 400 au plus. Pas de substitution de source. Seules les bougies clôturées sont utilisées. Le résultat indique la fenêtre et l’empreinte SHA-256 de la série OHLC.
