@@ -4181,6 +4181,8 @@ app.post('/api/backtest/walk-forward',requireAuth,limiteBacktest,async(req,res)=
   }catch(e){return res.status(422).json({success:false,error:String(e.message).slice(0,200)});}
   finally{validationChronologiqueEnCours=false;}
 });
+require('./routes/strategies-research')(app,{requireAuth,Market});
+
 // Prototype mathématique isolé du moteur live : paramètres et coûts explicites.
 app.post('/api/backtest/sweep-volume',requireAuth,limiteBacktest,async(req,res)=>{
   const b=req.body||{},symbol=typeof b.symbol==='string'?b.symbol.trim():'',tf=b.tf,provider=b.provider,count=b.bougies;

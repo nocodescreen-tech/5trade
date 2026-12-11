@@ -1,0 +1,47 @@
+'use strict';
+
+const Research=require('../engine/strategies-research');
+const Archive=require('../data-engine/provider-candles');
+const Instruments=require('../core/instruments-actifs');
+const SOURCES=['archive','direct'];
+const UNITS=['5m','15m','1h','4h'];
+const IDS=new Set(Research.strategies.map(x=>x.id));
+const meta={strategies:Research.strategies,configuration:Research.CONFIG,unites:UNITS,mode:'recherche_seulement',ordres:false};
+
+module.exports=function monter(app,{requireAuth,Market,actifs=Instruments.obtenirActifs,archive=()=>Archive.repository(),clock=Date.now}){
+ app.get('/api/backtest/research-strategies',requireAuth,(_req,res)=>res.json({success:true,...meta}));
+ let running=false;
+ app.post('/api/backtest/research-strategies',requireAuth,async(req,res)=>{
+  const {symbol,provider,tf,source,strategyIds,coutPrix}=req.body??{};
+  const step=UNITS.includes(tf)&&Market.TF_MS[tf];
+  if(typeof symbol!=='string'||typeof provider!=='string'||!symbol||!provider||!step||!SOURCES.includes(source)||
+   !Array.isArray(strategyIds)||!strategyIds.length||strategyIds.length>IDS.size||
+   new Set(strategyIds).size!==strategyIds.length||strategyIds.some(id=>!IDS.has(id))||
+   !Number.isFinite(coutPrix)||coutPrix<0||coutPrix>1e6)
+    return res.status(400).json({success:false,error:'Stratégie, instrument, unité, source et coût aller-retour explicites requis.'});
+  const match=actifs().find(x=>x?.actif!==false&&x.symbol===symbol&&x.provider===provider);
+  if(!match)return res.status(422).json({success:false,error:'Sélectionne une paire instrument/fournisseur active, sans alias.'});
+  if(running)return res.status(429).json({success:false,error:'Un autre backtest de recherche est déjà en cours.'});
+  running=true;
+  try{
+   const now=clock(),limite=source==='archive'?2400:800;
+   let raw;
+   try {
+    if(source==='archive')raw=await archive().read(symbol,tf,provider,{limite});
+    else{
+     const data=await Market.getCandles(symbol,tf,limite,provider);
+     if(data.provider!==provider||data.offline||data.source==='cache')throw Error('source différente');
+     raw=data.candles;
+    }
+   }catch{return res.status(503).json({success:false,error:'Historique demandé indisponible. Aucune autre source n’a été utilisée.'});}
+   if(!Array.isArray(raw)||raw.length>limite||raw.some(x=>x?.provider&&x.provider!==provider))
+    return res.status(422).json({success:false,error:'Provenance ou taille de l’historique incohérente.'});
+   const candles=raw.filter(x=>x?.closed===true&&x.t+step<=now);
+   const resultats=strategyIds.map(id=>Research.replay(candles,id,{step,coutPrix}));
+   return res.json({success:true,symbol,provider,tf,source,coutPrix,...meta,
+    historique:{count:candles.length,from:candles[0].t,to:candles.at(-1).t+step,sha256:Research.identity(candles)},resultats});
+  }catch(e){
+   return res.status(422).json({success:false,error:'Historique clôturé insuffisant ou irrégulier pour ce backtest.'});
+  }finally{running=false;}
+ });
+};
