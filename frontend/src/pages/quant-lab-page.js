@@ -274,6 +274,10 @@
             'Fenêtre ' + (i+1) + ' : ' + (f.reason || (f.validation?.n ?? 0) + ' résultat(s) hors échantillon.'))))
         )
       ),
+      typeof global.StrategyResearchPanel==='function'&&e(global.StrategyResearchPanel,{
+        key:scope,api,symbol:wfSymbol.trim(),provider:wfProvider,tf:wfTf}),
+      typeof global.ObFiveReplayPanel==='function'&&e(global.ObFiveReplayPanel,{
+        key:JSON.stringify([wfSymbol.trim(),wfProvider]),api,symbol:wfSymbol.trim(),provider:wfProvider}),
       !loading && quant && e('section', { className: 'panel', style: { padding: 18 } },
         e('h3', { style: { marginTop: 0, fontSize: 15, color: 'var(--txt)' } }, 'Séparation stricte des registres & discipline'),
         e('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12 } },
