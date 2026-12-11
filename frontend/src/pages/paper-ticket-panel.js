@@ -53,6 +53,7 @@
     result&&e('div',{role:'status'},
       e('b',null,({cloture:'Simulation clôturée',indetermine:'Issue indéterminée',non_execute:'Entrée non simulée',non_cloture:'Simulation non clôturée'})[result.statut]),
       e('p',null,result.motif),
+      result.horsGrille>0&&e('p',null,result.horsGrille+' bougie(s) Deriv hors grille écartée(s).'),
       Number.isFinite(result.entree)&&e('p',null,'Entrée : '+result.entree+' · Stop : '+result.stop+' · Objectif : '+result.objectif),
       Number.isFinite(result.resultatNet)&&e('p',null,'Résultat net simulé : '+result.resultatNet.toFixed(4)+' unités de prix × quantité.')),
     e('p',{className:'research-muted'},'Les prix et coûts sont des hypothèses de simulation. En cas de double touche, le stop est retenu. Ce ticket n’est pas le compte démo Deriv.'));

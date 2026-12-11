@@ -10,3 +10,7 @@
 [Alertes TradingView](https://www.tradingview.com/support/solutions/43000763312-learn-how-to-configure-alerts/) : déclencheurs et fréquence explicites. Le futur test de livraison doit utiliser un canal isolé et vérifier accusé et déduplication.
 [Simulateur TradingView](https://www.tradingview.com/support/solutions/43000786181-broker-emulator/) et [cTrader Market Replay](https://help.ctrader.com/ctrader/trading/market-replay/) : séparer données, ordres simulés et résultats.
 [API Options Deriv](https://developers.deriv.com/docs/options/) : circuits démo et réel séparés. Le flux OHLC ne prouve ni l’exécution Options ni un accès CFD/MT5. Le ticket papier n’est pas le compte démo Deriv.
+
+### Régression Deriv constatée en production
+
+Quant Lab rejetait tout le rejeu frxXAUUSD M5 parce que deux bougies de début/fin de séance avaient des horodatages décalés (766 clôtures dans la réponse vérifiée). La correction écarte uniquement les quelques bougies Deriv hors des limites de l’unité, ne réécrit aucun prix ou horodatage et indique le nombre exclu. Un décalage trop fréquent ou des OHLC ou horodatages incohérents bloquent toujours la simulation.

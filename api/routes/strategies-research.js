@@ -1,6 +1,7 @@
 'use strict';
 
 const Research=require('../engine/strategies-research');
+const History=require('../data-engine/research-candles');
 const Archive=require('../data-engine/provider-candles');
 const Instruments=require('../core/instruments-actifs');
 const SOURCES=['archive','direct'];
@@ -23,9 +24,9 @@ module.exports=function monter(app,{requireAuth,Market,actifs=Instruments.obteni
     data.candles.length>800||data.candles.some(x=>x?.provider&&x.provider!==provider))
       throw Error('source incohérente');
   }catch{return res.status(503).json({success:false,error:'Le flux exact du fournisseur n’a pas pu être vérifié.'});}
-  const closed=data.candles.filter(x=>x?.closed===true);
   try{
-   return res.json({success:true,symbol,provider,tf,...Research.observer(closed,{step,now:clock()})});
+   const now=clock(),{candles,horsGrille}=History.prepare(data.candles,{provider,step,now});
+   return res.json({success:true,symbol,provider,tf,horsGrille,...Research.observer(candles,{step,now})});
   }catch(e){
    return res.status(422).json({success:false,error:e.message});
   }
@@ -44,7 +45,7 @@ module.exports=function monter(app,{requireAuth,Market,actifs=Instruments.obteni
   if(running)return res.status(429).json({success:false,error:'Un autre backtest de recherche est déjà en cours.'});
   running=true;
   try{
-   const now=clock(),limite=source==='archive'?2400:800;
+   const limite=source==='archive'?2400:800;
    let raw;
    try {
     if(source==='archive')raw=await archive().read(symbol,tf,provider,{limite});
@@ -56,12 +57,12 @@ module.exports=function monter(app,{requireAuth,Market,actifs=Instruments.obteni
    }catch{return res.status(503).json({success:false,error:'Historique demandé indisponible. Aucune autre source n’a été utilisée.'});}
    if(!Array.isArray(raw)||raw.length>limite||raw.some(x=>x?.provider&&x.provider!==provider))
     return res.status(422).json({success:false,error:'Provenance ou taille de l’historique incohérente.'});
-   const candles=raw.filter(x=>x?.closed===true&&x.t+step<=now);
+   const {candles,horsGrille}=History.prepare(raw,{provider,step,now:clock()});
    const resultats=strategyIds.map(id=>Research.replay(candles,id,{step,coutPrix}));
    return res.json({success:true,symbol,provider,tf,source,coutPrix,...meta,
-    historique:{count:candles.length,from:candles[0].t,to:candles.at(-1).t+step,sha256:Research.identity(candles)},resultats});
+    historique:{count:candles.length,horsGrille,from:candles[0].t,to:candles.at(-1).t+step,sha256:Research.identity(candles)},resultats});
   }catch(e){
-   return res.status(422).json({success:false,error:'Historique clôturé insuffisant ou irrégulier pour ce backtest.'});
+   return res.status(422).json({success:false,error:e.message.startsWith('Historique')||e.message.startsWith('Trop de bougies Deriv')?e.message:'Historique clôturé insuffisant ou irrégulier pour ce backtest.'});
   }finally{running=false;}
  });
 };

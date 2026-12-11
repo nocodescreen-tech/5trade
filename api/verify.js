@@ -837,8 +837,13 @@ function tinyPng(W = 64, H = 40) {
     ok('interface : onglet Alertes déclaré', /id: ?'alerts'/.test(htmlMode));
     ok('interface : écran des alertes', /function Alertes\(/.test(htmlMode));
     ok('interface : garde-fou contre les erreurs d\'affichage', /class Garde extends React\.Component/.test(htmlMode));
-    ok('interface : le graphique tolère une bougie plus ancienne',
-      /Cannot update oldest data|lastTime !== undefined && t < api\.current\.lastTime/.test(htmlMode));
+    const SerieGraphique=require('../frontend/src/features/chart-series');
+    const testBougie=t=>({t,o:100,h:101,l:99,c:100,closed:true});
+    const ancien=SerieGraphique.snapshot(null,[testBougie(300000),testBougie(600000)],'deriv:XAUUSD:5m');
+    const retour=SerieGraphique.snapshot(ancien.state,[testBougie(0),testBougie(300000)],'deriv:XAUUSD:5m');
+    ok('interface : une série plus ancienne est replacée, pas ajoutée au dernier point',
+      /graph\.snapshot\(/.test(htmlMode) && retour.mode==='replace' && retour.fit===false &&
+      retour.state.bars.at(-1).t===300000);
   }
 
   // ── Alignement multi-timeframes (« sniper ») ──
@@ -1091,11 +1096,13 @@ function tinyPng(W = 64, H = 40) {
       /subscribeVisibleLogicalRangeChange\(dessiner\)/.test(jsx));
     ok('redessin au redimensionnement', /new ResizeObserver\(dessiner\)/.test(jsx));
     ok('netteté sur écran haute densité', /devicePixelRatio/.test(jsx));
-    ok('le rapport est transmis au graphique', /<PriceChart candles=\{candles\} report=\{report\}/.test(jsx));
+    ok('le rapport est transmis au graphique seulement dans son périmètre',
+      /<PriceChart candles=\{observedChartScope===chartScope\?candles:\[\]\} report=\{observedChartScope===chartScope\?report:null\}/.test(jsx));
     // Et les zones se rafraîchissent : sinon elles resteraient figées.
     ok('les zones se rechargent toutes seules', /setInterval\(recharger, 5000\)/.test(jsx));
     ok('le rechargement met bien à jour rapport ET vocabulaire',
-      /setReport\(st\.report\)/.test(jsx) && /setVocabulaire\(st\.vocabulaire\)/.test(jsx));
+      /if \(same\(st\)&&st\.report\)/.test(jsx) && /setReport\(st\.report\)/.test(jsx) &&
+      /setVocabulaire\(st\.vocabulaire\|\|null\)/.test(jsx));
     // Deux causes possibles pour « les zones n'apparaissent pas » : le calque
     // passe sous le graphique, ou le navigateur sert l'ancienne page en cache.
     ok('le calque est AU-DESSUS du graphique', /pointerEvents:'none', borderRadius:10, zIndex:3/.test(jsx));
