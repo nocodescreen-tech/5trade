@@ -22,3 +22,5 @@ Le rejeu utilise strictement les clôtures vérifiées lors du chargement, même
 ### Choix explicite de la source du ticket
 
 Le ticket distingue l’historique récent de l’archive PostgreSQL de la même paire, du même fournisseur et de la même unité. Aucun repli silencieux n'est autorisé. La période et le nombre de bougies vérifiées sont indiqués ; seules les clôtures suivies d’une ouverture contiguë sont sélectionnables. Le bouton rejoue la fenêtre chargée sans relire ni le fournisseur ni l’archive. La présence d’archives dépend des données déjà ingérées et le choix ne crée aucune donnée.
+
+Les nouvelles bases créent la table d’archives via la migration 003, même si aucune ingestion n’a encore eu lieu. La migration ne peuple pas les archives et ne modifie aucune ligne préexistante. Un historique vide est signalé comme tel. L’ingestion ciblée reste une opération séparée d’administration ; elle ne doit pas être confondue avec la migration ni avec un backtest.

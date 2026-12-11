@@ -58,6 +58,7 @@ module.exports=function monter(app,{requireAuth,Market,actifs=Instruments.obteni
    if(!Array.isArray(raw)||raw.length>limite||raw.some(x=>x?.provider&&x.provider!==provider))
     return res.status(422).json({success:false,error:'Provenance ou taille de l’historique incohérente.'});
    const {candles,horsGrille}=History.prepare(raw,{provider,step,now:clock()});
+   if(!candles.length&&source==='archive')return res.status(422).json({success:false,code:'RESEARCH_ARCHIVE_EMPTY',error:'Aucune clôture archivée pour cette paire, ce fournisseur et cette unité.'});
    const resultats=strategyIds.map(id=>Research.replay(candles,id,{step,coutPrix}));
    return res.json({success:true,symbol,provider,tf,source,coutPrix,...meta,
     historique:{count:candles.length,horsGrille,from:candles[0].t,to:candles.at(-1).t+step,sha256:Research.identity(candles)},resultats});
