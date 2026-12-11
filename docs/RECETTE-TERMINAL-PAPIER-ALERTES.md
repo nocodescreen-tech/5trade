@@ -14,3 +14,7 @@
 ### Régression Deriv constatée en production
 
 Quant Lab rejetait tout le rejeu frxXAUUSD M5 parce que deux bougies de début/fin de séance avaient des horodatages décalés (766 clôtures dans la réponse vérifiée). La correction écarte uniquement les quelques bougies Deriv hors des limites de l’unité, ne réécrit aucun prix ou horodatage et indique le nombre exclu. Un décalage trop fréquent ou des OHLC ou horodatages incohérents bloquent toujours la simulation.
+
+### Fenêtre de simulation
+
+Le rejeu utilise strictement les clôtures vérifiées lors du chargement, même si le fournisseur devient ensuite indisponible. La fenêtre ne vit que dix minutes, pour la même session, paire, source et unité. En cas de redémarrage, expiration ou éviction, rechargez les clôtures. Aucun basculement vers un autre historique.

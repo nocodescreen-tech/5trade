@@ -5,6 +5,7 @@
  function PaperTicketPanel({api,symbol,tf,provider}){
   const {createElement:e,useState,useRef,useEffect}=global.React;
   const [closes,setCloses]=useState([]),[decision,setDecision]=useState(''),[error,setError]=useState(''),[result,setResult]=useState(null),[busy,setBusy]=useState(false);
+  const [windowId,setWindowId]=useState('');
   const [form,setForm]=useState({side:'BUY',size:'',stopDistance:'',targetDistance:'',cost:''});
   const current=useRef(0);
   useEffect(()=>()=>{current.current++;},[]);
@@ -17,16 +18,18 @@
    finally{if(active())setBusy(false);}
   };
   const getCloses=()=>wrap(async active=>{
-   setCloses([]);setDecision('');
+   setCloses([]);setDecision('');setWindowId('');
    const r=await api(path+'?'+new URLSearchParams({symbol,tf,provider})),d=await r.json();
    if(!r.ok||!d.success||!Array.isArray(d.clotures))throw Error(d.error||'Clôtures indisponibles.');
    if(!d.clotures.length)throw Error('Aucune clôture utilisable dans cette fenêtre.');
-   if(active()){setCloses(d.clotures);setDecision(String(d.clotures[0]));}
+   if(typeof d.windowId!=='string'||!d.windowId)throw Error('Fenêtre de simulation indisponible. Recharge les clôtures.');
+   if(active()){setWindowId(d.windowId);setCloses(d.clotures);setDecision(String(d.clotures[0]));}
   });
-  const run=event=>{event.preventDefault();if(!decision||Object.entries(form).some(([k,v])=>k!=='side'&&(!v.trim()||!Number.isFinite(+v))))return;
+  const run=event=>{event.preventDefault();if(!windowId||!decision||Object.entries(form).some(([k,v])=>k!=='side'&&(!v.trim()||!Number.isFinite(+v))))return;
    return wrap(async active=>{
-    const b={symbol,tf,provider,decisionAt:Number(decision),side:form.side,size:Number(form.size),stopDistance:Number(form.stopDistance),targetDistance:Number(form.targetDistance),cost:Number(form.cost)};
+    const b={symbol,tf,provider,windowId,decisionAt:Number(decision),side:form.side,size:Number(form.size),stopDistance:Number(form.stopDistance),targetDistance:Number(form.targetDistance),cost:Number(form.cost)};
     const r=await api(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)}),d=await r.json();
+    if(active()&&d.code==='PAPER_WINDOW_UNAVAILABLE'){setCloses([]);setDecision('');setWindowId('');}
     if(!r.ok||!d.success)throw Error(d.error||'Simulation refusée.');
     if(d.instrument?.symbol!==symbol||d.instrument.provider!==provider||d.instrument.tf!==tf||d.ordreCourtier!==false)
       throw Error('Réponse hors du périmètre du ticket.');
