@@ -2424,6 +2424,7 @@ require('./routes/alerts')(app, {
   apiLatencyTracker,
   aiModelRegistry,
   loadAllStrategies,
+  profilsSurveillance,
   ia: (messages, opts = {}) => analyserIA(messages, {
     maxTokens: opts.maxTokens || 900,
     route: opts.route || 'telegram-chat'

@@ -32,8 +32,24 @@ module.exports = function monterAlertes(app, deps) {
    * On énumère ce qui manque au lieu de laisser deviner.
    * Le jeton n'est jamais renvoyé, seulement sa présence.
    */
-  app.get('/api/alerts/diagnostic', requireAuth, (req, res) => {
-    res.json({ success: true, ...Alerts.diagnostic() });
+  app.get('/api/alerts/diagnostic', requireAuth, async (_req, res) => {
+    const diagnostic=Alerts.diagnostic();
+    const manques=[...diagnostic.manques];
+    let strategiesPubliables=0;
+    if (!diagnostic.strategies) {
+      manques.push('aucune stratégie sélectionnée : aucun signal de stratégie envoyé en production');
+    } else {
+      try {
+        const Monitoring=require('../strategy-engine/monitoring-profile');
+        const profils=await deps.profilsSurveillance();
+        if(!Array.isArray(profils)||!profils.length)throw Error('Profils indisponibles');
+        strategiesPubliables=profils.filter(p=>Monitoring.executable(p)&&p.validationPublication?.publication===true).length;
+        if(!strategiesPubliables)manques.push('aucune version valide pour la publication parmi les stratégies sélectionnées');
+      } catch {
+        manques.push('registre des stratégies non vérifiable');
+      }
+    }
+    res.set('Cache-Control','no-store').json({ success:true,...diagnostic,strategiesPubliables,pret:manques.length===0,manques });
   });
 
   app.put('/api/alerts', requireAuth, (req, res) => {
