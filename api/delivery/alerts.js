@@ -17,6 +17,7 @@ const path = require('path');
 const { fetchAvecReprise } = require('../core/reseau');
 const Rollout = require('./rollout-mode');
 const Surveillance=require('../strategy-engine/surveillance');
+const CycleHealth=require('./surveillance-health');
 const Monitoring = require('../strategy-engine/monitoring-profile');
 const SignalPolicy=require('../engine/signal-policy');
 // Constructeur de payload push pur (aucun effet de bord) : l'envoi passe
@@ -499,7 +500,7 @@ function compose(v, m, prix, qualite = {}) {
 // envoient deux fois la meme alerte et se disputent la base. Un seul tour a la fois.
 let cycleEnCours = false;
 // Dernier cycle : duree et nombre de chevauchements ignores (visible dans /healthz).
-let dernierCycle = { debut: null, fin: null, dureeMs: null, chevauchements: 0 };
+let dernierCycle = { debut: null, fin: null, dureeMs: null, chevauchements: 0, derniereEvaluation: null, portee: null };
 const etatCycle = () => ({ enCours: cycleEnCours, ...dernierCycle });
 
 /** Verifie s'il y a lieu, en refusant de superposer deux tours. */
@@ -520,7 +521,8 @@ async function verifier(force = false) {
   } finally {
     cycleEnCours = false;
     dernierCycle = { debut, fin: Date.now(), dureeMs: Date.now() - debut, chevauchements: dernierCycle.chevauchements,
-      raison:resultat?.raison||null,erreur,envoyes:resultat?.envoyes||0 };
+      raison:resultat?.raison||null,erreur,envoyes:resultat?.envoyes||0,
+      portee:resultat?.portee||null, derniereEvaluation:resultat?.derniereEvaluation||dernierCycle.derniereEvaluation };
   }
 }
 
@@ -553,6 +555,9 @@ async function verifierBrut(force = false) {
     return { controle: false, envoyes: 0, marches: [], raison: 'aucun marché surveillé dans la sélection active' };
   }
 
+  const marchesActifs=actifsEnregistres.length, marchesSelectionnes=marchesAInspecter.length;
+  let ciblesPlanifiees=deps.strictPublication?0:marchesAInspecter.length;
+  const vueSansLot=()=>CycleHealth.suivre({marchesActifs,marchesSelectionnes,ciblesPlanifiees}).resultat();
   const resultats = [];
   // Mode d'analyse du cycle : 'stratégie' (règles de la stratégie sélectionnée)
   // ou 'générique' (aucune stratégie — on l'assume et on le dit).
@@ -569,15 +574,18 @@ async function verifierBrut(force = false) {
   const profilsValides=profils.filter(deps.strictPublication?Surveillance.publiable:Monitoring.executable);
   const profilsInexecutables=profils.filter(p=>!Monitoring.executable(p));
   if(deps.strictPublication){
-    if(!profilsValides.length) return {controle:false,envoyes:0,marches:[],raison:'Aucune version de stratégie validée pour la publication'};
+    if(!profilsValides.length) return {controle:false,envoyes:0,marches:[],raison:'Aucune version de stratégie validée pour la publication',...vueSansLot()};
     const plan=Surveillance.planifier(marchesAInspecter,actifsEnregistres,profilsValides,deps.market.TF_MS);
+    ciblesPlanifiees=plan.length;
     const batch=Surveillance.lotCyclique(plan,curseurSurveillance);
     curseurSurveillance=batch.suivant;
     marchesAInspecter=batch.lot;
-    if(!marchesAInspecter.length)return {controle:false,envoyes:0,marches:[],raison:'Aucun marché actif compatible avec les versions validées'};
+    if(!marchesAInspecter.length)return {controle:false,envoyes:0,marches:[],raison:'Aucun marché actif compatible avec les versions validées',...vueSansLot()};
   }
 
+  const suivi=CycleHealth.suivre({marchesActifs,marchesSelectionnes,ciblesPlanifiees});
   for (const {profils:profilsMarche,...m} of marchesAInspecter) {
+    const cible=suivi.cible();
     try {
       // Broker-specific feed: an unvalidated historical pattern is not an edge.
       // Keep synthetic market diagnostics and paper positions out of public alerts.
@@ -585,6 +593,7 @@ async function verifierBrut(force = false) {
         resultats.push({ ...m, verdict: 'indice synthétique : recherche et observations uniquement, pas d’alerte' });
         continue;
       }
+      cible.tentee();
       const r = await deps.market.getCandles(m.symbol, m.tf, 300, m.provider);
       if (r.offline===true || r.source==='cache' || (r.provider && r.provider!==m.provider)) {
         resultats.push({...m,verdict:'données hors ligne ou fournisseur incompatible'});continue;
@@ -601,7 +610,11 @@ async function verifierBrut(force = false) {
       // marché fermé, flux coupé, cache figé. On refuse, en disant l'âge.
       const frais = deps.signals.fraicheur ? deps.signals.fraicheur(closes, m.tf) : { ok: true };
       if (!frais.ok) {
-        resultats.push({ ...m, verdict: frais.raison || 'fraîcheur des données non vérifiable' });
+        // Un horaire indicatif explique les vieilles clôtures d’un week-end,
+        // sans requalifier une erreur réseau ou un fournisseur incompatible.
+        const fermeeAttendue=deps.strictPublication&&CycleHealth.fermetureHebdomadaireAttendue(m.symbol,Date.now());
+        if(fermeeAttendue)cible.fermee();
+        resultats.push({ ...m, verdict: fermeeAttendue?'Clôtures anciennes : fermeture hebdomadaire attendue (horaire indicatif)':frais.raison || 'fraîcheur des données non vérifiable' });
         continue;
       }
 
@@ -755,6 +768,7 @@ async function verifierBrut(force = false) {
           });
         } catch { decision = null; }
       }
+      if(decision && typeof decision.decision==='string' && decision.decision) cible.evaluee(Date.now());
       if(deps.strictPublication){
         const conf=confluencesStrategie?.['strat:'+profil?.id];
         const at=closes.at(-1).t+step;
@@ -1149,6 +1163,7 @@ async function verifierBrut(force = false) {
       }
     } catch (e) {
       // Un marché en échec ne doit jamais empêcher les autres d'être surveillés.
+      cible.incident();
       resultats.push({ ...m, verdict: 'erreur', detail: e.message });
     }
   }
@@ -1161,7 +1176,7 @@ async function verifierBrut(force = false) {
     config.derniers = config.derniers.slice(0, 50);
     save();
   }
-  return { controle: true, envoyes, marches: resultats };
+  return { controle: true, envoyes, marches: resultats, ...suivi.resultat() };
 }
 
 /** Démarre la surveillance périodique (idempotent). */
