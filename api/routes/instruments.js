@@ -23,29 +23,36 @@ function createInstrumentsRouter({ requireAuth, market }) {
   router.get('/api/instruments/actifs', requireAuth, (req, res) => {
     try {
       const instruments = InstrumentsActifs.obtenirActifs();
-      res.json({ success: true, instruments });
+      res.set('Cache-Control','no-store').json({ success: true, instruments });
     } catch (e) {
       res.status(500).json({ success: false, error: e.message });
     }
   });
 
-  router.post('/api/instruments/actifs', requireAuth, (req, res) => {
+  router.post('/api/instruments/actifs', requireAuth, async (req, res) => {
     try {
       const liste = req.body && req.body.instruments;
-      const instruments = InstrumentsActifs.definirActifs(liste || []);
+      if (!Array.isArray(liste)) return res.status(400).json({success:false,error:'Liste des instruments requise'});
+      const instruments = await InstrumentsActifs.persisterActifs(liste);
       res.json({ success: true, instruments });
     } catch (e) {
       res.status(400).json({ success: false, error: e.message });
     }
   });
 
-  router.post('/api/instruments/actifs/toggle', requireAuth, (req, res) => {
+  router.post('/api/instruments/actifs/forex', requireAuth, async (_req, res) => {
+    try {
+      const instruments=await InstrumentsActifs.activerForex(market.listSymbols());
+      res.set('Cache-Control','no-store').json({success:true,instruments});
+    }catch{res.status(503).json({success:false,error:'Activation Forex non enregistrée'});}
+  });
+
+  router.post('/api/instruments/actifs/toggle', requireAuth, async (req, res) => {
     try {
       const { symbol, provider, tf, label, tv, actif } = req.body || {};
-      if (!symbol) return res.status(400).json({ success: false, error: 'symbol requis' });
-      const instruments = actif === false
-        ? InstrumentsActifs.retirerInstrument(symbol)
-        : InstrumentsActifs.ajouterInstrument({ symbol, provider, tf, label, tv });
+      if(typeof symbol!=='string'||typeof provider!=='string'||!provider||typeof actif!=='boolean')
+        return res.status(400).json({success:false,error:'Symbole, fournisseur et état explicites requis'});
+      const instruments = await InstrumentsActifs.persisterToggle({symbol,provider,tf,label,tv},actif);
       res.json({ success: true, instruments });
     } catch (e) {
       res.status(400).json({ success: false, error: e.message });

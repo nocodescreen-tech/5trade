@@ -4,6 +4,39 @@
   const path='/backtest/research-strategies';
   const date=t=>new Intl.DateTimeFormat('fr-CD',{dateStyle:'short',timeStyle:'short',timeZone:'Africa/Kinshasa'}).format(t);
   const fmt=(v,s='')=>Number.isFinite(v)?v.toFixed(2)+s:'Non mesurable';
+  function StrategyLiveReadings({api,symbol,provider,tf}){
+    const {createElement:e,useState,useEffect,useRef}=global.React;
+    const [loading,setLoading]=useState(false),[result,setResult]=useState(null),[error,setError]=useState('');
+    const current=useRef(0);
+    useEffect(()=>()=>{current.current++;},[]);
+    const read=async()=>{
+      const run=++current.current;
+      setLoading(true);setError('');setResult(null);
+      try{
+        const r=await api(path+'/observation?'+new URLSearchParams({symbol,provider,tf}),{cache:'no-store'});
+        const d=await r.json();
+        if(!r.ok||d.success!==true)throw Error(d.error||'Flux direct indisponible.');
+        if(d.symbol!==symbol||d.provider!==provider||d.tf!==tf||
+          d.mode!=='observation_recherche'||!Number.isSafeInteger(d.clotureAt)||d.clotureAt<=0||
+          !Array.isArray(d.lectures)||d.lectures.length!==6||new Set(d.lectures.map(x=>x.id)).size!==6||
+          d.lectures.some(x=>typeof x.id!=='string'||typeof x.titre!=='string'||typeof x.version!=='string'||
+              !['detection_haussiere','detection_baissiere','aucun_motif'].includes(x.lecture))||
+          d.publication?.envoiEffectue!==false||d.ordres!==false)throw Error('Réponse incohérente avec le flux demandé.');
+        if(current.current===run)setResult(d);
+      }catch(err){if(current.current===run)setError(err.message||'Flux direct indisponible.');}
+      finally{if(current.current===run)setLoading(false);}
+    };
+    const labels={detection_haussiere:'Motif haussier',detection_baissiere:'Motif baissier',aucun_motif:'Aucun motif'};
+    return e('section',{'aria-label':'Lectures sur le marché en direct',style:{marginBlock:14}},
+      e('h4',null,'Marché en direct · dernière bougie clôturée'),
+      e('p',{className:'research-muted'},'Lecture des six méthodes sur les données du fournisseur choisi. Ni backtest, ni signal envoyé, ni ordre. Aucun repli sur le cache ou les archives.'),
+      e('button',{type:'button',className:'btn ghost sm',disabled:loading||!symbol||!provider,onClick:read},
+        loading?'Lecture du flux…':'Lire la dernière clôture'),
+      error&&e('p',{role:'alert',className:'research-error'},error),
+      result&&e('div',{role:'status'},
+        e('p',null,symbol+' · '+provider+' · '+tf+' · Clôture à '+date(result.clotureAt)+' (Matadi)'),
+        e('ul',null,...result.lectures.map(x=>e('li',{key:x.id},x.titre+' · v'+x.version+' : '+labels[x.lecture])))));
+  }
   function StrategyResearchPanel({api,symbol,provider,tf}){
     const {createElement:e,useState,useEffect,useRef}=global.React;
     const [catalog,setCatalog]=useState(null),[catalogError,setCatalogError]=useState(''),[revision,setRevision]=useState(0);
@@ -41,9 +74,10 @@
     };
     const name=id=>rows.find(x=>x.id===id)?.titre||id;
     return e('section',{className:'panel',style:{padding:18,minWidth:0},'aria-label':'Stratégies de recherche'},
-      e('h3',null,'Stratégies de recherche · simulation'),
+      e('h3',null,'Stratégies · marché en direct et backtests'),
       e('p',null,symbol?[symbol,provider,tf].join(' · '):'Choisis d’abord un instrument actif et son fournisseur.'),
       e('p',{className:'research-muted'},'Ces stratégies se testent séparément des fiches importées. Aucun signal, ordre, classement automatique ni activation en direct.'),
+      e(StrategyLiveReadings,{key:JSON.stringify([symbol,provider,tf]),api,symbol,provider,tf}),
       catalogError&&e('div',{role:'alert'},e('p',{className:'research-error'},catalogError),
         e('button',{type:'button',className:'btn ghost sm',onClick:()=>{setCatalogError('');setRevision(x=>x+1);}},'Réessayer')),
       !catalog&&!catalogError&&e('p',{role:'status',className:'research-muted'},'Chargement du catalogue…'),
@@ -101,11 +135,11 @@
     const selected=list?.find(x=>key(x)===scope)||list?.find(x=>x.symbol==='frxXAUUSD'&&x.provider==='deriv')||list?.[0];
     return e('div',{style:{display:'grid',gap:8,marginBottom:20}},
       e('div',{style:{display:'flex',alignItems:'end',flexWrap:'wrap',gap:10}},
-        e('label',null,'Instrument de simulation',e('select',{className:'fld',value:selected?key(selected):'',disabled:!selected,
+        e('label',null,'Instrument',e('select',{className:'fld',value:selected?key(selected):'',disabled:!selected,
           onChange:ev=>setScope(ev.target.value)},...((list?.length?list:[null]).map(x=>x?
             e('option',{key:key(x),value:key(x)},(x.label||x.symbol)+' · '+x.provider):
             e('option',{key:'none',value:''},list?'Aucun instrument actif':'Chargement des instruments…'))))),
-        e('label',null,'Unité de simulation',e('select',{className:'fld',value:tf,onChange:ev=>setTf(ev.target.value)},
+        e('label',null,'Unité de temps',e('select',{className:'fld',value:tf,onChange:ev=>setTf(ev.target.value)},
           ...[['5m','M5'],['15m','M15'],['1h','H1'],['4h','H4']].map(([v,label])=>e('option',{key:v,value:v},label)))),
         error&&e('div',{role:'alert'},error,' ',e('button',{type:'button',className:'btn ghost sm',onClick:()=>{setError('');setList(null);refresh(n=>n+1);}},'Réessayer'))),
       e(StrategyResearchPanel,{key:JSON.stringify([selected&&key(selected),tf]),api,symbol:selected?.symbol,provider:selected?.provider,tf}));

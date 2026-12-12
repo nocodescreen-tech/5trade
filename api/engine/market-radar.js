@@ -25,11 +25,12 @@ function rankOpportunities({
     const timeframe = String(c.timeframe || '').trim().toLowerCase();
     if (!instSet.has(instrument) || !tfSet.has(timeframe)) continue;
 
-    const dedupKey = `${instrument}:${timeframe}:${c.strategyId || 'default'}`;
+    const provider=typeof c.provider==='string'?c.provider:null;
+    const dedupKey = `${provider||''}:${instrument}:${timeframe}:${c.strategyId || 'default'}`;
     if (seen.has(dedupKey)) continue;
     seen.add(dedupKey);
 
-    const ts = Number(c.timestamp);
+    const ts = Number.isSafeInteger(c.timestamp)&&c.timestamp>0&&c.timestamp<=nowMs?c.timestamp:NaN;
     const ageMs = Number.isFinite(ts) ? Math.max(0, nowMs - ts) : Infinity;
     const isStale = ageMs > maxAgeMs;
 
@@ -43,6 +44,7 @@ function rankOpportunities({
 
     ranked.push({
       instrument,
+      provider,
       timeframe,
       strategyId: c.strategyId || null,
       regime: c.regime || 'UNKNOWN',

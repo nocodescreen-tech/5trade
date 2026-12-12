@@ -4,6 +4,22 @@
  * Consomme les données réelles : GET /api/instruments/actifs, GET/POST /api/scan et POST /api/radar/rank.
  */
 (function (global) {
+  const normalizeSymbol=sym=>String(sym||'').replace(/^frx/i,'').trim().toUpperCase();
+  const validTf=['5m','15m','30m','1h','4h'];
+  const maxAge={'5m':300000,'15m':900000,'30m':1800000,'1h':3600000,'4h':14400000};
+  function scanCandidates(activeList,scanPayload,tf) {
+    const raw=Array.isArray(scanPayload?.resultats)?scanPayload.resultats:[];
+    return raw.filter(s=>s&&(s.tf||s.timeframe)===tf&&Number.isSafeInteger(s.clotureAt)&&s.clotureAt>0&&
+      ['BUY','SELL'].includes(s.direction)&&typeof s.provider==='string'&&(activeList||[]).some(a=>a.actif!==false&&a.provider===s.provider&&a.symbol===(s.symbole||s.symbol)))
+      .map(s=>({instrument:normalizeSymbol(s.symbole||s.symbol),provider:s.provider,timeframe:tf,
+        strategyId:s.strategieId||s.strategie||null,regime:s.regime||'UNKNOWN',
+        nearestZone:s.zone||null,liquidityLevel:s.liquidite||null,
+        mtfAligned:s.mtfAligned===true||s.confluenceStrategie?.aligne===true,
+        nearZone:s.nearZone===true||s.dansZone===true,
+        liquiditySwept:s.liquiditySwept===true||s.sweep===true,
+        regimeCompatible:s.regimeCompatible===true,
+        timestamp:s.clotureAt}));
+  }
   function MarketRadarPage({ api, onOpenTerminal }) {
     const React = global.React;
     const { useState, useEffect, useCallback } = React;
@@ -17,30 +33,9 @@
     const [scanning, setScanning] = useState(false);
     const [error, setError] = useState('');
 
-    const normalizeSymbol = (sym) => String(sym || '').replace(/^frx/i, '').trim().toUpperCase();
-
     const rankFromScan = useCallback(async (activeList, scanPayload, currentTf) => {
-      const allowedInstruments = (activeList || [])
-        .map(it => normalizeSymbol(it.symbol || it))
-        .filter(Boolean);
-      const rawSignals = Array.isArray(scanPayload?.signaux) ? scanPayload.signaux : [];
-      const candidates = rawSignals.map(s => {
-        const etat = String(s.statut || s.etat || '').toUpperCase();
-        const details = s.details || s.raison || {};
-        return {
-          instrument: normalizeSymbol(s.symbole || s.symbol || s.instrument),
-          timeframe: String(s.timeframe || currentTf || '15m').toLowerCase(),
-          strategyId: s.strategieId || s.strategie || null,
-          regime: s.direction || s.biais || 'UNKNOWN',
-          nearestZone: s.zone || details.zone || null,
-          liquidityLevel: s.liquidite || details.liquidite || null,
-          mtfAligned: Boolean(s.mtfAligned || s.mtfOk || etat === 'VALID'),
-          nearZone: Boolean(s.nearZone || s.dansZone || s.zone),
-          liquiditySwept: Boolean(s.liquiditySwept || s.sweep),
-          regimeCompatible: etat !== 'BLOCKED' && etat !== 'INVALID',
-          timestamp: Number.isFinite(Number(s.at)) ? Number(s.at) : (Number(scanPayload?.at) || Date.now())
-        };
-      });
+      const allowedInstruments=(activeList||[]).map(it=>normalizeSymbol(it.symbol)).filter(Boolean);
+      const candidates=scanCandidates(activeList,scanPayload,currentTf);
 
       if (!allowedInstruments.length || !candidates.length) {
         setRanked([]);
@@ -52,7 +47,8 @@
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           allowedInstruments,
-          allowedTimeframes: ['5m', '15m', '30m', '1h', '4h'],
+          allowedTimeframes: [currentTf],
+          maxAgeMs: maxAge[currentTf],
           candidates
         })
       });
@@ -68,6 +64,7 @@
         const [instRes, scanRes] = await Promise.all([api('/instruments/actifs'), api('/scan')]);
         const instData = await instRes.json().catch(() => ({}));
         const sData = await scanRes.json().catch(() => ({}));
+        if (!scanRes.ok) throw Error(sData.error || 'Dernier scan indisponible');
         if (!instRes.ok) throw new Error(instData.error || 'Instruments actifs indisponibles');
         const list = Array.isArray(instData.instruments) ? instData.instruments : [];
         setInstruments(list);
@@ -85,6 +82,8 @@
     const lancerScan = async () => {
       setScanning(true);
       setError('');
+      setRanked([]);
+      setScanData(null);
       try {
         const r = await api('/scan', {
           method: 'POST',
@@ -122,9 +121,10 @@
               'aria-label': 'Unité de temps du radar',
               value: tf,
               onChange: ev => setTf(ev.target.value),
-              style: { width: 'auto', margin: 0 }
+              style: { width: 'auto', margin: 0 },
+              disabled: scanning
             },
-              ['5m', '15m', '30m', '1h', '4h'].map(u => e('option', { key: u, value: u }, u))
+              validTf.map(u => e('option', { key: u, value: u }, u))
             ),
             e('button', { type: 'button', className: 'btn ghost sm', disabled: loading || scanning, onClick: loadAll },
               loading ? 'Chargement…' : 'Actualiser'
@@ -149,7 +149,7 @@
       e('section', { className: 'panel', style: { padding: 18 } },
         e('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12, gap: 10, flexWrap: 'wrap' } },
           e('h3', { style: { margin: 0, fontSize: 15, color: 'var(--txt)' } }, `Opportunités classées (${ranked.length})`),
-          scanData?.at && e('small', { style: { color: 'var(--muted)' } }, `Dernier scan : ${new Date(scanData.at).toLocaleString()}`)
+          scanData?.at && e('small', { style: { color: 'var(--muted)' } }, `Dernier scan (${(scanData.tfs||[]).join(', ')||scanData.tf||'UT non indiquée'}) : ${new Date(scanData.at).toLocaleString()}`)
         ),
         loading
           ? e('p', { className: 'research-muted' }, 'Chargement des opportunités…')
@@ -159,7 +159,7 @@
                   e('thead', null,
                     e('tr', null,
                       e('th', null, 'Instrument'),
-                      e('th', null, 'UT'),
+                      e('th', null, 'Fournisseur · UT'),
                       e('th', null, 'Régime / Biais'),
                       e('th', null, 'Score'),
                       e('th', null, 'Décomposition'),
@@ -170,7 +170,7 @@
                   e('tbody', null,
                     ranked.map((row, idx) => e('tr', { key: `${row.instrument}-${row.timeframe}-${idx}` },
                       e('td', null, e('strong', null, row.instrument)),
-                      e('td', null, row.timeframe),
+                      e('td', null, [row.provider,row.timeframe].filter(Boolean).join(' · ')),
                       e('td', null, row.regime || 'UNKNOWN'),
                       e('td', null, e('strong', { style: { color: row.isStale ? 'var(--bad)' : 'var(--brand)' } }, String(row.score))),
                       e('td', null, Array.isArray(row.breakdown) && row.breakdown.length ? row.breakdown.join(' · ') : 'Aucun critère validé'),
@@ -184,7 +184,7 @@
               )
             : e('p', { className: 'research-muted' },
                 Array.isArray(scanData?.erreurs) && scanData.erreurs.length
-                  ? scanData.erreurs.join(' · ')
+                  ? ((scanData.tfs||[]).length && !scanData.tfs.includes(tf) ? 'Le résultat précédent concerne une autre unité. Lance un scan en '+tf+'. ' : '')+scanData.erreurs.join(' · ')
                   : 'Aucune opportunité fraîche classée pour le moment. Lancez un scan ou vérifiez les instruments actifs.'
               ),
         e('p', { className: 'research-muted', style: { marginTop: 10, fontSize: 12 } },
@@ -195,4 +195,5 @@
   }
 
   global.MarketRadarPage = MarketRadarPage;
+  if(typeof module!=='undefined'&&module.exports)module.exports={scanCandidates};
 })(typeof window !== 'undefined' ? window : globalThis);

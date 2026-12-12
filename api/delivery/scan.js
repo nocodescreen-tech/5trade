@@ -264,6 +264,7 @@ async function scanComplet({ market, signals, tf = '15m', intervalleMin = INTERV
             autorisationExecution:false, // scanner informatif, aucun ordre ni validation du compte
             provider: r.provider || provider || null,
             tf: unite,
+            clotureAt: Number.isFinite(market.TF_MS?.[unite]) ? closes.at(-1).t + market.TF_MS[unite] : null,
             decision: v.decision || null,
             regime,modeAnalyse:'observation',ordersEnabled:false,
             macro:contexte?.macro??null,

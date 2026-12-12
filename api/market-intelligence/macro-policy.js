@@ -127,7 +127,7 @@ async function loadMacroEvents(newsSource, force = false) {
     const res = await newsSource.chargerCalendrier(Boolean(force));
     const list = Array.isArray(res?.evenements) ? res.evenements : null;
     if (!list) return null;
-    if (res.degrade && list.length === 0) return null;
+    if (res.degrade) return null; // stale cache cannot confirm an open macro window
     return adaptNewsEvents(list);
   }
   if (typeof newsSource.calendrier === 'function') {
