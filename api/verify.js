@@ -50,6 +50,7 @@ process.env.FRAIS_FICHIER = path.join(os.tmpdir(), `frais-test-${process.pid}.js
 // d'alertes ne pose ALERTS_FICHIER, donc elle réécrivait data/alerts.json (graine
 // versionnée). Posée AVANT tout require, elle ne le touche plus jamais.
 process.env.ALERTS_FICHIER = path.join(os.tmpdir(), `alertes-test-${process.pid}.json`);
+process.env.NOTIFICATIONS_JOURNAL_FICHIER = path.join(os.tmpdir(), `notifications-test-${process.pid}.json`);
 // L'historique long et le jeu de données écrivent aussi hors des données réelles.
 process.env.HISTORIQUE_DOSSIER = path.join(os.tmpdir(), `histo-test-${process.pid}`);
 process.env.DATASET_DOSSIER = path.join(os.tmpdir(), `dataset-test-${process.pid}`);
@@ -8220,9 +8221,28 @@ function tinyPng(W = 64, H = 40) {
       Tracker.marquerEnvoye(testCleTracker, { test: true });
       ok('notification tracker : clé enregistrée persistante', Tracker.estDejaEnvoye(testCleTracker) === true);
 
-      const resTelFaux = await Tracker.envoyerTelegramSecurise('faux_token_123', 'faux_chat', 'test');
-      ok('telegram sécurisé : détecte et retourne le refus HTTP/API sans crash ni silence',
-        resTelFaux.ok === false && !!resTelFaux.erreur);
+      const fetchTelegramOriginal = global.fetch;
+      try {
+        let appelsTelegram = 0;
+        global.fetch = async (url, options) => {
+          if (String(url) !== 'https://api.telegram.org/botfaux_token_123/sendMessage' || options.method !== 'POST') {
+            throw new Error('Requête inattendue dans le test Telegram');
+          }
+          appelsTelegram++;
+          return new Response(JSON.stringify({ok:false,description:'Unauthorized'}), {status:401});
+        };
+        const resTelFaux = await Tracker.envoyerTelegramSecurise('faux_token_123', 'faux_chat', 'test');
+        ok('telegram sécurisé : refus HTTP simulé sans accès réseau',
+          resTelFaux.ok === false && /HTTP 401/.test(resTelFaux.erreur) && appelsTelegram === 1);
+        global.fetch = async () => new Response(JSON.stringify({ok:true,result:{message_id:42}}), {status:200});
+        const resTelOk = await Tracker.envoyerTelegramSecurise('faux_token_123', 'faux_chat', 'test');
+        ok('telegram sécurisé : accusé de réception simulé', resTelOk.ok === true && resTelOk.messageId === 42);
+        global.fetch = async () => new Response(JSON.stringify({ok:true,result:{}}), {status:200});
+        const resTelIncomplet = await Tracker.envoyerTelegramSecurise('faux_token_123', 'faux_chat', 'test');
+        ok('telegram sécurisé : refuse un accusé sans message_id', resTelIncomplet.ok === false);
+      } finally {
+        global.fetch = fetchTelegramOriginal;
+      }
 
       // 15. Audit Approfondi : Architecture Agent, Permissions, Observabilité, Scheduler & Moteurs Spécialisés
       const PolicyEngine = require('./security/policy-engine');
