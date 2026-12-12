@@ -21,7 +21,7 @@ const S = require('./structure');
 // à moins de 0,5 ATR, ou un premier objectif déjà franchi ne doivent pas sortir.
 const { assainirNiveaux } = require('./niveaux');
 const { pairesCorrelees, positionSizing } = require('../delivery/trades');
-const { rsi, macd } = require('./indicators');
+const { rsi, macd, ema } = require('./indicators');
 
 /** Durée d'une bougie par unité de temps — sert à juger la fraîcheur des données. */
 const TF_MS = {
@@ -618,6 +618,19 @@ function atrLocal(candles, periode = 14) {
   return Number.isFinite(v) && v > 0 ? v : null;
 }
 
+/** R9 — croisement effectif (pas seulement l'ordre des deux EMA). */
+function ruleEmaCross(candles) {
+  if(!Array.isArray(candles)||candles.length<60||candles.some(b=>b?.closed!==true||!Number.isFinite(b.c)||b.c<=0))return null;
+  const fast=ema(candles,9),slow=ema(candles,21);
+  const a=fast.at(-2)-slow.at(-2),b=fast.at(-1)-slow.at(-1);
+  if(!Number.isFinite(a)||!Number.isFinite(b))return null;
+  const direction=a<=0&&b>0?'BUY':a>=0&&b<0?'SELL':null;
+  if(!direction)return null;
+  const at=candles.at(-1).t;
+  return {rule:'R9',name:'Croisement EMA 9/21 à la clôture',sigle:'R9',direction,
+    strength:0.65,detail:`EMA 9 ${num(fast.at(-1))} / EMA 21 ${num(slow.at(-1))} ; écart précédent ${num(a)}`,
+    level:num(slow.at(-1)),preuve:`ema9/21:${at}`,source:'ema-9-21'};
+}
 const TOUTES_REGLES = {
   R1: (candles, report) => ruleSweep(candles, report),
   R2: (candles, report) => ruleBreak(candles, report),
@@ -627,7 +640,8 @@ const TOUTES_REGLES = {
   // R5 et R6 restent vacants : R5 a été retiré (il dupliquait la structure) et on
   // ne réutilise pas un identifiant qui a porté une autre définition.
   R7: (candles) => ruleDeplacement(candles),
-  R8: (candles) => ruleExtension(candles)
+  R8: (candles) => ruleExtension(candles),
+  R9: (candles) => ruleEmaCross(candles)
 };
 
 /** Ce que chaque règle veut dire, pour l'interface et les messages. */
@@ -637,7 +651,8 @@ const REGLES_INFO = {
   R3: 'Zone réactive (order block / FVG)',
   R4: 'Position dans le range (premium / discount)',
   R7: 'Déplacement (corps > ATR)',
-  R8: 'Extension à la moyenne (retour)'
+  R8: 'Extension à la moyenne (retour)',
+  R9: 'Croisement EMA 9/21 à la clôture'
 };
 // NB : R5 reste vacant. R7 = deplacement, R8 = extension a la moyenne. Le sens de
 // la structure reste un FILTRE de
@@ -1642,7 +1657,7 @@ module.exports = {
   detect, scenarios, checklist, levelsFor, profilDepuisStrategie, TOUTES_REGLES,
   confluence, verdictAvecConfluence, TF_SUPERIEURS, TF_MS, fraicheur, normaliserMoteur, STYLES, MOTEUR_DEFAUT,
   filtresDisponibles, CLES_FILTRES, REGLES_INFO,
-  ruleSweep, ruleBreak, ruleZone, rulePosition, ruleDeplacement, ruleExtension, signalTrade,
+  ruleSweep, ruleBreak, ruleZone, rulePosition, ruleDeplacement, ruleExtension, ruleEmaCross, signalTrade,
   decider: (candles, meta, options) => {
     const DecisionEngine = require('./DecisionEngine');
     return DecisionEngine.decider(candles, meta, options);

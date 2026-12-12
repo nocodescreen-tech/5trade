@@ -2,6 +2,7 @@
 
 const Research=require('../engine/strategies-research');
 const History=require('../data-engine/research-candles');
+const Qualification=require('../strategy-engine/ema-qualification');
 const Archive=require('../data-engine/provider-candles');
 const Instruments=require('../core/instruments-actifs');
 const SOURCES=['archive','direct'];
@@ -30,6 +31,21 @@ module.exports=function monter(app,{requireAuth,Market,actifs=Instruments.obteni
   }catch(e){
    return res.status(422).json({success:false,error:e.message});
   }
+ });
+ let qualifying=false;
+ app.get('/api/backtest/research-strategies/qualification-ema',requireAuth,async(req,res)=>{
+  let cible;
+  try {cible=Qualification.verifierCible(req.query,actifs());}
+  catch(e){return res.status(e.status||422).json({success:false,error:e.message});}
+  if(qualifying)return res.status(429).json({success:false,error:'Une qualification est déjà en cours.'});
+  qualifying=true;
+  try{
+   let flux;
+   try{flux=await Market.getCandles(cible.symbol,cible.tf,Qualification.MAX,cible.provider);}
+   catch{throw Object.assign(Error('Fournisseur indisponible. Aucun historique substitué.'),{status:503});}
+   return res.set('Cache-Control','no-store').json({success:true,rapport:Qualification.compilerRapport(cible,flux,clock())});
+  }catch(e){return res.status(e.status||422).json({success:false,error:e.message});}
+  finally{qualifying=false;}
  });
  let running=false;
  app.post('/api/backtest/research-strategies',requireAuth,async(req,res)=>{

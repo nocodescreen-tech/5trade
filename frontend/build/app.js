@@ -2168,7 +2168,17 @@ function AddKnowledge({
     style: {
       marginTop: 4
     }
-  }, p.condition, " \u2014 \xAB ", p.extrait, " \xBB")))), /*#__PURE__*/React.createElement("p", {
+  }, p.condition, " \u2014 \xAB ", p.extrait, " \xBB")), r.strategy.researchPlan && /*#__PURE__*/React.createElement("section", {
+    style: {
+      marginTop: 10
+    }
+  }, /*#__PURE__*/React.createElement("b", null, "Recherche et hypoth\xE8ses de test"), /*#__PURE__*/React.createElement("p", null, r.fiche?.notesRecherche), r.strategy.researchPlan.sources?.map(source => /*#__PURE__*/React.createElement("div", {
+    key: source.url
+  }, /*#__PURE__*/React.createElement("a", {
+    href: source.url,
+    target: "_blank",
+    rel: "noopener noreferrer"
+  }, source.titre))), r.strategy.researchPlan.configTest?.unite && /*#__PURE__*/React.createElement("p", null, "Premi\xE8re unit\xE9 \xE0 tester : ", /*#__PURE__*/React.createElement("b", null, r.strategy.researchPlan.configTest.unite), " \xB7 ", r.strategy.researchPlan.configTest.confirmation, ".")))), /*#__PURE__*/React.createElement("p", {
     style: {
       fontSize: 11.5,
       color: 'var(--dim)',

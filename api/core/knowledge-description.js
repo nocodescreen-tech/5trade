@@ -14,7 +14,7 @@ function validerFicheDescription(raw, source = null) {
   for (const k of ['invalidation', 'objectif', 'contexte']) {
     if (!Object.hasOwn(f, k) || (f[k] !== null && !nonVide(f[k]))) invalide();
   }
-  if (!Array.isArray(f.regles) || (source === null && !f.regles.length) || f.regles.some(r => !['R1','R2','R3','R4'].includes(r))) invalide();
+  if (!Array.isArray(f.regles) || (source === null && !f.regles.length) || f.regles.some(r => !['R1','R2','R3','R4','R7','R8','R9'].includes(r))) invalide();
   if (new Set(f.regles).size !== f.regles.length) invalide();
   if (!Array.isArray(f.filtres) || f.filtres.some(r => !['volatilite','session','range','structure'].includes(r))) invalide();
   if (![null,'scalping','intraday','swing'].includes(f.style)) invalide();
