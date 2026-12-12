@@ -96,6 +96,10 @@ test('routes isolées : authentification, source exacte, coût obligatoire et au
  assert.equal(r.code,200);assert.equal(r.data.ordres,false);assert.equal(r.data.resultats.length,6);
  assert.match(r.data.historique.sha256,/^[a-f0-9]{64}$/);
  assert.deepEqual(calls,[['frxXAUUSD','5m',800,'deriv']]);
+ assert.equal((await run('POST',{...base,modeSortie:'invalide'})).code,400);
+ const double=await run('POST',{...base,modeSortie:'tp1_tp2'});
+ assert.equal(double.data.modeSortie,'tp1_tp2');assert.equal(double.data.ordres,false);
+ assert.ok(double.data.resultats.every(x=>x.modeSortie==='tp1_tp2'&&x.ordres===false));
  substitution=true;
  assert.equal((await run('POST',base)).code,503);
 });
@@ -153,4 +157,35 @@ test('route observation : autorisation, couple exact, clôture fraîche, refus d
  source='autre';assert.equal((await run(q)).code,503);source='deriv';
  foreign=true;assert.equal((await run(q)).code,503);foreign=false;
  at+=STEP;assert.equal((await run(q)).code,422);
+});
+
+test('EMA research replays real order of simulated TP1/TP2 for long and short',()=>{
+ const a=fixture('ema-9-21'),dec=a.at(-1);
+ for (const side of [1,-1]){
+  const reflect=b=>side>0?b:{...b,c:400-b.c,o:400-b.o,h:400-b.l,l:400-b.h};
+  const fill=bar(a.length,dec.c+20,{o:dec.c+.5,l:dec.c+.4,h:dec.c+40});
+  const r=R.replay([...a,fill].map(reflect),'ema-9-21',{...opts,modeSortie:R.MODE_SORTIE.DOUBLE});
+  const t=r.trades.find(x=>x.decisionAt===fill.t);
+  assert(t);assert.equal(t.entreeAt,fill.t);
+  assert.deepEqual(t.executions.map(x=>[x.niveau,x.part]),[['TP1',.5],['TP2',.5]]);
+  assert(side*(t.tp2-t.tp1)>0&&side*(t.tp1-t.entree)>0&&side*(t.entree-t.stop)>0);
+  assert(Math.abs(t.netR-1.5)<1e-8);
+  assert.equal(r.ordres,false);
+ }
+});
+
+test('ambiguous TP1/stop takes the stop; a known TP1 fill at opening is preserved',()=>{
+ const a=fixture('ema-9-21'),idx=a.length,entry=a.at(-1).c+.5;
+ const candle=(i,o,l,h)=>bar(i,o,{o,l,h});
+ const run=ext=>R.replay([...a,...ext],'ema-9-21',{...opts,modeSortie:R.MODE_SORTIE.DOUBLE}).trades.find(x=>x.entreeAt===a.at(-1).t+STEP);
+ const baseline=run([candle(idx,entry,entry-.01,entry+100)]);
+ const ambiguous=run([candle(idx,entry,baseline.stop-1,baseline.tp2+1)]);
+ assert.deepEqual(ambiguous.executions.map(x=>[x.niveau,x.part]),[['SL',1]]);
+ assert(Math.abs(ambiguous.netR+1)<1e-8);
+ const gapUp=(baseline.tp1+baseline.tp2)/2;
+ const partial=run([candle(idx,entry,entry-.01,entry+.01),candle(idx+1,gapUp,baseline.stop-1,baseline.tp2+1)]);
+ assert.deepEqual(partial.executions.map(x=>[x.niveau,x.part]),[['TP1',.5],['SL',.5]]);
+ assert(partial.executions[0].at<partial.executions[1].at);
+ assert(Math.abs(partial.netR)<1e-8);
+ assert.throws(()=>R.replay(a,'ema-9-21',{...opts,modeSortie:'invalid'}),/Stratégie/);
 });
