@@ -3338,24 +3338,9 @@ async function alignementMtf(symbol, tfBase, provider, options = {}) {
  * chaque cycle : la configuration peut changer sans redémarrer le serveur.
  */
 async function profilsSurveillance() {
-  const ids = Alerts.get().strategies || [];
-  if (!ids.length) return [];
-  const Monitoring = require('./strategy-engine/monitoring-profile');
-  // Une indisponibilité de la base est un refus, jamais une analyse générique.
   const docs=await loadAllStrategies();
-  const profils=Monitoring.selectedProfiles(ids,docs,Signals.profilDepuisStrategie);
-  for(const p of profils){
-    if(!Monitoring.executable(p))continue;
-    const doc=docs.find(d=>d.id===p.id);
-    const enr=await Registry.derniere(p.id);
-    const ver=Registry.verifierProfil(enr,doc,p);
-    p.version=null;
-    p.versionEtat=null;
-    p.validationPublication=ver;
-    if(enr?.etat==='retiree'){p.executable=false;p.motif='version retirée';continue;}
-    if(ver.ok){p.version=ver.version;p.versionEtat=ver.etat;p.ficheHash=ver.hash;}
-  }
-  return profils;
+  return require('./strategy-engine/surveillance').lire({config:Alerts.get(),docs,
+    registry:Registry,profileFor:Signals.profilDepuisStrategie});
 }
 
 /**
@@ -3903,30 +3888,26 @@ app.get('/api/news', requireAuth, async (req, res) => {
  * dépêche n'est analysée qu'une fois. Si l'IA est indisponible, la route rend
  * simplement ce qu'elle a déjà — jamais un impact inventé.
  */
-app.get('/api/news/impact', requireAuth, (req, res) => {
-  try { res.json({ success: true, parTitre: NewsImpact.parTitre() }); }
-  catch (e) { res.json({ success: false, error: e.message, parTitre: {} }); }
-});
+app.get('/api/news/impact', requireAuth, (_req, res) =>
+  res.set('Cache-Control','no-store').json({success:true,parArticle:NewsImpact.parArticle()}));
 
 app.post('/api/news/impact', requireAuth, async (req, res) => {
   try {
-    const articles = Array.isArray(req.body && req.body.articles) ? req.body.articles.slice(0, 25) : [];
-    if (!articles.length) return res.status(400).json({ success: false, error: 'Aucune dépêche fournie' });
-    await NewsImpact.analyser(articles, analyserIA);
-    const parTitre = NewsImpact.parTitre();
-    // Un succès VIDE est un échec déguisé : si aucune dépêche n'a reçu de
-    // verdict, l'appelant doit le savoir au lieu de croire l'analyse faite.
-    if (!Object.keys(parTitre).length) {
-      return res.status(502).json({
-        success: false,
-        error: "aucune dépêche n'a pu être classée — chaîne IA indisponible ou réponse illisible",
-        parTitre
-      });
-    }
-    // On renvoie l'index lisible : l'interface n'a pas à recalculer d'empreinte.
-    res.json({ success: true, parTitre });
-  } catch (e) {
-    res.status(e.status || 500).json({ success: false, error: e.message, parTitre: NewsImpact.parTitre() });
+    const demandes=Array.isArray(req.body?.articles)?req.body.articles.slice(0,25):[];
+    if(!demandes.length)return res.status(400).json({success:false,error:'Aucune dépêche fournie'});
+    const flux=await News.chargerFlux(false);
+    const articles=NewsImpact.resolverArticles(demandes,flux.items);
+    if(!articles.length)return res.status(422).json({success:false,error:'Dépêches non retrouvées dans les sources. Actualise le fil.'});
+    const cache=await NewsImpact.analyser(articles,analyserIA);
+    const demandesTraitees=articles.filter(a=>cache[NewsImpact.cle(a)]).length;
+    if (!demandesTraitees) return res.set('Cache-Control','no-store').status(502).json({
+      success:false,error:"aucune dépêche n'a pu être classée avec une preuve de la source",
+      analyses:0,nonVerifiees:articles.length,parArticle:NewsImpact.parArticle(cache)
+    });
+    res.set('Cache-Control','no-store').json({success:true,analyses:demandesTraitees,
+      nonVerifiees:articles.length-demandesTraitees,parArticle:NewsImpact.parArticle(cache)});
+  }catch(e){
+    res.status(e.status||500).json({success:false,error:'Analyse des dépêches indisponible.',parArticle:NewsImpact.parArticle()});
   }
 });
 
@@ -4868,6 +4849,10 @@ async function start() {
     try{if(sql){await sql`select 1`;checks.push({name:'PostgreSQL',state:'observed'});}else checks.push({name:'PostgreSQL',state:'unavailable',error:'Mode fichiers'});}
     catch{checks.push({name:'PostgreSQL',state:'unavailable',error:'Lecture SQL impossible'});}
     checks.push({name:'Scanner',state:!scan.actif?'unavailable':!scan.dernier?'not_checked':scan.erreurs?.length?'degraded':age(scan.dernier.at)>Math.max(120000,3*(Number(scan.intervalleMin)||15)*60000)?'stale':'observed',lastRun:scan.dernier?.at||null,error:scan.erreurs?.length?String(scan.erreurs.length)+' erreur(s)':'',busy:scan.enCours});
+    const alertLoop=Alerts.etatCycle(),maxAlertAge=Math.max(180000,Number(Alerts.get().intervalleSec||60)*3000);
+    const alertAge=age(alertLoop.fin);
+    checks.push({name:'Surveillance alertes',state:alertAge===null?'not_checked':alertAge>maxAlertAge?'stale':alertLoop.erreur||alertLoop.raison?'degraded':'observed',
+      lastRun:alertLoop.fin,error:alertLoop.erreur||alertLoop.raison||null,busy:alertLoop.enCours});
     const journal=JournalSignaux.stockage();
     checks.push({name:'Journal des signaux',state:journal.synchronise?'observed':journal.erreur?'degraded':'unavailable',lastRun:journal.dernierSucces,error:journal.erreur});
     checks.push(worker('Observations prospectives',paper,600000));

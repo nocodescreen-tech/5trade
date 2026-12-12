@@ -1,0 +1,51 @@
+'use strict';
+const Monitoring=require('./monitoring-profile');
+const {marchesDeclares,marcheCompatible}=require('./strategy-contract');
+const {classifier}=require('../market-intelligence/instrument-classifier');
+const TF=require('./orchestrateur-tf');
+const uniq=x=>[...new Set(x)];
+const idOk=x=>typeof x==='string'&&x.length>0;
+function publiable(p){return Monitoring.executable(p)&&p.validationPublication?.publication===true&&p.versionEtat==='validee';}
+async function lire({config,docs,registry,profileFor}){
+  if(!Array.isArray(docs))throw Error('Bibliothèque des stratégies indisponible');
+  const selection=uniq((config.strategies||[]).filter(idOk));
+  const source=new Map(docs.filter(d=>idOk(d?.id)).map(d=>[d.id,d]));
+  const ids=selection.length?selection:[...source.values()].filter(d=>d.type==='strategy').map(d=>d.id);
+  const profils=Monitoring.selectedProfiles(ids,docs,profileFor);
+  const records=await registry.dernieres(ids);
+  return profils.map(p=>{
+    const doc=source.get(p.id),r=records.get(p.id);
+    if(!doc||doc.type!=='strategy'||!Monitoring.executable(p))return {...p,executable:false,
+      validationPublication:{ok:false,publication:false,raison:p.motif||'fiche non exécutable'}};
+    const v=registry.verifierProfil(r,doc,p);
+    return {...p,version:v.ok?v.version:null,versionEtat:r?.etat||null,ficheHash:v.ok?v.hash:null,
+      executable:r?.etat==='retiree'?false:p.executable,
+      validationPublication:{...v,publication:v.ok===true&&v.publication===true}};
+  });
+}
+function planifier(marches,actifs,profils,TF_MS){
+  const cibles=new Map();
+  for(const m of marches){
+    if(!Monitoring.activeMarket(m,actifs))continue;
+    const classe=classifier(m.symbol,{provider:m.provider}).classe;
+    if(classe==='synthetique')continue;
+    for(const p of profils){
+      if(!publiable(p)||!marcheCompatible(p.marches||marchesDeclares(p),{classe,symbol:m.symbol,provider:m.provider}))continue;
+      for(const tf of TF.rolesDe({timeframes:p.timeframesDeclares}).execution.map(TF.tfCanonique)){
+        if(!tf||!Object.hasOwn(TF_MS||{},tf))continue;
+        const key=JSON.stringify([m.provider,m.symbol,tf]);
+        if(!cibles.has(key))cibles.set(key,{symbol:m.symbol,provider:m.provider,tf,profils:[]});
+        const c=cibles.get(key);
+        if(!c.profils.some(x=>x.id===p.id))c.profils.push(p);
+      }
+    }
+  }
+  return [...cibles.values()];
+}
+function lotCyclique(cibles,curseur=0,limite=20){
+  const n=cibles.length;
+  if(!n)return {lot:[],suivant:0};
+  const offset=curseur%n, taille=Math.min(n,limite);
+  return {lot:Array.from({length:taille},(_,i)=>cibles[(offset+i)%n]),suivant:(offset+taille)%n};
+}
+module.exports={lire,publiable,planifier,lotCyclique};

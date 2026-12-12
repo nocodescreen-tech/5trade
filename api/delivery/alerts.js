@@ -16,6 +16,7 @@ const path = require('path');
 // Le reseau met parfois 9 s a joindre Telegram : sans reprise, l'alerte est perdue.
 const { fetchAvecReprise } = require('../core/reseau');
 const Rollout = require('./rollout-mode');
+const Surveillance=require('../strategy-engine/surveillance');
 const Monitoring = require('../strategy-engine/monitoring-profile');
 const SignalPolicy=require('../engine/signal-policy');
 // Constructeur de payload push pur (aucun effet de bord) : l'envoi passe
@@ -57,8 +58,8 @@ const DEFAUT = {
   // téléphone, tout de suite.
   telegramToken: null,       // jeton du bot (BotFather)
   telegramChat: null,        // identifiant de la conversation
-  // Stratégies à appliquer PENDANT la surveillance. Vide = mode auto (toutes
-  // les règles). Renseigné = chaque stratégie est évaluée séparément et l'alerte
+  // Stratégies à appliquer PENDANT la surveillance. Vide = toutes les
+  // versions validées, chacune évaluée séparément en production. Renseigné = chaque stratégie est évaluée séparément et l'alerte
   // dit laquelle s'est déclenchée. Sans ce champ, la surveillance ignorait
   // complètement les stratégies configurées dans l'app.
   strategies: [],
@@ -76,6 +77,7 @@ const DEFAUT = {
 let config = { ...DEFAUT };
 let deps = null;
 let timer = null;
+let curseurSurveillance=0;
 
 // Secrets : sur un PaaS le disque est éphémère (et le dépôt peut être public),
 // donc le jeton du bot ne doit pas dépendre d'un fichier. L'environnement gagne
@@ -508,11 +510,17 @@ async function verifier(force = false) {
   }
   cycleEnCours = true;
   const debut = Date.now();
+  let resultat, erreur=null;
   try {
-    return await verifierBrut(force);
+    resultat=await verifierBrut(force);
+    return resultat;
+  } catch(e) {
+    erreur='Le cycle de surveillance a échoué';
+    throw e;
   } finally {
     cycleEnCours = false;
-    dernierCycle = { debut, fin: Date.now(), dureeMs: Date.now() - debut, chevauchements: dernierCycle.chevauchements };
+    dernierCycle = { debut, fin: Date.now(), dureeMs: Date.now() - debut, chevauchements: dernierCycle.chevauchements,
+      raison:resultat?.raison||null,erreur,envoyes:resultat?.envoyes||0 };
   }
 }
 
@@ -539,7 +547,7 @@ async function verifierBrut(force = false) {
   if (!actifsEnregistres || !actifsEnregistres.length) {
     return { controle: false, envoyes: 0, marches: [], raison: 'aucun instrument actif (surveillance suspendue)' };
   }
-  const marchesAInspecter = (c.marches || []).filter(m => Monitoring.activeMarket(m,actifsEnregistres));
+  let marchesAInspecter = (c.marches || []).filter(m => Monitoring.activeMarket(m,actifsEnregistres));
 
   if (!marchesAInspecter.length) {
     return { controle: false, envoyes: 0, marches: [], raison: 'aucun marché surveillé dans la sélection active' };
@@ -558,10 +566,18 @@ async function verifierBrut(force = false) {
     return {controle:false,envoyes:0,marches:[],raison:'stratégies sélectionnées indisponibles : surveillance suspendue'};
   }
   const patternState=typeof deps.loadPatternState==='function'?await deps.loadPatternState():undefined;
-  const profilsValides=profils.filter(Monitoring.executable);
+  const profilsValides=profils.filter(deps.strictPublication?Surveillance.publiable:Monitoring.executable);
   const profilsInexecutables=profils.filter(p=>!Monitoring.executable(p));
+  if(deps.strictPublication){
+    if(!profilsValides.length) return {controle:false,envoyes:0,marches:[],raison:'Aucune version de stratégie validée pour la publication'};
+    const plan=Surveillance.planifier(marchesAInspecter,actifsEnregistres,profilsValides,deps.market.TF_MS);
+    const batch=Surveillance.lotCyclique(plan,curseurSurveillance);
+    curseurSurveillance=batch.suivant;
+    marchesAInspecter=batch.lot;
+    if(!marchesAInspecter.length)return {controle:false,envoyes:0,marches:[],raison:'Aucun marché actif compatible avec les versions validées'};
+  }
 
-  for (const m of marchesAInspecter) {
+  for (const {profils:profilsMarche,...m} of marchesAInspecter) {
     try {
       // Broker-specific feed: an unvalidated historical pattern is not an edge.
       // Keep synthetic market diagnostics and paper positions out of public alerts.
@@ -631,7 +647,7 @@ async function verifierBrut(force = false) {
       // propre verdict et son propre signal, tracés sous son nom.
       // Aucune stratégie cochée = mode générique : on évalue UNE fois sans fiche.
       if(deps.strictPublication&&!profilsValides.length){resultats.push({...m,verdict:'Aucune stratégie versionnée : diagnostic sans publication'});continue;}
-      const cibles = profilsValides.length ? profilsValides : [null];
+      const cibles = profilsMarche || (profilsValides.length ? profilsValides : [null]);
       for (const profil of cibles) {
         // Tout verdict de cette passe porte le nom de la fiche : à l'écran, on doit
         // pouvoir dire « c'est SMC/ICT qui a refusé », pas un « neutre » anonyme.

@@ -6042,17 +6042,29 @@ function NewsPage() {
   const [impacts, setImpacts] = useState({});
   const [busyImpact, setBusyImpact] = useState(false);
   const newsSeq=useRef(0);
+  const [newsPair,setNewsPair]=useState('XAUUSD');
+  const [newsPairs,setNewsPairs]=useState(['XAUUSD']);
+  const [newsInfo,setNewsInfo]=useState('');
 
   const chargerImpactCache = async () => {
     try {
       const d = await (await api('/news/impact')).json();
-      if (d.success && d.parTitre) setImpacts(d.parTitre);
+      if (d.success && d.parArticle) setImpacts(d.parArticle);
     } catch (e) { /* sans cache, les badges restent absents — rien d'inventé */ }
   };
   useEffect(() => { chargerImpactCache(); }, []);
 
-  const normTitre = t => String(t || '').toLowerCase().replace(/\s+/g, ' ').trim();
-  const impactDe = a => impacts[normTitre(a.titre)] || null;
+  useEffect(()=>{
+    let active=true;
+    api('/instruments/actifs',{cache:'no-store'}).then(r=>r.ok?r.json():null).then(d=>{
+      if(active&&Array.isArray(d?.instruments)&&window.NewsBias){
+        const p=d.instruments.filter(x=>x.actif!==false).map(x=>window.NewsBias.pairParts(x.symbol).join('')).filter(Boolean);
+        setNewsPairs([...new Set(['XAUUSD',...p])]);
+      }
+    }).catch(()=>{});
+    return()=>{active=false;};
+  },[]);
+  const impactDe = a => window.NewsBias ? impacts[window.NewsBias.articleKey(a)] || null : null;
 
   const lireJsonSur = async (res) => {
     const ct = res.headers.get('content-type') || '';
@@ -6064,11 +6076,11 @@ function NewsPage() {
     return d;
   };
 
-  const interpreterImpact = async () => {
-    const liste = ((data && data.articles) || []).slice(0, 12)
-      .map(a => ({ titre: a.titre, resume: a.resume, source: a.source, sourceId: a.sourceId, actifs: a.actifs }));
+  const interpreterImpact = async article => {
+    const liste = (article?[article]:((data?.articles)||[]).filter(a=>!impactDe(a)).slice(0,6))
+      .map(a=>({titre:a.titre,source:a.source,sourceId:a.sourceId,date:a.date}));
     if (!liste.length) return;
-    setBusyImpact(true); setErr('');
+    setBusyImpact(true); setErr('');setNewsInfo('');
     try {
       const res = await api('/news/impact', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -6076,7 +6088,8 @@ function NewsPage() {
       });
       const d = await lireJsonSur(res);
       if (!d.success) throw new Error(d.error || 'interprétation impossible');
-      if (d.parTitre) setImpacts(d.parTitre);
+      if (d.parArticle) setImpacts(d.parArticle);
+      setNewsInfo(d.analyses+' dépêche(s) analysée(s) · '+d.nonVerifiees+' non vérifiée(s).');
     } catch (e) { setErr(e.message); }
     finally { setBusyImpact(false); }
   };
@@ -6142,11 +6155,14 @@ function NewsPage() {
             </span>
           )}
           <span style={{ flex:'1 1 auto' }}></span>
-          <button className="btn ghost sm" onClick={interpreterImpact}
-            disabled={busyImpact || !articles.length}
-            title="Chaque dépêche reçoit un sens exploitable (ACHAT / VENTE / NEUTRE) et sa raison. Calculé une seule fois puis mémorisé.">
+          <label>Biais sur <select className="fld" aria-label="Paire pour le biais des nouvelles" value={newsPair} onChange={ev=>setNewsPair(ev.target.value)}>
+            {newsPairs.map(pair=><option key={pair} value={pair}>{pair}</option>)}
+          </select></label>
+          <button className="btn ghost sm" onClick={()=>interpreterImpact()}
+            disabled={busyImpact || !articles.some(a=>!impactDe(a))}
+            title="Analyse jusqu’à six dépêches non traitées. Le biais n’est ni un signal confirmé ni un ordre.">
             {busyImpact ? <Spinner /> : <i className="fas fa-wand-magic-sparkles"></i>}
-            {busyImpact ? 'Interprétation…' : 'Interpréter l\'impact'}
+            {busyImpact ? 'Interprétation…' : 'Analyser les prochaines dépêches'}
           </button>
           <button className="btn ghost sm" onClick={() => charger(true)} disabled={busy}>
             {busy ? <Spinner /> : <i className="fas fa-rotate"></i>} Actualiser
@@ -6193,6 +6209,7 @@ function NewsPage() {
           ))}
         </div>
 
+        {newsInfo && <p role="status">{newsInfo}</p>}
         {err && <div style={{ marginTop:10, fontSize:12.5, color:'#fca5a5' }}>{err}</div>}
       </div>
 
@@ -6209,41 +6226,23 @@ function NewsPage() {
             </div>
           )}
           <div style={{ display:'grid', gap:7, maxHeight:620, overflowY:'auto' }}>
-            {articles.map((a, i) => (
-              <a key={i} href={a.lien} target="_blank" rel="noopener noreferrer"
-                style={{ display:'block', padding:'8px 10px', borderRadius:8, textDecoration:'none',
-                  background:'rgba(148,163,184,.04)', border:'1px solid rgba(148,163,184,.12)' }}>
-                <div style={{ display:'flex', alignItems:'center', gap:7, flexWrap:'wrap', marginBottom:3 }}>
-                  <span className="badge" style={{ fontSize:9, background:'rgba(148,163,184,.14)', color:'var(--muted)' }}>
-                    {a.source}
-                  </span>
-                  <span style={{ fontSize:10.5, color:'var(--dim)' }}>{ilYA(a.date)}</span>
-                  {a.impact && (
-                    <span className="badge" style={{ fontSize:9, background:'rgba(245,158,11,.14)', color:'#fbbf24' }}
-                      title="Le texte contient un mot-clé à fort retentissement (CPI, FOMC, hack, ETF…)">
-                      à impact
-                    </span>
-                  )}
-                  {(a.actifs || []).map(x => (
-                    <span key={x} className="tag" style={{ fontSize:9 }}>{x}</span>
-                  ))}
-                  {(() => {
-                    const im = impactDe(a);
-                    if (!im) return null;
-                    const col = im.sens === 'ACHAT' ? '#34d399' : im.sens === 'VENTE' ? '#f87171' : '#94a3b8';
-                    const bg = im.sens === 'ACHAT' ? 'rgba(34,211,138,.16)' : im.sens === 'VENTE' ? 'rgba(242,84,91,.16)' : 'rgba(148,163,184,.14)';
-                    const ico = im.sens === 'ACHAT' ? 'fa-arrow-trend-up' : im.sens === 'VENTE' ? 'fa-arrow-trend-down' : 'fa-minus';
-                    return (
-                      <span className="badge" style={{ fontSize:9.5, background:bg, color:col }}
-                        title={`${im.raison || 'impact estimé'}${im.force != null ? ` · force ${im.force}/1` : ''}`}>
-                        <i className={`fas ${ico}`} style={{ fontSize:8 }}></i>{im.sens}
-                      </span>
-                    );
-                  })()}
+            {articles.map((a,i)=>{
+              const im=impactDe(a), bias=window.NewsBias?.projection(im,newsPair);
+              return <article key={window.NewsBias?.articleKey(a)||i} style={{padding:'9px 10px',border:'1px solid var(--border)',borderRadius:8}}>
+                <div style={{display:'flex',flexWrap:'wrap',gap:8,alignItems:'center'}}>
+                  <span className="badge">{a.source}</span><small>{ilYA(a.date)}</small>
+                  {im?<span className="badge">{newsPair} : {bias?.sens||bias?.etat||'Non vérifié'}</span>:<span className="badge">Non vérifié</span>}
                 </div>
-                <div style={{ fontSize:12.5, color:'#e2e8f0', lineHeight:1.45 }}>{a.titre}</div>
-              </a>
-            ))}
+                <a href={a.lien} target="_blank" rel="noopener noreferrer">{a.titre}</a>
+                {im?<details>
+                  <summary>Preuves, biais par actif et limites</summary>
+                  <p><b>Fait rapporté :</b> {im.faits}</p><blockquote>{im.preuve}</blockquote>
+                  <p><b>Canal :</b> {im.canal.replaceAll('_',' ')} · <b>Horizon :</b> {im.horizon.replaceAll('_',' ')}</p>
+                  <ul>{im.expositions.map(x=><li key={x.actif}><b>{x.actif} · {x.sens} :</b> {x.raison}</li>)}</ul>
+                  <p><b>À invalider si :</b> {im.limites}</p><small>Lecture IA de la source, sans validation technique du prix. Aucun ordre.</small>
+                </details>:<div><button type="button" className="btn ghost sm" disabled={busyImpact} onClick={()=>interpreterImpact(a)}>Analyser cette dépêche</button></div>}
+              </article>;
+            })}
           </div>
         </div>
 
@@ -6256,8 +6255,7 @@ function NewsPage() {
           </div>
           {jours.length === 0 && (
             <div style={{ fontSize:12.5, color:'var(--muted)' }}>
-              Calendrier indisponible pour l'instant : la source publique limite les
-              requêtes (HTTP 429). L'app réessaiera automatiquement, sans te bloquer.
+              Aucun événement affiché. Si la source est indisponible, ce vide ne confirme pas l’absence d’annonces.
               {(data && data.etat && data.etat.erreurs && data.etat.erreurs.length > 0) && (
                 <div style={{ marginTop:6, fontSize:11.5, color:'var(--dim)' }}>
                   détail : {data.etat.erreurs.join(' · ')}
@@ -7241,6 +7239,13 @@ function Alertes() {
           <b>{alerteDiagnostic.pret?'Configuration prête, livraison non testée':'Configuration non prête pour Telegram'}</b>
           <p>Marchés surveillés : {alerteDiagnostic.marches} · {alerteDiagnostic.strategies} fiche(s) sélectionnée(s)</p>
           {alerteDiagnostic.manques?.length>0&&<ul>{alerteDiagnostic.manques.map(motif=><li key={motif}>{motif}</li>)}</ul>}
+          {Number.isInteger(alerteDiagnostic.strategiesPubliables)&&<p>
+            {alerteDiagnostic.strategiesPubliables} version(s) publiable(s) · {alerteDiagnostic.modeStrategies==='toutes_validees'?'toutes les stratégies validées':'sélection manuelle'}
+          </p>}
+          {alerteDiagnostic.fiches?.length>0&&<details><summary>État par stratégie</summary><ul>
+            {alerteDiagnostic.fiches.map((p,i)=><li key={p.id||i}>{p.titre||'Fiche indisponible'}{p.version?' v'+p.version:''} : {p.publiable?'publiable':p.raison}</li>)}
+          </ul></details>}
+
         </div>}
       </section>
       {/* Quelles stratégies la SURVEILLANCE applique. Sans ce panneau, le moteur
@@ -7253,8 +7258,7 @@ function Alertes() {
           </h2>
           <p style={{ margin:'0 0 14px', fontSize:12.5, color:'var(--muted)' }}>
             Choisis les stratégies que la surveillance doit évaluer. Chacune rend son
-            propre signal, avec ses règles et ses unités de temps. Aucune sélectionnée =
-            mode auto (toutes les règles confondues).
+            propre signal avec ses règles et son unité d’exécution. Sans sélection manuelle, toutes les versions validées sont surveillées indépendamment.
           </p>
 
           <div style={{ display:'flex', alignItems:'center', gap:10, flexWrap:'wrap', marginBottom:10 }}>
