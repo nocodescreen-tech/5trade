@@ -3898,16 +3898,9 @@ app.post('/api/news/impact', requireAuth, rateLimitAnalyse, async (req, res) => 
     const flux=await News.chargerFlux(false);
     const articles=NewsImpact.resolverArticles(demandes,flux.items);
     if(!articles.length)return res.status(422).json({success:false,error:'Dépêches non retrouvées dans les sources. Actualise le fil.'});
-    const {cache,etat}=await NewsImpact.analyserDetail(articles,analyserIA);
-    const demandesTraitees=articles.filter(a=>cache[NewsImpact.cle(a)]).length;
-    if (!demandesTraitees) {
-      const e=NewsImpact.messageEchec(etat);
-      return res.set('Cache-Control','no-store').status(e.status).json({
-        success:false,error:e.message,etat,analyses:0,nonVerifiees:articles.length,parArticle:NewsImpact.parArticle(cache)
-      });
-    }
-    res.set('Cache-Control','no-store').json({success:true,analyses:demandesTraitees,
-      nonVerifiees:articles.length-demandesTraitees,parArticle:NewsImpact.parArticle(cache)});
+    const analyse=await NewsImpact.analyserDetail(articles,analyserIA);
+    const resultat=NewsImpact.resultatHttp(articles,analyse);
+    return res.set('Cache-Control','no-store').status(resultat.status).json(resultat.body);
   }catch(e){
     res.status(e.status||500).json({success:false,error:'Analyse des dépêches indisponible.',parArticle:NewsImpact.parArticle()});
   }

@@ -15,6 +15,10 @@ test('outage, unusable output and insufficient evidence are separate and cannot 
   ]){
     const r=await N.analyserDetail([article],ia,{deadline:d});
     assert.equal(r.etat,etat);assert.equal(N.messageEchec(etat).status,status);assert.deepEqual(r.cache,{});
+    const http=N.resultatHttp([article],r);
+    assert.equal(http.status,status);
+    assert.equal(http.body.success,false);
+    assert.equal(http.body.nonVerifiees,1);
     assert.equal(fs.existsSync(process.env.NEWS_IMPACT_FICHIER),false);
   }
 });
@@ -23,6 +27,11 @@ test('verified item is cached; the same article does not call the model twice',a
     faits:'Taux inchangés lors de cette réunion.',limites:'Le texte ne précise pas les attentes du marché.',
     canal:'taux',horizon:'intraday',expositions:[{actif:'USD',sens:'NEUTRE',raison:'Aucun changement de taux dans cette annonce.'}]}]}));
   assert.equal(r.etat,'verifie');
+  const http=N.resultatHttp([article,{...article,titre:'Different story'}],r);
+  assert.equal(http.status,200);
+  assert.equal(http.body.success,true);
+  assert.equal(http.body.analyses,1);
+  assert.equal(http.body.nonVerifiees,1);
   assert.equal(r.cache[N.cle(article)].preuve,article.titre);
   assert.equal((await N.analyserDetail([article],()=>assert.fail('model called despite cache'))).etat,'cache');
 });

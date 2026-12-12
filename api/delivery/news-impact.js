@@ -153,6 +153,17 @@ function messageEchec(etat){
   return {status:422,message:'Cette dépêche ne fournit pas de preuve suffisante pour attribuer un biais.'};
 }
 
+function resultatHttp(articles,{cache,etat}){
+  const analyses=articles.filter(a=>cache[cle(a)]).length;
+  const parArticleMap=parArticle(cache);
+  const nonVerifiees=articles.length-analyses;
+  if(!analyses){
+    const e=messageEchec(etat);
+    return {status:e.status,body:{success:false,error:e.message,etat,analyses,nonVerifiees,parArticle:parArticleMap}};
+  }
+  return {status:200,body:{success:true,analyses,nonVerifiees,parArticle:parArticleMap}};
+}
+
 /** Impacts indexés par titre normalisé — ce que consomme l'onglet News. */
 function parTitre() {
   const out = {};
@@ -170,4 +181,4 @@ function resolverArticles(demandes,items) {
   return [...new Set((demandes||[]).filter(x=>x&&typeof x.titre==='string').map(articleKey))]
     .map(k=>feed.get(k)).filter(Boolean).slice(0,MAX_ARTICLES);
 }
-module.exports = { analyser, analyserDetail, messageEchec, lire, parTitre, parArticle, articleKey, resolverArticles, cle, normaliser, titreNorm, FICHIER, MAX_ARTICLES };
+module.exports = { analyser, analyserDetail, messageEchec, resultatHttp, lire, parTitre, parArticle, articleKey, resolverArticles, cle, normaliser, titreNorm, FICHIER, MAX_ARTICLES };
