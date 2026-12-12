@@ -19,6 +19,21 @@
     if(!record&&!erreurs.length)return null;
     return {...record,erreurs};
   }
+  function emptyRadarMessage(scanData, tf) {
+    if (!scanData?.at) return 'Aucun cycle terminé disponible.';
+    if ((scanData.tfs || []).length && !scanData.tfs.includes(tf)) return 'Le dernier cycle ne couvre pas cette unité de temps.';
+    const coverage = scanData.couverture?.[tf];
+    if (scanData.profilsDemandes > 0 && scanData.profilsAdmissibles === 0) {
+      return 'Aucune stratégie évaluée : aucun des profils sélectionnés n’est exécutable.';
+    }
+    if (coverage?.demandes > 0 && coverage.cotationsValides === 0) {
+      return 'Aucune cotation utilisable sur cette unité. Voir les motifs ci-dessous.';
+    }
+    if (coverage?.demandes > 0 && coverage.evaluations === 0) {
+      return 'Cotation contrôlée, mais aucune stratégie n’a pu être évaluée sur cette unité.';
+    }
+    return 'Aucune opportunité fraîche classée dans ce cycle.';
+  }
   function scanCandidates(activeList,scanPayload,tf) {
     const raw=Array.isArray(scanPayload?.resultats)?scanPayload.resultats:[];
     return raw.filter(s=>s&&(s.tf||s.timeframe)===tf&&Number.isSafeInteger(s.clotureAt)&&s.clotureAt>0&&
@@ -197,11 +212,11 @@
                 )
               )
             : e('p', { className: 'research-muted' },
-                !scanData?.at ? 'Aucun cycle terminé disponible.'
-                  : (scanData.tfs||[]).length && !scanData.tfs.includes(tf)
-                    ? 'Le dernier cycle ne couvre pas cette unité de temps.'
-                    : 'Aucune opportunité fraîche classée dans ce cycle.'
+                emptyRadarMessage(scanData, tf)
               ),
+        !loading && scanData?.couverture?.[tf] && e('p', { className: 'research-muted' },
+          `${tf} · Cotations utilisables : ${scanData.couverture[tf].cotationsValides}/${scanData.couverture[tf].demandes} · Évaluations par le moteur : ${scanData.couverture[tf].evaluations}`
+        ),
         !loading && !!scanData?.erreurs?.length &&
           e('details', { style: { marginTop: 10 } },
             e('summary', null, `Refus et données indisponibles (${scanData.erreurs.length})`),
@@ -215,5 +230,5 @@
 
   global.readTradeScanSnapshot = readScanSnapshot;
   global.MarketRadarPage = MarketRadarPage;
-  if(typeof module!=='undefined'&&module.exports)module.exports={scanCandidates,readScanSnapshot};
+  if(typeof module!=='undefined'&&module.exports)module.exports={scanCandidates,readScanSnapshot,emptyRadarMessage};
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -70,3 +70,21 @@ test('Radar accepts a current H4 feed even without a forming candle and still re
  assert.ok(stale.erreurs.some(x=>x.includes('depuis la clôture') && x.includes('limite 240 min')));
  assert.equal(stale.signaux,0);
 });
+
+test('Radar distinguishes available candles from actual strategy evaluations', async () => {
+ const symbol='EURUSD', provider='forex';
+ const market={listSymbols:()=>[{symbol,provider}],getCandles:async()=>({provider,candles:makeCandles()})};
+ let calls=0;
+ const scan=strategies=>Scan.scanComplet({market,signals:{decider:()=>{calls++;return {decision:'NO_TRADE',raison:'fixture'};}},
+  mode:modes.SURVEILLANCE,symbolesAutorises:[{symbol,provider}],strategies,tfsPour:()=>['15m']});
+ const blocked=await scan([{id:'broken',executable:false,regles:['R1']}]);
+ assert.deepEqual(blocked.couverture['15m'],{demandes:1,cotationsValides:1,evaluations:0});
+ assert.equal(blocked.profilsDemandes,1);
+ assert.equal(blocked.profilsAdmissibles,0);
+ assert.equal(calls,0);
+ const checked=await scan([{id:'working',regles:['R1'],marches:['forex'],timeframes:['15m']}]);
+ assert.deepEqual(checked.couverture['15m'],{demandes:1,cotationsValides:1,evaluations:1});
+ assert.equal(checked.profilsAdmissibles,1);
+ assert.equal(calls,1);
+ assert.equal(checked.signaux,0);
+});

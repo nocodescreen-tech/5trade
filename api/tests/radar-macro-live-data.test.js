@@ -54,3 +54,16 @@ test('macro server uses the exported provider method and degraded snapshots do n
   assert.equal(degraded,null);
   assert.equal(evaluateMacroPolicy({events:degraded,instrument:'XAUUSD'}).dataAvailable,false);
 });
+
+test('Radar empty-state tells apart missing quotes, unavailable profiles and no opportunities', () => {
+ const {emptyRadarMessage}=require('../../frontend/src/pages/market-radar-page');
+ const base={at:'2026-12-12T15:00:00Z',tfs:['5m'],couverture:{'5m':{demandes:3,cotationsValides:0,evaluations:0}}};
+ assert.match(emptyRadarMessage(null,'5m'),/Aucun cycle/);
+ assert.match(emptyRadarMessage({...base,profilsDemandes:1,profilsAdmissibles:0},'5m'),/aucun des profils/);
+ assert.match(emptyRadarMessage(base,'5m'),/Aucune cotation/);
+ assert.match(emptyRadarMessage(base,'15m'),/ne couvre pas/);
+ base.couverture['5m'].cotationsValides=1;
+ assert.match(emptyRadarMessage(base,'5m'),/n’a pu être évaluée/);
+ base.couverture['5m'].evaluations=1;
+ assert.match(emptyRadarMessage(base,'5m'),/Aucune opportunité fraîche/);
+});
