@@ -165,13 +165,15 @@ async function scanComplet({ market, signals, tf = '15m', intervalleMin = INTERV
           // H4/D1 stay measured from the last completed candle.
           ageDepuisCloture:Qualite.TF_MS[unite]>=4*3600000};
         const baseline=Qualite.analyser(r.candles||[],qualityOptions);
-        const {quality:q,details:session} = await radarSessionQuality({
-          baseline,qualityOptions,market,symbol:symbole,requestedProvider:provider,feed:r,tf:unite,closes,now,clock,mode:radarSessionMode
+        const {quality:q,details:session,closedSession} = await radarSessionQuality({
+          baseline,qualityOptions,market,symbol:symbole,requestedProvider:provider,feed:r,tf:unite,closes,now,clock,mode:mode===MODES_SCAN.SURVEILLANCE?radarSessionMode:undefined
         });
         if(session)bilan.sessionsEURUSD = session;
         if (!q.ok) {
-          erreurs.push(`${symbole} ${unite} : données non fiables — `
-            + q.problemes.filter(p => p.gravite === 'critique').map(p => p.detail).join(', '));
+          const cause=q.problemes.filter(p => p.gravite === 'critique').map(p => p.detail).join(', ');
+          erreurs.push(closedSession
+            ? `${symbole} ${unite} : marché fermé selon les horaires Deriv — cotation non utilisée (${cause})`
+            : `${symbole} ${unite} : données non fiables — ${cause}`);
           continue;
         }
         if (closes.length < MIN_BOUGIES) {

@@ -21,10 +21,10 @@ const bars=(tf,gap=false)=> {
   for(let t=currDay;t+step<=now;t+=step)if(!gap||t!==currDay+step)parts.push(make(t));
   return parts;
 };
-function fixture({symbol='frxEURUSD',provider='deriv',source='rest',missing=false,calendarMode='normal',stale=false}={}){
-  let calendarCalls=0,engineCalls=0,currentClock=now;
+function fixture({symbol='frxEURUSD',provider='deriv',source='rest',missing=false,calendarMode='normal',stale=false,weekend=false,scanMode=Scan.MODES_SCAN.SURVEILLANCE}={}){
+  let calendarCalls=0,engineCalls=0,currentClock=weekend?Date.parse('2026-12-05T22:00:00Z'):now;
   const market={TF_MS:{'5m':300000,'15m':900000},listSymbols:()=>[{symbol,provider}],
-    getCandles:async(_,tf)=>({provider,source,candles:stale?bars(tf).slice(0,-5):bars(tf,missing)}),
+    getCandles:async(_,tf)=>({provider,source,candles:weekend?bars(tf).filter(b=>b.t<currDay):stale?bars(tf).slice(0,-5):bars(tf,missing)}),
     providerById:()=>({id:'deriv',_askOnce:async ({trading_times:day})=>{
       calendarCalls++;
       if(calendarMode==='error')throw Error('fixture absent');
@@ -38,7 +38,7 @@ function fixture({symbol='frxEURUSD',provider='deriv',source='rest',missing=fals
     }})
   };
   const options={market,signals:{decider:()=>{engineCalls++;return {decision:'NO_TRADE',raison:'cas-test'};}},
-    clock:()=>currentClock,mode:Scan.MODES_SCAN.SURVEILLANCE,symbolesAutorises:[{symbol,provider}],
+    clock:()=>currentClock,mode:scanMode,symbolesAutorises:[{symbol,provider}],
     tfsPour:()=>['5m','15m'],strategies:[{id:'invalid',executable:false}]};
   return {run:mode=>Scan.scanComplet({...options,radarSessionMode:mode}),calls:()=>({calendarCalls,engineCalls})};
 }
@@ -70,7 +70,7 @@ test('true missing, wrong or missing schedule, stale and newly stale feeds all r
     assert.equal(r.couverture['15m'].cotationsValides,0,JSON.stringify(opts));
     assert.equal(r.signaux,0);
     if(opts.missing)assert.equal(r.couverture['5m'].sessionsEURUSD.missingDuringOpen,1);
-    if(opts.stale)assert.equal(e.calls().calendarCalls,0);
+    if(opts.stale)assert.ok(r.erreurs.some(x=>x.includes('données non fiables')));
   }
 });
 test('no exemption or calendar request for unrelated instruments/providers or offline loads',async()=>{
@@ -109,5 +109,32 @@ test('a malformed calendar date stays unknown without erasing the scan quality e
     }
     assert.equal(r.signaux,0);
     assert.equal(e.calls().engineCalls,0);
+  }
+});
+
+test('closed EUR/USD gets a distinct reason only with exact Deriv evidence; no evaluation',async()=>{
+  const e=fixture({weekend:true}), r=await e.run('1');
+  for(const tf of ['5m','15m']){
+    assert.equal(r.couverture[tf].cotationsValides,0);
+    assert.equal(r.couverture[tf].evaluations,0);
+    assert.ok(r.erreurs.some(x=>x.startsWith('frxEURUSD '+tf+' : marché fermé selon les horaires Deriv')));
+  }
+  assert.equal(e.calls().calendarCalls,1);
+  assert.equal(e.calls().engineCalls,0);
+  for(const mode of ['wrong','error','markets-shape']){
+    const u=await fixture({weekend:true,calendarMode:mode}).run('1');
+    assert.equal(u.erreurs.some(x=>x.includes('marché fermé')),false);
+    assert.ok(u.erreurs.some(x=>x.includes('données non fiables')));
+  }
+  const shadow=fixture({weekend:true});
+  assert.equal((await shadow.run('shadow')).erreurs.some(x=>x.includes('marché fermé')),false);
+  assert.equal(shadow.calls().calendarCalls,0);
+});
+test('research and trade-authorized scans do not consult or apply the Radar calendar',async()=>{
+  for(const scanMode of [Scan.MODES_SCAN.EXPLORATION,Scan.MODES_SCAN.TRADING_AUTORISE]){
+    const e=fixture({scanMode}), r=await e.run('1');
+    assert.equal(e.calls().calendarCalls,0);
+    assert.equal(r.couverture['15m'].cotationsValides,0);
+    assert.equal(r.signaux,0);
   }
 });

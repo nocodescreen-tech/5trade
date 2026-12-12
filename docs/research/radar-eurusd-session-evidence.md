@@ -19,3 +19,6 @@ Le réglage serveur `RADAR_DERIV_EURUSD_SESSION` est désactivé par défaut.
 Le correctif ne s'applique qu'à Deriv `frxEURUSD` en M5/M15, sur un flux direct et récent. Si un jour est ambigu, si une minute de séance manque ou si le fournisseur est indisponible, le refus ne change pas. L'appel au calendrier est borné et partagé entre les deux unités. Les ordres et la surveillance capable d'envoyer des alertes ne sont pas modifiés.
 
 Le rejeu du 7 décembre a aussi été exécuté par `scanComplet` avec les bougies et horaires réels enregistrés et sans profil exécutable. Hors mode appliqué, 0/2 cotations passent ; en mode appliqué, 2/2 passent, toujours **0 stratégie évaluée et 0 signal**. Les tests ciblés vérifient également que le cache hors ligne, une séance lacunaire et un flux devenu périmé sont toujours refusés. Aucune configuration de production n'a été changée.
+
+## Message en dehors de la séance
+Pour le Radar de surveillance uniquement, si la péremption est le seul échec critique et que Deriv confirme la fermeture à l'instant du contrôle, le Radar précise « marché fermé selon les horaires Deriv ». L'âge reste visible ; la cotation reste refusée et aucune stratégie ne passe sur cette base. Un calendrier absent, illisible ou daté du mauvais jour ne change pas le refus. Les scans de recherche et de trading autorisé ne consultent pas ce calendrier.

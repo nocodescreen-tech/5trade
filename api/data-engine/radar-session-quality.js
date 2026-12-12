@@ -1,7 +1,7 @@
 'use strict';
 
 const { analyser, TF_MS, GRAVITE } = require('./quality');
-const { symbolSchedule, disposition } = require('../tools/radar-session-evidence');
+const { symbolSchedule, disposition, sessionStatus } = require('../tools/radar-session-evidence');
 const DAY=86400000, TTL=6*3600000, FAILED=120000, MAX_DAYS=5;
 const utcDay=t=>new Date(t).toISOString().slice(0,10);
 const exactScope=({symbol,requestedProvider,feed,tf}) =>
@@ -55,6 +55,15 @@ function calendarFor(market) {
 async function radarSessionQuality({market,symbol,requestedProvider,feed,tf,closes,now,clock=Date.now,mode,baseline,qualityOptions}) {
   if(!['shadow','1'].includes(mode)||!exactScope({symbol,requestedProvider,feed,tf}))return {quality:baseline};
   const critical=baseline.problemes.filter(p=>p.gravite===GRAVITE.critique);
+  // A confirmed closure changes the human-facing reason, never eligibility.
+  // Do not replace other independent failures with a closure label.
+  if(mode==='1'&&critical.length===1&&critical[0].type==='peremption'){
+    const entry=await calendarFor(market)(utcDay(now));
+    if(sessionStatus(entry,clock())==='ferme'){
+      return {quality:baseline,closedSession:true};
+    }
+    return {quality:baseline};
+  }
   if(critical.length!==1||critical[0].type!=='trous'||closes.length<20)return {quality:baseline};
   const step=TF_MS[tf], days=gapDays(closes,step,now);
   if(!days.length)return {quality:baseline};

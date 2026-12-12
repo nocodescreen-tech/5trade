@@ -44,6 +44,13 @@ function dayIntervals(e, dayStart) {
   return intervals.every(([s,e],i)=>e>s&&(i===0||s>=intervals[i-1][1]))?intervals:null;
 }
 
+function sessionStatus(entry,now) {
+  if(!Number.isSafeInteger(now)||entry?.day!==isoDay(now))return 'non_confirme';
+  const intervals=dayIntervals(entry,Math.floor(now/DAY)*DAY);
+  if(intervals===null)return 'non_confirme';
+  return intervals.some(([start,end])=>start<=now&&now<end)?'ouvert':'ferme';
+}
+
 function disposition(rows,step,calendar,now) {
   if(![300000,900000].includes(step)||!Number.isSafeInteger(now)||!Array.isArray(rows)||rows.length>800)
     throw Error('EUR/USD M5/M15: série de diagnostic non conforme.');
@@ -72,4 +79,4 @@ function disposition(rows,step,calendar,now) {
   return {...result,retained:result.missingDuringOpen+result.unverified,
     excludedOffGrid:rows.filter(b=>b?.closed===true&&Number.isSafeInteger(b.t)&&b.t>0&&b.t+step<=now&&b.t%step!==0).length};
 }
-module.exports={symbolSchedule,disposition};
+module.exports={symbolSchedule,disposition,sessionStatus};
