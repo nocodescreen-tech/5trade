@@ -24,3 +24,19 @@ test('la route peut résoudre uniquement les textes provenant de la source',()=>
   assert.equal(News.articleKey(source),Bias.articleKey(source));
   assert.notEqual(News.articleKey({...source,sourceId:'autre'}),Bias.articleKey(source));
 });
+test('pair batch prioritizes exact and two-sided headlines, ignores irrelevant and already analyzed material',()=>{
+  const make=(titre)=>({titre});
+  const rows=[
+    make('Bitcoin rallies and Ethereum falls'),
+    make('The Fed waits for more data'),
+    make('USD/JPY falls after the BOJ decision'),
+    make('Canadian dollar up as Bank of Canada holds'),
+    make('The yen rises against the US dollar'),
+    make('Other US dollar news already read')
+  ];
+  assert.deepEqual(Bias.lotPourPaire(rows,'frxUSDJPY',a=>a===rows[5]),[rows[2],rows[4],rows[1]]);
+  assert.deepEqual(Bias.lotPourPaire(rows,'frxEURCHF'),[]);
+  assert.deepEqual(Bias.lotPourPaire(rows,'R_75'),[]);
+  assert.deepEqual(Bias.lotPourPaire(rows,'cryBTCUSD'),[rows[0],rows[1],rows[2],rows[4],rows[5]]);
+  assert.equal(Bias.lotPourPaire(Array.from({length:9},(_,i)=>make('Fed communiqué '+i)),'XAUUSD').length,6);
+});
