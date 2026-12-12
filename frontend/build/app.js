@@ -2122,11 +2122,11 @@ function AddKnowledge({
     style: {
       color: '#93c5fd'
     }
-  }, "Alignement : "), (fiche.moteur.timeframes || []).join(' + ') || 'unités du graphique', fiche.moteur.seuilAlignes ? ` · au moins ${fiche.moteur.seuilAlignes} d'accord` : ''), /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("b", {
+  }, "Alignement : "), (fiche.moteur.timeframes || []).join(' + ') || 'non précisé', (fiche.moteur.timeframes || []).length && fiche.moteur.seuilAlignes ? ` · au moins ${fiche.moteur.seuilAlignes} d'accord` : ''), /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("b", {
     style: {
       color: '#93c5fd'
     }
-  }, "Force minimale : "), Math.round((fiche.moteur.seuilForce || 0) * 100), " %", ' · stop ', fiche.moteur.atrStop, "\xD7 ATR"), fiche.fiche && fiche.fiche.entree && /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("b", {
+  }, "Risque : "), fiche.fiche?.invalidation || fiche.fiche?.objectif ? 'Vérifier les règles indiquées ci-dessous.' : 'Stop et objectifs non précisés.'), fiche.fiche && fiche.fiche.entree && /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("b", {
     style: {
       color: '#93c5fd'
     }
@@ -2185,7 +2185,7 @@ function AddKnowledge({
       color: 'var(--dim)',
       marginTop: 11
     }
-  }, "Connaissance enregistr\xE9e. Une fiche \xE0 v\xE9rifier ne peut pas g\xE9n\xE9rer de signaux avant validation du contrat."))), tab === 'upload' && /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("p", {
+  }, fiche.enregistree === true ? 'Brouillon enregistré et inactif. Aucune alerte ne peut partir de ce brouillon.' : 'Aucune fiche ajoutée à ta bibliothèque. Aucune alerte envoyée.'))), tab === 'upload' && /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("p", {
     style: {
       fontSize: 13,
       color: 'var(--muted)',
