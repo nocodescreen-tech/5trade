@@ -815,7 +815,7 @@ async function appelNvidia(modele, messages, { maxTokens = 2000, json = false, t
     try { data = JSON.parse(brut); } catch { /* réponse non JSON */ }
     if (!res.ok) {
       aiModelRegistry.recordFailure(modele);
-      throw new Error(`NVIDIA ${modele} HTTP ${res.status}`);
+      throw Object.assign(new Error(`NVIDIA ${modele} HTTP ${res.status}`),{httpStatus:res.status});
     }
     return data;
   }
@@ -883,7 +883,7 @@ async function appelGeminiTexte(messages, { maxTokens = 2000, json = false, sign
     body: JSON.stringify(body),
     signal: signal || AbortSignal.timeout(10000)
   });
-  if (!res.ok) throw new Error(`Gemini HTTP ${res.status}`);
+  if (!res.ok) throw Object.assign(new Error(`Gemini HTTP ${res.status}`),{httpStatus:res.status});
   const data = await res.json();
   const cand = data?.candidates?.[0];
   const text = (cand?.content?.parts || []).filter(p => !p.thought).map(p => p.text || '').join('');
@@ -897,7 +897,8 @@ async function appelGeminiTexte(messages, { maxTokens = 2000, json = false, sign
  */
 let dernierFournisseur = 'aucun';
 async function analyserIA(messages, { maxTokens = 2000, json = false, route = 'ia', deadline, valider, tentative = 0 } = {}) {
-  const raisons = [];
+  const raisons = [], erreursNews = [];
+  const newsRoute=route==='news-impact';
   const debut = Date.now();
   const reste = () => deadline == null ? Infinity : deadline - Date.now();
   // Knowledge uses the same NVIDIA model chain as chat, without Gemini.
@@ -946,6 +947,7 @@ async function analyserIA(messages, { maxTokens = 2000, json = false, route = 'i
         return contenuValide;
       } catch (e) {
         if (e.status === 400) throw e;
+        if(newsRoute)erreursNews.push(e);
         raisons.push(`${modele}: ${e.message}`);
         console.warn(`[IA] ${modele} indisponible — ${e.message.slice(0, 140)}`);
       }
@@ -961,6 +963,7 @@ async function analyserIA(messages, { maxTokens = 2000, json = false, route = 'i
       console.log(`[IA] Gemini Flash a pris le relais avec succès (${route}).`);
       return rGemini;
     } catch (e) {
+      if(newsRoute)erreursNews.push(e);
       raisons.push(`gemini: ${e.message}`);
       console.warn(`[IA] Repli Gemini échec : ${e.message}`);
     }
@@ -969,6 +972,7 @@ async function analyserIA(messages, { maxTokens = 2000, json = false, route = 'i
   if (!process.env.NVIDIA_API_KEY && !geminiAutorise) {
     const e = new Error(knowledgeRoute ? 'NVIDIA_API_KEY non configurée pour la base de connaissance' : 'Aucune clé IA configurée (.env)');
     e.status = 503;
+    if(newsRoute)e.code=NewsImpact.codeEchecIA(erreursNews,{configuree:false});
     throw e;
   }
 
@@ -976,6 +980,7 @@ async function analyserIA(messages, { maxTokens = 2000, json = false, route = 'i
     `Aucune IA disponible (${NVIDIA_MODELS.length} modèle(s) essayé(s)). ${raisons.join(' | ')}`
   );
   e.status = 503;
+  if(newsRoute)e.code=NewsImpact.codeEchecIA(erreursNews,{delaiDepasse:reste()<=500});
   throw e;
 }
 
