@@ -1160,6 +1160,17 @@ function AddKnowledge({ refresh }) {
                     {r.fiche?.objectifs?.map((o,j)=><div key={'tp'+j}>Objectif {j+1} : {o}</div>)}
                     {r.fiche?.risques?.map((o,j)=><div key={'risk'+j}>Risque : {o}</div>)}
                     {r.fiche?.preuves?.map((p,j)=><div key={'p'+j} style={{marginTop:4}}>{p.condition} — « {p.extrait} »</div>)}
+                    {r.strategy.researchPlan && <section style={{marginTop:10}}>
+                      <b>Recherche et hypothèses de test</b>
+                      <p>{r.fiche?.notesRecherche}</p>
+                      {r.strategy.researchPlan.sources?.map(source=><div key={source.url}>
+                        <a href={source.url} target="_blank" rel="noopener noreferrer">{source.titre}</a>
+                      </div>)}
+                      {r.strategy.researchPlan.configTest?.unite && <p>
+                        Première unité à tester : <b>{r.strategy.researchPlan.configTest.unite}</b> · {r.strategy.researchPlan.configTest.confirmation}.
+                      </p>}
+                    </section>}
+
                   </div>
                 ))}
                 <p style={{ fontSize:11.5, color:'var(--dim)', marginTop:11 }}>
