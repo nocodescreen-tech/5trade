@@ -9457,6 +9457,7 @@ function StatutDirectPanel() {
       setData(r);
       setErr('');
     } catch (e) {
+      setData(null);
       setErr(e.message);
     }
   };
@@ -9494,65 +9495,11 @@ function StatutDirectPanel() {
     UNKNOWN: '#fbbf24'
   };
   const surv = data && data.surveillance;
-  const statuts = data && data.statuts ? data.statuts : [];
+  const rows = Array.isArray(data?.statuts) ? data.statuts : [];
+  const statuts = rows.filter(s => s.frais === true);
+  const historique = Array.isArray(data?.historique) ? data.historique : rows.filter(s => s.frais !== true);
   const age = ms => ms === null || ms === undefined ? '—' : ms < 60000 ? Math.round(ms / 1000) + ' s' : ms < 3600000 ? Math.round(ms / 60000) + ' min' : Math.round(ms / 3600000) + ' h';
-  return /*#__PURE__*/React.createElement("div", {
-    className: "panel",
-    style: {
-      padding: '14px 18px',
-      marginBottom: 16
-    }
-  }, /*#__PURE__*/React.createElement("div", {
-    style: {
-      display: 'flex',
-      alignItems: 'center',
-      gap: 10,
-      flexWrap: 'wrap',
-      marginBottom: 10
-    }
-  }, /*#__PURE__*/React.createElement("i", {
-    className: "fas fa-satellite-dish",
-    style: {
-      color: surv && surv.active ? '#34d399' : '#94a3b8'
-    }
-  }), /*#__PURE__*/React.createElement("b", {
-    style: {
-      fontSize: 13.5,
-      color: '#fff'
-    }
-  }, "Statut en direct"), surv && /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("span", {
-    className: "badge",
-    style: {
-      fontSize: 10,
-      background: surv.active ? 'rgba(34,211,138,.14)' : 'rgba(148,163,184,.12)',
-      color: surv.active ? '#34d399' : 'var(--muted)'
-    }
-  }, surv.active ? 'surveillance active' : 'surveillance arrêtée'), /*#__PURE__*/React.createElement("span", {
-    className: "badge",
-    style: {
-      fontSize: 10,
-      background: 'rgba(96,165,250,.13)',
-      color: '#93c5fd'
-    }
-  }, surv.marches, " march\xE9(s) \xB7 ", surv.strategies, " strat\xE9gie(s) \xB7 toutes les ", surv.intervalleSec, " s"), surv.mode === 'generique' && /*#__PURE__*/React.createElement("span", {
-    className: "badge",
-    style: {
-      fontSize: 10,
-      background: 'rgba(245,158,11,.14)',
-      color: '#fbbf24'
-    },
-    title: "Aucune strat\xE9gie coch\xE9e : le moteur juge avec ses r\xE8gles g\xE9n\xE9riques, pas avec une strat\xE9gie."
-  }, "mode g\xE9n\xE9rique"))), err && /*#__PURE__*/React.createElement("div", {
-    style: {
-      fontSize: 11.5,
-      color: '#f87171'
-    }
-  }, err), !err && statuts.length === 0 && /*#__PURE__*/React.createElement("div", {
-    style: {
-      fontSize: 11.5,
-      color: 'var(--muted)'
-    }
-  }, "Aucune \xE9valuation enregistr\xE9e pour l'instant. Chaque cycle de surveillance en \xE9crit une \u2014 si cette liste reste vide alors que la surveillance est active, c'est que le moteur n'a pas encore tourn\xE9."), statuts.length > 0 && /*#__PURE__*/React.createElement("div", {
+  const table = (lignes, ancienne = false) => /*#__PURE__*/React.createElement("div", {
     style: {
       overflowX: 'auto'
     }
@@ -9601,7 +9548,7 @@ function StatutDirectPanel() {
     style: {
       padding: '4px 8px'
     }
-  }, "\xC2ge"))), /*#__PURE__*/React.createElement("tbody", null, statuts.slice(0, 40).map((s, i) => /*#__PURE__*/React.createElement("tr", {
+  }, "\xC2ge"))), /*#__PURE__*/React.createElement("tbody", null, lignes.slice(0, 40).map((s, i) => /*#__PURE__*/React.createElement("tr", {
     key: i,
     style: {
       borderTop: '1px solid rgba(148,163,184,.12)'
@@ -9663,9 +9610,81 @@ function StatutDirectPanel() {
   }, s.obligatoiresManquantes.length ? s.obligatoiresManquantes.join(', ') : '—'), /*#__PURE__*/React.createElement("td", {
     style: {
       padding: '5px 8px',
-      color: s.frais ? 'var(--muted)' : '#fbbf24'
+      color: ancienne ? '#fbbf24' : 'var(--muted)'
     }
-  }, age(s.ageMs), s.frais ? '' : ' (figé)')))))));
+  }, age(s.ageMs), ancienne ? ' depuis l’évaluation' : ''))))));
+  return /*#__PURE__*/React.createElement("div", {
+    className: "panel",
+    style: {
+      padding: '14px 18px',
+      marginBottom: 16
+    }
+  }, /*#__PURE__*/React.createElement("div", {
+    style: {
+      display: 'flex',
+      alignItems: 'center',
+      gap: 10,
+      flexWrap: 'wrap',
+      marginBottom: 10
+    }
+  }, /*#__PURE__*/React.createElement("i", {
+    className: "fas fa-satellite-dish",
+    style: {
+      color: surv && surv.active ? '#34d399' : '#94a3b8'
+    }
+  }), /*#__PURE__*/React.createElement("b", {
+    style: {
+      fontSize: 13.5,
+      color: '#fff'
+    }
+  }, "Statut en direct"), surv && /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("span", {
+    className: "badge",
+    style: {
+      fontSize: 10,
+      background: surv.active ? 'rgba(34,211,138,.14)' : 'rgba(148,163,184,.12)',
+      color: surv.active ? '#34d399' : 'var(--muted)'
+    }
+  }, surv.active ? 'surveillance configurée' : 'surveillance désactivée'), /*#__PURE__*/React.createElement("span", {
+    className: "badge",
+    style: {
+      fontSize: 10,
+      background: 'rgba(96,165,250,.13)',
+      color: '#93c5fd'
+    }
+  }, surv.marches, " march\xE9(s) \xB7 ", surv.strategies, " strat\xE9gie(s) \xB7 toutes les ", surv.intervalleSec, " s"), surv.mode === 'generique' && /*#__PURE__*/React.createElement("span", {
+    className: "badge",
+    style: {
+      fontSize: 10
+    }
+  }, "mode g\xE9n\xE9rique"), Number.isInteger(surv.ciblesEvaluees) && /*#__PURE__*/React.createElement("span", {
+    className: "badge",
+    style: {
+      fontSize: 10
+    }
+  }, surv.ciblesEvaluees, " cible(s) \xE9valu\xE9e(s) au dernier cycle"))), err && /*#__PURE__*/React.createElement("div", {
+    style: {
+      fontSize: 11.5,
+      color: '#f87171'
+    }
+  }, err), !err && !data && /*#__PURE__*/React.createElement("div", {
+    style: {
+      fontSize: 11.5
+    }
+  }, "Chargement des \xE9valuations\u2026"), !err && data && statuts.length === 0 && /*#__PURE__*/React.createElement("div", {
+    style: {
+      fontSize: 11.5,
+      color: 'var(--muted)'
+    }
+  }, /*#__PURE__*/React.createElement("strong", null, "Aucune \xE9valuation r\xE9cente."), surv?.raison ? ' ' + surv.raison : ''), statuts.length > 0 && table(statuts), historique.length > 0 && /*#__PURE__*/React.createElement("details", {
+    style: {
+      marginTop: 10
+    }
+  }, /*#__PURE__*/React.createElement("summary", null, "Anciennes \xE9valuations (", historique.length, ")"), /*#__PURE__*/React.createElement("p", {
+    style: {
+      fontSize: 11.5,
+      color: 'var(--muted)'
+    }
+  }, "Derniers verdicts conserv\xE9s pour r\xE9f\xE9rence. Ce ne sont ni des signaux actifs ni des positions ouvertes."), table(historique, true)));
 }
 function JournalSignauxPanel() {
   const [data, setData] = useState(null);
