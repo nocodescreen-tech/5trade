@@ -7228,6 +7228,13 @@ function Alertes() {
           <b>{alerteDiagnostic.pret?'Configuration prête, livraison non testée':'Configuration non prête pour Telegram'}</b>
           <p>Marchés surveillés : {alerteDiagnostic.marches} · {alerteDiagnostic.strategies} fiche(s) sélectionnée(s)</p>
           {alerteDiagnostic.manques?.length>0&&<ul>{alerteDiagnostic.manques.map(motif=><li key={motif}>{motif}</li>)}</ul>}
+          {Number.isInteger(alerteDiagnostic.strategiesPubliables)&&<p>
+            {alerteDiagnostic.strategiesPubliables} version(s) publiable(s) · {alerteDiagnostic.modeStrategies==='toutes_validees'?'toutes les stratégies validées':'sélection manuelle'}
+          </p>}
+          {alerteDiagnostic.fiches?.length>0&&<details><summary>État par stratégie</summary><ul>
+            {alerteDiagnostic.fiches.map((p,i)=><li key={p.id||i}>{p.titre||'Fiche indisponible'}{p.version?' v'+p.version:''} : {p.publiable?'publiable':p.raison}</li>)}
+          </ul></details>}
+
         </div>}
       </section>
       {/* Quelles stratégies la SURVEILLANCE applique. Sans ce panneau, le moteur
@@ -7240,8 +7247,7 @@ function Alertes() {
           </h2>
           <p style={{ margin:'0 0 14px', fontSize:12.5, color:'var(--muted)' }}>
             Choisis les stratégies que la surveillance doit évaluer. Chacune rend son
-            propre signal, avec ses règles et ses unités de temps. Aucune sélectionnée =
-            mode auto (toutes les règles confondues).
+            propre signal avec ses règles et son unité d’exécution. Sans sélection manuelle, toutes les versions validées sont surveillées indépendamment.
           </p>
 
           <div style={{ display:'flex', alignItems:'center', gap:10, flexWrap:'wrap', marginBottom:10 }}>

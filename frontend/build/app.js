@@ -13039,7 +13039,9 @@ function Alertes() {
     }
   }, /*#__PURE__*/React.createElement("b", null, alerteDiagnostic.pret ? 'Configuration prête, livraison non testée' : 'Configuration non prête pour Telegram'), /*#__PURE__*/React.createElement("p", null, "March\xE9s surveill\xE9s : ", alerteDiagnostic.marches, " \xB7 ", alerteDiagnostic.strategies, " fiche(s) s\xE9lectionn\xE9e(s)"), alerteDiagnostic.manques?.length > 0 && /*#__PURE__*/React.createElement("ul", null, alerteDiagnostic.manques.map(motif => /*#__PURE__*/React.createElement("li", {
     key: motif
-  }, motif))))), /*#__PURE__*/React.createElement(Reveal, null, /*#__PURE__*/React.createElement("div", {
+  }, motif))), Number.isInteger(alerteDiagnostic.strategiesPubliables) && /*#__PURE__*/React.createElement("p", null, alerteDiagnostic.strategiesPubliables, " version(s) publiable(s) \xB7 ", alerteDiagnostic.modeStrategies === 'toutes_validees' ? 'toutes les stratégies validées' : 'sélection manuelle'), alerteDiagnostic.fiches?.length > 0 && /*#__PURE__*/React.createElement("details", null, /*#__PURE__*/React.createElement("summary", null, "\xC9tat par strat\xE9gie"), /*#__PURE__*/React.createElement("ul", null, alerteDiagnostic.fiches.map((p, i) => /*#__PURE__*/React.createElement("li", {
+    key: p.id || i
+  }, p.titre || 'Fiche indisponible', p.version ? ' v' + p.version : '', " : ", p.publiable ? 'publiable' : p.raison)))))), /*#__PURE__*/React.createElement(Reveal, null, /*#__PURE__*/React.createElement("div", {
     className: "panel",
     style: {
       padding: 20
@@ -13062,7 +13064,7 @@ function Alertes() {
       fontSize: 12.5,
       color: 'var(--muted)'
     }
-  }, "Choisis les strat\xE9gies que la surveillance doit \xE9valuer. Chacune rend son propre signal, avec ses r\xE8gles et ses unit\xE9s de temps. Aucune s\xE9lectionn\xE9e = mode auto (toutes les r\xE8gles confondues)."), /*#__PURE__*/React.createElement("div", {
+  }, "Choisis les strat\xE9gies que la surveillance doit \xE9valuer. Chacune rend son propre signal avec ses r\xE8gles et son unit\xE9 d\u2019ex\xE9cution. Sans s\xE9lection manuelle, toutes les versions valid\xE9es sont surveill\xE9es ind\xE9pendamment."), /*#__PURE__*/React.createElement("div", {
     style: {
       display: 'flex',
       alignItems: 'center',

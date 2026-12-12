@@ -1,0 +1,33 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict');
+const S=require('../strategy-engine/surveillance');
+const profile=(id,tf,etat='validee')=>({id,titre:id,actif:true,executable:true,regles:['R2'],marches:['forex'],versionEtat:etat,
+  validationPublication:{publication:etat==='validee'},timeframesDeclares:{execution:[tf],context:['4h']}});
+test('qualified versions share market candles but retain each execution timeframe and identity',()=>{
+  const a={symbol:'frxEURUSD',provider:'deriv',tf:'5m'};
+  const wrong={symbol:'frxGBPUSD',provider:'deriv',tf:'5m'};
+  const synthetic={symbol:'R_75',provider:'deriv',tf:'15m'};
+  const plan=S.planifier([a,wrong,synthetic],[a,synthetic],[
+    profile('ema','15m'),profile('breakout','15m'),profile('slow','1h'),profile('draft','5m','brouillon')
+  ],{'5m':1,'15m':1,'1h':1,'4h':1});
+  assert.deepEqual(plan.map(x=>[x.symbol,x.tf,x.profils.map(p=>p.id)]),[
+    ['frxEURUSD','15m',['ema','breakout']],['frxEURUSD','1h',['slow']]
+  ]);
+});
+test('round-robin rotates all scopes, without polling a market twice per batch',()=>{
+  const data=Array.from({length:25},(_,i)=>i);
+  const a=S.lotCyclique(data,0,20),b=S.lotCyclique(data,a.suivant,20);
+  assert.equal(a.lot.length,20);assert.equal(new Set(b.lot).size,20);
+  assert.equal(new Set([...a.lot,...b.lot]).size,25);
+});
+test('catalogue mode reads selected exact IDs or all real strategy documents, never concepts',async()=>{
+  const mk=id=>({id,title:id,type:'strategy',actif:false});
+  const seen=[];
+  const dependencies={docs:[mk('a'),mk('b'),{...mk('read'),type:'concept'}],
+    registry:{dernieres:async ids=>{seen.push(ids);return new Map();}},
+    profileFor:d=>({id:d.id,executable:false,regles:[]})};
+  const all=await S.lire({...dependencies,config:{strategies:[]}});
+  const one=await S.lire({...dependencies,config:{strategies:['b']}});
+  assert.deepEqual(seen,[['a','b'],['b']]);assert.equal(all.length,2);assert.equal(one.length,1);
+  assert.ok(all.every(x=>!S.publiable(x)));
+});

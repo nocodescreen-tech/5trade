@@ -3318,24 +3318,9 @@ async function alignementMtf(symbol, tfBase, provider, options = {}) {
  * chaque cycle : la configuration peut changer sans redémarrer le serveur.
  */
 async function profilsSurveillance() {
-  const ids = Alerts.get().strategies || [];
-  if (!ids.length) return [];
-  const Monitoring = require('./strategy-engine/monitoring-profile');
-  // Une indisponibilité de la base est un refus, jamais une analyse générique.
   const docs=await loadAllStrategies();
-  const profils=Monitoring.selectedProfiles(ids,docs,Signals.profilDepuisStrategie);
-  for(const p of profils){
-    if(!Monitoring.executable(p))continue;
-    const doc=docs.find(d=>d.id===p.id);
-    const enr=await Registry.derniere(p.id);
-    const ver=Registry.verifierProfil(enr,doc,p);
-    p.version=null;
-    p.versionEtat=null;
-    p.validationPublication=ver;
-    if(enr?.etat==='retiree'){p.executable=false;p.motif='version retirée';continue;}
-    if(ver.ok){p.version=ver.version;p.versionEtat=ver.etat;p.ficheHash=ver.hash;}
-  }
-  return profils;
+  return require('./strategy-engine/surveillance').lire({config:Alerts.get(),docs,
+    registry:Registry,profileFor:Signals.profilDepuisStrategie});
 }
 
 /**
@@ -4844,6 +4829,10 @@ async function start() {
     try{if(sql){await sql`select 1`;checks.push({name:'PostgreSQL',state:'observed'});}else checks.push({name:'PostgreSQL',state:'unavailable',error:'Mode fichiers'});}
     catch{checks.push({name:'PostgreSQL',state:'unavailable',error:'Lecture SQL impossible'});}
     checks.push({name:'Scanner',state:!scan.actif?'unavailable':!scan.dernier?'not_checked':scan.erreurs?.length?'degraded':age(scan.dernier.at)>Math.max(120000,3*(Number(scan.intervalleMin)||15)*60000)?'stale':'observed',lastRun:scan.dernier?.at||null,error:scan.erreurs?.length?String(scan.erreurs.length)+' erreur(s)':'',busy:scan.enCours});
+    const alertLoop=Alerts.etatCycle(),maxAlertAge=Math.max(180000,Number(Alerts.get().intervalleSec||60)*3000);
+    const alertAge=age(alertLoop.fin);
+    checks.push({name:'Surveillance alertes',state:alertAge===null?'not_checked':alertAge>maxAlertAge?'stale':alertLoop.erreur||alertLoop.raison?'degraded':'observed',
+      lastRun:alertLoop.fin,error:alertLoop.erreur||alertLoop.raison||null,busy:alertLoop.enCours});
     const journal=JournalSignaux.stockage();
     checks.push({name:'Journal des signaux',state:journal.synchronise?'observed':journal.erreur?'degraded':'unavailable',lastRun:journal.dernierSucces,error:journal.erreur});
     checks.push(worker('Observations prospectives',paper,600000));
