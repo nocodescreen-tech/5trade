@@ -82,9 +82,44 @@ function observer(candles,{step,now}={}){
    publication:{eligible:false,envoiEffectue:false,motif:'Les stratégies de recherche ne publient aucune alerte externe.'},ordres:false};
 }
 
-function replay(candles,id,{step,coutPrix}={}){
+// Simulation uniquement : deux demi-positions, même stop initial, aucun
+// déplacement implicite. En cas d'ordre intrabougie inconnu, le stop prime.
+const MODE_SORTIE = Object.freeze({ UNIQUE:'unique', DOUBLE:'tp1_tp2' });
+const niveauObjectif=(entry,side,dist,cost,r)=>entry+side*(r*(dist+cost)+cost);
+function sortieDouble(trade,b,{coutPrix,step,index}){
+ const {side,entree,stop,tp1,tp2,risquePrix}=trade;
+ const legs=trade.executions;
+ const reste=()=>1-legs.reduce((x,j)=>x+j.part,0);
+ function fermer(niveau,prix,part,at){
+  if(part>0)legs.push({niveau,prix,part,at,netR:part*(side*(prix-entree)-coutPrix)/(risquePrix+coutPrix)});
+ }
+ const at=b.t+step,hit=(p)=>side>0?b.h>=p:b.l<=p;
+ const stopOuverture=side*(b.o-stop)<=0;
+ if(stopOuverture){
+  fermer('SL',b.o,reste(),b.t);
+  return {motif:'stop_ouverture',ambigu:false};
+ }
+ // Un objectif franchi à l’ouverture précède les extrêmes de la bougie.
+ if(!legs.length&&side*(b.o-tp1)>=0)fermer('TP1',tp1,.5,b.t);
+ if(side*(b.o-tp2)>=0){fermer('TP2',tp2,reste(),b.t);return {motif:'tp2_ouverture',ambigu:false};}
+ const hitStop=side>0?b.l<=stop:b.h>=stop;
+ if(hitStop){
+  const ambigu=hit(legs.length?tp2:tp1);
+  fermer('SL',stop,reste(),at);
+  return {motif:ambigu?'stop_prioritaire':'stop',ambigu};
+ }
+ if(!legs.length&&hit(tp1))fermer('TP1',tp1,.5,at);
+ if(hit(tp2)){fermer('TP2',tp2,reste(),at);return {motif:'tp2',ambigu:false};}
+ if(index-trade.index+1>=CONFIG.dureeMax){
+  fermer('DUREE',b.c,reste(),at);
+  return {motif:'duree',ambigu:false};
+ }
+ return null;
+}
+
+function replay(candles,id,{step,coutPrix,modeSortie=MODE_SORTIE.UNIQUE}={}){
  const preparer=methods.get(id);
- if(!preparer||!Number.isSafeInteger(step)||step<=0||!Number.isFinite(coutPrix)||coutPrix<0||coutPrix>1e6)
+ if(!Object.values(MODE_SORTIE).includes(modeSortie)||!preparer||!Number.isSafeInteger(step)||step<=0||!Number.isFinite(coutPrix)||coutPrix<0||coutPrix>1e6)
   throw new Error('Stratégie, unité et coût aller-retour explicite requis.');
  if(!Array.isArray(candles)||candles.length<CONFIG.chauffe+2||candles.length>2400||
    !candles.every(valid)||candles.some((b,i)=>i>0&&(b.t<=candles[i-1].t||(b.t-candles[i-1].t)%step!==0)))
@@ -97,13 +132,25 @@ function replay(candles,id,{step,coutPrix}={}){
   if(gap){if(trade)gapPositions++;if(pending)gapEntrees++;trade=pending=null;}
   if(pending&&!trade){
    const {side,dist,decisionAt}=pending,entry=b.o;
-   const stop=entry-side*dist,target=entry+side*(CONFIG.objectifNetR*(dist+coutPrix)+coutPrix);
+   const stop=entry-side*dist,target=niveauObjectif(entry,side,dist,coutPrix,CONFIG.objectifNetR);
+   const tp1=niveauObjectif(entry,side,dist,coutPrix,1);
    if(stop>0&&target>0&&Number.isFinite(stop)&&Number.isFinite(target)&&entry!==stop&&entry!==target)
-     trade={side,decisionAt,entree:entry,entreeAt:b.t,stop,target,index:i,risquePrix:dist};
+     trade={side,decisionAt,entree:entry,entreeAt:b.t,stop,target,index:i,risquePrix:dist,
+       ...(modeSortie===MODE_SORTIE.DOUBLE?{tp1,tp2:target,executions:[]}:{})};
    else plansRefuses++;
    pending=null;
   }
-  if(trade){
+  if(trade&&modeSortie===MODE_SORTIE.DOUBLE){
+   const result=sortieDouble(trade,b,{coutPrix,step,index:i});
+   if(result){
+    if(result.ambigu)stopsAmbigus++;
+    const {side,entree,stop,tp1,tp2,index,risquePrix,...proof}=trade;
+    const last=proof.executions.at(-1);
+    trades.push({...proof,direction:side>0?'achat':'vente',entree,stop,tp1,tp2,target:tp2,
+      sortie:last.prix,sortieAt:last.at,motif:result.motif,netR:proof.executions.reduce((sum,x)=>sum+x.netR,0)});
+    trade=null;
+   }
+  }else if(trade){
    const {side,stop,target,entree,risquePrix,index,...proof}=trade;
    const hitStop=side>0?b.l<=stop:b.h>=stop,hitTarget=side>0?b.h>=target:b.l<=target;
    const atStop=side*(b.o-stop)<=0,atTarget=side*(b.o-target)>=0;
@@ -134,10 +181,10 @@ function replay(candles,id,{step,coutPrix}={}){
  const gains=trades.filter(x=>x.netR>0),pertes=trades.filter(x=>x.netR<0);
  let equity=0,peak=0,drawdown=0;
  for(const t of trades){equity+=t.netR;peak=Math.max(peak,equity);drawdown=Math.max(drawdown,peak-equity);}
- return {id,version:VERSION,mode:'recherche_seulement',ordres:false,signaux,clotures:n,
+ return {id,version:VERSION,mode:'recherche_seulement',ordres:false,modeSortie,signaux,clotures:n,
   suspens:ouvert+(pending?1:0),gapEntrees,gapPositions,plansRefuses,stopsAmbigus,
   metriques:{netR:n?net:null,esperanceR:n?net/n:null,winRate:n?gains.length/n:null,drawdownR:n?drawdown:null,
    profitFactor:pertes.length?gains.reduce((s,t)=>s+t.netR,0)/-pertes.reduce((s,t)=>s+t.netR,0):null},
   trades};
 }
-module.exports={strategies,CONFIG,VERSION,replay,observer,identity};
+module.exports={strategies,CONFIG,VERSION,MODE_SORTIE,replay,observer,identity};

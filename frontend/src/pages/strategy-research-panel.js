@@ -4,6 +4,7 @@
   const path='/backtest/research-strategies';
   const date=t=>new Intl.DateTimeFormat('fr-CD',{dateStyle:'short',timeStyle:'short',timeZone:'Africa/Kinshasa'}).format(t);
   const fmt=(v,s='')=>Number.isFinite(v)?v.toFixed(2)+s:'Non mesurable';
+  const price=v=>Number.isFinite(v)?new Intl.NumberFormat('fr-CD',{maximumFractionDigits:8}).format(v):'—';
   function StrategyLiveReadings({api,symbol,provider,tf}){
     const {createElement:e,useState,useEffect,useRef}=global.React;
     const [loading,setLoading]=useState(false),[result,setResult]=useState(null),[error,setError]=useState('');
@@ -61,7 +62,7 @@
   function StrategyResearchPanel({api,symbol,provider,tf}){
     const {createElement:e,useState,useEffect,useRef}=global.React;
     const [catalog,setCatalog]=useState(null),[catalogError,setCatalogError]=useState(''),[revision,setRevision]=useState(0);
-    const [ids,setIds]=useState(['ema-9-21']),[source,setSource]=useState('direct'),[cost,setCost]=useState('');
+    const [ids,setIds]=useState(['ema-9-21']),[source,setSource]=useState('direct'),[cost,setCost]=useState(''),[modeSortie,setModeSortie]=useState('tp1_tp2');
     const [busy,setBusy]=useState(false),[error,setError]=useState(''),[result,setResult]=useState(null);
     const current=useRef(0);
     useEffect(()=>{
@@ -82,10 +83,10 @@
       const id=++current.current;reset();setBusy(true);
       try{
         const r=await api(path,{method:'POST',headers:{'Content-Type':'application/json'},
-          body:JSON.stringify({symbol,provider,tf,source,strategyIds:ids,coutPrix:Number(cost)})});
+          body:JSON.stringify({symbol,provider,tf,source,strategyIds:ids,coutPrix:Number(cost),modeSortie})});
         const d=await r.json();
         if(!r.ok||d.success!==true)throw Error(d.error||'Simulation indisponible.');
-        if(d.symbol!==symbol||d.provider!==provider||d.tf!==tf||d.source!==source||
+        if(d.symbol!==symbol||d.provider!==provider||d.tf!==tf||d.source!==source||d.modeSortie!==modeSortie||
           !Array.isArray(d.resultats)||d.resultats.length!==ids.length||
           new Set(d.resultats.map(x=>x.id)).size!==ids.length||d.resultats.some(x=>!ids.includes(x.id)))
           throw Error('Résultat incohérent avec la demande.');
@@ -113,9 +114,11 @@
             e('button',{type:'button',className:'btn ghost sm',onClick:()=>{reset();setIds(rows.map(x=>x.id));}},'Tout sélectionner'),
             e('label',null,'Source des stratégies',e('select',{className:'fld',value:source,onChange:ev=>{reset();setSource(ev.target.value);}},
               e('option',{value:'direct'},'Historique récent du fournisseur'),e('option',{value:'archive'},'Archives vérifiées'))),
+            e('label',null,'Sorties simulées',e('select',{className:'fld',value:modeSortie,onChange:ev=>{reset();setModeSortie(ev.target.value);}},
+              e('option',{value:'tp1_tp2'},'TP1 et TP2 · moitié chacun'),e('option',{value:'unique'},'Objectif unique'))),
             e('label',null,'Coût aller-retour estimé (prix)',e('input',{className:'fld',type:'number',min:0,max:1000000,step:'any',required:true,value:cost,onChange:ev=>{reset();setCost(ev.target.value);}})),
             e('button',{type:'submit',className:'btn primary',disabled:!valid||busy},busy?'Simulation en cours…':'Tester la sélection'))),
-        e('p',{className:'research-muted'},'Coût à saisir en unités de prix (frais + spread + slippage estimés). Décision à la clôture, entrée simulée à l’ouverture suivante, stop à 1,5 ATR(14), objectif net 2R, durée maximale 24 bougies.')),
+        e('p',{className:'research-muted'},'Coût à saisir en unités de prix (frais + spread + slippage estimés). Décision à la clôture, entrée simulée à l’ouverture suivante, stop à 1,5 ATR(14), TP1 net 1R et TP2 net 2R (ou objectif unique net 2R), durée maximale 24 bougies.')),
       error&&e('p',{role:'alert',className:'research-error'},error),
       result&&e('div',{role:'status',style:{marginTop:12}},
         e('p',null,result.historique.count+' bougies · '+date(result.historique.from)+' à '+date(result.historique.to)+' · Kinshasa / Matadi'),
@@ -134,7 +137,9 @@
           e('p',{className:'research-muted'},'Exécution vérifiée sur cette fenêtre. Rentabilité non démontrée.'),
           e('p',null,x.suspens+' non clôturé(s) ou en attente · '+x.gapEntrees+' entrée(s) et '+x.gapPositions+' position(s) exclues pour discontinuité · '+x.stopsAmbigus+' bougie(s) stop et objectif, comptée(s) au stop · '+x.plansRefuses+' niveau(x) invalide(s).'),
           x.trades?.length>0&&e('ul',null,...x.trades.slice(-10).reverse().map(t=>e('li',{key:t.entreeAt},
-            date(t.entreeAt)+' · '+t.direction+' simulé · '+t.motif.replace(/_/g,' ')+' · '+fmt(t.netR,' R'))))))));
+            date(t.entreeAt)+' · '+t.direction+' simulé · '+t.motif.replace(/_/g,' ')+' · '+fmt(t.netR,' R'),
+            Number.isFinite(t.tp2)&&Array.isArray(t.executions)&&e('small',{style:{display:'block'}},
+              'Entrée '+price(t.entree)+' · SL '+price(t.stop)+' · TP1 '+price(t.tp1)+' · TP2 '+price(t.tp2)+' · Sorties : '+t.executions.map(j=>j.niveau+' ('+Math.round(j.part*100)+' %)').join(', ')))))))));
   }
   function StrategyResearchLibrary({api}){
     const {createElement:e,useState,useEffect}=global.React;
