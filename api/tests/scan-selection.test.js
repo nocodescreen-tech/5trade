@@ -44,3 +44,29 @@ test('automatic scan uses execution frames unless the user configured specific f
  assert.deepEqual(Scan.unitesScan({...base,tfsPour:(s,p)=>s==='EURUSD'&&p==='forex'?['15m']:[]}),['15m']);
  assert.deepEqual(Scan.unitesScan({...base,symbole:'BTCUSDT',provider:'binance'}),[]);
 });
+
+test('Radar accepts a current H4 feed even without a forming candle and still rejects stale feeds',async()=>{
+ const step=4*3600000;
+ const currentOpen=Math.floor(Date.now()/step)*step;
+ const closes=Array.from({length:40},(_,i)=>({
+  t:currentOpen-(40-i)*step,o:100,h:103,l:97,c:100+Math.sin(i*i),v:0,closed:true
+ }));
+ const symbol='R_75';
+ let candles=closes;
+ const market={
+  TF_MS:{'4h':step},listSymbols:()=>[{symbol,provider:'deriv'}],
+  getCandles:async()=>({provider:'deriv',candles})
+ };
+ const run=()=>Scan.scanComplet({market,signals:{decider:()=>({decision:'NO_TRADE'})},
+  mode:modes.SURVEILLANCE,tf:'4h',symbolesAutorises:[{symbol,provider:'deriv'}],calendar:async()=>{throw Error('macro not used');}});
+ for (const withOpen of [false,true]) {
+  candles=withOpen?[...closes,{...closes.at(-1),t:currentOpen,closed:false}]:closes;
+  const r=await run();
+  assert.ok(!r.erreurs.some(x=>/données non fiables|Qualité des cotations/.test(x)),r.erreurs.join('; '));
+  assert.equal(r.signaux,0);
+ }
+ candles=closes.slice(0,-2);
+ const stale=await run();
+ assert.ok(stale.erreurs.some(x=>x.includes('depuis la clôture') && x.includes('limite 240 min')));
+ assert.equal(stale.signaux,0);
+});
