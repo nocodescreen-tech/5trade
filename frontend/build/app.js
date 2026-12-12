@@ -14630,6 +14630,7 @@ function OperationsCenter({
     unavailable: 'Indisponible',
     degraded: 'Dégradé',
     stale: 'Périmé',
+    market_closed: 'Fermeture attendue',
     not_checked: 'Non vérifié',
     pending: 'En attente',
     sending: 'Envoi',
@@ -14679,7 +14680,7 @@ function OperationsCenter({
     className: 'research-muted'
   }, notice), tab === 'health' && data && h('div', null, h('p', {
     className: 'research-muted'
-  }, 'Mesure locale du ' + dt(data.at) + ' · livraison externe non vérifiée'), table(['Service', 'État', 'Dernière activité', 'Détail'], (data.checks || []).map(c => [c.name, statuses[c.state] || c.state, dt(c.lastRun), c.error || '—']))), tab === 'notifications' && data && h('div', null, h('p', {
+  }, 'Mesure locale du ' + dt(data.at) + ' · livraison externe non vérifiée'), table(['Service', 'État', 'Dernière activité', 'Détail'], (data.checks || []).map(c => [c.name, statuses[c.state] || c.state, dt(c.lastRun), c.coverage ? h('div', null, h('div', null, c.coverage.marchesSelectionnes + ' marché(s) surveillé(s) sur ' + c.coverage.marchesActifs + ' actif(s)'), h('div', null, c.coverage.ciblesEvaluees + '/' + c.coverage.ciblesDuLot + ' cible(s) évaluée(s) · ' + c.coverage.tentatives + ' lecture(s) · ' + c.coverage.ciblesPlanifiees + ' cible(s) au plan'), c.coverage.fermeturesAttendues > 0 && h('div', null, c.coverage.fermeturesAttendues + ' fermeture(s) attendue(s), horaire indicatif'), h('div', null, 'Dernière évaluation : ' + dt(c.lastSuccessfulEvaluation)), c.error && h('div', null, c.error)) : c.error || '—']))), tab === 'notifications' && data && h('div', null, h('p', {
     className: 'research-muted'
   }, 'File Telegram programmée · dernière activité ' + dt(data.lastRun)), h('div', {
     className: 'research-metrics'
