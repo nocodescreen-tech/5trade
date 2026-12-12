@@ -990,13 +990,13 @@ function AddKnowledge({ refresh }) {
     finally { setBusy(false); }
   };
 
-  /** Envoie la description au moteur, qui la structure et l'enregistre. */
-  const analyserDescription = async () => {
+  /** Prévisualise ou enregistre explicitement un brouillon inactif. */
+  const analyserDescription = async (enregistrer) => {
     setDecrireBusy(true); setDecrireProgress('En file d’analyse…'); setDecrireErr(''); setFiche(null);
     try {
       const r = await api('/strategies/decrire', {
         method:'POST', headers:{ 'Content-Type':'application/json' },
-        body: JSON.stringify({ texte: decrire, asynchrone: true })
+        body: JSON.stringify({ texte: decrire, asynchrone: true, enregistrer: enregistrer === true })
       });
       let d = await lireJsonApi(r, 'Analyse de strategie');
       if (d.jobId) {
@@ -1022,7 +1022,7 @@ function AddKnowledge({ refresh }) {
       }
       if (!d.strategy || !d.moteur) throw new Error('Analyse reçue sans fiche complète. Vérifie la bibliothèque avant de réessayer.');
       setFiche(d);
-      refresh();
+      if (d.enregistree === true) refresh();
     } catch (e) { setDecrireErr(e.message); }
     finally { setDecrireBusy(false); }
   };
@@ -1069,7 +1069,7 @@ function AddKnowledge({ refresh }) {
           {tab==='decrire' && (<>
             <p style={{ fontSize:13, color:'var(--muted)', marginBottom:10 }}>
               Explique ta stratégie avec tes mots ou choisis un modèle ci-dessous. Le moteur l'analyse, en extrait les
-              règles mathématiques, les marchés cibles, l'invalidation et les objectifs chiffrés, et l'enregistre immédiatement dans la base universelle.
+              règles, les marchés, l’invalidation et les objectifs que tu as indiqués. Les hypothèses issues de la recherche restent séparées. Tu peux prévisualiser la fiche ou l’enregistrer comme brouillon inactif.
             </p>
             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 10 }}>
               <span style={{ fontSize: 11, fontWeight: 700, color: '#94a3b8', alignSelf: 'center', marginRight: 4 }}>
@@ -1093,11 +1093,13 @@ function AddKnowledge({ refresh }) {
               placeholder="Ex. Je scalpe les indices synthétiques en 1 minute. J'attends que le prix balaie un plus bas évident puis revienne vite au-dessus. Là je regarde si la bougie de retour laisse un FVG ou un order block : quand le prix revient tester cette zone et rejette, j'achète. Stop sous le plus bas du balayage, objectif sur l'équilibre du range. Je ne trade pas la session asiatique." />
             <div style={{ display:'flex', gap:12, alignItems:'center', marginTop:10, flexWrap:'wrap' }}>
               <button className="btn" disabled={decrireBusy || decrire.trim().length < 30}
-                onClick={analyserDescription}>
+                onClick={()=>analyserDescription(false)}>
                 {decrireBusy
                   ? <><i className="fas fa-spinner fa-spin"></i> {decrireProgress || 'Analyse en profondeur…'}</>
-                  : <><i className="fas fa-wand-magic-sparkles"></i> Analyser et enregistrer</>}
+                  : <><i className="fas fa-wand-magic-sparkles"></i> Analyser sans enregistrer</>}
               </button>
+              <button className="btn ghost" type="button" disabled={decrireBusy || decrire.trim().length < 30}
+                onClick={()=>analyserDescription(true)}>Analyser et enregistrer le brouillon</button>
               <span style={{ fontSize:12, color:'var(--dim)' }}>
                 {decrire.trim().length} caractère(s){decrire.trim().length < 30 ? ' — 30 minimum' : ''}
               </span>
@@ -1114,7 +1116,7 @@ function AddKnowledge({ refresh }) {
                 <div style={{ display:'flex', alignItems:'center', gap:8, flexWrap:'wrap', marginBottom:9 }}>
                   <b style={{ fontSize:14 }}>{fiche.strategy.title}</b>
                   <span className="badge" style={{ background:'rgba(16,185,129,.14)', color:'#34d399' }}>
-                    <i className="fas fa-check" style={{ marginRight:5 }}></i>enregistrée
+                    {fiche.enregistree === true ? 'Brouillon enregistré · inactif' : 'Aperçu · pas dans la bibliothèque'}
                   </span>
                   {fiche.moteur.style && <span className="tag">{fiche.moteur.style}</span>}
                   {(fiche.moteur.timeframes || []).map(t => <span key={t} className="tag">{t}</span>)}
