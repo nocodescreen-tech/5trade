@@ -101,7 +101,7 @@
       e('tbody',null,...rows.map((row,i)=>e('tr',{key:i},...row.map((x,j)=>e('td',{key:j},value(x))))))))
       :e('p',{className:'research-muted'},empty);
     const badge=(text)=>e('span',{className:'badge'},text);
-    const scan=feeds.scan?.dernier;
+    const scan=typeof global.readTradeScanSnapshot==='function'?global.readTradeScanSnapshot(feeds.scan):feeds.scan?.dernier;
     const decisions=result?.decision;
     const s=decisions?.signal;
     const confirmed=s&&['ACHAT','VENTE'].includes(decisions.decision)&&decisions.risque?.ok===true;
@@ -173,7 +173,7 @@
           p.nonImplementees?.length>0&&e('div',null,e('p',null,'À traduire en règles vérifiables :'),
             e('ul',null,...p.nonImplementees.map((v,i)=>e('li',{key:i},v))))))),
       panel('Dernier scan · repérage sans ordre',
-        e('p',null,scan?displayTime(scan.at)+' · UT : '+(scan.tfs||[]).join(', '):'Aucun cycle visible.'),
+        e('p',null,scan?.at?displayTime(scan.at)+' · UT : '+((scan.tfs||[]).join(', ')||scan.tf||'non indiquée'):'Aucun cycle terminé disponible.'),
         table(['Instrument/provider','UT','État','Fiche','Raison'],(scan?.resultats||[]).slice(0,25).map(x=>[x.symbole+' · '+value(x.provider),x.tf,x.decision||x.status,x.strategie,x.raison]),'Aucune opportunité dans ce cycle.'),
         !!scan?.erreurs?.length&&e('details',null,e('summary',null,'Refus et données indisponibles'),e('ul',null,...scan.erreurs.map((x,i)=>e('li',{key:i},x))))),
       panel('Historique des signaux notifiés',
