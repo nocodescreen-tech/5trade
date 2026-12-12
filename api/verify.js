@@ -6028,8 +6028,23 @@ function tinyPng(W = 64, H = 40) {
 
     const srvR = fs.readFileSync(path.join(__dirname, 'server.js'), 'utf8');
     ok('le registre est synchronisé au démarrage', /Registry\.synchroniser\(await loadAllStrategies\(\)\)/.test(srvR));
-    ok('la surveillance reçoit la version enregistrée',
-      /Registry\.derniere\(p\.id\)/.test(srvR) && /Registry\.verifierProfil\(enr,doc,p\)/.test(srvR) && /p\.version=ver\.version/.test(srvR));
+    {
+      const surveillance = require('./strategy-engine/surveillance');
+      const registre = require('./strategy-engine/registry');
+      const doc = {id:'verification-surveillance',title:'Qualification isolée',type:'strategy',version:'1.0.0',
+        moteur:{marches:['forex'],timeframes:{context:['4h'],execution:['15m']},
+          regles:['R1','R2'],obligatoires:['R1','R2'],seuilRegles:2,seuilForce:0.65}};
+      const result = require('./strategy-engine/strategy-contract').valider(registre.ficheDepuisDocument(doc));
+      const version = {version:doc.version,etat:'validee',hash:registre.empreinte(result.fiche)};
+      const analyser = (record)=>surveillance.lire({config:{strategies:[]},docs:[doc],
+        profileFor:require('./engine/signals').profilDepuisStrategie,
+        registry:{dernieres:async ids=>ids.includes(doc.id)?new Map([[doc.id,record]]):new Map(),verifierProfil:registre.verifierProfil}});
+      const [bonne]=await analyser(version), [alteree]=await analyser({...version,hash:'modifie'});
+      ok('la surveillance reçoit une version réellement concordante avec la fiche',
+        result.ok && srvR.includes("require('./strategy-engine/surveillance').lire") &&
+        bonne.version===doc.version && bonne.ficheHash===version.hash && surveillance.publiable(bonne) &&
+        !surveillance.publiable(alteree));
+    }
     ok('le registre est consultable par une route protégée',
       /app\.get\('\/api\/strategies\/registre', requireAuth/.test(srvR));
   }

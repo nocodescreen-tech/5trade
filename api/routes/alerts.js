@@ -35,21 +35,20 @@ module.exports = function monterAlertes(app, deps) {
   app.get('/api/alerts/diagnostic', requireAuth, async (_req, res) => {
     const diagnostic=Alerts.diagnostic();
     const manques=[...diagnostic.manques];
-    let strategiesPubliables=0;
-    if (!diagnostic.strategies) {
-      manques.push('aucune stratégie sélectionnée : aucun signal de stratégie envoyé en production');
-    } else {
-      try {
-        const Monitoring=require('../strategy-engine/monitoring-profile');
-        const profils=await deps.profilsSurveillance();
-        if(!Array.isArray(profils)||!profils.length)throw Error('Profils indisponibles');
-        strategiesPubliables=profils.filter(p=>Monitoring.executable(p)&&p.validationPublication?.publication===true).length;
-        if(!strategiesPubliables)manques.push('aucune version valide pour la publication parmi les stratégies sélectionnées');
-      } catch {
-        manques.push('registre des stratégies non vérifiable');
-      }
-    }
-    res.set('Cache-Control','no-store').json({ success:true,...diagnostic,strategiesPubliables,pret:manques.length===0,manques });
+    let strategiesPubliables=0,fiches=[];
+    try {
+      const Surveillance=require('../strategy-engine/surveillance');
+      const profils=await deps.profilsSurveillance();
+      if(!Array.isArray(profils))throw Error('Profils indisponibles');
+      strategiesPubliables=profils.filter(Surveillance.publiable).length;
+      fiches=profils.map(p=>({id:p.id,titre:p.titre||p.id,
+        version:p.version,etat:p.versionEtat||null,publiable:Surveillance.publiable(p),
+        raison:Surveillance.publiable(p)?null:(p.validationPublication?.raison||p.motif||p.versionEtat||'contrat non validé')}));
+      if(!strategiesPubliables)manques.push(diagnostic.strategies?'aucune version valide parmi les stratégies sélectionnées':
+        'aucune version de stratégie validée dans le registre pour publier automatiquement');
+    }catch{manques.push('registre des stratégies non vérifiable');}
+    res.set('Cache-Control','no-store').json({success:true,...diagnostic,modeStrategies:diagnostic.strategies?'selection':'toutes_validees',
+      strategiesPubliables,fiches,pret:manques.length===0,manques});
   });
 
   app.put('/api/alerts', requireAuth, (req, res) => {

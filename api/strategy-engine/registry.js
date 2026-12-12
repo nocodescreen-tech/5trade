@@ -99,6 +99,18 @@ async function derniere(strategieId) {
   } catch { return null; }
 }
 
+async function dernieres(ids) {
+  if(!ids.length)return new Map();
+  const sql=DB.client();
+  if(!sql)throw Error('Registre PostgreSQL indisponible');
+  const rows=await sql`select strategie_id,version,etat,hash,fiche,cree_le from strategy_versions
+    where strategie_id=any(${ids}::text[])`;
+  const latest=new Map();
+  for(const row of rows)if(!latest.has(row.strategie_id)||
+    comparerVersions(row.version,latest.get(row.strategie_id).version)>0)latest.set(row.strategie_id,row);
+  return latest;
+}
+
 /** Carte { strategieId: { version, etat } } de toutes les fiches enregistrées. */
 async function carteVersions() {
   const sql = DB.client();
@@ -266,6 +278,6 @@ async function synchroniser(documents, options = {}) {
 }
 
 module.exports = {
-  enregistrer, derniere, versionsValidees, carteVersions, comparerVersions, synchroniser,
+  enregistrer, derniere, dernieres, versionsValidees, carteVersions, comparerVersions, synchroniser,
   ficheDepuisDocument, verifierProfil, empreinte, disponible, ETATS
 };
