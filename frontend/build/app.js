@@ -1852,8 +1852,8 @@ function AddKnowledge({
     }
   };
 
-  /** Envoie la description au moteur, qui la structure et l'enregistre. */
-  const analyserDescription = async () => {
+  /** Prévisualise ou enregistre explicitement un brouillon inactif. */
+  const analyserDescription = async enregistrer => {
     setDecrireBusy(true);
     setDecrireProgress('En file d’analyse…');
     setDecrireErr('');
@@ -1866,7 +1866,8 @@ function AddKnowledge({
         },
         body: JSON.stringify({
           texte: decrire,
-          asynchrone: true
+          asynchrone: true,
+          enregistrer: enregistrer === true
         })
       });
       let d = await lireJsonApi(r, 'Analyse de strategie');
@@ -1898,7 +1899,7 @@ function AddKnowledge({
       }
       if (!d.strategy || !d.moteur) throw new Error('Analyse reçue sans fiche complète. Vérifie la bibliothèque avant de réessayer.');
       setFiche(d);
-      refresh();
+      if (d.enregistree === true) refresh();
     } catch (e) {
       setDecrireErr(e.message);
     } finally {
@@ -1983,7 +1984,7 @@ function AddKnowledge({
       color: 'var(--muted)',
       marginBottom: 10
     }
-  }, "Explique ta strat\xE9gie avec tes mots ou choisis un mod\xE8le ci-dessous. Le moteur l'analyse, en extrait les r\xE8gles math\xE9matiques, les march\xE9s cibles, l'invalidation et les objectifs chiffr\xE9s, et l'enregistre imm\xE9diatement dans la base universelle."), /*#__PURE__*/React.createElement("div", {
+  }, "Explique ta strat\xE9gie avec tes mots ou choisis un mod\xE8le ci-dessous. Le moteur l'analyse, en extrait les r\xE8gles, les march\xE9s, l\u2019invalidation et les objectifs que tu as indiqu\xE9s. Les hypoth\xE8ses issues de la recherche restent s\xE9par\xE9es. Tu peux pr\xE9visualiser la fiche ou l\u2019enregistrer comme brouillon inactif."), /*#__PURE__*/React.createElement("div", {
     style: {
       display: 'flex',
       gap: 6,
@@ -2045,12 +2046,17 @@ function AddKnowledge({
   }, /*#__PURE__*/React.createElement("button", {
     className: "btn",
     disabled: decrireBusy || decrire.trim().length < 30,
-    onClick: analyserDescription
+    onClick: () => analyserDescription(false)
   }, decrireBusy ? /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("i", {
     className: "fas fa-spinner fa-spin"
   }), " ", decrireProgress || 'Analyse en profondeur…') : /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("i", {
     className: "fas fa-wand-magic-sparkles"
-  }), " Analyser et enregistrer")), /*#__PURE__*/React.createElement("span", {
+  }), " Analyser sans enregistrer")), /*#__PURE__*/React.createElement("button", {
+    className: "btn ghost",
+    type: "button",
+    disabled: decrireBusy || decrire.trim().length < 30,
+    onClick: () => analyserDescription(true)
+  }, "Analyser et enregistrer le brouillon"), /*#__PURE__*/React.createElement("span", {
     style: {
       fontSize: 12,
       color: 'var(--dim)'
@@ -2091,12 +2097,7 @@ function AddKnowledge({
       background: 'rgba(16,185,129,.14)',
       color: '#34d399'
     }
-  }, /*#__PURE__*/React.createElement("i", {
-    className: "fas fa-check",
-    style: {
-      marginRight: 5
-    }
-  }), "enregistr\xE9e"), fiche.moteur.style && /*#__PURE__*/React.createElement("span", {
+  }, fiche.enregistree === true ? 'Brouillon enregistré · inactif' : 'Aperçu · pas dans la bibliothèque'), fiche.moteur.style && /*#__PURE__*/React.createElement("span", {
     className: "tag"
   }, fiche.moteur.style), (fiche.moteur.timeframes || []).map(t => /*#__PURE__*/React.createElement("span", {
     key: t,

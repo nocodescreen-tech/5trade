@@ -63,3 +63,25 @@ test('automatic recovery rotates attempts and keeps previously validated section
   assert.deepEqual(seen,[[12000,0],[4,0],[4,1],[4,2],[4,3]]);
   assert.equal(new Set(saved).size,2);
 });
+
+test('preview yields the research plan without adding strategy records',async()=>{
+  const saved=[];
+  const q=createKnowledgeQueue({db:memory(),analyze:async text=>{
+    const r=fixture(text);
+    r.strategy.actif=false;
+    r.strategy.researchPlan={configTest:{unite:'15m',publication:false}};
+    return r;
+  },save:async strategy=>saved.push(strategy)});
+  const source='Observer les croisements EMA 9 et 21 à la clôture.';
+  const j=await q.enqueue('alice',source,false);
+  await q.tick();
+  await q.tick();
+  const state=await q.get('alice',j.id);
+  assert.equal(state.status,'completed');
+  assert.equal(state.resultat.enregistree,false);
+  assert.equal(state.resultat.strategy.researchPlan.configTest.unite,'15m');
+  assert.equal(state.resultat.strategy.actif,false);
+  assert.deepEqual(saved,[]);
+  const saveJob=await q.enqueue('alice',source,true);
+  assert.notEqual(j.id,saveJob.id);
+});
