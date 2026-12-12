@@ -7963,7 +7963,7 @@ function OperationsCenter({notificationsOnly=false}){
     catch(e){setError(e.message);}finally{setBusy(false);}
   };
   const tabs=[['health','État système'],['telemetry','Télémétrie V2'],['memory','Mémoire'],['skills','Compétences'],['learning','Apprentissage'],['notifications','Notifications']];
-  const statuses={observed:'Observé',unavailable:'Indisponible',degraded:'Dégradé',stale:'Périmé',not_checked:'Non vérifié',pending:'En attente',sending:'Envoi',sent:'Confirmé',failed:'Échec',uncertain:'Incertain',expired:'Expiré'};
+  const statuses={observed:'Observé',unavailable:'Indisponible',degraded:'Dégradé',stale:'Périmé',market_closed:'Fermeture attendue',not_checked:'Non vérifié',pending:'En attente',sending:'Envoi',sent:'Confirmé',failed:'Échec',uncertain:'Incertain',expired:'Expiré'};
   const dt=v=>v&&Number.isFinite(new Date(v).getTime())?new Date(v).toLocaleString():'—';
   const val=v=>v===null||v===undefined?'—':String(v);
   const table=(columns,rows)=>h('div',{className:'research-table-wrap'},h('table',{className:'research-table'},h('thead',null,h('tr',null,...columns.map(c=>h('th',{key:c},c)))),h('tbody',null,...rows.map((row,i)=>h('tr',{key:i},...row.map((c,j)=>h('td',{key:j},c)))))));
@@ -7971,7 +7971,12 @@ function OperationsCenter({notificationsOnly=false}){
     h('div',{className:'research-head'},h('div',null,h('div',{className:'research-eyebrow'},notificationsOnly?'LIVRAISON':'PILOTAGE'),h('h2',null,notificationsOnly?'Centre de notifications':'Centre opérationnel'),h('p',null,'États issus du serveur · aucune exécution courtier.')),h('button',{className:'btn sm',disabled:busy,onClick:()=>load()},busy?'Chargement…':'Actualiser')),
     !notificationsOnly&&h('div',{className:'operations-tabs'},...tabs.map(([k,l])=>h('button',{type:'button',className:'strategy-filter'+(tab===k?' selected':''),key:k,disabled:busy,'aria-pressed':tab===k,onClick:()=>setTab(k)},l))),
     error&&h('p',{role:'alert',className:'research-error'},error),notice&&h('p',{role:'status',className:'research-muted'},notice),
-    tab==='health'&&data&&h('div',null,h('p',{className:'research-muted'},'Mesure locale du '+dt(data.at)+' · livraison externe non vérifiée'),table(['Service','État','Dernière activité','Détail'],(data.checks||[]).map(c=>[c.name,statuses[c.state]||c.state,dt(c.lastRun),c.error||'—']))),
+    tab==='health'&&data&&h('div',null,h('p',{className:'research-muted'},'Mesure locale du '+dt(data.at)+' · livraison externe non vérifiée'),
+      table(['Service','État','Dernière activité','Détail'],(data.checks||[]).map(c=>[c.name,statuses[c.state]||c.state,dt(c.lastRun),c.coverage?
+        h('div',null,h('div',null,c.coverage.marchesSelectionnes+' marché(s) surveillé(s) sur '+c.coverage.marchesActifs+' actif(s)'),
+          h('div',null,c.coverage.ciblesEvaluees+'/'+c.coverage.ciblesDuLot+' cible(s) évaluée(s) · '+c.coverage.tentatives+' lecture(s) · '+c.coverage.ciblesPlanifiees+' cible(s) au plan'),
+          c.coverage.fermeturesAttendues>0&&h('div',null,c.coverage.fermeturesAttendues+' fermeture(s) attendue(s), horaire indicatif'),
+          h('div',null,'Dernière évaluation : '+dt(c.lastSuccessfulEvaluation)),c.error&&h('div',null,c.error)):c.error||'—']))),
     tab==='notifications'&&data&&h('div',null,h('p',{className:'research-muted'},'File Telegram programmée · dernière activité '+dt(data.lastRun)),
       h('div',{className:'research-metrics'},...(data.summary||[]).map(s=>h('div',{key:s.state},h('small',null,statuses[s.state]||s.state),h('strong',null,s.count)))),
       (data.recent||[]).length?table(['Événement','État','Tentatives','Création','Erreur'],data.recent.map(r=>[r.id,statuses[r.state]||r.state,val(r.attempts),dt(r.created_at),r.last_error||'—'])):h('p',null,'Aucun événement enregistré.'),

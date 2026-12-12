@@ -4830,9 +4830,7 @@ async function start() {
     catch{checks.push({name:'PostgreSQL',state:'unavailable',error:'Lecture SQL impossible'});}
     checks.push({name:'Scanner',state:!scan.actif?'unavailable':!scan.dernier?'not_checked':scan.erreurs?.length?'degraded':age(scan.dernier.at)>Math.max(120000,3*(Number(scan.intervalleMin)||15)*60000)?'stale':'observed',lastRun:scan.dernier?.at||null,error:scan.erreurs?.length?String(scan.erreurs.length)+' erreur(s)':'',busy:scan.enCours});
     const alertLoop=Alerts.etatCycle(),maxAlertAge=Math.max(180000,Number(Alerts.get().intervalleSec||60)*3000);
-    const alertAge=age(alertLoop.fin);
-    checks.push({name:'Surveillance alertes',state:alertAge===null?'not_checked':alertAge>maxAlertAge?'stale':alertLoop.erreur||alertLoop.raison?'degraded':'observed',
-      lastRun:alertLoop.fin,error:alertLoop.erreur||alertLoop.raison||null,busy:alertLoop.enCours});
+    checks.push({name:'Surveillance alertes',...require('./delivery/surveillance-health').statut(alertLoop,age(alertLoop.fin),maxAlertAge)});
     const journal=JournalSignaux.stockage();
     checks.push({name:'Journal des signaux',state:journal.synchronise?'observed':journal.erreur?'degraded':'unavailable',lastRun:journal.dernierSucces,error:journal.erreur});
     checks.push(worker('Observations prospectives',paper,600000));
