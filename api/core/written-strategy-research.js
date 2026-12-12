@@ -25,7 +25,7 @@ function normaliserSources(hits,famille){
     try{
       const u=new URL(x.url);
       if(u.protocol!=='https:'||u.username||u.password||!DOMAINS.has(u.hostname)||!x.title)return [];
-      if(famille==='ema-9-21'&&!/^\/pine-script-docs\//.test(u.pathname))return [];
+      if(famille==='ema-9-21'&&(!['tradingview.com','www.tradingview.com'].includes(u.hostname)||!/^\/pine-script-docs\//.test(u.pathname)))return [];
       u.hash='';u.search='';
       if(seen.has(u.href))return [];
       seen.add(u.href);
@@ -66,4 +66,28 @@ function textePistes(r){
   return [titre+sources,refs?'Référence technique : '+refs:'',hypotheses,
     r.configTest?'Quant Lab : choisir le croisement EMA 9/21, un instrument actif et garder la confirmation à la clôture. Comparer avec frais et spread. Aucune alerte ne part du brouillon.':''].filter(Boolean).join(' ');
 }
-module.exports={pistes,extraireUnites,normaliserSources,textePistes};
+// La file conserve les résultats sept jours. Applique la politique actuelle à
+// l’affichage d’un aperçu ancien, sans relancer l’IA ni réécrire le brouillon.
+function filtrerApercu(resultat){
+  if(resultat?.enregistree!==false)return resultat;
+  function filtrerFiche(ligne){
+    const ancien=ligne?.strategy?.researchPlan;
+    if(ancien?.famille!=='ema-9-21')return ligne;
+    const sources=normaliserSources((Array.isArray(ancien.sources)?ancien.sources:[]).map(s=>({
+      url:s?.url,title:s?.titre,snippet:s?.extrait
+    })),ancien.famille);
+    const recherche={...ancien,sources,etatRecherche:sources.length?'resultats_reperes':'aucune_source_trouvee',
+      referencesMethodologiques:[{titre:'TradingView · clôture confirmée',url:EXEMPLES.ema}]};
+    const notesRecherche=textePistes(recherche);
+    const fiche={...ligne.fiche,recherche,notesRecherche};
+    const strategie={...ligne.strategy,researchPlan:recherche,sourceAnalysis:fiche};
+    const anciennesNotes=ligne.fiche?.notesRecherche;
+    if(typeof anciennesNotes==='string'&&anciennesNotes&&typeof strategie.content==='string'){
+      strategie.content=strategie.content.replace(anciennesNotes,()=>notesRecherche);
+    }
+    return {...ligne,fiche,strategy:strategie};
+  }
+  return {...filtrerFiche(resultat),
+    ...(Array.isArray(resultat.fiches)?{fiches:resultat.fiches.map(filtrerFiche)}:{})};
+}
+module.exports={pistes,extraireUnites,normaliserSources,textePistes,filtrerApercu};

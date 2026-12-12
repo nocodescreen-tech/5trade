@@ -22,3 +22,24 @@ test('Keeps explicit timeframe and reports web failure rather than inventing cit
   const d=await R.pistes('Trader EMA 9/21 en 5 minutes',async()=>[]);
   assert.equal(d.configTest.unite,'5m');assert.deepEqual(d.configTest.comparaison,[]);
 });
+test('cached EMA preview is filtered on read without rerunning jobs or changing saved drafts',()=>{
+  const old='Idée 9/15 — https://www.tradingview.com/chart/GOLD/community';
+  const official='https://www.tradingview.com/pine-script-docs/concepts/bar-states/';
+  const researchPlan={famille:'ema-9-21',etatRecherche:'resultats_reperes',sources:[
+    {titre:'Idée 9/15',url:'https://www.tradingview.com/chart/GOLD/community'},
+    {titre:'Bar states',url:official},
+    {titre:'Autre éditeur',url:'https://www.cmegroup.com/pine-script-docs/bar-states/'}
+  ],referencesMethodologiques:[],unitesProposees:['15m','5m','1h']};
+  const main={strategy:{content:'Intro\n'+old+'\nSource initiale',researchPlan},
+    fiche:{notesRecherche:old,recherche:researchPlan}};
+  const original={...main,enregistree:false,fiches:[main]};
+  const result=R.filtrerApercu(original);
+  for(const shown of [result,...result.fiches]){
+    assert.deepEqual(shown.strategy.researchPlan.sources.map(s=>s.url),[official]);
+    assert.doesNotMatch(shown.fiche.notesRecherche,/community|9\/15/);
+    assert.match(shown.strategy.content,/Source initiale/);
+  }
+  assert.equal(original.strategy.researchPlan.sources.length,3);
+  const saved={...original,enregistree:true};
+  assert.equal(R.filtrerApercu(saved),saved);
+});

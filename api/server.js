@@ -3213,7 +3213,7 @@ app.get('/api/strategies/decrire/jobs/:id', requireAuth, async (req,res) => {
     const t=await fileDescription.get(req.session.username,req.params.id);
     if (!t) return res.status(404).json({error:'Analyse introuvable. Renvoie le texte pour retrouver ou créer le travail.'});
     res.set('Cache-Control','no-store');
-    res.json({success:true,...t});
+    res.json({success:true,...t,resultat:rechercheStrategieEcrite.filtrerApercu(t.resultat)});
   } catch(e) { res.status(503).json({success:false,error:'Stockage de la file temporairement indisponible.'}); }
 });
 
