@@ -102,44 +102,66 @@ function normaliser(entree, article) {
  * @param {Function} ia     appellée comme ia(messages, {maxTokens, json, route})
  * @returns {Promise<Object>} map empreinte → impact (cache inclus)
  */
-async function analyser(articles, ia) {
+async function analyserDetail(articles, ia, { deadline=Date.now()+28000 }={}) {
   const cache = lire();
   const liste = (Array.isArray(articles) ? articles : []).filter(a => a && a.titre);
 
   // On ne redemande QUE ce qui manque, dans la limite d'un lot.
   const aFaire = liste.filter(a => !cache[cle(a)]).slice(0, MAX_ARTICLES);
   const sortie = { ...cache };
-  if (!aFaire.length || typeof ia !== 'function') return sortie;
+  if (!aFaire.length) return {cache:sortie,etat:'cache'};
+  if (typeof ia !== 'function') return {cache:sortie,etat:'ia_indisponible'};
 
   let brut;
   try {
     brut = await ia([{ role: 'user', content: promptPour(aFaire) }],
-      { maxTokens: 2600, json: true, route: 'news-impact' });
+      { maxTokens: 2600, json: true, route: 'news-impact', deadline });
   } catch (e) {
     // Panne IA : on rend le cache existant. La page reste utilisable.
-    return sortie;
+    return {cache:sortie,etat:'ia_indisponible'};
   }
 
   let data;
-  try { data = JSON.parse(extraireJSON(brut)); } catch { return sortie; }
+  try { data = JSON.parse(extraireJSON(brut)); } catch { return {cache:sortie,etat:'format_invalide'}; }
   const impacts = Array.isArray(data) ? data : (data && data.impacts);
-  if (!Array.isArray(impacts)) return sortie;
+  if (!Array.isArray(impacts)) return {cache:sortie,etat:'format_invalide'};
+  let nouveaux=0;
 
   const maintenant = Date.now();
   for (const entree of impacts) {
-    const i = Number(entree && entree.i);
+    const i = entree?.i;
     if (!Number.isInteger(i) || !aFaire[i]) continue;
     const art = aFaire[i];
     const val = normaliser(entree, art);
-    if (!val) continue;                       // sens inconnu = on n'écrit rien
+    if (!val || sortie[cle(art)]) continue;                       // sens inconnu = on n'écrit rien
+    nouveaux++;
     sortie[cle(art)] = {
       ...val, at: maintenant,
       titre: art.titre.slice(0, 160),
       titreNorm: titreNorm(art.titre), articleKey:articleKey(art)
     };
   }
-  ecrire({...lire(),...sortie});
-  return sortie;
+  if(nouveaux) ecrire({...lire(),...sortie});
+  return {cache:sortie,etat:nouveaux?'verifie':'preuve_insuffisante'};
+}
+
+async function analyser(articles,ia){return (await analyserDetail(articles,ia)).cache;}
+
+function messageEchec(etat){
+  if(etat==='ia_indisponible')return {status:503,message:'Le moteur IA est indisponible ou a dépassé le délai. Aucun biais attribué.'};
+  if(etat==='format_invalide')return {status:502,message:'Réponse IA inexploitable. Aucun biais attribué.'};
+  return {status:422,message:'Cette dépêche ne fournit pas de preuve suffisante pour attribuer un biais.'};
+}
+
+function resultatHttp(articles,{cache,etat}){
+  const analyses=articles.filter(a=>cache[cle(a)]).length;
+  const parArticleMap=parArticle(cache);
+  const nonVerifiees=articles.length-analyses;
+  if(!analyses){
+    const e=messageEchec(etat);
+    return {status:e.status,body:{success:false,error:e.message,etat,analyses,nonVerifiees,parArticle:parArticleMap}};
+  }
+  return {status:200,body:{success:true,analyses,nonVerifiees,parArticle:parArticleMap}};
 }
 
 /** Impacts indexés par titre normalisé — ce que consomme l'onglet News. */
@@ -159,4 +181,4 @@ function resolverArticles(demandes,items) {
   return [...new Set((demandes||[]).filter(x=>x&&typeof x.titre==='string').map(articleKey))]
     .map(k=>feed.get(k)).filter(Boolean).slice(0,MAX_ARTICLES);
 }
-module.exports = { analyser, lire, parTitre, parArticle, articleKey, resolverArticles, cle, normaliser, titreNorm, FICHIER, MAX_ARTICLES };
+module.exports = { analyser, analyserDetail, messageEchec, resultatHttp, lire, parTitre, parArticle, articleKey, resolverArticles, cle, normaliser, titreNorm, FICHIER, MAX_ARTICLES };
