@@ -3891,19 +3891,21 @@ app.get('/api/news', requireAuth, async (req, res) => {
 app.get('/api/news/impact', requireAuth, (_req, res) =>
   res.set('Cache-Control','no-store').json({success:true,parArticle:NewsImpact.parArticle()}));
 
-app.post('/api/news/impact', requireAuth, async (req, res) => {
+app.post('/api/news/impact', requireAuth, rateLimitAnalyse, async (req, res) => {
   try {
     const demandes=Array.isArray(req.body?.articles)?req.body.articles.slice(0,25):[];
     if(!demandes.length)return res.status(400).json({success:false,error:'Aucune dépêche fournie'});
     const flux=await News.chargerFlux(false);
     const articles=NewsImpact.resolverArticles(demandes,flux.items);
     if(!articles.length)return res.status(422).json({success:false,error:'Dépêches non retrouvées dans les sources. Actualise le fil.'});
-    const cache=await NewsImpact.analyser(articles,analyserIA);
+    const {cache,etat}=await NewsImpact.analyserDetail(articles,analyserIA);
     const demandesTraitees=articles.filter(a=>cache[NewsImpact.cle(a)]).length;
-    if (!demandesTraitees) return res.set('Cache-Control','no-store').status(502).json({
-      success:false,error:"aucune dépêche n'a pu être classée avec une preuve de la source",
-      analyses:0,nonVerifiees:articles.length,parArticle:NewsImpact.parArticle(cache)
-    });
+    if (!demandesTraitees) {
+      const e=NewsImpact.messageEchec(etat);
+      return res.set('Cache-Control','no-store').status(e.status).json({
+        success:false,error:e.message,etat,analyses:0,nonVerifiees:articles.length,parArticle:NewsImpact.parArticle(cache)
+      });
+    }
     res.set('Cache-Control','no-store').json({success:true,analyses:demandesTraitees,
       nonVerifiees:articles.length-demandesTraitees,parArticle:NewsImpact.parArticle(cache)});
   }catch(e){
