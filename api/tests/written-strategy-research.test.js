@@ -5,7 +5,7 @@ test('EMA text lacking timeframe gets a test plan without transmitting original 
   let q;
   const r=await R.pistes('Trader les croisements EMA 9 et 21. Note privée Alpha Zulu.',async query=>{
     q=query;
-    return [{url:'https://www.tradingview.com/pine-script-docs/concepts/bar-states/?t=private',title:'Bar states',snippet:'Bar closure'},{url:'https://www.tradingview.com.evil.invalid/exploit',title:'Not official'}];
+    return [{url:'https://www.tradingview.com/pine-script-docs/concepts/bar-states/?t=private',title:'Bar states',snippet:'Bar closure'},{url:'https://www.tradingview.com/chart/GOLD/community',title:'Mastering the EMA 9 & 15 Crossover'},{url:'https://www.tradingview.com.evil.invalid/exploit',title:'Not official'}];
   });
   assert.match(q,/EMA crossover/);assert.doesNotMatch(q,/Alpha|Zulu/);
   assert.deepEqual(r.unitesExplicites,[]);assert.deepEqual(r.unitesProposees,['15m','5m','1h']);

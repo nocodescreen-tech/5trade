@@ -19,12 +19,13 @@ function extraireUnites(texte){
     return n+(raw.startsWith('heure')?'h':raw.startsWith('jour')?'d':raw[0]);
   }).filter(t=>map.includes(t)))];
 }
-function normaliserSources(hits){
+function normaliserSources(hits,famille){
   const seen=new Set();
   return (Array.isArray(hits)?hits:[]).flatMap(x=>{
     try{
       const u=new URL(x.url);
       if(u.protocol!=='https:'||u.username||u.password||!DOMAINS.has(u.hostname)||!x.title)return [];
+      if(famille==='ema-9-21'&&!/^\/pine-script-docs\//.test(u.pathname))return [];
       u.hash='';u.search='';
       if(seen.has(u.href))return [];
       seen.add(u.href);
@@ -39,7 +40,7 @@ async function pistes(texte, chercher, {delaiMs=4000,now=Date.now}={}){
   if(!pending||pending.expire<=tNow){
     let timer;
     const p=Promise.race([
-      Promise.resolve().then(()=>chercher(famille.query+' site:tradingview.com',5)).then(normaliserSources).catch(()=>[]),
+      Promise.resolve().then(()=>chercher(famille.query+(famille.id==='ema-9-21'?' site:tradingview.com/pine-script-docs':' site:tradingview.com'),5)).then(hits=>normaliserSources(hits,famille.id)).catch(()=>[]),
       new Promise(resolve=>{timer=setTimeout(()=>resolve([]),delaiMs);})
     ]).finally(()=>clearTimeout(timer));
     pending={value:p,expire:tNow+5*60000};

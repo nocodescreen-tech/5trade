@@ -1131,13 +1131,14 @@ function AddKnowledge({ refresh }) {
                   </div>
                   <div>
                     <b style={{ color:'#93c5fd' }}>Alignement : </b>
-                    {(fiche.moteur.timeframes || []).join(' + ') || 'unités du graphique'}
-                    {fiche.moteur.seuilAlignes ? ` · au moins ${fiche.moteur.seuilAlignes} d'accord` : ''}
+                    {(fiche.moteur.timeframes || []).join(' + ') || 'non précisé'}
+                    {(fiche.moteur.timeframes || []).length && fiche.moteur.seuilAlignes ? ` · au moins ${fiche.moteur.seuilAlignes} d'accord` : ''}
                   </div>
                   <div>
-                    <b style={{ color:'#93c5fd' }}>Force minimale : </b>
-                    {Math.round((fiche.moteur.seuilForce || 0) * 100)} %
-                    {' · stop '}{fiche.moteur.atrStop}× ATR
+                    <b style={{ color:'#93c5fd' }}>Risque : </b>
+                    {fiche.fiche?.invalidation || fiche.fiche?.objectif
+                      ? 'Vérifier les règles indiquées ci-dessous.'
+                      : 'Stop et objectifs non précisés.'}
                   </div>
                   {fiche.fiche && fiche.fiche.entree && (
                     <div><b style={{ color:'#93c5fd' }}>Entrée : </b>{fiche.fiche.entree}</div>)}
@@ -1176,7 +1177,9 @@ function AddKnowledge({ refresh }) {
                   </div>
                 ))}
                 <p style={{ fontSize:11.5, color:'var(--dim)', marginTop:11 }}>
-                  Connaissance enregistrée. Une fiche à vérifier ne peut pas générer de signaux avant validation du contrat.
+                  {fiche.enregistree === true
+                    ? 'Brouillon enregistré et inactif. Aucune alerte ne peut partir de ce brouillon.'
+                    : 'Aucune fiche ajoutée à ta bibliothèque. Aucune alerte envoyée.'}
                 </p>
               </div>
             )}
