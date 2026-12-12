@@ -25,6 +25,7 @@ function journalLiveStatus({ config = {}, cycle = {}, preuves = {}, now = Date.n
  return {
    success: true,
    surveillance: { active: config.actif === true, marches, strategies, intervalleSec: Math.round(intervalleMs/1000),
+     mode: !courant ? 'sans_evaluation' : strategies ? 'strategies' : 'generique',
      ciblesEvaluees, dernierCycle: recent ? cycle.fin : null, raison },
    disponible: preuves.disponible === true, statuts, historique
  };

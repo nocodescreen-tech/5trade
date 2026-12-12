@@ -5445,6 +5445,7 @@ function StatutDirectPanel() {
             <span className="badge" style={{ fontSize:10, background:'rgba(96,165,250,.13)', color:'#93c5fd' }}>
               {surv.marches} marché(s) · {surv.strategies} stratégie(s) · toutes les {surv.intervalleSec} s
             </span>
+            {surv.mode === 'generique' && <span className="badge" style={{ fontSize:10 }}>mode générique</span>}
             {Number.isInteger(surv.ciblesEvaluees) && (
               <span className="badge" style={{ fontSize:10 }}>{surv.ciblesEvaluees} cible(s) évaluée(s) au dernier cycle</span>
             )}
