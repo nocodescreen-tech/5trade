@@ -1,0 +1,37 @@
+{
+  "id": "research-ema-9-21-deriv-eurusd-m15",
+  "title": "EMA 9/21 à la clôture · EUR/USD M15 · Deriv (recherche)",
+  "version": "0.1.0",
+  "actif": false,
+  "type": "strategy",
+  "source": "research",
+  "moteur": {
+    "marches": ["instrument:deriv:frxeurusd"],
+    "timeframes": {"execution": ["15m"]},
+    "regles": ["R9"],
+    "obligatoires": ["R9"],
+    "seuilRegles": 1,
+    "seuilAlignes": 1
+  },
+  "researchEvidence": {
+    "kind": "technical_concordance_only",
+    "provider": "deriv",
+    "instrument": "frxEURUSD",
+    "timeframe": "15m",
+    "observedAt": "2026-12-12T01:38:00Z",
+    "closedBars": 596,
+    "excludedOffGrid": 1,
+    "outOfSampleComparisons": 179,
+    "outOfSampleUpCrosses": 3,
+    "outOfSampleDownCrosses": 4,
+    "disagreements": 0,
+    "freshAtCheck": false,
+    "fingerprint": "f0c305851cc9a8b2e4fa870cc6efcb4e09d1924be822461cca4185bd6fd2568f"
+  },
+  "remainingBeforePublication": [
+    "Définir et vérifier séparément invalidation et sortie, sans reprendre de valeurs implicites.",
+    "Mesurer les coûts d’exécution et confirmer une fenêtre prospective avec données fraîches.",
+    "Valider le chemin de décision et la trace sans livrer d’alerte."
+  ],
+  "publication": false
+}

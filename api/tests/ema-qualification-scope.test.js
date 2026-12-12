@@ -1,0 +1,41 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict');
+const C=require('../strategy-engine/strategy-contract');
+const M=require('../strategy-engine/monitoring-profile');
+const R=require('../strategy-engine/registry');
+const S=require('../engine/signals');
+const Watch=require('../strategy-engine/surveillance');
+const draft=require('../../docs/research/ema-9-21-deriv-eurusd-m15.json');
+const eur={symbol:'frxEURUSD',provider:'deriv',classe:'forex'};
+const other={...eur,symbol:'frxGBPUSD'};
+const adapter={...eur,provider:'other-feed'};
+test('matching is exact by provider and provider instrument, not merely asset class',()=>{
+  const markets=['instrument:deriv:frxeurusd'];
+  assert.equal(C.marcheCompatible(markets,eur),true);
+  assert.equal(C.marcheCompatible(markets,other),false);
+  assert.equal(C.marcheCompatible(markets,adapter),false);
+  assert.equal(C.marcheCompatible(markets,{...eur,proxy:true}),false);
+  assert.equal(C.marcheCompatible(markets,{...eur,provider:undefined}),false);
+  assert.equal(C.marcheConnu('instrument:deriv:*'),false);
+});
+test('EMA contract is specific and its research version cannot be scheduled to publish',()=>{
+  const v=C.valider(R.ficheDepuisDocument(draft));
+  assert.equal(v.ok,true,JSON.stringify(v.erreurs));
+  assert.deepEqual(v.fiche.requiredConditions,['R9']);
+  assert.deepEqual(v.fiche.timeframes.execution,['15m']);
+  assert.deepEqual(v.fiche.supportedMarkets,['instrument:deriv:frxeurusd']);
+  const draftProfile=M.profilDeclare(draft,S.profilDepuisStrategie);
+  assert.equal(draftProfile.executable,false);
+  assert.equal(draft.publication,false);
+  const isolated={...draft,actif:true};
+  const profile=M.profilDeclare(isolated,S.profilDepuisStrategie);
+  const record={version:v.fiche.version,hash:R.empreinte(v.fiche),etat:'testee'};
+  const check=R.verifierProfil(record,isolated,profile);
+  assert.equal(check.ok,true,check.raison);
+  assert.equal(check.publication,false);
+  assert.deepEqual(Watch.planifier([eur,other,adapter],[eur,other,adapter],
+    [{...profile,versionEtat:record.etat,validationPublication:check}],{'15m':900000}),[]);
+  assert.equal(M.compatible(profile,{...eur,timeframe:'15m'}).ok,true);
+  assert.equal(M.compatible(profile,{...eur,timeframe:'5m'}).ok,false);
+  assert.equal(M.compatible(profile,{...other,timeframe:'15m'}).ok,false);
+});
