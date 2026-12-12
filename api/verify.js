@@ -3827,9 +3827,11 @@ function tinyPng(W = 64, H = 40) {
         srcF.includes('impactHtml')
         && !srcF.includes('[, date, heure, devise, impact, titre, forecast, previous]'));
 
-      const srcSrv = fs.readFileSync(path.join(__dirname, 'server.js'), 'utf8');
+      const NewsImpact = require('./delivery/news-impact');
+      const nonVerifiee={titre:'fixture sans preuve',sourceId:'test'};
+      const n=NewsImpact.resultatHttp([nonVerifiee],{cache:{},etat:'preuve_insuffisante'});
       ok('une analyse de dépêches vide est signalée comme un échec, pas un succès',
-        /aucune dépêche n'a pu être classée/.test(srcSrv));
+        n.status===422 && n.body.success===false && n.body.analyses===0 && n.body.nonVerifiees===1);
     }
 
     // ── IDENTIFICATION DES INSTRUMENTS ET ROUTAGE ──────────────────────────
