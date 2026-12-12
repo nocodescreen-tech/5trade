@@ -28,6 +28,11 @@ function fixture({symbol='frxEURUSD',provider='deriv',source='rest',missing=fals
     providerById:()=>({id:'deriv',_askOnce:async ({trading_times:day})=>{
       calendarCalls++;
       if(calendarMode==='error')throw Error('fixture absent');
+      if(day==='2026-12-05'){
+        if(calendarMode==='markets-shape')return {echo_req:{trading_times:day},trading_times:{markets:{}}};
+        if(calendarMode==='submarkets-shape')return {echo_req:{trading_times:day},trading_times:{markets:[null]}};
+        if(calendarMode==='symbols-shape')return {echo_req:{trading_times:day},trading_times:{markets:[{submarkets:[{symbols:{}}]}]}};
+      }
       if(calendarMode==='timeout')currentClock=now+45*60000;
       return schedule(day,calendarMode==='wrong'?{id:'frxGBPUSD'}:calendarMode==='echo'?{echo:'2026-12-10'}:{});
     }})
@@ -90,4 +95,19 @@ test('calendar cache deduplicates and expires both proof and failure',async()=>{
   instant+=120001;
   await failed(day);
   assert.equal(queries,4);
+});
+
+test('a malformed calendar date stays unknown without erasing the scan quality evidence',async()=>{
+  for(const calendarMode of ['markets-shape','submarkets-shape','symbols-shape']){
+    const e=fixture({calendarMode}),r=await e.run('1');
+    for(const tf of ['5m','15m']){
+      const result=r.couverture[tf];
+      assert.equal(result.cotationsValides,0);
+      assert.equal(result.sessionsEURUSD.status,'non_confirme');
+      assert.equal(result.sessionsEURUSD.unverified,tf==='5m'?288:96);
+      assert.ok(result.sessionsEURUSD.closedConfirmed>0);
+    }
+    assert.equal(r.signaux,0);
+    assert.equal(e.calls().engineCalls,0);
+  }
 });

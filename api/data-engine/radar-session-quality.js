@@ -34,7 +34,7 @@ function createCalendarCache(ask,clock=Date.now) {
       const exact=reply?.echo_req?.trading_times===day ? symbolSchedule(reply):null;
       if(exact){entry.until=clock()+TTL;return {day,...exact};}
       return {day,error:'Horaire Deriv exact non confirmé'};
-    },()=>({day,error:'Horaire Deriv indisponible'}));
+    }).catch(()=>({day,error:'Horaire Deriv indisponible'}));
     cache.set(day,entry);
     return entry.task;
   };

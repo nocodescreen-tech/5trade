@@ -8,7 +8,20 @@ const ms=t=>t.split(':').reduce((n,s)=>n*60+Number(s),0)*1000;
 const isoDay=t=>new Date(t).toISOString().slice(0,10);
 
 function symbolSchedule(reply, symbol='frxEURUSD') {
-  const entries=(reply?.trading_times?.markets||[]).flatMap(m=>(m.submarkets||[]).flatMap(s=>s.symbols||[]));
+  const markets=reply?.trading_times?.markets;
+  // A changed response shape is unknown, not evidence of a closure.
+  if(!Array.isArray(markets))return null;
+  const entries=[];
+  for(const market of markets){
+    if(!Array.isArray(market?.submarkets))return null;
+    for(const submarket of market.submarkets){
+      if(!Array.isArray(submarket?.symbols))return null;
+      for(const entry of submarket.symbols){
+        if(!entry||typeof entry!=='object'||Array.isArray(entry))return null;
+        entries.push(entry);
+      }
+    }
+  }
   const matches=entries.filter(e=>e?.symbol===symbol||e?.underlying_symbol===symbol);
   if(matches.length!==1)return null;
   const entry=matches[0];
