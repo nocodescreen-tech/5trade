@@ -139,6 +139,9 @@ async function scanComplet({ market, signals, tf = '15m', intervalleMin = INTERV
   // même marché sur deux unités différentes et se contredire sans que personne
   // ne le voie. Le coût reste borné : une ou deux unités par marché.
   const unitesVues = new Set();
+  const couverture = Object.create(null);
+  const profilsDemandes = demandees.length;
+  const profilsAdmissibles = profils.length;
   for (const s of symboles) {
     // `s.provider` n'est pas un symbole : le prendre comme tel demandait des
     // bougies pour « deriv » et l'instrument disparaissait du scan en silence.
@@ -149,6 +152,8 @@ async function scanComplet({ market, signals, tf = '15m', intervalleMin = INTERV
     if(!unites.length){erreurs.push(symbole+' : aucune unité d’exécution compatible');continue;}
     for (const unite of unites) {
       unitesVues.add(unite);
+      const bilan = couverture[unite] ??= { demandes: 0, cotationsValides: 0, evaluations: 0 };
+      bilan.demandes++;
       try {
         const r = await market.getCandles(symbole, unite, BOUGIES, provider);
         if (r.offline === true || r.source === 'cache') { erreurs.push(symbole+' '+unite+' : historique hors ligne, signal non évalué'); continue; }
@@ -169,6 +174,7 @@ async function scanComplet({ market, signals, tf = '15m', intervalleMin = INTERV
           erreurs.push(`${symbole} ${unite} : ${closes.length} bougie(s)`);
           continue;
         }
+        bilan.cotationsValides++;
         // ── MOTEUR DE LA CLASSE ─────────────────────────────────────────
         // Le scan appliquait la même grille à tous les instruments. Ici, la
         // classe de l'instrument choisit son moteur. Quand la classe a un
@@ -224,6 +230,7 @@ async function scanComplet({ market, signals, tf = '15m', intervalleMin = INTERV
               sansRisqueCompte:true,verifierFrais:mode===MODES_SCAN.EXPLORATION?undefined:(process.env.FRAIS_STRICT==='0'?true:'strict')
             });
             if (dec) {
+              if (['ACHAT','VENTE','ATTENTE','NO_TRADE'].includes(dec.decision)) bilan.evaluations++;
               if (dec.decision === 'ACHAT' || dec.decision === 'VENTE' || dec.decision === 'ATTENTE') {
                 const sig = dec.signal || dec.meilleurSignal || (dec.arbitrage && dec.arbitrage.signauxRetenus && dec.arbitrage.signauxRetenus[0]);
                 const objs = (sig && Array.isArray(sig.objectifs)) ? sig.objectifs : [];
@@ -252,6 +259,7 @@ async function scanComplet({ market, signals, tf = '15m', intervalleMin = INTERV
           // Détection brute réservée uniquement au mode d'exploration explicite
           if (!v && !refusMoteur && mode === MODES_SCAN.EXPLORATION && typeof signals.detect === 'function') {
             v = signals.detect(closes, { symbol: symbole, timeframe: unite }, passe.options);
+            if (v) bilan.evaluations++;
           }
           if (refusMoteur) {
             erreurs.push(`${symbole} ${unite} : refus moteur — ${refusMoteur}`);
@@ -321,6 +329,7 @@ async function scanComplet({ market, signals, tf = '15m', intervalleMin = INTERV
     mode,
     // Unités réellement parcourues : l'écran peut dire sur quoi le scan a porté.
     tfs: [...unitesVues],
+    couverture, profilsDemandes, profilsAdmissibles,
     // Stratégies réellement évaluées (vide = moteur générique, simple repérage).
     strategies: profils.map(p => p.titre || p.id),
     marches: symboles.length,
