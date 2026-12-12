@@ -3,6 +3,7 @@
 // Étage DATA QUALITY : une série trouée ou figée ne produit pas un signal, elle
 // produit une illusion de signal. C'est le MÊME module que la surveillance.
 const Qualite = require('../data-engine/quality');
+const { radarSessionQuality } = require('../data-engine/radar-session-quality');
 const Moteurs = require('../moteurs');
 // SIGNAL NORMALIZER : une ligne de scan est rendue aussi dans la forme commune.
 const Contrat = require('../engine/contrat');
@@ -84,7 +85,7 @@ function unitesScan({symbole,provider,tf,tfsPour,profils,TF_MS,autoriserParDefau
  return [...new Set(frames.length?frames:(autoriserParDefaut&&valid(canon(tf))?[canon(tf)]:[]))];
 }
 
-async function scanComplet({ market, signals, tf = '15m', intervalleMin = INTERVALLE_MIN, strategies = null, tfsPour = null, mode = MODES_SCAN.EXPLORATION, symbolesAutorises = null, observer = null, calendar = null, confluencesLive = null, decisionEngine = null, loadPatternState = null } = {}) {
+async function scanComplet({ market, signals, tf = '15m', intervalleMin = INTERVALLE_MIN, strategies = null, tfsPour = null, mode = MODES_SCAN.EXPLORATION, symbolesAutorises = null, observer = null, calendar = null, confluencesLive = null, decisionEngine = null, loadPatternState = null, radarSessionMode = process.env.RADAR_DERIV_EURUSD_SESSION, clock = Date.now } = {}) {
   if (!market || !signals) throw new Error('scan complet : market et signals sont requis');
   const debut = Date.now();
   let symboles = market.listSymbols() || [];
@@ -158,13 +159,16 @@ async function scanComplet({ market, signals, tf = '15m', intervalleMin = INTERV
         const r = await market.getCandles(symbole, unite, BOUGIES, provider);
         if (r.offline === true || r.source === 'cache') { erreurs.push(symbole+' '+unite+' : historique hors ligne, signal non évalué'); continue; }
         if((calendar&&mode!==MODES_SCAN.EXPLORATION&&!r.provider)||(provider&&r.provider&&r.provider!==provider)){erreurs.push(symbole+' '+unite+' : fournisseur incompatible');continue;}
-        const closes = (r.candles || []).filter(c => c.closed === true && Number.isFinite(c.t) && (!market.TF_MS?.[unite] || c.t + market.TF_MS[unite] <= Date.now()));
-        const q = Qualite.analyser(r.candles || [], {
-          timeframe: unite,
-          // Sur H4/D1, la fenêtre sans bougie ouverte doit rester utilisable.
-          // M5 et les autres unités conservent leur règle existante.
-          ageDepuisCloture: Qualite.TF_MS[unite] >= 4 * 3600000
+        const now = clock();
+        const closes = (r.candles || []).filter(c => c.closed === true && Number.isFinite(c.t) && (!market.TF_MS?.[unite] || c.t + market.TF_MS[unite] <= now));
+        const qualityOptions={timeframe:unite,maintenant:now,
+          // H4/D1 stay measured from the last completed candle.
+          ageDepuisCloture:Qualite.TF_MS[unite]>=4*3600000};
+        const baseline=Qualite.analyser(r.candles||[],qualityOptions);
+        const {quality:q,details:session} = await radarSessionQuality({
+          baseline,qualityOptions,market,symbol:symbole,requestedProvider:provider,feed:r,tf:unite,closes,now,clock,mode:radarSessionMode
         });
+        if(session)bilan.sessionsEURUSD = session;
         if (!q.ok) {
           erreurs.push(`${symbole} ${unite} : données non fiables — `
             + q.problemes.filter(p => p.gravite === 'critique').map(p => p.detail).join(', '));

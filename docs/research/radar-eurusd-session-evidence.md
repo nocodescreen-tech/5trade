@@ -10,3 +10,12 @@ La réponse de [Deriv Trading Times](https://developers.deriv.com/docs/system/tr
 - En contrôle négatif, retirer une bougie du lundi conserve un vrai trou. Une date absente, un créneau contradictoire ou une bougie qui chevauche même partiellement un marché ouvert ne se transforme jamais en fermeture confirmée.
 
 Le défaut du calcul de couverture est donc reproductible sur un historique réel. Cela ne confirme pas ce que le service fera le 14 décembre. Valider la réouverture et garder le même seuil de fraîcheur ; ne pas appliquer ce résultat aux synthétiques, aux autres fournisseurs ou à un calendrier non confirmé.
+
+## Correctif candidat dans le scanner
+Le réglage serveur `RADAR_DERIV_EURUSD_SESSION` est désactivé par défaut.
+- `shadow` : compte les créneaux couverts dans `couverture[unité].sessionsEURUSD` mais conserve exactement le verdict du Radar.
+- `1` : retire seulement le refus « trous » si le calendrier couvre **tous** les trous de la série brute et qu'aucune autre règle de qualité n'est en échec. Le recontrôle de fraîcheur se fait après la lecture du calendrier.
+
+Le correctif ne s'applique qu'à Deriv `frxEURUSD` en M5/M15, sur un flux direct et récent. Si un jour est ambigu, si une minute de séance manque ou si le fournisseur est indisponible, le refus ne change pas. L'appel au calendrier est borné et partagé entre les deux unités. Les ordres et la surveillance capable d'envoyer des alertes ne sont pas modifiés.
+
+Le rejeu du 7 décembre a aussi été exécuté par `scanComplet` avec les bougies et horaires réels enregistrés et sans profil exécutable. Hors mode appliqué, 0/2 cotations passent ; en mode appliqué, 2/2 passent, toujours **0 stratégie évaluée et 0 signal**. Les tests ciblés vérifient également que le cache hors ligne, une séance lacunaire et un flux devenu périmé sont toujours refusés. Aucune configuration de production n'a été changée.
