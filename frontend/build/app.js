@@ -10810,7 +10810,8 @@ function NewsPage() {
     return d;
   };
   const interpreterImpact = async article => {
-    const liste = (article ? [article] : (data?.articles || []).filter(a => !impactDe(a)).slice(0, 6)).map(a => ({
+    const paireAnalysee = newsPair;
+    const liste = (article ? [article] : lotPourPaire).map(a => ({
       titre: a.titre,
       source: a.source,
       sourceId: a.sourceId,
@@ -10833,7 +10834,7 @@ function NewsPage() {
       const d = await lireJsonSur(res);
       if (!d.success) throw new Error(d.error || 'interprétation impossible');
       if (d.parArticle) setImpacts(d.parArticle);
-      setNewsInfo(d.analyses + ' dépêche(s) analysée(s) · ' + d.nonVerifiees + ' non vérifiée(s).');
+      setNewsInfo(paireAnalysee + ' · ' + d.analyses + ' dépêche(s) analysée(s) · ' + d.nonVerifiees + ' non vérifiée(s). Une dépêche analysée ne donne pas forcément un biais pour la paire.');
     } catch (e) {
       setErr(e.message);
     } finally {
@@ -10892,6 +10893,7 @@ function NewsPage() {
   };
   const teinteImpact = n => n === 3 ? '#f87171' : n === 2 ? '#fbbf24' : '#94a3b8';
   const articles = data && data.articles || [];
+  const lotPourPaire = window.NewsBias?.lotPourPaire(articles, newsPair, impactDe) || [];
   const jours = data && data.calendrier || [];
   const prochaines = data && data.prochaines24h || [];
   const elevees = prochaines.filter(e => e.impactNiveau >= 3);
@@ -10959,11 +10961,11 @@ function NewsPage() {
   }, pair)))), /*#__PURE__*/React.createElement("button", {
     className: "btn ghost sm",
     onClick: () => interpreterImpact(),
-    disabled: busyImpact || !articles.some(a => !impactDe(a)),
-    title: "Analyse jusqu\u2019\xE0 six d\xE9p\xEAches non trait\xE9es. Le biais n\u2019est ni un signal confirm\xE9 ni un ordre."
+    disabled: busyImpact || !lotPourPaire.length,
+    title: "Analyse jusqu\u2019\xE0 six d\xE9p\xEAches mentionnant la paire ou l\u2019un de ses actifs. Le biais n\u2019est ni un signal confirm\xE9 ni un ordre."
   }, busyImpact ? /*#__PURE__*/React.createElement(Spinner, null) : /*#__PURE__*/React.createElement("i", {
     className: "fas fa-wand-magic-sparkles"
-  }), busyImpact ? 'Interprétation…' : 'Analyser les prochaines dépêches'), /*#__PURE__*/React.createElement("button", {
+  }), busyImpact ? 'Interprétation…' : `Analyser pour ${newsPair} (${lotPourPaire.length})`), /*#__PURE__*/React.createElement("button", {
     className: "btn ghost sm",
     onClick: () => charger(true),
     disabled: busy
@@ -11037,7 +11039,7 @@ function NewsPage() {
       borderColor: impact === n ? 'rgba(245,158,11,.55)' : undefined,
       color: impact === n ? '#fbbf24' : undefined
     }
-  }, label))), newsInfo && /*#__PURE__*/React.createElement("p", {
+  }, label))), data && !lotPourPaire.length && !busyImpact && /*#__PURE__*/React.createElement("p", null, "Aucune nouvelle d\xE9p\xEAche li\xE9e \xE0 ", newsPair, " dans ce filtre. Le fil complet reste visible."), newsInfo && /*#__PURE__*/React.createElement("p", {
     role: "status"
   }, newsInfo), err && /*#__PURE__*/React.createElement("div", {
     style: {

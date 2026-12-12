@@ -6082,7 +6082,8 @@ function NewsPage() {
   };
 
   const interpreterImpact = async article => {
-    const liste = (article?[article]:((data?.articles)||[]).filter(a=>!impactDe(a)).slice(0,6))
+    const paireAnalysee = newsPair;
+    const liste = (article?[article]:lotPourPaire)
       .map(a=>({titre:a.titre,source:a.source,sourceId:a.sourceId,date:a.date}));
     if (!liste.length) return;
     setBusyImpact(true); setErr('');setNewsInfo('');
@@ -6094,7 +6095,7 @@ function NewsPage() {
       const d = await lireJsonSur(res);
       if (!d.success) throw new Error(d.error || 'interprétation impossible');
       if (d.parArticle) setImpacts(d.parArticle);
-      setNewsInfo(d.analyses+' dépêche(s) analysée(s) · '+d.nonVerifiees+' non vérifiée(s).');
+      setNewsInfo(paireAnalysee+' · '+d.analyses+' dépêche(s) analysée(s) · '+d.nonVerifiees+' non vérifiée(s). Une dépêche analysée ne donne pas forcément un biais pour la paire.');
     } catch (e) { setErr(e.message); }
     finally { setBusyImpact(false); }
   };
@@ -6137,6 +6138,7 @@ function NewsPage() {
   const teinteImpact = n => n === 3 ? '#f87171' : n === 2 ? '#fbbf24' : '#94a3b8';
 
   const articles = (data && data.articles) || [];
+  const lotPourPaire = window.NewsBias?.lotPourPaire(articles,newsPair,impactDe) || [];
   const jours = (data && data.calendrier) || [];
   const prochaines = (data && data.prochaines24h) || [];
   const elevees = prochaines.filter(e => e.impactNiveau >= 3);
@@ -6164,10 +6166,10 @@ function NewsPage() {
             {newsPairs.map(pair=><option key={pair} value={pair}>{pair}</option>)}
           </select></label>
           <button className="btn ghost sm" onClick={()=>interpreterImpact()}
-            disabled={busyImpact || !articles.some(a=>!impactDe(a))}
-            title="Analyse jusqu’à six dépêches non traitées. Le biais n’est ni un signal confirmé ni un ordre.">
+            disabled={busyImpact || !lotPourPaire.length}
+            title="Analyse jusqu’à six dépêches mentionnant la paire ou l’un de ses actifs. Le biais n’est ni un signal confirmé ni un ordre.">
             {busyImpact ? <Spinner /> : <i className="fas fa-wand-magic-sparkles"></i>}
-            {busyImpact ? 'Interprétation…' : 'Analyser les prochaines dépêches'}
+            {busyImpact ? 'Interprétation…' : `Analyser pour ${newsPair} (${lotPourPaire.length})`}
           </button>
           <button className="btn ghost sm" onClick={() => charger(true)} disabled={busy}>
             {busy ? <Spinner /> : <i className="fas fa-rotate"></i>} Actualiser
@@ -6214,6 +6216,7 @@ function NewsPage() {
           ))}
         </div>
 
+        {data && !lotPourPaire.length && !busyImpact && <p>Aucune nouvelle dépêche liée à {newsPair} dans ce filtre. Le fil complet reste visible.</p>}
         {newsInfo && <p role="status">{newsInfo}</p>}
         {err && <div style={{ marginTop:10, fontSize:12.5, color:'#fca5a5' }}>{err}</div>}
       </div>
