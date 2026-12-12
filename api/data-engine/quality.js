@@ -21,7 +21,7 @@ const nombre = v => v !== null && v !== undefined && v !== '' && typeof v !== 'b
 /**
  * @param {Array<{t,o,h,l,c,v,closed}>} bougies
  * @param {object} [options] { timeframe, maintenant, toleranceRetard=3, maxTrousPct=5,
- *                            rangeAberrant=8 }
+ *                            rangeAberrant=8, ageDepuisCloture=false }
  * @returns {{ok:boolean, score:number, problemes:Array, critiques:number, mesures:object}}
  */
 function analyser(bougies, options = {}) {
@@ -124,10 +124,13 @@ function analyser(bougies, options = {}) {
   //    couverture, pas sa fraîcheur.
   const derniere = horodatees[horodatees.length - 1];
   if (derniere && intervalle && !options.historique) {
-    const age = maintenant - Number(derniere.t);
+    // Dans une série strictement clôturée, t représente l'ouverture.
+    // Une bougie clôturée à l'heure n'a pas déjà une période de retard.
+    const referentielCloture = options.ageDepuisCloture === true && derniere.closed === true;
+    const age = maintenant - (Number(derniere.t) + (referentielCloture ? intervalle : 0));
     mesures.ageMin = Math.round(age / 60000);
     if (age > intervalle * tolerance) {
-      ajouter('peremption', `dernière bougie vieille de ${mesures.ageMin} min (limite ${Math.round(intervalle * tolerance / 60000)} min)`,
+      ajouter('peremption', `dernière bougie vieille de ${mesures.ageMin} min${referentielCloture ? ' depuis la clôture' : ''} (limite ${Math.round(intervalle * tolerance / 60000)} min)`,
         GRAVITE.critique);
     }
   }

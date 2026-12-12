@@ -154,7 +154,12 @@ async function scanComplet({ market, signals, tf = '15m', intervalleMin = INTERV
         if (r.offline === true || r.source === 'cache') { erreurs.push(symbole+' '+unite+' : historique hors ligne, signal non évalué'); continue; }
         if((calendar&&mode!==MODES_SCAN.EXPLORATION&&!r.provider)||(provider&&r.provider&&r.provider!==provider)){erreurs.push(symbole+' '+unite+' : fournisseur incompatible');continue;}
         const closes = (r.candles || []).filter(c => c.closed === true && Number.isFinite(c.t) && (!market.TF_MS?.[unite] || c.t + market.TF_MS[unite] <= Date.now()));
-        const q = Qualite.analyser(r.candles || [], { timeframe: unite });
+        const q = Qualite.analyser(r.candles || [], {
+          timeframe: unite,
+          // Sur H4/D1, la fenêtre sans bougie ouverte doit rester utilisable.
+          // M5 et les autres unités conservent leur règle existante.
+          ageDepuisCloture: Qualite.TF_MS[unite] >= 4 * 3600000
+        });
         if (!q.ok) {
           erreurs.push(`${symbole} ${unite} : données non fiables — `
             + q.problemes.filter(p => p.gravite === 'critique').map(p => p.detail).join(', '));

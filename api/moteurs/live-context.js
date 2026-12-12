@@ -22,8 +22,11 @@ function build(candles, meta, { macro = null, now = Date.now(), historical = fal
   if (!step || !Number.isFinite(now) || rows.some(c => !c || c.closed !== true || !Number.isFinite(c.t) || c.t <= 0 || c.t + step > now)) {
     refus.push('Bougie non clôturée ou horodatage invalide');
   }
-  const quality = Qualite.analyser(rows, { timeframe: tf, maintenant: now, historique: historical });
-  if (!quality.ok) refus.push('Qualité des cotations insuffisante');
+  const quality = Qualite.analyser(rows, { timeframe: tf, maintenant: now, historique: historical, ageDepuisCloture: step >= 4 * 3600000 });
+  if (!quality.ok) {
+    const critiques = quality.problemes.filter(p => p.gravite === Qualite.GRAVITE.critique);
+    refus.push('Qualité des cotations insuffisante : ' + critiques.map(p => p.detail).join(' · '));
+  }
   if (rows.some((c, i) => !c || ![c.t, c.o, c.h, c.l, c.c].every(Number.isFinite) ||
     c.l <= 0 || c.h < Math.max(c.o, c.c, c.l) || c.l > Math.min(c.o, c.c) || (i > 0 && c.t <= rows[i - 1]?.t))) {
     refus.push('OHLC ou ordre chronologique invalide');
