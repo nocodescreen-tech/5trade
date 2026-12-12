@@ -7,6 +7,18 @@
   const normalizeSymbol=sym=>String(sym||'').replace(/^frx/i,'').trim().toUpperCase();
   const validTf=['5m','15m','30m','1h','4h'];
   const maxAge={'5m':300000,'15m':900000,'30m':1800000,'1h':3600000,'4h':14400000};
+  // GET /scan is a scheduler snapshot; POST /scan returns the cycle itself.
+  function readScanSnapshot(payload) {
+    if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return null;
+    const wrapped=Object.hasOwn(payload,'dernier');
+    const cycle=wrapped?payload.dernier:payload;
+    const record=cycle&&typeof cycle==='object'&&!Array.isArray(cycle)?cycle:null;
+    const reasons=items=>Array.isArray(items)?items.filter(item=>typeof item==='string'&&item.trim()):[];
+    const errors=reasons(wrapped?payload.erreurs:undefined);
+    const erreurs=errors.length?errors:reasons(record?.erreurs);
+    if(!record&&!erreurs.length)return null;
+    return {...record,erreurs};
+  }
   function scanCandidates(activeList,scanPayload,tf) {
     const raw=Array.isArray(scanPayload?.resultats)?scanPayload.resultats:[];
     return raw.filter(s=>s&&(s.tf||s.timeframe)===tf&&Number.isSafeInteger(s.clotureAt)&&s.clotureAt>0&&
@@ -68,8 +80,9 @@
         if (!instRes.ok) throw new Error(instData.error || 'Instruments actifs indisponibles');
         const list = Array.isArray(instData.instruments) ? instData.instruments : [];
         setInstruments(list);
-        setScanData(sData && typeof sData === 'object' ? sData : null);
-        await rankFromScan(list, sData, tf);
+        const snapshot=readScanSnapshot(sData);
+        setScanData(snapshot);
+        await rankFromScan(list, snapshot, tf);
       } catch (err) {
         setError(err.message || 'Erreur lors du chargement du radar');
       } finally {
@@ -92,8 +105,9 @@
         });
         const d = await r.json().catch(() => ({}));
         if (!r.ok || d.success === false) throw new Error(d.error || 'Échec du scan multi-marchés');
-        setScanData(d);
-        await rankFromScan(instruments, d, tf);
+        const snapshot=readScanSnapshot(d);
+        setScanData(snapshot);
+        await rankFromScan(instruments, snapshot, tf);
       } catch (err) {
         setError(err.message || 'Échec du scan multi-marchés');
       } finally {
@@ -183,10 +197,15 @@
                 )
               )
             : e('p', { className: 'research-muted' },
-                Array.isArray(scanData?.erreurs) && scanData.erreurs.length
-                  ? ((scanData.tfs||[]).length && !scanData.tfs.includes(tf) ? 'Le résultat précédent concerne une autre unité. Lance un scan en '+tf+'. ' : '')+scanData.erreurs.join(' · ')
-                  : 'Aucune opportunité fraîche classée pour le moment. Lancez un scan ou vérifiez les instruments actifs.'
+                !scanData?.at ? 'Aucun cycle terminé disponible.'
+                  : (scanData.tfs||[]).length && !scanData.tfs.includes(tf)
+                    ? 'Le dernier cycle ne couvre pas cette unité de temps.'
+                    : 'Aucune opportunité fraîche classée dans ce cycle.'
               ),
+        !loading && !!scanData?.erreurs?.length &&
+          e('details', { style: { marginTop: 10 } },
+            e('summary', null, `Refus et données indisponibles (${scanData.erreurs.length})`),
+            e('ul', null, scanData.erreurs.map((motif,i)=>e('li',{key:i},motif)))),
         e('p', { className: 'research-muted', style: { marginTop: 10, fontSize: 12 } },
           'Règle V2 : un score radar mesure uniquement les critères techniques détectés ; il ne constitue ni une probabilité de gain ni un ordre.'
         )
@@ -194,6 +213,7 @@
     );
   }
 
+  global.readTradeScanSnapshot = readScanSnapshot;
   global.MarketRadarPage = MarketRadarPage;
-  if(typeof module!=='undefined'&&module.exports)module.exports={scanCandidates};
+  if(typeof module!=='undefined'&&module.exports)module.exports={scanCandidates,readScanSnapshot};
 })(typeof window !== 'undefined' ? window : globalThis);
