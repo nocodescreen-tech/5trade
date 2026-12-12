@@ -7,6 +7,20 @@
   function StrategyLiveReadings({api,symbol,provider,tf}){
     const {createElement:e,useState,useEffect,useRef}=global.React;
     const [loading,setLoading]=useState(false),[result,setResult]=useState(null),[error,setError]=useState('');
+    const [qa,setQa]=useState(null),[qaError,setQaError]=useState(''),[qaBusy,setQaBusy]=useState(false);
+    const qualification=async()=>{
+      const run=++current.current;
+      setQaBusy(true);setQa(null);setQaError('');
+      try{
+        const r=await api(path+'/qualification-ema?'+new URLSearchParams({symbol,provider,tf}),{cache:'no-store'});
+        const d=await r.json(),v=d.rapport;
+        if(!r.ok||!d.success)throw Error(d.error||'Qualification indisponible');
+        if(!v||v.symbol!==symbol||v.provider!==provider||v.tf!==tf||v.publication!==false||v.ordres!==false)
+          throw Error('Rapport incohérent avec le périmètre demandé');
+        if(current.current===run)setQa(v);
+      }catch(err){if(current.current===run)setQaError(err.message);}
+      finally{if(current.current===run)setQaBusy(false);}
+    };
     const current=useRef(0);
     useEffect(()=>()=>{current.current++;},[]);
     const read=async()=>{
@@ -30,8 +44,15 @@
     return e('section',{'aria-label':'Lectures sur le marché en direct',style:{marginBlock:14}},
       e('h4',null,'Marché en direct · dernière bougie clôturée'),
       e('p',{className:'research-muted'},'Lecture des six méthodes sur les données du fournisseur choisi. Ni backtest, ni signal envoyé, ni ordre. Aucun repli sur le cache ou les archives.'),
-      e('button',{type:'button',className:'btn ghost sm',disabled:loading||!symbol||!provider,onClick:read},
+      e('button',{type:'button',className:'btn ghost sm',disabled:loading||qaBusy||!symbol||!provider,onClick:read},
         loading?'Lecture du flux…':'Lire la dernière clôture'),
+      e('button',{type:'button',className:'btn ghost sm',disabled:loading||qaBusy||!symbol||!provider,onClick:qualification},
+        qaBusy?'Vérification en cours…':'Vérifier la règle EMA 9/21'),
+      qaError&&e('p',{role:'alert',className:'research-error'},qaError),
+      qa&&e('div',{role:'status'},
+        e('p',null,(qa.coherenceTechnique?'Concordance technique vérifiée':'Concordance non établie')+' · '+qa.clotures+' clôtures · '+qa.provider),
+        e('p',null,'Hors échantillon : '+qa.horsEchantillon.haussiers+' croisements haussiers, '+qa.horsEchantillon.baissiers+' baissiers. '+(qa.fluxFrais?'Dernière clôture fraîche.':'Flux non frais : aucun constat en direct.')),
+        e('p',{className:'research-muted'},'Cette vérification ne mesure pas la rentabilité et n’active aucune publication.')),
       error&&e('p',{role:'alert',className:'research-error'},error),
       result&&e('div',{role:'status'},
         e('p',null,symbol+' · '+provider+' · '+tf+' · Clôture à '+date(result.clotureAt)+' (Matadi)'),
