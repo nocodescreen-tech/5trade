@@ -5343,7 +5343,7 @@ function StatutDirectPanel() {
       const r = await (await api('/live/statuts')).json();
       if (!r.success) throw new Error(r.error || 'lecture impossible');
       setData(r); setErr('');
-    } catch (e) { setErr(e.message); }
+    } catch (e) { setData(null); setErr(e.message); }
   };
   useEffect(() => {
     charger();
@@ -5365,46 +5365,14 @@ function StatutDirectPanel() {
   };
   const teinteDir = { BUY: '#34d399', SELL: '#f87171', NEUTRAL: '#94a3b8', UNKNOWN: '#fbbf24' };
   const surv = data && data.surveillance;
-  const statuts = (data && data.statuts) ? data.statuts : [];
+  const rows = Array.isArray(data?.statuts) ? data.statuts : [];
+  const statuts = rows.filter(s => s.frais === true);
+  const historique = Array.isArray(data?.historique) ? data.historique : rows.filter(s => s.frais !== true);
   const age = ms => ms === null || ms === undefined ? '—'
     : ms < 60000 ? Math.round(ms / 1000) + ' s'
     : ms < 3600000 ? Math.round(ms / 60000) + ' min' : Math.round(ms / 3600000) + ' h';
 
-  return (
-    <div className="panel" style={{ padding:'14px 18px', marginBottom:16 }}>
-      <div style={{ display:'flex', alignItems:'center', gap:10, flexWrap:'wrap', marginBottom:10 }}>
-        <i className="fas fa-satellite-dish" style={{ color: surv && surv.active ? '#34d399' : '#94a3b8' }}></i>
-        <b style={{ fontSize:13.5, color:'#fff' }}>Statut en direct</b>
-        {surv && (
-          <>
-            <span className="badge" style={{ fontSize:10,
-              background: surv.active ? 'rgba(34,211,138,.14)' : 'rgba(148,163,184,.12)',
-              color: surv.active ? '#34d399' : 'var(--muted)' }}>
-              {surv.active ? 'surveillance active' : 'surveillance arrêtée'}
-            </span>
-            <span className="badge" style={{ fontSize:10, background:'rgba(96,165,250,.13)', color:'#93c5fd' }}>
-              {surv.marches} marché(s) · {surv.strategies} stratégie(s) · toutes les {surv.intervalleSec} s
-            </span>
-            {surv.mode === 'generique' && (
-              <span className="badge" style={{ fontSize:10, background:'rgba(245,158,11,.14)', color:'#fbbf24' }}
-                title="Aucune stratégie cochée : le moteur juge avec ses règles génériques, pas avec une stratégie.">
-                mode générique
-              </span>
-            )}
-          </>
-        )}
-      </div>
-
-      {err && <div style={{ fontSize:11.5, color:'#f87171' }}>{err}</div>}
-      {!err && statuts.length === 0 && (
-        <div style={{ fontSize:11.5, color:'var(--muted)' }}>
-          Aucune évaluation enregistrée pour l'instant. Chaque cycle de surveillance en
-          écrit une — si cette liste reste vide alors que la surveillance est active,
-          c'est que le moteur n'a pas encore tourné.
-        </div>
-      )}
-
-      {statuts.length > 0 && (
+  const table = (lignes, ancienne = false) => (
         <div style={{ overflowX:'auto' }}>
           <table style={{ width:'100%', borderCollapse:'collapse', fontSize:11.5 }}>
             <thead>
@@ -5420,7 +5388,7 @@ function StatutDirectPanel() {
               </tr>
             </thead>
             <tbody>
-              {statuts.slice(0, 40).map((s, i) => (
+              {lignes.slice(0, 40).map((s, i) => (
                 <tr key={i} style={{ borderTop:'1px solid rgba(148,163,184,.12)' }}>
                   <td style={{ padding:'5px 8px 5px 0', color:'#fff' }}>{s.symbole}</td>
                   <td style={{ padding:'5px 8px', color:'var(--muted)' }}>{s.timeframe || '—'}</td>
@@ -5452,14 +5420,55 @@ function StatutDirectPanel() {
                   <td style={{ padding:'5px 8px', color: s.obligatoiresManquantes.length ? '#f87171' : 'var(--muted)' }}>
                     {s.obligatoiresManquantes.length ? s.obligatoiresManquantes.join(', ') : '—'}
                   </td>
-                  <td style={{ padding:'5px 8px', color: s.frais ? 'var(--muted)' : '#fbbf24' }}>
-                    {age(s.ageMs)}{s.frais ? '' : ' (figé)'}
+                  <td style={{ padding:'5px 8px', color: ancienne ? '#fbbf24' : 'var(--muted)' }}>
+                    {age(s.ageMs)}{ancienne ? ' depuis l’évaluation' : ''}
                   </td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
+  );
+
+  return (
+    <div className="panel" style={{ padding:'14px 18px', marginBottom:16 }}>
+      <div style={{ display:'flex', alignItems:'center', gap:10, flexWrap:'wrap', marginBottom:10 }}>
+        <i className="fas fa-satellite-dish" style={{ color: surv && surv.active ? '#34d399' : '#94a3b8' }}></i>
+        <b style={{ fontSize:13.5, color:'#fff' }}>Statut en direct</b>
+        {surv && (
+          <>
+            <span className="badge" style={{ fontSize:10,
+              background: surv.active ? 'rgba(34,211,138,.14)' : 'rgba(148,163,184,.12)',
+              color: surv.active ? '#34d399' : 'var(--muted)' }}>
+              {surv.active ? 'surveillance configurée' : 'surveillance désactivée'}
+            </span>
+            <span className="badge" style={{ fontSize:10, background:'rgba(96,165,250,.13)', color:'#93c5fd' }}>
+              {surv.marches} marché(s) · {surv.strategies} stratégie(s) · toutes les {surv.intervalleSec} s
+            </span>
+            {surv.mode === 'generique' && <span className="badge" style={{ fontSize:10 }}>mode générique</span>}
+            {Number.isInteger(surv.ciblesEvaluees) && (
+              <span className="badge" style={{ fontSize:10 }}>{surv.ciblesEvaluees} cible(s) évaluée(s) au dernier cycle</span>
+            )}
+          </>
+        )}
+      </div>
+
+      {err && <div style={{ fontSize:11.5, color:'#f87171' }}>{err}</div>}
+      {!err && !data && <div style={{ fontSize:11.5 }}>Chargement des évaluations…</div>}
+      {!err && data && statuts.length === 0 && (
+        <div style={{ fontSize:11.5, color:'var(--muted)' }}>
+          <strong>Aucune évaluation récente.</strong>{surv?.raison ? ' ' + surv.raison : ''}
+        </div>
+      )}
+      {statuts.length > 0 && table(statuts)}
+      {historique.length > 0 && (
+        <details style={{ marginTop:10 }}>
+          <summary>Anciennes évaluations ({historique.length})</summary>
+          <p style={{ fontSize:11.5, color:'var(--muted)' }}>
+            Derniers verdicts conservés pour référence. Ce ne sont ni des signaux actifs ni des positions ouvertes.
+          </p>
+          {table(historique, true)}
+        </details>
       )}
     </div>
   );

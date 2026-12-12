@@ -4469,22 +4469,8 @@ app.get('/api/live/statuts', requireAuth, async (req, res) => {
   try {
     const c = Alerts.get();
     const r = await Preuves.statutsEnDirect({ limite: 200 });
-    const marches = Array.isArray(c.marches) ? c.marches.length : 0;
-    const strategies = Array.isArray(c.strategies) ? c.strategies.filter(Boolean).length : 0;
-    res.json({
-      success: true,
-      surveillance: {
-        active: c.actif === true,
-        marches,
-        strategies,
-        intervalleSec: Math.round((c.intervalleMs || 60000) / 1000),
-        // Sans stratégie cochée, le moteur tourne en mode générique : le dire,
-        // sinon l'écran laisse croire que des stratégies sont évaluées.
-        mode: strategies ? 'strategies' : 'generique'
-      },
-      disponible: r.disponible,
-      statuts: r.statuts
-    });
+    const {journalLiveStatus}=require('./delivery/journal-live-status');
+    res.set('Cache-Control','no-store').json(journalLiveStatus({ config:c,cycle:Alerts.etatCycle(),preuves:r }));
   } catch (e) {
     res.status(500).json({ error: 'statuts indisponibles : ' + e.message.slice(0, 120) });
   }
