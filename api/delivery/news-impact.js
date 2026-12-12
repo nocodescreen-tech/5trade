@@ -96,6 +96,29 @@ function normaliser(entree, article) {
   return {version:VERSION,preuve,faits,limites,canal:entree.canal,horizon:entree.horizon,expositions};
 }
 
+// A malformed model response must not stop the existing provider cascade.
+function verifierReponse(brut) {
+  let data;
+  try { data=JSON.parse(extraireJSON(brut)); } catch {}
+  const impacts=Array.isArray(data)?data:data?.impacts;
+  if(!Array.isArray(impacts))throw Object.assign(Error('Format de dépêches non valide'),{code:'NEWS_FORMAT_INVALID'});
+  return brut;
+}
+
+function codeEchecIA(erreurs, {configuree=true,delaiDepasse=false}={}){
+  if(!configuree)return 'NEWS_AI_NOT_CONFIGURED';
+  if(erreurs.some(e=>e?.code==='NEWS_FORMAT_INVALID'))return 'NEWS_FORMAT_INVALID';
+  if(erreurs.length&&erreurs.every(e=>e?.httpStatus===429))return 'NEWS_AI_RATE_LIMIT';
+  if(delaiDepasse||erreurs.some(e=>['TimeoutError','AbortError'].includes(e?.name)))return 'NEWS_AI_TIMEOUT';
+  return 'NEWS_AI_UNAVAILABLE';
+}
+const etatPourCode={
+  NEWS_FORMAT_INVALID:'format_invalide',
+  NEWS_AI_NOT_CONFIGURED:'ia_non_configuree',
+  NEWS_AI_RATE_LIMIT:'ia_saturee',
+  NEWS_AI_TIMEOUT:'ia_delai'
+};
+
 /**
  * Analyse les dépêches qui ne sont pas déjà en cache.
  * @param {Array} articles  dépêches {titre, resume, source, sourceId, actifs}
@@ -115,10 +138,10 @@ async function analyserDetail(articles, ia, { deadline=Date.now()+28000 }={}) {
   let brut;
   try {
     brut = await ia([{ role: 'user', content: promptPour(aFaire) }],
-      { maxTokens: 2600, json: true, route: 'news-impact', deadline });
+      { maxTokens: 2600, json: true, route: 'news-impact', deadline, valider:verifierReponse });
   } catch (e) {
     // Panne IA : on rend le cache existant. La page reste utilisable.
-    return {cache:sortie,etat:'ia_indisponible'};
+    return {cache:sortie,etat:etatPourCode[e?.code]||'ia_indisponible'};
   }
 
   let data;
@@ -149,6 +172,9 @@ async function analyser(articles,ia){return (await analyserDetail(articles,ia)).
 
 function messageEchec(etat){
   if(etat==='ia_indisponible')return {status:503,message:'Le moteur IA est indisponible ou a dépassé le délai. Aucun biais attribué.'};
+  if(etat==='ia_non_configuree')return {status:503,message:'Aucun moteur IA n’est configuré pour les News. Aucun biais attribué.'};
+  if(etat==='ia_saturee')return {status:503,message:'Le moteur IA limite temporairement les demandes. Aucun biais attribué.'};
+  if(etat==='ia_delai')return {status:503,message:'Le moteur IA n’a pas répondu dans le délai. Aucun biais attribué.'};
   if(etat==='format_invalide')return {status:502,message:'Réponse IA inexploitable. Aucun biais attribué.'};
   return {status:422,message:'Cette dépêche ne fournit pas de preuve suffisante pour attribuer un biais.'};
 }
@@ -181,4 +207,4 @@ function resolverArticles(demandes,items) {
   return [...new Set((demandes||[]).filter(x=>x&&typeof x.titre==='string').map(articleKey))]
     .map(k=>feed.get(k)).filter(Boolean).slice(0,MAX_ARTICLES);
 }
-module.exports = { analyser, analyserDetail, messageEchec, resultatHttp, lire, parTitre, parArticle, articleKey, resolverArticles, cle, normaliser, titreNorm, FICHIER, MAX_ARTICLES };
+module.exports = { verifierReponse, codeEchecIA, analyser, analyserDetail, messageEchec, resultatHttp, lire, parTitre, parArticle, articleKey, resolverArticles, cle, normaliser, titreNorm, FICHIER, MAX_ARTICLES };
