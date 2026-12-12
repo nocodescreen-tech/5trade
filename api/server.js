@@ -3895,6 +3895,10 @@ app.post('/api/news/impact', requireAuth, async (req, res) => {
     if(!articles.length)return res.status(422).json({success:false,error:'Dépêches non retrouvées dans les sources. Actualise le fil.'});
     const cache=await NewsImpact.analyser(articles,analyserIA);
     const demandesTraitees=articles.filter(a=>cache[NewsImpact.cle(a)]).length;
+    if (!demandesTraitees) return res.set('Cache-Control','no-store').status(502).json({
+      success:false,error:"aucune dépêche n'a pu être classée avec une preuve de la source",
+      analyses:0,nonVerifiees:articles.length,parArticle:NewsImpact.parArticle(cache)
+    });
     res.set('Cache-Control','no-store').json({success:true,analyses:demandesTraitees,
       nonVerifiees:articles.length-demandesTraitees,parArticle:NewsImpact.parArticle(cache)});
   }catch(e){
