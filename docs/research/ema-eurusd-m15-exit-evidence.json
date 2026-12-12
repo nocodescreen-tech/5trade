@@ -1,0 +1,27 @@
+{
+  "candidate": "EMA9/21-EURUSD-M15-research-exit-v1",
+  "symbol": "frxEURUSD",
+  "provider": "deriv",
+  "tf": "15m",
+  "clotures": 588,
+  "horsGrille": 1,
+  "periodeHorsEchantillon": {
+    "debut": 1796863500000,
+    "fin": 1797022800000
+  },
+  "sorties": {
+    "horizon_16": 3,
+    "croisement_inverse": 2
+  },
+  "observations": 5,
+  "entreeNonObservee": false,
+  "fraisVerifies": false,
+  "rentabiliteVerifiee": false,
+  "publication": false,
+  "ordres": false,
+  "checkedAt": "2026-12-12T07:40:45.018Z",
+  "fresh": false,
+  "fingerprint": "a0ee598a72e76e2df3014995bae6b1434a59aa5c3463b555bdff55d11528f75e",
+  "nature": "Hypothèse de sortie examinée en observation historique, distincte de tout stop ou TP pour publication.",
+  "next": "Prospectif, caractéristiques produit et compte, coûts, et trace de décision isolée restent à vérifier."
+}
