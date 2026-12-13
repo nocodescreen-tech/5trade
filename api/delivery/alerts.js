@@ -522,7 +522,7 @@ async function verifier(force = false) {
     cycleEnCours = false;
     dernierCycle = { debut, fin: Date.now(), dureeMs: Date.now() - debut, chevauchements: dernierCycle.chevauchements,
       raison:resultat?.raison||null,erreur,envoyes:resultat?.envoyes||0,
-      portee:resultat?.portee||null, derniereEvaluation:resultat?.derniereEvaluation||dernierCycle.derniereEvaluation };
+      evaluationIds:resultat?.evaluationIds||[], portee:resultat?.portee||null, derniereEvaluation:resultat?.derniereEvaluation||dernierCycle.derniereEvaluation };
   }
 }
 
@@ -584,6 +584,7 @@ async function verifierBrut(force = false) {
   }
 
   const suivi=CycleHealth.suivre({marchesActifs,marchesSelectionnes,ciblesPlanifiees});
+  const evaluationIds = [];
   for (const {profils:profilsMarche,...m} of marchesAInspecter) {
     const cible=suivi.cible();
     try {
@@ -714,6 +715,7 @@ async function verifierBrut(force = false) {
             preuves: deps.preuves.preuvesDepuisVerdict(v)
           });
         } catch { traceEvaluation = null; }
+        if (traceEvaluation?.ok && traceEvaluation.id != null) evaluationIds.push(String(traceEvaluation.id));
       }
 
       // ── DECISION ENGINE : arbitrage central (remplace verdict unique + multi-signaux) ──
@@ -790,6 +792,7 @@ async function verifierBrut(force = false) {
             preuves:[...stageProofs,...(deps.preuves.preuvesDepuisVerdict?.(autorisationPublication.ok?autorisationPublication.winner:v)||[])]
           });
         }catch{traceEvaluation=null;}
+        if (traceEvaluation?.ok && traceEvaluation.id != null && decision?.decision) evaluationIds.push(String(traceEvaluation.id));
         if(!autorisationPublication.ok){dire({verdict:'Non publié — '+[...new Set(reasons)].join(' · ')});continue;}
         if(!traceEvaluation?.ok){dire({verdict:'Non publié — trace de décision indisponible'});continue;}
       }
@@ -1176,7 +1179,7 @@ async function verifierBrut(force = false) {
     config.derniers = config.derniers.slice(0, 50);
     save();
   }
-  return { controle: true, envoyes, marches: resultats, ...suivi.resultat() };
+  return { controle: true, envoyes, marches: resultats, evaluationIds, ...suivi.resultat() };
 }
 
 /** Démarre la surveillance périodique (idempotent). */

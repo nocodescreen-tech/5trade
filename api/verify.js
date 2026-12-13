@@ -7098,8 +7098,11 @@ function tinyPng(W = 64, H = 40) {
     ok('une route expose les statuts en direct',
       /app\.get\('\/api\/live\/statuts', requireAuth/.test(srvS));
     const { journalLiveStatus } = require('./delivery/journal-live-status');
-    const etat = journalLiveStatus({config:{actif:true},cycle:{fin:1000,portee:{ciblesEvaluees:1}},
-      preuves:{disponible:true},now:1010});
+    const etat = journalLiveStatus({config:{actif:true},cycle:{fin:1000,portee:{ciblesEvaluees:1},evaluationIds:['test-eval']},
+      preuves:{disponible:true,statuts:[{evaluationId:'test-eval',frais:true}]},now:1010});
+    const sansTrace = journalLiveStatus({config:{actif:true},cycle:{fin:1000,portee:{ciblesEvaluees:1}},
+      preuves:{disponible:true,statuts:[{evaluationId:'test-eval',frais:true}]},now:1010});
+    ok('sans preuve du cycle, aucun statut générique en direct', sansTrace.surveillance.mode === 'sans_evaluation' && sansTrace.statuts.length === 0);
     const sansEvaluation = journalLiveStatus({config:{actif:true},cycle:{fin:1000,portee:{ciblesEvaluees:0}},
       preuves:{disponible:true},now:1010});
     ok('le mode générique est signalé uniquement si une cible a été évaluée',

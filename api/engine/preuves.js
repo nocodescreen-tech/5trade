@@ -231,10 +231,10 @@ async function statutsEnDirect({ limite = 200, fraicheurMs = 3600000 } = {}) {
   const max = Math.max(1, Math.min(500, Number(limite) || 200));
   try {
     const lignes = await sql`
-      select distinct on (strategie_id, symbole)
+      select distinct on (strategie_id, version, symbole, timeframe)
         id, strategie_id, version, symbole, timeframe, statut, direction, score, at, regime
       from strategy_evaluations
-      order by strategie_id, symbole, at desc, id desc
+      order by strategie_id, version, symbole, timeframe, at desc, id desc
       limit ${max}`;
 
     if (!lignes.length) return { disponible: true, statuts: [] };
@@ -264,6 +264,7 @@ async function statutsEnDirect({ limite = 200, fraicheurMs = 3600000 } = {}) {
         const conditions = parEval.get(l.id) || [];
         const obligatoires = conditions.filter(c => c.obligatoire);
         return {
+          evaluationId: String(l.id),
           strategie: l.strategie_id,
           version: l.version,
           symbole: l.symbole,
@@ -275,7 +276,7 @@ async function statutsEnDirect({ limite = 200, fraicheurMs = 3600000 } = {}) {
           conditionTotal: conditions.length,
           obligatoiresManquantes: obligatoires.filter(c => !c.remplie).map(c => c.condition),
           ageMs: Number.isFinite(at) ? Math.max(0, maintenant - at) : null,
-          frais: Number.isFinite(at) ? (maintenant - at) <= fraicheurMs : false,
+          frais: Number.isFinite(at) && at <= maintenant && (maintenant - at) <= fraicheurMs,
           at: l.at
         };
       })
