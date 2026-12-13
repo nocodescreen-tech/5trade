@@ -290,31 +290,52 @@ class DerivClient {
     throw new Error(test.error || 'Échec d\'actualisation du solde Deriv');
   }
 
-  /**
-   * Exécute un ordre de trade sur Deriv
-   * Supporte les contrats Multipliers ou Rise/Fall (Call/Put)
-   */
+  // Compatibilité avec la modale historique : jamais de compte réel par défaut.
   async portefeuilleDemo() {
-    if(this._portfolioRead)throw new Error('Deriv : lecture déjà en cours');
-    this._portfolioRead=true;
+    return this.portefeuilleCompte('demo', { compteAssocieSeulement: true });
+  }
+
+  // Consultation uniquement. Le type sélectionné ne modifie pas le compte associé.
+  async portefeuilleCompte(type, { compteAssocieSeulement = false } = {}) {
+    if (!['demo', 'real'].includes(type)) throw new Error('Deriv : type de compte invalide');
+    if (this._portfolioRead) throw new Error('Deriv : lecture déjà en cours');
+    this._portfolioRead = true;
     let ws;
+    const isVirtual = type === 'demo';
+    const label = isVirtual ? 'démo' : 'réel';
     try {
-      const cfg=await this.lireConfig();
-      if(!cfg?.actif||!cfg.apiToken||!cfg.account?.loginid||cfg.account.isVirtual!==true)throw new Error('Deriv : compte démo associé requis');
-      const result=await this._rest(cfg.appId,cfg.apiToken,ACCOUNTS);
-      const account=Array.isArray(result?.data)?result.data.find(a=>a.account_id===cfg.account.loginid&&a.account_type==='demo'&&a.status==='active'):null;
-      if(!account)throw new Error('Deriv : compte démo actif non confirmé');
-      ws=await this._openAccount(cfg.appId,cfg.apiToken,{loginid:account.account_id,isVirtual:true});
-      const b=await this._ask(ws,{balance:1,req_id:1},'balance');
-      const balance=finiteValue(b?.balance?.balance);
-      const currency=b?.balance?.currency;
-      if(balance===null||typeof currency!=='string'||!/^[A-Z0-9]{2,12}$/.test(currency)||(b.balance.loginid&&b.balance.loginid!==account.account_id)||(account.currency&&currency!==account.currency))throw new Error('Deriv : solde ou identité incohérents');
-      const p=await this._ask(ws,{portfolio:1,req_id:2},'portfolio');
-      const contracts=normaliserPortefeuille(p?.portfolio?.contracts);
-      const current=unprotectConfig(await DB.kvLire('deriv_config',null));
-      if(!current?.actif||current.appId!==cfg.appId||current.apiToken!==cfg.apiToken||current.account?.loginid!==cfg.account.loginid||current.account.isVirtual!==true)throw new Error('Deriv : configuration modifiée pendant la lecture');
-      return {success:true,mode:'lecture_seule',ordersEnabled:false,source:'Deriv Options API',verifiedAt:new Date().toISOString(),account:{loginid:account.account_id,isVirtual:true,balance,currency},contracts};
-    }finally{if(ws)try{ws.close();}catch{}this._portfolioRead=false;}
+      const cfg = await this.lireConfig();
+      if (!cfg?.actif || !cfg.apiToken) throw new Error('Deriv : connexion du courtier requise');
+      if (compteAssocieSeulement && (!cfg.account?.loginid || cfg.account.isVirtual !== isVirtual)) {
+        throw new Error('Deriv : compte ' + label + ' associé requis');
+      }
+      const result = await this._rest(cfg.appId, cfg.apiToken, ACCOUNTS);
+      if (!Array.isArray(result?.data)) throw new Error('Deriv : liste de comptes inattendue');
+      const eligible = result.data.filter(a => a && a.account_type === type && a.status === 'active' &&
+        typeof a.account_id === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(a.account_id));
+      const associated = cfg.account?.isVirtual === isVirtual
+        ? eligible.filter(a => a.account_id === cfg.account.loginid) : [];
+      const account = associated.length === 1 ? associated[0] : !compteAssocieSeulement && eligible.length === 1 ? eligible[0] : null;
+      if (!account) {
+        if (eligible.length > 1) throw new Error('Deriv : plusieurs comptes ' + label + ' actifs, sélectionnez le compte exact sur Deriv.');
+        throw new Error('Deriv : aucun compte ' + label + ' actif accessible avec cette connexion.');
+      }
+      ws = await this._openAccount(cfg.appId, cfg.apiToken, { loginid: account.account_id, isVirtual });
+      const b = await this._ask(ws, { balance: 1, req_id: 1 }, 'balance');
+      const balance = finiteValue(b?.balance?.balance);
+      const currency = b?.balance?.currency;
+      if (balance === null || typeof currency !== 'string' || !/^[A-Z0-9]{2,12}$/.test(currency) ||
+          (b.balance.loginid && b.balance.loginid !== account.account_id) ||
+          (account.currency && currency !== account.currency)) throw new Error('Deriv : solde ou identité incohérents');
+      const p = await this._ask(ws, { portfolio: 1, req_id: 2 }, 'portfolio');
+      const contracts = normaliserPortefeuille(p?.portfolio?.contracts);
+      const current = unprotectConfig(await DB.kvLire('deriv_config', null));
+      if (!current?.actif || current.appId !== cfg.appId || current.apiToken !== cfg.apiToken ||
+          current.account?.loginid !== cfg.account?.loginid || current.account?.isVirtual !== cfg.account?.isVirtual ||
+          current.updatedAt !== cfg.updatedAt) throw new Error('Deriv : configuration modifiée pendant la lecture');
+      return { success: true, mode: 'lecture_seule', ordersEnabled: false, source: 'Deriv Options API',
+        verifiedAt: new Date().toISOString(), account: { loginid: account.account_id, isVirtual, balance, currency }, contracts };
+    } finally { if (ws) try { ws.close(); } catch {} this._portfolioRead = false; }
   }
 
   async executerTrade() {
