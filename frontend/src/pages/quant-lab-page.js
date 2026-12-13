@@ -38,12 +38,37 @@
     );
   }
 
+  const drawdownLabel = value => value === 'realized_close' ? 'selon l’ordre des clôtures' :
+    value === 'estimated_entry_order' ? 'estimé : clôtures manquantes ou incohérentes' : 'base non confirmée';
+
+  function SimulatedPerformance(e, data, error) {
+    const fmtR = n => Number.isFinite(n) ? n + ' R' : 'Non calculable';
+    const m = data?.global, mc = data?.monteCarlo;
+    const aligned = mc?.ok === true && mc.drawdownBasis === m?.drawdownBasis && mc.drawdownReel === m?.maxDrawdownR;
+    return e('section', { className: 'panel', 'aria-label': 'Performance des signaux simulés', style:{padding:18} },
+      e('h3', null, 'Signaux simulés · Profit Factor, drawdown et Monte-Carlo'),
+      e('p', {className:'research-muted'}, 'Registre distinct du journal de trades. Aucun ordre réel et aucune prévision de rendement.'),
+      error ? e('p',{role:'status'},error) : !m ? e('p',{role:'status'},'Données indisponibles.') :
+        e('div', {className:'research-metrics'},
+          e('div',null,e('small',null,'Profit Factor'),e('strong',null,Number.isFinite(m.profitFactor)?String(m.profitFactor):
+            m.sansPerte===true?'Sans perte observée':'Non calculable')),
+          e('div',null,e('small',null,'Drawdown de référence'),e('strong',null,m.n?fmtR(m.maxDrawdownR):'Non calculable'),
+            m.n>0&&e('small',null,drawdownLabel(m.drawdownBasis))),
+          e('div',null,e('small',null,'Monte-Carlo'),
+            aligned ? e('strong',null,'Médiane '+fmtR(mc.drawdownMedian)+' · 95e centile '+fmtR(mc.drawdown95)) :
+              e('strong',null,mc?.ok===true?'Données incohérentes : simulation non affichée':mc?.raison||'Données insuffisantes'),
+            aligned&&e('small',null,mc.iterations+' permutations · scénario de repli, pas une probabilité de perte future'))
+        ));
+  }
+
   function QuantLabPage({ api }) {
     const React = global.React;
     const { useState, useEffect, useCallback } = React;
     const e = React.createElement;
 
     const [quant, setQuant] = useState(null);
+    const [simulation, setSimulation] = useState(null);
+    const [simulationError, setSimulationError] = useState('');
     const [modele, setModele] = useState(null);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState('');
@@ -88,7 +113,12 @@
       setLoading(true);
       setError('');
       try {
-        const [qRes, mRes] = await Promise.all([api('/trades/quant-metrics'), api('/modele')]);
+        const [qRes, mRes, pRes] = await Promise.all([api('/trades/quant-metrics'), api('/modele'),
+          Promise.resolve().then(()=>api('/performance',{cache:'no-store'})).catch(()=>null)]);
+        const pData = pRes?.ok ? await pRes.json().catch(()=>null) : null;
+        const pOk = pData?.success === true && pData.mode === 'signaux_simules' && pData.ordersExecuted === false;
+        setSimulation(pOk?pData:null);
+        setSimulationError(pOk?'':'Performance des signaux simulés indisponible.');
         const qData = await qRes.json().catch(() => ({}));
         const mData = await mRes.json().catch(() => ({}));
         if (!qRes.ok || qData.success === false) throw new Error(qData.error || 'Métriques quant indisponibles');
@@ -149,7 +179,7 @@
     const kpis = [
       ['Trades clôturés', metrics.tradeCount ?? 0],
       ['Win Rate', fmt(metrics.winRate, ' %')],
-      ['Profit Factor', fmt(metrics.profitFactor)],
+      ['Profit Factor', metrics.sansPerte===true?'Sans perte observée':fmt(metrics.profitFactor)],
       ['Expectancy', fmt(metrics.expectancy)],
       ['R moyen', fmt(metrics.averageR, ' R')],
       ['Drawdown max', fmt(metrics.maxDrawdownPct, ' %')],
@@ -177,7 +207,8 @@
         error && e('p', { role: 'alert', className: 'research-error', style: { marginTop: 10 } }, error)
       ),
       !loading && quant && e('section', { className: 'panel', style: { padding: 18 } },
-        e('h3', { style: { marginTop: 0, fontSize: 15, color: 'var(--txt)' } }, 'Indicateurs de performance mesurés'),
+        e('h3', { style: { marginTop: 0, fontSize: 15, color: 'var(--txt)' } }, 'Journal de trades · indicateurs calculés'),
+        e('p', {className:'research-muted'}, 'Drawdown : '+drawdownLabel(metrics.drawdownBasis)+(Number.isFinite(metrics.initialCapital)?' · capital de référence du calcul : '+metrics.initialCapital+' (pas un solde courtier).':'.')),
         e('div', { className: 'research-metrics' },
           kpis.map(([label, val]) => e('div', { key: label },
             e('small', null, label),
@@ -186,7 +217,7 @@
         )
       ),
       !loading && quant && e('section', { className: 'panel', style: { padding: 18 } },
-        e('h3', { style: { marginTop: 0, fontSize: 15, color: 'var(--txt)' } }, 'Courbe d\'équité & Drawdown mesurés'),
+        e('h3', { style: { marginTop: 0, fontSize: 15, color: 'var(--txt)' } }, 'Courbe d\'équité & Drawdown du journal'),
         e('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 14 } },
           renderSvgCurve(e, metrics.equityCurve, {
             title: 'Courbe d\'équité (PnL cumulé)',
@@ -203,6 +234,7 @@
           })
         )
       ),
+      !loading && SimulatedPerformance(e, simulation, simulationError),
       e('section', { className: 'panel', style: { padding: 18 } },
         e('h3', { style: { marginTop: 0, fontSize: 15, color: 'var(--txt)' } }, 'Backtest walk-forward · coûts configurés'),
         e('p', { className: 'research-muted', style: { marginTop: 0, marginBottom: 12, fontSize: 12 } },
