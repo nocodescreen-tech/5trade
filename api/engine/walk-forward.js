@@ -45,16 +45,25 @@ async function walkForward({candles,candidates,run,train=600,test=400,minTrades=
   if(candidates.length<1||candidates.length>8||new Set(candidates.map(c=>c.id)).size!==candidates.length||candidates.some(c=>!c.id||c.version==null))throw Error('1 à 8 candidats distincts et versionnés requis');
   const fixed=JSON.parse(JSON.stringify(candidates));
   const fingerprints=fixed.map(p=>({id:p.id,version:p.version,sha256:crypto.createHash('sha256').update(JSON.stringify(p)).digest('hex')}));
-  const series=candles.filter(c=>c?.closed!==false).slice().sort((a,b)=>a.t-b.t);
-  if(series.some((c,i)=>!c||![c.t,c.o,c.h,c.l,c.c].every(Number.isFinite)||(i&&c.t<=series[i-1].t)||c.h<Math.max(c.o,c.l,c.c)||c.l>Math.min(c.o,c.c)))throw Error('Historique invalide');
+  // An unfinished final bar may be omitted, but never silently repair the
+  // chronology or bridge an unverified candle inside historical data.
+  const series=candles.slice();
+  if(series.at(-1)?.closed===false)series.pop();
+  if(series.some((c,i)=>!c||c.closed!==true||!Number.isSafeInteger(c.t)||c.t<0||
+      ![c.o,c.h,c.l,c.c].every(v=>Number.isFinite(v)&&v>0)||
+      (i&&c.t<=series[i-1].t)||c.h<Math.max(c.o,c.l,c.c)||c.l>Math.min(c.o,c.c)))throw Error('Historique invalide : bougies clôturées et chronologiques requises');
   if(series.length<train+test)return {ok:false,reason:'Historique insuffisant',folds:[]};
   const folds=[],results=[];
   const limit=Math.min(20,Math.max(1,Math.floor(maxFolds)||10));
   async function assess(window,profile){
     let r;try{r=await run(window.map(c=>({...c})),JSON.parse(JSON.stringify(profile)));}catch(e){return {metrics:Performance.metriques([]),trades:[],reason:'Rejeu échoué : '+String(e.message).slice(0,160)};}
     if(!r||r.ok===false||!Array.isArray(r.trades))return {metrics:Performance.metriques([]),trades:[],reason:r?.error||'Rejeu indisponible'};
-    const valid=r.trades.filter(t=>['tp1','tp2','be','sl','expire'].includes(t.resultat)&&Number.isFinite(t.rNet)&&t.fraisConnus===true&&Number.isFinite(t.at)&&Number.isFinite(t.clotureAt)&&t.at>=window[0].t&&t.clotureAt>t.at&&t.clotureAt<=window.at(-1).t)
+    const resolved=r.trades.filter(t=>t&&['tp1','tp2','be','sl','expire'].includes(t.resultat));
+    const valid=resolved.filter(t=>Number.isFinite(t.rNet)&&t.fraisConnus===true&&Number.isFinite(t.at)&&Number.isFinite(t.clotureAt)&&t.at>=window[0].t&&t.clotureAt>t.at&&t.clotureAt<=window.at(-1).t)
       .map(t=>({r:t.rNet,at:t.at,closAt:t.clotureAt}));
+    if(valid.length!==resolved.length)return {metrics:Performance.metriques([]),trades:[],reason:'Rejeu incomplet : résultats clôturés sans preuve temporelle ou frais connus'};
+    const keys=new Set(valid.map(t=>JSON.stringify([t.at,t.closAt])));
+    if(keys.size!==valid.length)return {metrics:Performance.metriques([]),trades:[],reason:'Rejeu incomplet : résultats potentiellement dupliqués'};
     const errors=(r.etapes||[]).filter(e=>e.erreur).length;
     if(errors)return {metrics:Performance.metriques([]),trades:[],reason:'Rejeu incomplet : '+errors+' erreur(s) moteur'};
     return {metrics:Performance.metriques(valid),trades:valid,reason:valid.length?null:'Aucun résultat net clôturé avec frais connus'};
