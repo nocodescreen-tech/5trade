@@ -7,6 +7,28 @@
   const normalizeSymbol=sym=>String(sym||'').replace(/^frx/i,'').trim().toUpperCase();
   const validTf=['5m','15m','30m','1h','4h'];
   const maxAge={'5m':300000,'15m':900000,'30m':1800000,'1h':3600000,'4h':14400000};
+  const researchLabels=Object.freeze({
+    detection_haussiere:'Motif haussier', detection_baissiere:'Motif baissier', aucun_motif:'Aucun motif'
+  });
+  function readResearchRows(scanData, instruments) {
+    const data=scanData?.recherche, cycleAt=Date.parse(scanData?.at);
+    if(data?.mode!=='observation_recherche'||data.publication!==false||data.ordres!==false||
+      !Number.isFinite(cycleAt)||!Array.isArray(data.lectures))return [];
+    const out=[];
+    const seen=new Set();
+    for(const row of data.lectures){
+      if(!row||!Number.isSafeInteger(row.clotureAt)||row.clotureAt<=0||row.clotureAt>cycleAt||
+       !Number.isSafeInteger(row.observeAt)||row.observeAt<row.clotureAt||row.observeAt>cycleAt||
+       !maxAge[row.tf]||row.observeAt-row.clotureAt>=maxAge[row.tf]||
+       !instruments.some(i=>i.actif!==false&&i.symbol===row.symbole&&i.provider===row.provider)||
+       !Array.isArray(row.methodes)||!row.methodes.length||
+       row.methodes.some(m=>!m||typeof m.id!=='string'||typeof m.titre!=='string'||!Object.hasOwn(researchLabels,m.lecture))||
+       new Set(row.methodes.map(m=>m.id)).size!==row.methodes.length)continue;
+      const key=JSON.stringify([row.symbole,row.provider,row.tf]);
+      if(!seen.has(key)){seen.add(key);out.push(row);}
+    }
+    return out;
+  }
   // GET /scan is a scheduler snapshot; POST /scan returns the cycle itself.
   function readScanSnapshot(payload) {
     if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return null;
@@ -24,7 +46,7 @@
     if ((scanData.tfs || []).length && !scanData.tfs.includes(tf)) return 'Le dernier cycle ne couvre pas cette unité de temps.';
     const coverage = scanData.couverture?.[tf];
     if (scanData.profilsDemandes > 0 && scanData.profilsAdmissibles === 0) {
-      return 'Aucune stratégie évaluée : aucun des profils sélectionnés n’est exécutable.';
+      return 'Aucune fiche évaluée pour le classement : aucun des profils sélectionnés n’est exécutable.';
     }
     if (coverage?.demandes > 0 && coverage.cotationsValides === 0) {
       return 'Aucune cotation utilisable sur cette unité. Voir les motifs ci-dessous.';
@@ -135,6 +157,8 @@
       const sec = Math.round(ms / 1000);
       return sec < 60 ? `${sec}s` : `${Math.round(sec / 60)} min`;
     };
+    const researchRows=readResearchRows(scanData,instruments);
+    const researchForTf=researchRows.filter(row=>row.tf===tf);
 
     return e('div', { style: { display: 'grid', gap: 16 } },
       e('section', { className: 'panel', style: { padding: 18 } },
@@ -224,11 +248,30 @@
         e('p', { className: 'research-muted', style: { marginTop: 10, fontSize: 12 } },
           'Règle V2 : un score radar mesure uniquement les critères techniques détectés ; il ne constitue ni une probabilité de gain ni un ordre.'
         )
+      ),
+      !loading && scanData?.recherche?.mode==='observation_recherche' && e('section', {
+        className:'panel', style:{padding:18}, 'aria-label':'Surveillance des méthodes de recherche'
+      },
+        e('h3',null,'Surveillance des méthodes de recherche'),
+        e('p',{className:'research-muted'},'Lecture du dernier cycle sur bougies clôturées. Ces motifs ne sont ni des opportunités classées, ni des alertes, ni des ordres.'),
+        e('p',null,researchForTf.length
+          ? `${researchForTf.length} marché(s) évalué(s) en ${tf} · ${researchForTf.reduce((n,row)=>n+row.methodes.length,0)} lectures`
+          : `Aucune donnée exploitable en ${tf} pour ces méthodes pendant ce cycle.`),
+        !researchForTf.length && researchRows.length>0 && e('p',null,
+          'Lectures disponibles en : '+[...new Set(researchRows.map(row=>row.tf))].join(', ')+'.'),
+        e('div',{style:{display:'grid',gap:8}},...researchForTf.map(row=>e('details',{
+          key:JSON.stringify([row.symbole,row.provider,row.tf])
+        },e('summary',null,`${normalizeSymbol(row.symbole)} · ${row.provider} · clôture ${new Date(row.clotureAt).toLocaleString('fr-CD',{timeZone:'Africa/Kinshasa'})} (Matadi)`),
+        e('ul',null,...row.methodes.map(m=>e('li',{key:m.id},m.titre+' : '+researchLabels[m.lecture])))))),
+        Array.isArray(scanData.recherche.refus) && scanData.recherche.refus.some(row=>row?.tf===tf) && e('details',null,
+          e('summary',null,'Autres refus des méthodes de recherche'),
+          e('ul',null,...scanData.recherche.refus.filter(row=>row?.tf===tf).map((row,i)=>
+            e('li',{key:i},[row.symbole,row.provider,row.raison].filter(x=>typeof x==='string').join(' · ')))))
       )
     );
   }
 
   global.readTradeScanSnapshot = readScanSnapshot;
   global.MarketRadarPage = MarketRadarPage;
-  if(typeof module!=='undefined'&&module.exports)module.exports={scanCandidates,readScanSnapshot,emptyRadarMessage};
+  if(typeof module!=='undefined'&&module.exports)module.exports={scanCandidates,readScanSnapshot,emptyRadarMessage,readResearchRows};
 })(typeof window !== 'undefined' ? window : globalThis);

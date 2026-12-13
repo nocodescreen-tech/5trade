@@ -10,6 +10,9 @@ const Contrat = require('../engine/contrat');
 const Regime = require('../market-intelligence/regime-detector');
 const Frais = require('../core/frais');
 const Monitoring = require('../strategy-engine/monitoring-profile');
+const Research = require('../engine/strategies-research');
+const History = require('../data-engine/research-candles');
+const UNITS_RESEARCH = new Set(['5m','15m','1h','4h']);
 
 /**
  * Deux niveaux de lecture du marché — à ne pas confondre.
@@ -86,9 +89,11 @@ function unitesScan({symbole,provider,tf,tfsPour,profils,TF_MS,autoriserParDefau
  return [...new Set([...configuredFrames,...frames,...(!configuredFrames.length&&!frames.length&&autoriserParDefaut&&valid(canon(tf))?[canon(tf)]:[])])];
 }
 
-async function scanComplet({ market, signals, tf = '15m', intervalleMin = INTERVALLE_MIN, strategies = null, tfsPour = null, mode = MODES_SCAN.EXPLORATION, symbolesAutorises = null, observer = null, calendar = null, confluencesLive = null, decisionEngine = null, loadPatternState = null, radarSessionMode = process.env.RADAR_DERIV_EURUSD_SESSION ?? '1', clock = Date.now } = {}) {
+async function scanComplet({ market, signals, tf = '15m', intervalleMin = INTERVALLE_MIN, strategies = null, tfsPour = null, mode = MODES_SCAN.EXPLORATION, symbolesAutorises = null, observer = null, calendar = null, confluencesLive = null, decisionEngine = null, loadPatternState = null, radarSessionMode = process.env.RADAR_DERIV_EURUSD_SESSION ?? '1', radarRecherche = false, clock = Date.now } = {}) {
   if (!market || !signals) throw new Error('scan complet : market et signals sont requis');
   const debut = Date.now();
+  const recherche = radarRecherche && mode !== MODES_SCAN.EXPLORATION
+    ? {mode:'observation_recherche', publication:false, ordres:false, lectures:[], refus:[]} : null;
   let symboles = market.listSymbols() || [];
 
   // An explicit empty selection is not permission to scan the default market.
@@ -101,7 +106,7 @@ async function scanComplet({ market, signals, tf = '15m', intervalleMin = INTERV
       String(a.symbol || a).toUpperCase() === String(s.symbol || s).toUpperCase()
       && (!a.provider || a.provider === s.provider)));
     if (!symboles.length) {
-      etat.dernier = {at:new Date().toISOString(),tf,tfs:[],strategies:[],marches:0,signaux:0,resultats:[],erreurs:['Aucun instrument actif : scan automatique suspendu'],dureeMs:Date.now()-debut,mode};
+      etat.dernier = {at:new Date().toISOString(),tf,tfs:[],strategies:[],marches:0,signaux:0,resultats:[],erreurs:['Aucun instrument actif : scan automatique suspendu'],dureeMs:Date.now()-debut,mode,...(recherche?{recherche}:{})};
       etat.erreurs = etat.dernier.erreurs;
       return etat.dernier;
     }
@@ -183,6 +188,22 @@ async function scanComplet({ market, signals, tf = '15m', intervalleMin = INTERV
           continue;
         }
         bilan.cotationsValides++;
+        // Couloir séparé : aucune réinjection dans resultats, le classement ou
+        // l'observateur papier. Réutilise exactement le lot de bougies du Radar.
+        if(recherche && UNITS_RESEARCH.has(unite)){
+          const cible={symbole,provider,tf:unite};
+          try {
+            if(!provider||r.provider!==provider||r.offline||!Array.isArray(r.candles)||
+             r.candles.length>BOUGIES||r.candles.some(b=>b?.provider&&b.provider!==provider))
+              throw Error('Origine des bougies non vérifiée.');
+            const step=market.TF_MS?.[unite];
+            const {candles}=History.prepare(r.candles,{provider,step,now});
+            const lecture=Research.observer(candles,{step,now});
+            recherche.lectures.push({...cible,observeAt:now,clotureAt:lecture.clotureAt,empreinte:lecture.empreinte,methodes:lecture.lectures});
+          } catch(e){
+            recherche.refus.push({...cible,raison:e.message});
+          }
+        }
         // ── MOTEUR DE LA CLASSE ─────────────────────────────────────────
         // Le scan appliquait la même grille à tous les instruments. Ici, la
         // classe de l'instrument choisit son moteur. Quand la classe a un
@@ -337,7 +358,7 @@ async function scanComplet({ market, signals, tf = '15m', intervalleMin = INTERV
     mode,
     // Unités réellement parcourues : l'écran peut dire sur quoi le scan a porté.
     tfs: [...unitesVues],
-    couverture, profilsDemandes, profilsAdmissibles, diagnosticsStrategies,
+    couverture, profilsDemandes, profilsAdmissibles, diagnosticsStrategies, ...(recherche?{recherche}:{}),
     // Stratégies réellement évaluées (vide = moteur générique, simple repérage).
     strategies: profils.map(p => p.titre || p.id),
     marches: symboles.length,

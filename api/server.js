@@ -4676,6 +4676,7 @@ async function start() {
     signals: Signals,
     tf: '15m',
     mode: Scan.MODES_SCAN.SURVEILLANCE,
+    radarRecherche: process.env.RADAR_RECHERCHE !== '0',
     symbolesAutorises: () => InstrumentsActifs.obtenirActifs(),
     // Les stratégies de la surveillance : le scan cesse d'être un radar anonyme.
     strategies: profilsSurveillance,
