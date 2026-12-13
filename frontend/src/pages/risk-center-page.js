@@ -4,6 +4,56 @@
  * Consomme GET /api/risque, GET /api/dynamic-risk, GET /api/accounts et GET /api/deriv/status.
  */
 (function (global) {
+  function DerivOrdersPanel({ api, connected }) {
+    const { createElement: e, useState, useRef } = global.React;
+    const [mode, setMode] = useState('demo');
+    const [view, setView] = useState({});
+    const request = useRef(0);
+    const label = mode === 'demo' ? 'Démo' : 'Réel';
+    const read = async () => {
+      const id = ++request.current;
+      setView({ busy: true });
+      try {
+        const response = await api('/deriv/portfolio?mode=' + mode);
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok || !result.success) throw new Error(result.error || 'Portefeuille Deriv indisponible.');
+        if (result.account?.isVirtual !== (mode === 'demo') || !Array.isArray(result.contracts) ||
+            result.ordersEnabled !== false || !Number.isFinite(result.account.balance)) throw new Error('Compte retourné incohérent.');
+        if (id === request.current) setView({ result });
+      } catch (error) {
+        if (id === request.current) setView({ error: error.message });
+      }
+    };
+    const result = connected ? view.result : null;
+    const money = (amount, currency) => Number.isFinite(amount) ? amount.toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 8 }) + ' ' + currency : '—';
+    return e('section', { className: 'panel', style: { padding: 18 } },
+      e('h3', { style: { marginTop: 0 } }, 'Ordres et positions Deriv'),
+      e('label', { style: { display: 'grid', gap: 6, maxWidth: 320 } }, 'Compte Deriv',
+        e('select', { className: 'fld', value: mode, disabled: !!view.busy, onChange: event => { ++request.current; setView({}); setMode(event.target.value); } },
+          e('option', { value: 'demo' }, 'Démo'),
+          e('option', { value: 'real' }, 'Réel'))),
+      e('p', { className: 'research-muted' }, mode === 'demo'
+        ? 'Fonds virtuels. Les positions sont consultées dans 5Trade, les ordres se passent sur Deriv.'
+        : 'Argent réel. Vérifiez le compte Réel sur Deriv avant tout ordre. 5Trade ne transmet aucun ordre.'),
+      e('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' } },
+        e('button', { type: 'button', className: 'btn sm', disabled: !connected || view.busy, onClick: read },
+          view.busy ? 'Vérification…' : 'Lire les positions ' + label),
+        e('a', { className: 'btn sm ghost', href: 'https://app.deriv.com/', target: '_blank', rel: 'noopener noreferrer' }, 'Ouvrir Deriv')),
+      e('p', { className: 'research-muted' }, connected
+        ? 'Le choix fait ici ne change pas automatiquement le compte ouvert sur Deriv.'
+        : 'Connectez votre compte dans Broker Deriv pour afficher le solde et les positions.'),
+      view.error && e('p', { role: 'alert', className: 'research-error' }, view.error),
+      result && e('div', { role: 'status' },
+        e('p', null, label + ' · ' + result.account.loginid + ' · Solde : ' + money(result.account.balance, result.account.currency)),
+        result.contracts.length ? e('div', { className: 'research-table-wrap' },
+          e('table', { className: 'research-table', 'aria-label': 'Positions ouvertes ' + label },
+            e('thead', null, e('tr', null, ...['Instrument', 'Contrat', 'Prix d’achat', 'Paiement potentiel'].map(t => e('th', { key: t, scope: 'col' }, t)))),
+            e('tbody', null, result.contracts.map(c => e('tr', { key: c.id }, e('td', null, c.symbol), e('td', null, c.type),
+              e('td', null, money(c.buyPrice, c.currency)), e('td', null, money(c.payout, c.currency)))))))
+          : e('p', null, 'Aucune position ouverte.'))
+    );
+  }
+
   function RiskCenterPage({ api }) {
     const React = global.React;
     const { useState, useEffect, useCallback } = React;
@@ -70,19 +120,9 @@
             loading ? 'Chargement…' : 'Actualiser'
           )
         ),
-        e('div', {
-          style: {
-            marginTop: 12,
-            padding: '10px 14px',
-            borderRadius: 8,
-            background: 'rgba(239, 68, 68, 0.12)',
-            border: '1px solid rgba(239, 68, 68, 0.35)',
-            color: 'var(--bad)',
-            fontSize: 13
-          }
-        }, `Ordres réels Deriv désactivés (HTTP 403 / Mode Observation & Recherche) — Statut broker : ${derivStatus?.connecte ? `Connecté (${derivStatus.account?.loginid || 'démo'})` : 'Déconnecté'}`),
         error && e('p', { role: 'alert', className: 'research-error', style: { marginTop: 10 } }, error)
       ),
+      e(DerivOrdersPanel, { api, connected: derivStatus?.connecte === true }),
       !loading && e('section', { className: 'panel', style: { padding: 18 } },
         e('h3', { style: { marginTop: 0, fontSize: 15, color: 'var(--txt)' } }, 'Plafonds et état du moteur de risque (/api/risque)'),
         e('div', { className: 'research-metrics' },

@@ -37,7 +37,11 @@ function createDerivRouter({ requireAuth, derivBroker, limiteDerivLecture }) {
   router.get('/api/deriv/portfolio', requireAuth, limiteDerivLecture, async (req, res) => {
     res.set('Cache-Control', 'no-store');
     try {
-      res.json(await derivBroker.portefeuilleDemo());
+      const { mode } = req.query;
+      if (mode !== undefined && mode !== 'demo' && mode !== 'real') {
+        return res.status(400).json({ success: false, error: 'Type de compte invalide', ordersEnabled: false });
+      }
+      res.json(await (mode === undefined ? derivBroker.portefeuilleDemo() : derivBroker.portefeuilleCompte(mode)));
     } catch (e) {
       res.status(503).json({ success: false, error: String(e.message).slice(0, 200), ordersEnabled: false });
     }

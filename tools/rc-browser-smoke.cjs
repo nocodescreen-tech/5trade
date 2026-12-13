@@ -30,6 +30,31 @@ async function authenticated(browser){
             await fiches.getByText(texte,{exact:false}).waitFor({state:'visible'});
           }
         }
+        if(id==='risk'){
+          await page.route('**/api/deriv/status',route=>route.fulfill({json:{success:true,connecte:true,ordersEnabled:false}}));
+          const reads=[];
+          await page.route('**/api/deriv/portfolio?*',route=>{
+            const mode=new URL(route.request().url()).searchParams.get('mode');
+            assert.equal(route.request().method(),'GET');
+            reads.push(mode);
+            const isVirtual=mode==='demo';
+            return route.fulfill({json:{success:true,ordersEnabled:false,account:{isVirtual,loginid:isVirtual?'DEMO_FIX':'REAL_FIX',balance:isVirtual?100:0,currency:'USD'},contracts:[]}});
+          });
+          await page.getByRole('button',{name:'Actualiser',exact:true}).click();
+          const selector=page.getByRole('combobox',{name:'Compte Deriv',exact:true});
+          assert.equal(await selector.inputValue(),'demo');
+          await page.getByRole('button',{name:'Lire les positions Démo',exact:true}).click();
+          await page.getByText(/DEMO_FIX/).waitFor({state:'visible'});
+          await selector.selectOption('real');
+          assert.equal(await page.getByText(/DEMO_FIX/).count(),0);
+          assert.deepEqual(reads,['demo']);
+          await page.getByRole('button',{name:'Lire les positions Réel',exact:true}).click();
+          await page.getByText(/REAL_FIX/).waitFor({state:'visible'});
+          assert.deepEqual(reads,['demo','real']);
+          await selector.selectOption('demo');
+          assert.equal(await page.getByText(/REAL_FIX/).count(),0);
+          assert.equal(await page.getByRole('link',{name:'Ouvrir Deriv',exact:true}).getAttribute('href'),'https://app.deriv.com/');
+        }
         if(id==='quant'){
           const panel=page.getByRole('region',{name:'Stratégies de recherche',exact:true});
           const tf=page.locator('#wf-tf');
