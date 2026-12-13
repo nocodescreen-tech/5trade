@@ -4,8 +4,9 @@
 function libraryState(doc){
   if(!doc||doc.type!=='strategy')return 'reference';
   if(doc.actif!==false)return 'active';
-  if(doc.source==='decrite'&&!doc.activationManuelle)return 'active_a_verifier';
+  if(doc.activationManuelle!==true)return 'active_a_verifier';
   return 'desactivee';
 }
 
-module.exports={libraryState};
+function monitoringEnabled(doc){return ['active','active_a_verifier'].includes(libraryState(doc));}
+module.exports={libraryState,monitoringEnabled};
