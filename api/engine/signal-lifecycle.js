@@ -43,6 +43,9 @@ function validateLevels({ direction, entry, stopLoss, tp1, tp2 = null, tp3 = nul
     if (tp3 !== null && !(Number(tp3) < (tp2 !== null ? Number(tp2) : t1))) return { ok: false, reason: 'Incohérence SELL : TP3 doit être < TP2/TP1', rr: null };
   }
 
+  if (typeof minRR !== 'number' || !Number.isFinite(minRR) || minRR <= 0) {
+    return { ok: false, reason: 'Seuil R:R invalide', rr: null };
+  }
   const risk = Math.abs(e - sl);
   const reward = Math.abs(t1 - e);
   const rawRR = risk > 0 ? (reward / risk) : null;
@@ -100,6 +103,10 @@ function createCanonicalSignal({
   });
 
   const blocks = [];
+  const validTimestamp = Number.isSafeInteger(timestamp) && timestamp > 0;
+  const validTtl = Number.isSafeInteger(ttlMs) && ttlMs > 0;
+  const expiresAt = validTimestamp && validTtl ? timestamp + Math.max(60_000, ttlMs) : null;
+  if (!Number.isSafeInteger(expiresAt) || expiresAt <= timestamp) blocks.push('Fenêtre de validité invalide');
   if (dataQualityOk !== true) blocks.push('Qualité des données non vérifiée ou périmée');
   if (macroBlocked) blocks.push('Restriction macroéconomique active');
   if (!riskDecision || riskDecision.allowed !== true) {
@@ -145,7 +152,7 @@ function createCanonicalSignal({
     tp3,
     rr,
     timestamp,
-    expiresAt: timestamp + Math.max(60_000, Number(ttlMs) || 30 * 60_000),
+    expiresAt: Number.isSafeInteger(expiresAt) ? expiresAt : null,
     confirmedConditions,
     missingConditions,
     invalidation,
@@ -157,8 +164,16 @@ function createCanonicalSignal({
 
 function expireIfStale(signal, nowMs = Date.now()) {
   if (!signal) return null;
-  if ([SIGNAL_STATES.BUY, SIGNAL_STATES.SELL, SIGNAL_STATES.WAITING].includes(signal.state) && nowMs >= signal.expiresAt) {
-    return { ...signal, state: SIGNAL_STATES.EXPIRED, executionPermission: false };
+  if ([SIGNAL_STATES.BUY, SIGNAL_STATES.SELL, SIGNAL_STATES.WAITING].includes(signal.state)) {
+    if (!Number.isSafeInteger(nowMs) || !Number.isSafeInteger(signal.timestamp) ||
+        !Number.isSafeInteger(signal.expiresAt) || signal.timestamp <= 0 ||
+        signal.expiresAt <= signal.timestamp || nowMs < signal.timestamp) {
+      return { ...signal, state: SIGNAL_STATES.INVALIDATED, executionPermission: false };
+    }
+    if (nowMs >= signal.expiresAt) return { ...signal, state: SIGNAL_STATES.EXPIRED, executionPermission: false };
+  }
+  if (![SIGNAL_STATES.BUY, SIGNAL_STATES.SELL].includes(signal.state) && signal.executionPermission === true) {
+    return { ...signal, executionPermission: false };
   }
   return signal;
 }
