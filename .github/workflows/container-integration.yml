@@ -107,7 +107,9 @@ jobs:
           const profiles=await fetch(url+'/api/strategies/profiles',{headers});
           assert.equal(profiles.status,200);
           const draft=(await profiles.json()).profils.find(p=>p.id==='draft_ci');
-          assert.equal(draft.actif,false);
+          assert.equal(draft.actif,true);
+          assert.equal(draft.monitoringEnabled,true);
+          assert.equal(draft.executabilite,'incomplete');
           assert.equal(draft.executable,false);
           assert.deepEqual(draft.marches,['symbol:xauusd','synthetique:deriv']);
           assert(draft.manquants.some(x=>x.includes('unité de temps')));
