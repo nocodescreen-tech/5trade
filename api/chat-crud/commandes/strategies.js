@@ -13,6 +13,7 @@
  */
 
 const DB = require('../../core/db');
+const {monitoringEnabled}=require('../../strategy-engine/library-state');
 
 /**
  * Les fiches réelles portent `id` = `man_…` / `srch_…` et un `title` lisible.
@@ -51,12 +52,12 @@ function resoudre(sujet, toutes) {
 
 async function lister(sujet) {
   const toutes = await DB.listStrategies();
-  const actives = toutes.filter(s => s.actif !== false);
-  const inactives = toutes.filter(s => s.actif === false);
+  const actives = toutes.filter(monitoringEnabled);
+  const inactives = toutes.filter(s => s.type==='strategy'&&!monitoringEnabled(s));
   const seulementActives = /actives?/i.test(sujet) && !/inactives?|toutes/i.test(sujet);
   return {
     actives: (seulementActives ? actives : toutes).slice(0, 40).map(s => ({
-      id: s.id, titre: s.title || s.titre || s.id, actif: s.actif !== false,
+      id: s.id, titre: s.title || s.titre || s.id, actif: monitoringEnabled(s),
       regles: (s.moteur && s.moteur.regles) || s.regles || [],
       marches: s.marches || []
     })),
@@ -78,7 +79,8 @@ async function basculer(sujet, actif) {
     };
   }
   const id = fiche.id;
-  if ((fiche.actif !== false) === actif && (actif || fiche.activationManuelle || fiche.source!=='decrite')) {
+  if (fiche.type!=='strategy')return {erreur:'Ce document n’est pas une stratégie'};
+  if (fiche.actif === actif && fiche.activationManuelle===true) {
     return { ok: true, id, titre: fiche.title, inchange: true, raison: `déjà ${actif ? 'active' : 'inactive'}` };
   }
   await DB.saveStrategyRecord({ ...fiche, actif, activationManuelle:true });
