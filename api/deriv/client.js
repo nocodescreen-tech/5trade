@@ -338,6 +338,44 @@ class DerivClient {
     } finally { if (ws) try { ws.close(); } catch {} this._portfolioRead = false; }
   }
 
+  // Prix indicatif sur cluster Démo uniquement. N’envoie jamais buy, sell ou une
+  // souscription et n’expose pas l’identifiant d’exécution de la proposition.
+  async propositionDemo({ symbol, side, minutes, amount }) {
+    if (this._portfolioRead) throw new Error('Deriv : lecture déjà en cours');
+    this._portfolioRead = true;
+    let ws;
+    try {
+      const cfg = await this.lireConfig();
+      const demoRequired = () => Object.assign(new Error('Compte Démo actif requis'), { code: 'DEMO_REQUIRED' });
+      const id = cfg?.account?.loginid;
+      if (!cfg?.actif || !cfg.apiToken || cfg.account?.isVirtual !== true ||
+          typeof id !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(id)) throw demoRequired();
+      const result = await this._rest(cfg.appId, cfg.apiToken, ACCOUNTS);
+      const matches = Array.isArray(result?.data) ? result.data.filter(a => a?.account_id === id) : [];
+      const account = matches.length === 1 ? matches[0] : null;
+      if (account?.account_type !== 'demo' || account.status !== 'active') throw demoRequired();
+      const currency = account.currency;
+      if (typeof currency !== 'string' || !/^[A-Z0-9]{2,12}$/.test(currency)) throw new Error('Devise inconnue');
+      ws = await this._openAccount(cfg.appId, cfg.apiToken, { loginid: id, isVirtual: true });
+      const quote = await this._ask(ws, {
+        proposal: 1, underlying_symbol: symbol, contract_type: side, duration: minutes,
+        duration_unit: 'm', amount, basis: 'stake', currency, req_id: 1
+      }, 'proposal');
+      const price = finiteValue(quote?.proposal?.ask_price);
+      const payout = finiteValue(quote?.proposal?.payout);
+      if (price === null || price <= 0 || price > amount + 1e-8 || payout === null || payout < price) {
+        throw new Error('Cotation incomplète ou prix différent de la mise');
+      }
+      const current = unprotectConfig(await DB.kvLire('deriv_config', null));
+      if (!current?.actif || current.apiToken !== cfg.apiToken || current.appId !== cfg.appId ||
+          current.account?.loginid !== id || current.account.isVirtual !== true || current.updatedAt !== cfg.updatedAt) {
+        throw new Error('Compte modifié pendant la lecture');
+      }
+      return { success: true, mode: 'demo', ordersEnabled: false, symbol, side, minutes, amount,
+        currency, price, payout, quotedAt: new Date().toISOString() };
+    } finally { if (ws) try { ws.close(); } catch {} this._portfolioRead = false; }
+  }
+
   async executerTrade() {
     // La connexion et le solde sont migrés; les ordres doivent attendre
     // la validation du nouveau contrat de trading et du contrôle de risque.
