@@ -89,3 +89,25 @@ test('Preferences sanitizer enforces XAUUSD default, Kinshasa timezone and valid
   assert.throws(() => sanitizePreferences({ theme: 'neon' }), /Thème invalide/);
   assert.throws(() => sanitizePreferences({ timezone: 'Mars/Olympus' }), /Fuseau horaire invalide/);
 });
+
+test('Signal validity rejects malformed time windows and risk thresholds', () => {
+  const valid = { strategyId:'test', direction:'BUY', entry:100, stopLoss:95, tp1:110,
+    timestamp:1700000000000, ttlMs:600000, confirmedConditions:['closed'], dataQualityOk:true,
+    riskDecision:{allowed:true} };
+  for (const override of [{ttlMs:Infinity},{ttlMs:-1},{ttlMs:0},{timestamp:'1700000000000'},
+    {timestamp:NaN},{timestamp:Number.MAX_SAFE_INTEGER},{minRR:NaN},{minRR:0},{minRR:Infinity}]) {
+    const result = createCanonicalSignal({...valid,...override});
+    assert.equal(result.state,SIGNAL_STATES.BLOCKED);
+    assert.equal(result.executionPermission,false);
+  }
+  const signal = createCanonicalSignal(valid);
+  assert.equal(expireIfStale(signal,signal.expiresAt-1).executionPermission,true);
+  assert.equal(expireIfStale(signal,signal.expiresAt).state,SIGNAL_STATES.EXPIRED);
+  for (const malformed of [{...signal,expiresAt:null},{...signal,expiresAt:Infinity},{...signal,timestamp:NaN}]) {
+    const result=expireIfStale(malformed,valid.timestamp);
+    assert.equal(result.state,SIGNAL_STATES.INVALIDATED);
+    assert.equal(result.executionPermission,false);
+  }
+  assert.equal(expireIfStale(signal,valid.timestamp-1).state,SIGNAL_STATES.INVALIDATED);
+  assert.equal(expireIfStale({...signal,state:SIGNAL_STATES.WAITING},valid.timestamp).executionPermission,false);
+});
