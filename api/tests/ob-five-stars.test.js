@@ -98,3 +98,18 @@ test('OB HTTP research requires the selected provider; no cache substitution or 
  const direct=await request({...q,source:'direct'});assert.equal(direct.code,503);
  assert.equal(calls.length,4);assert(calls.every(x=>x[3]==='fixture'));
 });
+
+test('opening gaps through initial and protective stops use actual opening price on both sides',()=>{
+ for(const dir of [1,-1]){
+  const p={direction:dir===1?'haussier':'baissier',at:300000,entree:100,stop:100-dir,target:100+3*dir,risquePrix:1,coutPrix:.1};
+  const b=(t,o,x,y)=>({t,o,h:Math.max(o,x,y),l:Math.min(o,x,y),c:o,closed:true});
+  const first=b(p.at,100,100+1.5*dir,100-.5*dir);
+  const gap=R.suivi(p,[first,b(600000,100-.5*dir,100+4*dir,100-2*dir)],{breakeven:true});
+  assert.equal(gap.statut,'stop');assert.equal(gap.cloture,600000);
+  assert(Math.abs(gap.rNet-(-.6/1.1))<1e-9);
+  const initial=R.suivi(p,[first,b(600000,100-2*dir,100+4*dir,100-3*dir)]);
+  assert.equal(initial.statut,'stop');assert(Math.abs(initial.rNet-(-2.1/1.1))<1e-9);
+  const target=R.suivi(p,[first,b(600000,100+4*dir,100+5*dir,100-2*dir)]);
+  assert.equal(target.statut,'objectif');assert(Math.abs(target.rNet-2.9/1.1)<1e-9);
+ }
+});
