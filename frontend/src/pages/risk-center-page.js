@@ -38,7 +38,7 @@
       e('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' } },
         e('button', { type: 'button', className: 'btn sm', disabled: !connected || view.busy, onClick: read },
           view.busy ? 'Vérification…' : 'Lire les positions ' + label),
-        e('a', { className: 'btn sm ghost', href: 'https://app.deriv.com/', target: '_blank', rel: 'noopener noreferrer' }, 'Ouvrir Deriv')),
+        e('a', { className: 'btn sm ghost', href: 'https://home.deriv.com/', target: '_blank', rel: 'noopener noreferrer' }, 'Ouvrir Deriv')),
       e('p', { className: 'research-muted' }, connected
         ? 'Le choix fait ici ne change pas automatiquement le compte ouvert sur Deriv.'
         : 'Connectez votre compte dans Broker Deriv pour afficher le solde et les positions.'),

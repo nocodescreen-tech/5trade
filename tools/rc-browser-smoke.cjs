@@ -53,7 +53,7 @@ async function authenticated(browser){
           assert.deepEqual(reads,['demo','real']);
           await selector.selectOption('demo');
           assert.equal(await page.getByText(/REAL_FIX/).count(),0);
-          assert.equal(await page.getByRole('link',{name:'Ouvrir Deriv',exact:true}).getAttribute('href'),'https://app.deriv.com/');
+          assert.equal(await page.getByRole('link',{name:'Ouvrir Deriv',exact:true}).getAttribute('href'),'https://home.deriv.com/');
         }
         if(id==='quant'){
           const panel=page.getByRole('region',{name:'Stratégies de recherche',exact:true});
