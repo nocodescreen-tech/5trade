@@ -30,18 +30,18 @@ test('selected profile is passed intact to DecisionEngine, without generic fallb
 });
 
 test('scanner does not run strategies outside their declared timeframe or regime',async()=>{
- const market={listSymbols:()=>[{symbol:'EURUSD',provider:'forex'}],getCandles:async()=>({provider:'forex',candles:makeCandles()})};
+ const market={TF_MS:{'15m':900000},listSymbols:()=>[{symbol:'EURUSD',provider:'forex'}],getCandles:async()=>({provider:'forex',candles:makeCandles()})};
  for(const profil of [{id:'tf',regles:['R1'],marches:['forex'],timeframes:['1h']},{id:'regime',regles:['R1'],marches:['forex'],regimes:['impossible']}]){
   let called=false;const r=await Scan.scanComplet({market,signals:{decider:()=>{called=true;return {decision:'NO_TRADE'};}},mode:modes.SURVEILLANCE,symbolesAutorises:['EURUSD'],strategies:[profil],tfsPour:()=>['15m']});
   assert.equal(called,false);assert.equal(r.signaux,0);assert.ok(r.erreurs.some(x=>/unité hors exécution déclarée|régime incompatible/.test(x)));
  }
 });
 
-test('automatic scan uses execution frames unless the user configured specific frames',()=>{
+test('automatic scan combines execution frames and user configured frames',()=>{
  const p={id:'role',regles:['R1'],marches:['forex'],timeframesDeclares:{context:['4h'],setup:['1h'],execution:['5m'],refinement:['1m']}};
  const base={symbole:'EURUSD',provider:'forex',tf:'15m',profils:[p],TF_MS:{'5m':300000,'15m':900000,'1m':60000}};
  assert.deepEqual(Scan.unitesScan(base),['5m']);
- assert.deepEqual(Scan.unitesScan({...base,tfsPour:(s,p)=>s==='EURUSD'&&p==='forex'?['15m']:[]}),['15m']);
+ assert.deepEqual(Scan.unitesScan({...base,tfsPour:(s,p)=>s==='EURUSD'&&p==='forex'?['15m']:[]}),['15m','5m']);
  assert.deepEqual(Scan.unitesScan({...base,symbole:'BTCUSDT',provider:'binance'}),[]);
 });
 
@@ -87,4 +87,21 @@ test('Radar distinguishes available candles from actual strategy evaluations', a
  assert.equal(checked.profilsAdmissibles,1);
  assert.equal(calls,1);
  assert.equal(checked.signaux,0);
+});
+
+test('periodic scan includes more than eight executable profiles and reports incomplete contracts',async()=>{
+ const market={listSymbols:()=>[{symbol:'EURUSD',provider:'forex'}],getCandles:async()=>({provider:'forex',candles:makeCandles()})};
+ const profiles=Array.from({length:10},(_,i)=>({id:'s'+i,regles:['R1'],marches:['forex'],timeframes:['15m'],monitoringEnabled:true}));
+ const seen=[];
+ const r=await Scan.scanComplet({market,signals:{decider:(_c,_m,o)=>{seen.push(o.profils[0].id);return {decision:'NO_TRADE',raison:'fixture'};}},mode:modes.SURVEILLANCE,symbolesAutorises:['EURUSD'],strategies:[...profiles,{id:'draft',executable:false,monitoringEnabled:true,manquants:['règle absente']},{id:'paused',actif:false,monitoringEnabled:false}]});
+ assert.deepEqual(seen,profiles.map(p=>p.id));
+ assert.equal(r.profilsDemandes,11);
+ assert.equal(r.diagnosticsStrategies.find(p=>p.id==='draft').etat,'diagnostic_contrat');
+ assert.equal(r.diagnosticsStrategies.find(p=>p.id==='draft').publicationAutorisee,false);
+ assert.equal(r.signaux,0);
+});
+test('exact XAUUSD and synthetic provider scopes select their declared execution frames',()=>{
+ const base={tf:'15m',TF_MS:{'5m':300000,'1h':3600000},profils:[{marches:['symbol:xauusd'],timeframes:['5m']},{marches:['synthetique:deriv'],timeframes:['1h']}]};
+ assert.deepEqual(Scan.unitesScan({...base,symbole:'frxXAUUSD',provider:'deriv'}),['5m']);
+ assert.deepEqual(Scan.unitesScan({...base,symbole:'R_75',provider:'deriv'}),['1h']);
 });
