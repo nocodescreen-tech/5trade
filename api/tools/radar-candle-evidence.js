@@ -3,6 +3,7 @@
 // Read-only evidence for the Forex reopen. Uses only the public Deriv socket;
 // does not touch server caches, profile settings, orders or delivery.
 const Q = require('../data-engine/quality');
+const {symbolSchedule, disposition} = require('./radar-session-evidence');
 const SYMBOL = 'frxEURUSD';
 const HOUR = 3600_000;
 const iso = t => new Date(t).toISOString();
@@ -35,16 +36,6 @@ function summarize(rows, timeframe, now) {
   };
 }
 
-function symbolSchedule(reply, symbol = SYMBOL) {
-  const entries = (reply?.trading_times?.markets || []).flatMap(m =>
-    (m.submarkets || []).flatMap(sm => sm.symbols || []));
-  const hits = entries.filter(e => e?.symbol === symbol);
-  if (hits.length !== 1) return null;
-  const { times, trading_days, events } = hits[0];
-  if (!times || !Array.isArray(trading_days)) return null;
-  return { times, trading_days, events: Array.isArray(events) ? events : null };
-}
-
 function datesFor(reports, now) {
   const dates = new Set([date(now)]);
   for (const report of reports) {
@@ -61,21 +52,29 @@ function datesFor(reports, now) {
 
 async function collect(provider, now = Date.now()) {
   if (provider?.id !== 'deriv') throw Error('Deriv public source required');
-  const reports = [];
+  const reports = [], raw = new Map();
   for (const tf of ['5m', '15m']) {
-    try { reports.push(summarize(await provider.candles(SYMBOL, tf, 300), tf, now)); }
+    try {
+      const rows = await provider.candles(SYMBOL, tf, 300);
+      reports.push(summarize(rows, tf, now));
+      raw.set(tf, rows);
+    }
     catch (e) { reports.push({ timeframe: tf, error: e.message, gaps: [] }); }
   }
   const schedule = [];
   if (reports.some(r => !r.error)) for (const day of datesFor(reports, now)) {
     try {
       const reply = await provider._askOnce({ trading_times: day, req_id: 9 }, 'trading_times', 6500);
-      const entry = symbolSchedule(reply);
+      const entry = reply?.echo_req?.trading_times === day ? symbolSchedule(reply) : null;
       schedule.push(entry ? { day, ...entry } : { day, error: 'Horaires non confirmés pour le symbole exact' });
     } catch (e) {
       schedule.push({ day, error: e.message });
       break; // Do not repeat a failed request across the remaining dates.
     }
+  }
+  for (const report of reports) if (raw.has(report.timeframe)) {
+    try { report.sessionGapEvidence = disposition(raw.get(report.timeframe), Q.TF_MS[report.timeframe], schedule, now); }
+    catch (e) { report.sessionGapEvidence = { error: e.message }; }
   }
   return { source: 'Deriv public Options', symbol: SYMBOL, at: iso(now), reports, schedule };
 }
