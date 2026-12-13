@@ -28,6 +28,10 @@ test('Quant Lab reads and labels distinct simulated metrics and hides an inconsi
   assert.match(text,/Signaux simulés/);
   assert.match(text,/selon l’ordre des clôtures/);
   assert.match(text,/95e centile/);
+  const basis = performance.global.drawdownBasis;
+  delete performance.global.drawdownBasis;delete performance.monteCarlo.drawdownBasis;
+  assert.match(render(),/simulation non affichée/);
+  performance.global.drawdownBasis=basis;performance.monteCarlo.drawdownBasis=basis;
   performance.monteCarlo.drawdownReel++;
   assert.match(render(),/simulation non affichée/);
 });

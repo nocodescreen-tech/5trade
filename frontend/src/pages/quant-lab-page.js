@@ -44,7 +44,7 @@
   function SimulatedPerformance(e, data, error) {
     const fmtR = n => Number.isFinite(n) ? n + ' R' : 'Non calculable';
     const m = data?.global, mc = data?.monteCarlo;
-    const aligned = mc?.ok === true && mc.drawdownBasis === m?.drawdownBasis && mc.drawdownReel === m?.maxDrawdownR;
+    const aligned = mc?.ok === true && ['realized_close','estimated_entry_order'].includes(m?.drawdownBasis) && mc.drawdownBasis === m?.drawdownBasis && mc.drawdownReel === m?.maxDrawdownR;
     return e('section', { className: 'panel', 'aria-label': 'Performance des signaux simulés', style:{padding:18} },
       e('h3', null, 'Signaux simulés · Profit Factor, drawdown et Monte-Carlo'),
       e('p', {className:'research-muted'}, 'Registre distinct du journal de trades. Aucun ordre réel et aucune prévision de rendement.'),
