@@ -63,12 +63,15 @@ test('Demo preview sends proposal only, uses a verified virtual account, strips 
 });
 
 test('HTTP: preview is session-bound and non-cacheable; direct trade is still forbidden', async () => {
-  const app = express(), inputs = [];
+  const app = express(), inputs = [], confirmations = [];
   app.use(express.json());
   app.use(createDerivRouter({
-    requireAuth(req,res,next) { if (req.get('x-test') === 'owner') return next(); res.sendStatus(401); },
+    requireAuth(req,res,next) { if (req.get('x-test') === 'owner') { req.session={token:'a'.repeat(64)};return next(); } res.sendStatus(401); },
     limiteDerivLecture(_req,_res,next) { next(); },
-    derivBroker: { async propositionDemo(input) { inputs.push(input); return { success: true, ordersEnabled: false }; } }
+    derivBroker: {
+      async propositionDemo(input) { inputs.push(input); return { success: true, ordersEnabled: false }; },
+      async confirmerDerivDemo(...args) { confirmations.push(args);return {success:true,mode:'demo',status:'confirmed'}; }
+    }
   }));
   const server = app.listen(0, '127.0.0.1');
   try {
@@ -82,7 +85,79 @@ test('HTTP: preview is session-bound and non-cacheable; direct trade is still fo
     assert.equal(preview.status, 200);
     assert.equal(preview.headers.get('Cache-Control'), 'no-store');
     assert.equal((await preview.json()).ordersEnabled, false);
+    const confirmation = {confirmationId:'f'.repeat(32),maxPrice:1.05};
+    assert.equal((await post('demo-confirm', confirmation, false)).status,401);
+    assert.equal((await post('demo-confirm', {...confirmation,mode:'real'})).status,400);
+    assert.equal((await post('demo-confirm', confirmation)).status,200);
+    assert.deepEqual(confirmations,[['a'.repeat(64),confirmation.confirmationId,1.05]]);
     assert.equal((await post('trade', body)).status, 403);
     assert.deepEqual(inputs,[ticket]);
   } finally { await new Promise(resolve => server.close(resolve)); }
+});
+
+test('manual confirmation is one-shot, session-bound, price-bound and Demo-only', async () => {
+  const keys = ['lireConfig', '_rest', '_openAccount', '_ask', '_demoUncertain'];
+  const originals = keys.map(key => broker[key]);
+  const originalRead = DB.kvLire;
+  const oldFlag = process.env.DERIV_DEMO_CONFIRM;
+  delete process.env.DERIV_DEMO_CONFIRM;
+  const session = 'a'.repeat(64), otherSession = 'b'.repeat(64);
+  const fake = { actif:true, appId:'unit', apiToken:'demo-token', account:{ loginid:'DEMO123', isVirtual:true } };
+  const providerId = 'X'.repeat(42);
+  let current = fake, wire = [], closed = 0, lost = false;
+  try {
+    broker._demoUncertain = null;
+    broker.lireConfig = async () => fake;
+    DB.kvLire = async () => current;
+    broker._rest = async () => ({ data:[{account_id:'DEMO123',account_type:'demo',status:'active',currency:'USD'}] });
+    broker._openAccount = async (_,__,account) => {
+      assert.equal(account.isVirtual,true);
+      return { readyState:1, close() { closed++; } };
+    };
+    broker._ask = async (_,payload,type) => {
+      wire.push(type);
+      if(type==='proposal') return {proposal:{id:providerId,ask_price:'1.05',payout:'1.90'}};
+      if(type==='balance') return {balance:{loginid:'DEMO123',balance:100,currency:'USD'}};
+      if(type==='portfolio') return {portfolio:{contracts:[]}};
+      assert.equal(type,'buy');
+      assert.deepEqual(payload,{buy:providerId,price:1.05,req_id:2});
+      if (lost) throw Error('no acknowledgement');
+      return {buy:{contract_id:123,buy_price:1.05}};
+    };
+    const quote = await broker.propositionDemo(ticket,session);
+    assert.match(quote.confirmationId,/^[a-f0-9]{32}$/);
+    assert.doesNotMatch(JSON.stringify(quote),new RegExp(providerId));
+    assert.deepEqual(wire,['proposal']);
+    assert.equal((await broker.confirmerDerivDemo(otherSession,quote.confirmationId,1.05)).status,'not_sent');
+    assert.equal((await broker.confirmerDerivDemo(session,quote.confirmationId,1.06)).status,'not_sent');
+    const results = await Promise.all(Array.from({length:2},()=>broker.confirmerDerivDemo(session,quote.confirmationId,1.05)));
+    assert.deepEqual(results,[{success:true,mode:'demo',status:'confirmed',contract:123,amount:1.05,currency:'USD'},
+      {success:false,mode:'demo',status:'not_sent'}]);
+    assert.deepEqual(wire,['proposal','buy']);
+    assert.equal(closed,1);
+
+    const wrong = await broker.propositionDemo(ticket,session);
+    current = {...fake,account:{...fake.account,isVirtual:false}};
+    assert.equal((await broker.confirmerDerivDemo(session,wrong.confirmationId,1.05)).status,'not_sent');
+    current = fake;
+    const old = await broker.propositionDemo(ticket,session);
+    broker._demoTickets.get(old.confirmationId).expires = Date.now()-1;
+    assert.equal((await broker.confirmerDerivDemo(session,old.confirmationId,1.05)).status,'not_sent');
+
+    const next = await broker.propositionDemo(ticket,session);
+    lost = true;
+    assert.equal((await broker.confirmerDerivDemo(session,next.confirmationId,1.05)).status,'unknown');
+    assert.equal((await broker.confirmerDerivDemo(session,next.confirmationId,1.05)).status,'not_sent');
+    assert.equal((await broker.propositionDemo(ticket,session)).confirmationId,undefined);
+    await broker.portefeuilleCompte('demo');
+    assert.ok((await broker.propositionDemo(ticket,session)).confirmationId);
+    assert.equal(wire.filter(x=>x==='buy').length,2);
+    process.env.DERIV_DEMO_CONFIRM = '0';
+    assert.equal((await broker.propositionDemo(ticket,session)).confirmationId,undefined);
+  } finally {
+    for (const key of broker._demoTickets.keys()) broker._dropDemoTicket(key);
+    keys.forEach((key,i)=>{broker[key]=originals[i];});
+    DB.kvLire=originalRead;
+    if (oldFlag === undefined) delete process.env.DERIV_DEMO_CONFIRM; else process.env.DERIV_DEMO_CONFIRM=oldFlag;
+  }
 });

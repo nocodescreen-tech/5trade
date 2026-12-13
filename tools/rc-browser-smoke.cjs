@@ -58,13 +58,18 @@ async function authenticated(browser){
           assert.equal(await page.getByText(/REAL_FIX/).count(),0);
           assert.equal(await page.getByRole('link',{name:'Ouvrir Deriv',exact:true}).getAttribute('href'),'https://home.deriv.com/');
           const ticket=page.getByRole('region',{name:'Ticket Deriv Démo',exact:true});
-          const quotes=[];
+          const quotes=[], confirmations=[], confirmationId='f'.repeat(32);
+          await page.route('**/api/deriv/demo-confirm',route=>{
+            assert.equal(route.request().method(),'POST');
+            confirmations.push(route.request().postDataJSON());
+            return route.fulfill({json:{success:true,mode:'demo',status:'confirmed',contract:123,amount:1.05,currency:'USD'}});
+          });
           await page.route('**/api/deriv/demo-preview',route=>{
             assert.equal(route.request().method(),'POST');
             const input=route.request().postDataJSON();
             quotes.push(input);
             return route.fulfill({json:{success:true,mode:'demo',ordersEnabled:false,
-              symbol:input.symbol,side:input.side,minutes:input.minutes,amount:Number(input.stake),price:1.05,payout:1.9,currency:'USD',quotedAt:'2026-12-13T12:00:00Z'}});
+              symbol:input.symbol,side:input.side,minutes:input.minutes,amount:Number(input.stake),price:1.05,payout:1.9,currency:'USD',quotedAt:'2026-12-13T12:00:00Z',confirmationId,validForMs:25000}});
           });
           const preview=ticket.getByRole('button',{name:'Obtenir le prix Démo',exact:true});
           assert.equal(await preview.isDisabled(),true);
@@ -75,6 +80,10 @@ async function authenticated(browser){
           await preview.click();
           await ticket.getByText(/Paiement total si gagnant/).waitFor({state:'visible'});
           assert.deepEqual(quotes,[{symbol:'R_75',side:'PUT',minutes:15,stake:'1.05'}]);
+          assert.deepEqual(confirmations,[]);
+          await ticket.getByRole('button',{name:/Confirmer l’ordre Démo.*1,05 USD virtuels/}).click();
+          await ticket.getByText(/Ordre Démo confirmé par Deriv.*123/).waitFor({state:'visible'});
+          assert.deepEqual(confirmations,[{confirmationId,maxPrice:1.05}]);
           await selector.selectOption('real');
           assert.equal(await ticket.count(),0);
           await selector.selectOption('demo');

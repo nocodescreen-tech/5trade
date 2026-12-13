@@ -67,6 +67,9 @@ class DerivClient {
   constructor() {
     this._cachedConfig = null;
     this._portfolioRead = false;
+    this._demoTickets = new Map();
+    this._demoPurchaseBusy = false;
+    this._demoUncertain = null;
   }
 
   async _rest(appId, token, endpoint, method = 'GET') {
@@ -219,6 +222,7 @@ class DerivClient {
       updatedAt: new Date().toISOString(),
       actif: true
     };
+    for (const key of this._demoTickets.keys()) this._dropDemoTicket(key);
     await DB.kvEcrire('deriv_config', protectConfig(config));
     this._cachedConfig = config;
     return {
@@ -301,6 +305,7 @@ class DerivClient {
     if (this._portfolioRead) throw new Error('Deriv : lecture déjà en cours');
     this._portfolioRead = true;
     let ws;
+    const startedAt = Date.now();
     const isVirtual = type === 'demo';
     const label = isVirtual ? 'démo' : 'réel';
     try {
@@ -333,14 +338,15 @@ class DerivClient {
       if (!current?.actif || current.appId !== cfg.appId || current.apiToken !== cfg.apiToken ||
           current.account?.loginid !== cfg.account?.loginid || current.account?.isVirtual !== cfg.account?.isVirtual ||
           current.updatedAt !== cfg.updatedAt) throw new Error('Deriv : configuration modifiée pendant la lecture');
+      if (isVirtual && this._demoUncertain?.account === account.account_id &&
+          startedAt >= this._demoUncertain.at) this._demoUncertain = null;
       return { success: true, mode: 'lecture_seule', ordersEnabled: false, source: 'Deriv Options API',
         verifiedAt: new Date().toISOString(), account: { loginid: account.account_id, isVirtual, balance, currency }, contracts };
     } finally { if (ws) try { ws.close(); } catch {} this._portfolioRead = false; }
   }
 
-  // Prix indicatif sur cluster Démo uniquement. N’envoie jamais buy, sell ou une
-  // souscription et n’expose pas l’identifiant d’exécution de la proposition.
-  async propositionDemo({ symbol, side, minutes, amount }) {
+  // Devis uniquement, sur cluster Démo. Ne transmet aucun ordre ni identifiant Deriv.
+  async propositionDemo({ symbol, side, minutes, amount }, session = null) {
     if (this._portfolioRead) throw new Error('Deriv : lecture déjà en cours');
     this._portfolioRead = true;
     let ws;
@@ -371,9 +377,72 @@ class DerivClient {
           current.account?.loginid !== id || current.account.isVirtual !== true || current.updatedAt !== cfg.updatedAt) {
         throw new Error('Compte modifié pendant la lecture');
       }
-      return { success: true, mode: 'demo', ordersEnabled: false, symbol, side, minutes, amount,
+      const output = { success: true, mode: 'demo', ordersEnabled: false, symbol, side, minutes, amount,
         currency, price, payout, quotedAt: new Date().toISOString() };
+      const proposal = quote?.proposal?.id;
+      if (process.env.DERIV_DEMO_CONFIRM !== '0' && typeof session === 'string' &&
+          /^[a-f0-9]{64}$/.test(session) && typeof proposal === 'string' &&
+          /^[\w-]{32,128}$/.test(proposal) && !this._demoPurchaseBusy && this._demoUncertain?.account !== id) {
+        for (const [key, entry] of this._demoTickets) if (entry.session === session) this._dropDemoTicket(key);
+        if (this._demoTickets.size < 8) {
+          const confirmationId = crypto.randomBytes(16).toString('hex');
+          const validForMs = 25000;
+          const timer = setTimeout(() => this._dropDemoTicket(confirmationId), validForMs);
+          timer.unref?.();
+          this._demoTickets.set(confirmationId, { session, socket: ws, cfg, proposal, price, currency,
+            expires: Date.now() + validForMs, timer });
+          ws = null; // La confirmation seule réutilise ce même socket Démo.
+          return { ...output, confirmationId, validForMs };
+        }
+      }
+      return output;
     } finally { if (ws) try { ws.close(); } catch {} this._portfolioRead = false; }
+  }
+
+  _dropDemoTicket(id, keepSocket = false) {
+    const record = this._demoTickets.get(id);
+    if (!record) return;
+    this._demoTickets.delete(id);
+    clearTimeout(record.timer);
+    if (!keepSocket) try { record.socket.close(); } catch {}
+    return record;
+  }
+
+  // Entrée dédiée à la confirmation par l’utilisateur. Ne peut pas utiliser une
+  // autre session, un autre compte, un autre prix ou un identifiant d’achat du client.
+  async confirmerDerivDemo(session, id, maxPrice) {
+    const refuse = () => ({ success: false, mode: 'demo', status: 'not_sent' });
+    if (process.env.DERIV_DEMO_CONFIRM === '0' || this._demoPurchaseBusy) return refuse();
+    const record = this._demoTickets.get(id);
+    if (!record || record.session !== session || record.price !== maxPrice ||
+        this._demoUncertain?.account === record.cfg.account.loginid) return refuse();
+    this._dropDemoTicket(id, true);
+    this._demoPurchaseBusy = true;
+    const { socket, cfg } = record;
+    let sent = false;
+    try {
+      if (Date.now() >= record.expires || socket.readyState !== WebSocket.OPEN) return refuse();
+      const current = unprotectConfig(await DB.kvLire('deriv_config', null));
+      if (!current?.actif || current.appId !== cfg.appId || current.apiToken !== cfg.apiToken ||
+          current.updatedAt !== cfg.updatedAt || current.account?.loginid !== cfg.account.loginid ||
+          current.account.isVirtual !== true || Date.now() >= record.expires ||
+          socket.readyState !== WebSocket.OPEN) return refuse();
+      // Date expirée ou réponse perdue : jamais de nouvel essai automatique.
+      sent = true;
+      const response = await this._ask(socket, { buy: record.proposal, price: record.price, req_id: 2 }, 'buy', 8000);
+      const contract = response?.buy?.contract_id;
+      const amount = finiteValue(response?.buy?.buy_price);
+      if (!Number.isSafeInteger(contract) || contract <= 0 || amount === null ||
+          amount <= 0 || amount > record.price + 1e-8) throw new Error('Achat non confirmé');
+      return { success: true, mode: 'demo', status: 'confirmed', contract, amount, currency: record.currency };
+    } catch {
+      if (!sent) return refuse();
+      this._demoUncertain = { account: cfg.account.loginid, at: Date.now() };
+      return { success: false, mode: 'demo', status: 'unknown' };
+    } finally {
+      try { socket.close(); } catch {}
+      this._demoPurchaseBusy = false;
+    }
   }
 
   async executerTrade() {
@@ -386,6 +455,7 @@ class DerivClient {
    * Déconnecte le compte Deriv
    */
   async deconnecter() {
+    for (const key of this._demoTickets.keys()) this._dropDemoTicket(key);
     await DB.kvEcrire('deriv_config', null);
     this._cachedConfig = null;
     return { success: true, message: 'Compte Deriv déconnecté' };
