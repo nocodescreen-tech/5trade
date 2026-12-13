@@ -109,6 +109,7 @@ function createBackupScanRouter({
         tf,
         strategies: profils,
         mode: scan.MODES_SCAN.TRADING_AUTORISE,
+        radarRecherche: process.env.RADAR_RECHERCHE !== '0',
         calendar:filtreCalendrier,loadPatternState,
         symbolesAutorises:requested
       });
