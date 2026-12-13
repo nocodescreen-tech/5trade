@@ -8,50 +8,64 @@
  */
 
 function isClosedCandle(c) {
-  return c && typeof c === 'object' && c.closed !== false &&
-    Number.isFinite(Number(c.o)) && Number.isFinite(Number(c.h)) &&
-    Number.isFinite(Number(c.l)) && Number.isFinite(Number(c.c)) &&
-    Number.isFinite(Number(c.t));
+  if (!c || typeof c !== 'object' || c.closed !== true) return false;
+  const {o,h,l,c:close,t}=c;
+  return [o,h,l,close].every(v=>typeof v==='number' && Number.isFinite(v) && v>0) &&
+    Number.isSafeInteger(t) && t>=0 && l<=Math.min(o,close) && h>=Math.max(o,close);
+}
+
+// Never silently bridge an invalid closed bar or reorder a historical sequence.
+function closedSeries(candles) {
+  if (!Array.isArray(candles)) return [];
+  const closed=[];
+  for (const bar of candles) {
+    if (bar?.closed === false) continue;
+    if (!isClosedCandle(bar) || (closed.length && bar.t<=closed.at(-1).t)) return [];
+    closed.push(bar);
+  }
+  return closed;
 }
 
 function detectFVG(candles = [], { instrument = 'XAUUSD', timeframe = '5m', minGap = 0 } = {}) {
-  const closed = (Array.isArray(candles) ? candles : []).filter(isClosedCandle);
+  const closed = closedSeries(candles);
   const zones = [];
 
   for (let i = 2; i < closed.length; i++) {
     const c0 = closed[i - 2], c1 = closed[i - 1], c2 = closed[i];
     if (Number(c0.h) < Number(c2.l) && (Number(c2.l) - Number(c0.h)) > minGap) {
       const low = Number(c0.h), high = Number(c2.l);
-      let inverted = false;
+      let inverted = false, confirmedAt = c2.t;
       for (let j = i + 1; j < closed.length; j++) {
-        if (Number(closed[j].c) < low) { inverted = true; break; }
+        if (Number(closed[j].c) < low) { inverted = true; confirmedAt = closed[j].t; break; }
       }
       zones.push({
         type: inverted ? 'INVERSE_FVG' : 'FVG',
         direction: inverted ? 'BEARISH' : 'BULLISH',
         zone: { low, high },
         timestamp: Number(c2.t),
+        confirmedAt,
         timeframe,
         instrument: String(instrument).toUpperCase(),
-        evidenceCandles: [Number(c0.t), Number(c1.t), Number(c2.t)],
+        evidenceCandles: [c0.t, c1.t, c2.t, ...(inverted ? [confirmedAt] : [])],
         confirmed: true,
         invalidation: inverted ? high : low,
         confidence: inverted ? 0.65 : 0.75
       });
     } else if (Number(c0.l) > Number(c2.h) && (Number(c0.l) - Number(c2.h)) > minGap) {
       const low = Number(c2.h), high = Number(c0.l);
-      let inverted = false;
+      let inverted = false, confirmedAt = c2.t;
       for (let j = i + 1; j < closed.length; j++) {
-        if (Number(closed[j].c) > high) { inverted = true; break; }
+        if (Number(closed[j].c) > high) { inverted = true; confirmedAt = closed[j].t; break; }
       }
       zones.push({
         type: inverted ? 'INVERSE_FVG' : 'FVG',
         direction: inverted ? 'BULLISH' : 'BEARISH',
         zone: { low, high },
         timestamp: Number(c2.t),
+        confirmedAt,
         timeframe,
         instrument: String(instrument).toUpperCase(),
-        evidenceCandles: [Number(c0.t), Number(c1.t), Number(c2.t)],
+        evidenceCandles: [c0.t, c1.t, c2.t, ...(inverted ? [confirmedAt] : [])],
         confirmed: true,
         invalidation: inverted ? low : high,
         confidence: inverted ? 0.65 : 0.75
@@ -62,7 +76,7 @@ function detectFVG(candles = [], { instrument = 'XAUUSD', timeframe = '5m', minG
 }
 
 function computePremiumDiscount(candles = [], { instrument = 'XAUUSD', timeframe = '30m', lookback = 50 } = {}) {
-  const closed = (Array.isArray(candles) ? candles : []).filter(isClosedCandle).slice(-Math.max(5, lookback));
+  const closed = closedSeries(candles).slice(-Math.max(5, lookback));
   if (closed.length < 5) return null;
 
   let swingHigh = -Infinity, swingLow = Infinity;
@@ -100,10 +114,10 @@ function computePremiumDiscount(candles = [], { instrument = 'XAUUSD', timeframe
 }
 
 function detectStructure(candles = [], { instrument = 'XAUUSD', timeframe = '5m', pivotLen = 2 } = {}) {
-  const closed = (Array.isArray(candles) ? candles : []).filter(isClosedCandle);
+  const closed = closedSeries(candles);
   const swings = [];
   const events = [];
-  const p = Math.max(1, Number(pivotLen) || 2);
+  const p = Number.isSafeInteger(pivotLen) && pivotLen >= 1 ? pivotLen : 2;
   let lastHigh = null, lastLow = null, trend = null;
 
   for (let i = p; i < closed.length - p; i++) {
@@ -164,7 +178,7 @@ function detectStructure(candles = [], { instrument = 'XAUUSD', timeframe = '5m'
 }
 
 function detectLiquidity(candles = [], { instrument = 'XAUUSD', timeframe = '5m', tolerancePct = 0.0015 } = {}) {
-  const closed = (Array.isArray(candles) ? candles : []).filter(isClosedCandle);
+  const closed = closedSeries(candles);
   const { swings } = detectStructure(closed, { instrument, timeframe });
   const pools = [];
   const sweeps = [];
@@ -203,7 +217,7 @@ function detectLiquidity(candles = [], { instrument = 'XAUUSD', timeframe = '5m'
 }
 
 function detectOrderBlocks(candles = [], { instrument = 'XAUUSD', timeframe = '5m' } = {}) {
-  const closed = (Array.isArray(candles) ? candles : []).filter(isClosedCandle);
+  const closed = closedSeries(candles);
   const { events } = detectStructure(closed, { instrument, timeframe });
   const orderBlocks = [];
 
