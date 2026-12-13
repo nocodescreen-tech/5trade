@@ -21,6 +21,8 @@ test('SMC detector identifies bullish FVG, Inverse FVG and ignores unclosed bars
   const inv = detectFVG(candles, { instrument: 'XAUUSD', timeframe: '5m' });
   assert.equal(inv[0].type, 'INVERSE_FVG');
   assert.equal(inv[0].direction, 'BEARISH');
+  assert.equal(inv[0].confirmedAt, 4000);
+  assert.deepEqual(inv[0].evidenceCandles, [1000, 2000, 3000, 4000]);
 });
 
 test('Premium/Discount computes Equilibrium and OTE 62-79% deterministically', () => {
@@ -86,4 +88,24 @@ test('SMC structure, liquidity and order blocks detect BOS/CHoCH and OB without 
 
   const liq = detectLiquidity(series, { instrument: 'XAUUSD', timeframe: '5m' });
   assert.ok(Array.isArray(liq.pools) && Array.isArray(liq.sweeps));
+});
+
+test('SMC rejects malformed and nonchronological OHLC rather than inventing zones', () => {
+  const bars = [
+    {t:1000,o:100,h:102,l:99,c:101,closed:true},
+    {t:2000,o:101,h:108,l:101,c:107,closed:true},
+    {t:3000,o:107,h:110,l:105,c:109,closed:true}
+  ];
+  assert.equal(detectFVG(bars).length,1);
+  for (const bad of [{...bars[1],closed:undefined},{...bars[1],h:100},
+    {...bars[1],l:109},{...bars[1],t:1000},{...bars[1],t:null},
+    {...bars[1],o:null},{...bars[1],c:'107'}]) {
+    const series=[bars[0],bad,bars[2]];
+    assert.deepEqual(detectFVG(series),[]);
+    assert.deepEqual(detectStructure(series).events,[]);
+    assert.deepEqual(detectLiquidity(series).sweeps,[]);
+    assert.deepEqual(detectOrderBlocks(series),[]);
+  }
+  assert.deepEqual(detectFVG([...bars].reverse()),[]);
+  assert.deepEqual(detectFVG([...bars.slice(0,2),{...bars[2],closed:false}]),[]);
 });
