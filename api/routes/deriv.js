@@ -53,12 +53,27 @@ function createDerivRouter({ requireAuth, derivBroker, limiteDerivLecture }) {
     const ticket = parseDemoTicket(req.body);
     if (!ticket) return res.status(400).json({ success: false, ordersEnabled: false, error: 'Vérifiez le marché, le sens, la durée et la mise entre 0,01 et 100.' });
     try {
-      res.json(await derivBroker.propositionDemo(ticket));
+      res.json(await derivBroker.propositionDemo(ticket, req.session?.token));
     } catch (e) {
       res.status(503).json({ success: false, ordersEnabled: false, error: e.code === 'DEMO_REQUIRED'
         ? 'Associez d’abord un compte Options Démo dans Broker Deriv.'
         : 'Aucune cotation Démo confirmée pour ce ticket. Rien n’a été envoyé comme ordre.' });
     }
+  });
+
+  router.post('/api/deriv/demo-confirm', requireAuth, limiteDerivLecture, async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    const input = req.body;
+    const token = req.session?.token;
+    if (typeof token !== 'string' || !/^[a-f0-9]{64}$/.test(token) ||
+        !input || typeof input !== 'object' || Array.isArray(input) || Object.keys(input).length !== 2 ||
+        !Object.hasOwn(input, 'confirmationId') || !Object.hasOwn(input, 'maxPrice') ||
+        typeof input.confirmationId !== 'string' || !/^[a-f0-9]{32}$/.test(input.confirmationId) ||
+        typeof input.maxPrice !== 'number' || !Number.isFinite(input.maxPrice) || input.maxPrice <= 0 || input.maxPrice > 100) {
+      return res.status(400).json({ success: false, mode: 'demo', status: 'not_sent' });
+    }
+    const result = await derivBroker.confirmerDerivDemo(token, input.confirmationId, input.maxPrice);
+    res.status(result.success ? 200 : result.status === 'unknown' ? 502 : 409).json(result);
   });
 
   router.get('/api/deriv/balance', requireAuth, async (req, res) => {

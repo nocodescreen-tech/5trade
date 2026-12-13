@@ -4,11 +4,20 @@
  * Consomme GET /api/risque, GET /api/dynamic-risk, GET /api/accounts et GET /api/deriv/status.
  */
 (function (global) {
-  function DerivDemoTicket({ api }) {
-    const { createElement: e, useState, useRef } = global.React;
+  function DerivDemoTicket({ api, onSubmitting, canCheckAgain }) {
+    const { createElement: e, useState, useRef, useEffect } = global.React;
     const [form, setForm] = useState({ symbol: '', side: '', minutes: '', stake: '' });
     const [view, setView] = useState({});
+    const [outcome, setOutcome] = useState(null);
+    const [expired, setExpired] = useState(false);
     const busy = useRef(false);
+    const quote = view.result;
+    useEffect(() => {
+      setExpired(false);
+      if (!quote?.confirmationId) return;
+      const timer = setTimeout(() => setExpired(true), Math.max(0, quote.validForMs - 1000));
+      return () => clearTimeout(timer);
+    }, [quote]);
     const amount = form.stake.trim().replace(',', '.');
     const canQuote = form.symbol && form.side && form.minutes && /^\d{1,3}(?:\.\d{1,2})?$/.test(amount) && Number(amount) >= 0.01 && Number(amount) <= 100;
     const change = name => event => {
@@ -17,7 +26,8 @@
     };
     const getQuote = async ex => {
       ex.preventDefault();
-      if (!canQuote || busy.current) return;
+      if (!canQuote || busy.current || (outcome?.status === 'unknown' && !canCheckAgain(outcome.at))) return;
+      setOutcome(null);
       busy.current = true;
       setView({ busy: true });
       const ticket = { symbol: form.symbol, side: form.side, minutes: Number(form.minutes), stake: amount };
@@ -31,6 +41,9 @@
             !Number.isFinite(result.price) || result.price <= 0 || !Number.isFinite(result.payout) ||
             result.payout < result.price || !/^[A-Z0-9]{2,12}$/.test(result.currency) ||
             !Number.isFinite(Date.parse(result.quotedAt))) throw new Error('Cotation Démo incohérente.');
+        if (result.confirmationId && (typeof result.confirmationId !== 'string' ||
+            !/^[a-f0-9]{32}$/.test(result.confirmationId) || !Number.isInteger(result.validForMs) ||
+            result.validForMs < 1000 || result.validForMs > 25000)) throw new Error('Confirmation Démo incohérente.');
         setView({ result });
       } catch (error) {
         setView({ error: error.message });
@@ -38,38 +51,71 @@
         busy.current = false;
       }
     };
+    const confirm = async () => {
+      if (!quote?.confirmationId || expired || busy.current) return;
+      busy.current = true;
+      onSubmitting(true);
+      setOutcome({ status: 'sending' });
+      setView({});
+      try {
+        const response = await api('/deriv/demo-confirm', { method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ confirmationId: quote.confirmationId, maxPrice: quote.price }) });
+        const data = await response.json();
+        if (response.ok && data.success === true && data.mode === 'demo' && data.status === 'confirmed' &&
+            Number.isSafeInteger(data.contract) && data.contract > 0 && data.currency === quote.currency &&
+            Number.isFinite(data.amount) && data.amount > 0 && data.amount <= quote.price) setOutcome(data);
+        else if (data.mode === 'demo' && data.status === 'not_sent') setOutcome({ status: 'not_sent' });
+        else setOutcome({ status: 'unknown', at: Date.now() });
+      } catch {
+        setOutcome({ status: 'unknown', at: Date.now() });
+      } finally {
+        onSubmitting(false);
+        busy.current = false;
+      }
+    };
     const select = (label, name, options) => e('label', null, label,
       e('select', { className: 'fld', required: true, value: form[name], onChange: change(name) },
         e('option', { value: '' }, 'Choisir…'), ...options.map(([value, text]) => e('option', { key: value, value }, text))));
-    const quote = view.result;
     const money = (n, currency) => n.toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 8 }) + ' ' + currency;
     return e('section', { 'aria-label': 'Ticket Deriv Démo', style: { marginTop: 16, paddingTop: 12, borderTop: '1px solid var(--line)' } },
       e('h4', null, 'Ticket Deriv Démo'),
-      e('p', { className: 'research-muted' }, 'Contrat Hausse/Baisse sur indices synthétiques, en fonds virtuels. Ce ticket ne place aucun ordre.'),
+      e('p', { className: 'research-muted' }, 'Contrat Hausse/Baisse sur indices synthétiques. Seul le bouton de confirmation peut passer un ordre, avec des fonds virtuels.'),
       e('form', { onSubmit: getQuote },
-        e('fieldset', { disabled: !!view.busy, style: { padding: 0, border: 0, minWidth: 0 } },
+        e('fieldset', { disabled: !!view.busy || outcome?.status === 'sending', style: { padding: 0, border: 0, minWidth: 0 } },
           e('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(135px, 1fr))', gap: 10 } },
             select('Marché Démo', 'symbol', [10,25,50,75,100].map(n => ['R_' + n, 'Volatilité ' + n])),
             select('Sens du contrat', 'side', [['CALL','Hausse'],['PUT','Baisse']]),
             select('Durée du contrat', 'minutes', [5,15,30].map(n => [String(n), n + ' min'])),
             e('label', null, 'Mise virtuelle', e('input', { className: 'fld', type: 'text', inputMode: 'decimal',
               maxLength: 6, placeholder: '0,01 à 100', required: true, value: form.stake, onChange: change('stake') }))),
-          e('button', { className: 'btn sm', type: 'submit', disabled: !canQuote || view.busy, style: { marginTop: 10 } },
+          e('button', { className: 'btn sm', type: 'submit', disabled: !canQuote || view.busy || (outcome?.status === 'unknown' && !canCheckAgain(outcome.at)), style: { marginTop: 10 } },
             view.busy ? 'Lecture du prix…' : 'Obtenir le prix Démo'))),
       view.error && e('p', { role: 'alert', className: 'research-error' }, view.error),
+      outcome?.status === 'sending' && e('p', { role: 'status' }, 'Envoi Démo en cours…'),
+      outcome?.status === 'confirmed' && e('p', { role: 'status' }, 'Ordre Démo confirmé par Deriv · contrat n° ' +
+        outcome.contract + ' · coût virtuel : ' + money(outcome.amount, outcome.currency)),
+      outcome?.status === 'not_sent' && e('p', { role: 'alert' }, 'Aucun ordre envoyé. Redemandez un prix pour continuer.'),
+      outcome?.status === 'unknown' && e('p', { role: 'alert' },
+        'Résultat inconnu. Consultez les positions Démo avant de demander un nouveau prix. Aucun renvoi automatique.'),
       quote && e('div', { role: 'status' },
         e('p', null, 'Démo · ' + quote.symbol + ' · ' + (quote.side === 'CALL' ? 'Hausse' : 'Baisse') + ' · ' + quote.minutes + ' min'),
         e('p', null, 'Coût et perte maximale : ' + money(quote.price, quote.currency) +
           ' · Paiement total si gagnant : ' + money(quote.payout, quote.currency)),
         e('small', null, 'Prix indicatif lu à ' + new Date(quote.quotedAt).toLocaleTimeString('fr-FR', { timeZone: 'Africa/Kinshasa' }) +
-          ' (Matadi). Vérifiez le prix et le mode Démo sur Deriv avant de valider vous-même.'),
-        e('div', { style: { marginTop: 8 } }, e('a', { className: 'btn ghost sm', href: 'https://home.deriv.com/',
+          ' (Matadi). Le prix peut expirer.'),
+        e('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 8 } },
+          quote.confirmationId && e('button', { className: 'btn sm', type: 'button', onClick: confirm, disabled: expired },
+            expired ? 'Prix expiré' : 'Confirmer l’ordre Démo (' + money(quote.price, quote.currency) + ' virtuels)'),
+          e('a', { className: 'btn ghost sm', href: 'https://home.deriv.com/',
           target: '_blank', rel: 'noopener noreferrer' }, 'Ouvrir Deriv pour saisir le ticket'))));
   }
 
   function DerivOrdersPanel({ api, connected }) {
     const { createElement: e, useState, useRef } = global.React;
     const [mode, setMode] = useState('demo');
+    const [ticketSubmitting, setTicketSubmitting] = useState(false);
+    const [lastDemoRead, setLastDemoRead] = useState(0);
     const [view, setView] = useState({});
     const request = useRef(0);
     const label = mode === 'demo' ? 'Démo' : 'Réel';
@@ -82,7 +128,10 @@
         if (!response.ok || !result.success) throw new Error(result.error || 'Portefeuille Deriv indisponible.');
         if (result.account?.isVirtual !== (mode === 'demo') || !Array.isArray(result.contracts) ||
             result.ordersEnabled !== false || !Number.isFinite(result.account.balance)) throw new Error('Compte retourné incohérent.');
-        if (id === request.current) setView({ result });
+        if (id === request.current) {
+          setView({ result });
+          if (mode === 'demo') setLastDemoRead(Date.now());
+        }
       } catch (error) {
         if (id === request.current) setView({ error: error.message });
       }
@@ -92,11 +141,11 @@
     return e('section', { className: 'panel', style: { padding: 18 } },
       e('h3', { style: { marginTop: 0 } }, 'Ordres et positions Deriv'),
       e('label', { style: { display: 'grid', gap: 6, maxWidth: 320 } }, 'Compte Deriv',
-        e('select', { className: 'fld', value: mode, disabled: !!view.busy, onChange: event => { ++request.current; setView({}); setMode(event.target.value); } },
+        e('select', { className: 'fld', value: mode, disabled: !!view.busy || ticketSubmitting, onChange: event => { ++request.current; setView({}); setMode(event.target.value); } },
           e('option', { value: 'demo' }, 'Démo'),
           e('option', { value: 'real' }, 'Réel'))),
       e('p', { className: 'research-muted' }, mode === 'demo'
-        ? 'Fonds virtuels. Les positions sont consultées dans 5Trade, les ordres se passent sur Deriv.'
+        ? 'Fonds virtuels. Vous pouvez consulter les positions et confirmer manuellement un ordre Démo.'
         : 'Argent réel. Vérifiez le compte Réel sur Deriv avant tout ordre. 5Trade ne transmet aucun ordre.'),
       e('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' } },
         e('button', { type: 'button', className: 'btn sm', disabled: !connected || view.busy, onClick: read },
@@ -114,7 +163,7 @@
             e('tbody', null, result.contracts.map(c => e('tr', { key: c.id }, e('td', null, c.symbol), e('td', null, c.type),
               e('td', null, money(c.buyPrice, c.currency)), e('td', null, money(c.payout, c.currency)))))))
           : e('p', null, 'Aucune position ouverte.')),
-      mode === 'demo' && connected && e(DerivDemoTicket, { api })
+      mode === 'demo' && connected && e(DerivDemoTicket, { api, onSubmitting: setTicketSubmitting, canCheckAgain: at => lastDemoRead > at })
     );
   }
 
