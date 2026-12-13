@@ -92,13 +92,15 @@ function suivi(plan,bars,{breakeven=false,maxBars=60}={}){
  let stop=plan.stop;
  for(const [i,b] of after.entries()){
   if(b.t!==plan.at+i*UT.M5)return {statut:'donnees_manquantes',rNet:null};
+  const close=(statut,sortie,cloture)=>({statut,rNet:(dir*(sortie-plan.entree)-plan.coutPrix)/(plan.risquePrix+plan.coutPrix),cloture});
+  // The open precedes the high/low. A stop crossed at the open cannot
+  // guarantee its trigger price, including a protective breakeven stop.
+  if(dir*(b.o-stop)<=0)return close(stop===plan.entree&&b.o===stop?'seuil_entree':'stop',b.o,b.t);
+  if(dir*(b.o-plan.target)>=0)return close('objectif',plan.target,b.t);
   const hitStop=dir>0?b.l<=stop:b.h>=stop,hitTp=dir>0?b.h>=plan.target:b.l<=plan.target;
   const reach1=dir>0?b.h>=plan.entree+plan.risquePrix:b.l<=plan.entree-plan.risquePrix;
   if(hitStop&&(hitTp||breakeven&&stop!==plan.entree&&reach1))return {statut:'ambigu',rNet:null};
-  if(hitTp||hitStop){
-   const sortie=hitTp?plan.target:stop;
-   return {statut:hitTp?'objectif':stop===plan.entree?'seuil_entree':'stop',rNet:(dir*(sortie-plan.entree)-plan.coutPrix)/(plan.risquePrix+plan.coutPrix),cloture:b.t+UT.M5};
-  }
+  if(hitTp||hitStop)return close(hitTp?'objectif':stop===plan.entree?'seuil_entree':'stop',hitTp?plan.target:stop,b.t+UT.M5);
   // A new protective stop becomes effective for the next candle; an
   // intrabar tie is unrecoverable from OHLC. Never count it as risk free.
   if(breakeven&&reach1)stop=plan.entree;
