@@ -78,11 +78,12 @@ function unitesScan({symbole,provider,tf,tfsPour,profils,TF_MS,autoriserParDefau
  const valid=x=>x&&(!TF_MS||Object.hasOwn(TF_MS,x));
  const configured=typeof tfsPour==='function'?(tfsPour(symbole,provider)||[]):[];
  const values=Array.isArray(configured)?configured:[configured];
- if(values.length)return [...new Set(values.map(canon).filter(valid))];
+ const configuredFrames=values.map(canon).filter(valid);
  const {classe}=require('../market-intelligence/instrument-classifier').classifier(symbole,{provider});
- const applicable=(profils||[]).filter(p=>!p.marches?.length||p.marches.includes('*')||p.marches.includes(classe));
+ const {marcheCompatible}=require('../strategy-engine/strategy-contract');
+ const applicable=(profils||[]).filter(p=>marcheCompatible(p.marches||[],{classe,symbol:symbole,provider}));
  const frames=applicable.flatMap(p=>O.rolesDe({timeframes:p.timeframesDeclares??p.timeframes}).execution).map(canon).filter(valid);
- return [...new Set(frames.length?frames:(autoriserParDefaut&&valid(canon(tf))?[canon(tf)]:[]))];
+ return [...new Set([...configuredFrames,...frames,...(!configuredFrames.length&&!frames.length&&autoriserParDefaut&&valid(canon(tf))?[canon(tf)]:[])])];
 }
 
 async function scanComplet({ market, signals, tf = '15m', intervalleMin = INTERVALLE_MIN, strategies = null, tfsPour = null, mode = MODES_SCAN.EXPLORATION, symbolesAutorises = null, observer = null, calendar = null, confluencesLive = null, decisionEngine = null, loadPatternState = null, radarSessionMode = process.env.RADAR_DERIV_EURUSD_SESSION ?? '1', clock = Date.now } = {}) {
@@ -114,11 +115,12 @@ async function scanComplet({ market, signals, tf = '15m', intervalleMin = INTERV
   // `strategies` peut être une fonction : la configuration de surveillance change
   // en cours de route, et un scan périodique doit relire les stratégies à jour.
   const liste = (typeof strategies === 'function') ? ((await strategies()) || []) : strategies;
-  const demandees = (Array.isArray(liste) && liste.length) ? liste : [];
-  if (demandees.length > MAX_STRATEGIES) {
+  const demandees = (Array.isArray(liste) && liste.length) ? liste.filter(p=>p&&p.monitoringEnabled!==false&&(p.actif!==false||p.monitoringEnabled===true)) : [];
+  const diagnosticsStrategies=demandees.map(p=>({id:p.id,titre:p.titre||p.id,monitoringEnabled:true,executable:Monitoring.executable(p),publicationAutorisee:false,etat:Monitoring.executable(p)?'admissible_au_scan':'diagnostic_contrat',manquants:p.manquants||[],raison:p.motif||null}));
+  if (mode!==MODES_SCAN.SURVEILLANCE && demandees.length > MAX_STRATEGIES) {
     erreurs.push(`${demandees.length} stratégies demandées : ${MAX_STRATEGIES} évaluées au maximum`);
   }
-  const profils = demandees.slice(0, MAX_STRATEGIES).filter(Monitoring.executable);
+  const profils = (mode===MODES_SCAN.SURVEILLANCE?demandees:demandees.slice(0,MAX_STRATEGIES)).filter(Monitoring.executable);
   if (demandees.length && !profils.length) erreurs.push('Aucun profil demandé exécutable');
   const patternState=typeof loadPatternState==='function'?await loadPatternState():undefined;
   const optionsDe = p => (p ? {
@@ -335,7 +337,7 @@ async function scanComplet({ market, signals, tf = '15m', intervalleMin = INTERV
     mode,
     // Unités réellement parcourues : l'écran peut dire sur quoi le scan a porté.
     tfs: [...unitesVues],
-    couverture, profilsDemandes, profilsAdmissibles,
+    couverture, profilsDemandes, profilsAdmissibles, diagnosticsStrategies,
     // Stratégies réellement évaluées (vide = moteur générique, simple repérage).
     strategies: profils.map(p => p.titre || p.id),
     marches: symboles.length,

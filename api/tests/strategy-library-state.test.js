@@ -16,6 +16,7 @@ test('library defaults include existing and new strategies; system drafts stay o
 });
 test('explicit disable and reference imports stay distinct',()=>{
   assert.equal(libraryState({type:'strategy',source:'decrite',actif:false,activationManuelle:true}),'desactivee');
-  assert.equal(libraryState({type:'strategy',source:'manual',actif:false}),'desactivee');
+  assert.equal(libraryState({type:'strategy',source:'manual',actif:false}),'active_a_verifier');
+  assert.equal(libraryState({type:'strategy',source:'manual',actif:false,activationManuelle:true}),'desactivee');
   assert.equal(libraryState({type:'file.pdf',source:'upload'}),'reference');
 });

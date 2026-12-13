@@ -2883,10 +2883,10 @@ async function profilsStrategies() {
   const strategies = await loadAllStrategies();
   return (strategies || []).map(x => {
     const p=require('./strategy-engine/monitoring-profile').profilDeclare(x,Signals.profilDepuisStrategie);
-    const actif=x.actif !== false;
+    const actif=require('./strategy-engine/library-state').monitoringEnabled(x);
     const executabilite = !actif ? 'inactive' : x.type && x.type !== 'strategy' ? 'documentation'
       : p.executable === false || p.partiel || p.reglesEcartees?.length || p.filtresEcartes?.length || p.timeframesRefusees?.length || !p.regles?.length ? 'incomplete' : 'executable';
-    return {...p,actif,etatBibliotheque:require('./strategy-engine/library-state').libraryState(x),executabilite,rentabiliteVerifiee:false};
+    return {...p,actif,monitoringEnabled:actif,etatBibliotheque:require('./strategy-engine/library-state').libraryState(x),executabilite,rentabiliteVerifiee:false};
   });
 }
 
@@ -3140,7 +3140,7 @@ Le JSON ci-dessus est un EXEMPLE de format, pas de valeurs à recopier. Le style
     content: contenu,
     type: 'strategy',
     source: 'decrite',
-    actif: false,
+    actif: true,
     knowledgeReview,
     sourceAnalysis: fiche,
     researchPlan: recherche,

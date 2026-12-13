@@ -20,14 +20,15 @@ test('round-robin rotates all scopes, without polling a market twice per batch',
   assert.equal(a.lot.length,20);assert.equal(new Set(b.lot).size,20);
   assert.equal(new Set([...a.lot,...b.lot]).size,25);
 });
-test('catalogue mode reads selected exact IDs or all real strategy documents, never concepts',async()=>{
+test('catalogue monitoring includes all strategies by default, ignores legacy selection and respects explicit disable',async()=>{
   const mk=id=>({id,title:id,type:'strategy',actif:false});
   const seen=[];
-  const dependencies={docs:[mk('a'),mk('b'),{...mk('read'),type:'concept'}],
+  const dependencies={docs:[mk('a'),mk('b'),{...mk('read'),type:'concept'},{...mk('disabled'),activationManuelle:true}],
     registry:{dernieres:async ids=>{seen.push(ids);return new Map();}},
     profileFor:d=>({id:d.id,executable:false,regles:[]})};
   const all=await S.lire({...dependencies,config:{strategies:[]}});
   const one=await S.lire({...dependencies,config:{strategies:['b']}});
-  assert.deepEqual(seen,[['a','b'],['b']]);assert.equal(all.length,2);assert.equal(one.length,1);
+  assert.deepEqual(seen,[['a','b'],['a','b']]);assert.equal(all.length,2);assert.equal(one.length,2);
+  assert.ok(all.every(x=>x.monitoringEnabled===true));
   assert.ok(all.every(x=>!S.publiable(x)));
 });
