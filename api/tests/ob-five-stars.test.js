@@ -72,6 +72,18 @@ test('the H4/H1/M15/M5 paper path confirms only after all four closed-unit proof
  const inp={H4,H1,M15,M5},opts={at,coutPrix:.1,bufferStop:.1};
  const r=R.evaluer(inp,opts);
  assert.equal(r.statut,'setup_simule');
+ const lecture=R.observerFiche(inp,{at});
+ assert.equal(lecture.statut,'configuration_recherche_confirmee');
+ assert.equal(lecture.clotureAt,at);
+ assert.equal(lecture.preuve.note,5);
+ assert.equal(lecture.preuve.etat,'fresh');
+ assert.deepEqual(lecture.preuve.criteres.map(x=>x.ok),[true,true,true,true,true]);
+ assert.deepEqual([lecture.publishable,lecture.ordersExecuted,lecture.contreTendanceEvaluee,lecture.modeleRisqueEvalue],[false,false,false,false]);
+ assert.ok(!['direction','entree','stop','target','ratio','configuration'].some(x=>Object.hasOwn(lecture,x)));
+ const contrary={...inp,H4:H4.map(x=>({...x,o:250-x.o,c:250-x.c,h:250-x.l,l:250-x.h}))};
+ assert.equal(R.observerFiche(contrary,{at}).statut,'non_confirme');
+ const missingClose={...inp,M5:M5.slice(0,-1)};
+ assert.equal(R.observerFiche(missingClose,{at}).clotureAt,null);
  const missingH1={...inp,H1:H1.slice(0,-1)};
  const staleCache=new Map([[missingH1.H1.at(-1).t,[{direction:'haussier',etat:'fresh',etoiles:5,zone:{low:103,high:106}}]]]);
  const stale=R.evaluer(missingH1,{...opts,zoneCache:staleCache});

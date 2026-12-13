@@ -21,6 +21,15 @@ async function authenticated(browser){
         // Exercise the application's navigation event (shared with its keyboard shortcuts).
         await page.evaluate(id=>window.dispatchEvent(new CustomEvent('5trade-nav',{detail:id})),id);
         await page.locator('.workspace-page-title h1').filter({hasText:label}).waitFor({state:'visible'});
+        if(id==='strategies'){
+          const fiches=page.getByRole('region',{name:'Vérification des fiches importées',exact:true});
+          await fiches.waitFor({state:'visible'});
+          const choix=fiches.getByRole('combobox',{name:'Fiche à vérifier',exact:true});
+          for(const [id,texte] of [['ema-structure','la fiche ne fixe aucun objectif'],['ob5','contre le biais H4'],['fractal','le ratio net ne sont pas validés']]){
+            await choix.selectOption(id);
+            await fiches.getByText(texte,{exact:false}).waitFor({state:'visible'});
+          }
+        }
         if(id==='quant'){
           const panel=page.getByRole('region',{name:'Stratégies de recherche',exact:true});
           const tf=page.locator('#wf-tf');

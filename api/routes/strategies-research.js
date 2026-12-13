@@ -11,6 +11,7 @@ const IDS=new Set(Research.strategies.map(x=>x.id));
 const meta={strategies:Research.strategies,configuration:Research.CONFIG,unites:UNITS,modesSortie:Object.values(Research.MODE_SORTIE),mode:'recherche_seulement',ordres:false};
 
 module.exports=function monter(app,{requireAuth,Market,actifs=Instruments.obtenirActifs,archive=()=>Archive.repository(),clock=Date.now}){
+ require("./imported-research")(app,{requireAuth,Market,actifs,clock});
  app.get('/api/backtest/research-strategies',requireAuth,(_req,res)=>res.json({success:true,...meta}));
  app.get('/api/backtest/research-strategies/observation',requireAuth,async(req,res)=>{
   const {symbol,provider,tf}=req.query??{},step=UNITS.includes(tf)&&Market.TF_MS[tf];
