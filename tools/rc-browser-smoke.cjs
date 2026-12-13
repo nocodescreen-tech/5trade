@@ -21,6 +21,16 @@ async function authenticated(browser){
         // Exercise the application's navigation event (shared with its keyboard shortcuts).
         await page.evaluate(id=>window.dispatchEvent(new CustomEvent('5trade-nav',{detail:id})),id);
         await page.locator('.workspace-page-title h1').filter({hasText:label}).waitFor({state:'visible'});
+        if(id==='quant'){
+          const panel=page.getByRole('region',{name:'Stratégies de recherche',exact:true});
+          const tf=page.locator('#wf-tf');
+          for(const unit of ['15m','5m']){
+            await tf.selectOption(unit);
+            assert.equal(await panel.count(),1,name+' duplicate Quant Lab research panel');
+            await panel.getByText(new RegExp(' · '+unit+'$')).waitFor({state:'visible'});
+            assert.equal(await page.getByRole('region',{name:'Ticket d’ordre papier',exact:true}).count(),1);
+          }
+        }
         await page.waitForTimeout(350);
         assert.deepEqual(errors,[],name+' '+id+' uncaught JavaScript errors');
         assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+2),false,name+' '+id+' horizontal overflow');

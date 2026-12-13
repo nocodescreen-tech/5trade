@@ -5,6 +5,22 @@ const {readFileSync}=require('node:fs');
 const path=require('node:path'),vm=require('node:vm');
 const perf=require('../engine/performance'), quant=require('../engine/quantitative');
 
+test('Quant Lab gives its three market-sensitive sibling panels distinct keys',()=>{
+  const React={
+    createElement:(type,props,...children)=>({type,props:props||{},children}),
+    useState:initial=>[initial,()=>{}],
+    useCallback:cb=>cb,
+    useEffect:()=>{}
+  };
+  const panels=['StrategyResearchPanel','PaperTicketPanel','ObFiveReplayPanel'];
+  const context={React,URLSearchParams,...Object.fromEntries(panels.map(name=>[name,()=>{}]))};
+  vm.runInNewContext(readFileSync(path.join(__dirname,'../../frontend/src/pages/quant-lab-page.js'),'utf8'),context);
+  const walk=node=>node&&typeof node==='object'?[node,...(node.children||[]).flatMap(walk)]:[];
+  const rendered=walk(context.QuantLabPage({api:()=>{}})).filter(node=>panels.some(name=>node.type===context[name]));
+  assert.equal(rendered.length,3);
+  assert.equal(new Set(rendered.map(node=>node.props.key)).size,3);
+});
+
 test('Quant Lab reads and labels distinct simulated metrics and hides an inconsistent Monte-Carlo result', async()=>{
   const hooks=[],deps=[]; let cursor=0,effects=[];
   const React={
