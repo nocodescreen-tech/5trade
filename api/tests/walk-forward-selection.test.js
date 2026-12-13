@@ -20,3 +20,15 @@ test('historical aggregate does not change score; wrong timeframe cannot be sele
  assert.deepEqual(Sel.selectionner({...base,meta:{symbol:'EURUSD',timeframe:'5m'}}).retenues,[]);
  }finally{Signals.detect=original;}
 });
+
+test('walk-forward refuses ambiguous historical chronology and incomplete net evidence',async()=>{
+ const opts={candles:bars,candidates:[{id:'a',version:'1'}],train:200,test:100,minTrades:10,
+  run:async window=>({trades:Array.from({length:20},(_,i)=>({at:window[i].t,clotureAt:window[i+1].t,resultat:'tp1',rNet:1,fraisConnus:i!==0}))})};
+ for(const bad of [[...bars].reverse(),bars.map((b,i)=>i===5?{...b,closed:undefined}:b),bars.map((b,i)=>i===5?{...b,closed:false}:b)])
+  await assert.rejects(WF.walkForward({...opts,candles:bad}),/Historique invalide/);
+ const r=await WF.walkForward(opts);
+ assert.equal(r.outOfSample.n,0);
+ assert(r.folds.every(f=>f.selected===null&&/frais connus/.test(f.training[0].reason)));
+ const duplicate=await WF.walkForward({...opts,run:async window=>({trades:Array.from({length:20},()=>({at:window[0].t,clotureAt:window[1].t,resultat:'tp1',rNet:1,fraisConnus:true}))})});
+ assert(duplicate.folds.every(f=>f.selected===null&&/dupliqués/.test(f.training[0].reason)));
+});
