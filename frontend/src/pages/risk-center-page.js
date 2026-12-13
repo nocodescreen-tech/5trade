@@ -4,6 +4,69 @@
  * Consomme GET /api/risque, GET /api/dynamic-risk, GET /api/accounts et GET /api/deriv/status.
  */
 (function (global) {
+  function DerivDemoTicket({ api }) {
+    const { createElement: e, useState, useRef } = global.React;
+    const [form, setForm] = useState({ symbol: '', side: '', minutes: '', stake: '' });
+    const [view, setView] = useState({});
+    const busy = useRef(false);
+    const amount = form.stake.trim().replace(',', '.');
+    const canQuote = form.symbol && form.side && form.minutes && /^\d{1,3}(?:\.\d{1,2})?$/.test(amount) && Number(amount) >= 0.01 && Number(amount) <= 100;
+    const change = name => event => {
+      setForm(prev => ({ ...prev, [name]: event.target.value }));
+      setView({});
+    };
+    const getQuote = async ex => {
+      ex.preventDefault();
+      if (!canQuote || busy.current) return;
+      busy.current = true;
+      setView({ busy: true });
+      const ticket = { symbol: form.symbol, side: form.side, minutes: Number(form.minutes), stake: amount };
+      try {
+        const response = await api('/deriv/demo-preview', { method: 'POST',
+          headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(ticket) });
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok || !result.success) throw new Error(result.error || 'Cotation Démo indisponible.');
+        if (result.mode !== 'demo' || result.ordersEnabled !== false || result.symbol !== ticket.symbol ||
+            result.side !== ticket.side || result.minutes !== ticket.minutes || result.amount !== Number(ticket.stake) ||
+            !Number.isFinite(result.price) || result.price <= 0 || !Number.isFinite(result.payout) ||
+            result.payout < result.price || !/^[A-Z0-9]{2,12}$/.test(result.currency) ||
+            !Number.isFinite(Date.parse(result.quotedAt))) throw new Error('Cotation Démo incohérente.');
+        setView({ result });
+      } catch (error) {
+        setView({ error: error.message });
+      } finally {
+        busy.current = false;
+      }
+    };
+    const select = (label, name, options) => e('label', null, label,
+      e('select', { className: 'fld', required: true, value: form[name], onChange: change(name) },
+        e('option', { value: '' }, 'Choisir…'), ...options.map(([value, text]) => e('option', { key: value, value }, text))));
+    const quote = view.result;
+    const money = (n, currency) => n.toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 8 }) + ' ' + currency;
+    return e('section', { 'aria-label': 'Ticket Deriv Démo', style: { marginTop: 16, paddingTop: 12, borderTop: '1px solid var(--line)' } },
+      e('h4', null, 'Ticket Deriv Démo'),
+      e('p', { className: 'research-muted' }, 'Contrat Hausse/Baisse sur indices synthétiques, en fonds virtuels. Ce ticket ne place aucun ordre.'),
+      e('form', { onSubmit: getQuote },
+        e('fieldset', { disabled: !!view.busy, style: { padding: 0, border: 0, minWidth: 0 } },
+          e('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(135px, 1fr))', gap: 10 } },
+            select('Marché Démo', 'symbol', [10,25,50,75,100].map(n => ['R_' + n, 'Volatilité ' + n])),
+            select('Sens du contrat', 'side', [['CALL','Hausse'],['PUT','Baisse']]),
+            select('Durée du contrat', 'minutes', [5,15,30].map(n => [String(n), n + ' min'])),
+            e('label', null, 'Mise virtuelle', e('input', { className: 'fld', type: 'text', inputMode: 'decimal',
+              maxLength: 6, placeholder: '0,01 à 100', required: true, value: form.stake, onChange: change('stake') }))),
+          e('button', { className: 'btn sm', type: 'submit', disabled: !canQuote || view.busy, style: { marginTop: 10 } },
+            view.busy ? 'Lecture du prix…' : 'Obtenir le prix Démo'))),
+      view.error && e('p', { role: 'alert', className: 'research-error' }, view.error),
+      quote && e('div', { role: 'status' },
+        e('p', null, 'Démo · ' + quote.symbol + ' · ' + (quote.side === 'CALL' ? 'Hausse' : 'Baisse') + ' · ' + quote.minutes + ' min'),
+        e('p', null, 'Coût et perte maximale : ' + money(quote.price, quote.currency) +
+          ' · Paiement total si gagnant : ' + money(quote.payout, quote.currency)),
+        e('small', null, 'Prix indicatif lu à ' + new Date(quote.quotedAt).toLocaleTimeString('fr-FR', { timeZone: 'Africa/Kinshasa' }) +
+          ' (Matadi). Vérifiez le prix et le mode Démo sur Deriv avant de valider vous-même.'),
+        e('div', { style: { marginTop: 8 } }, e('a', { className: 'btn ghost sm', href: 'https://home.deriv.com/',
+          target: '_blank', rel: 'noopener noreferrer' }, 'Ouvrir Deriv pour saisir le ticket'))));
+  }
+
   function DerivOrdersPanel({ api, connected }) {
     const { createElement: e, useState, useRef } = global.React;
     const [mode, setMode] = useState('demo');
@@ -50,7 +113,8 @@
             e('thead', null, e('tr', null, ...['Instrument', 'Contrat', 'Prix d’achat', 'Paiement potentiel'].map(t => e('th', { key: t, scope: 'col' }, t)))),
             e('tbody', null, result.contracts.map(c => e('tr', { key: c.id }, e('td', null, c.symbol), e('td', null, c.type),
               e('td', null, money(c.buyPrice, c.currency)), e('td', null, money(c.payout, c.currency)))))))
-          : e('p', null, 'Aucune position ouverte.'))
+          : e('p', null, 'Aucune position ouverte.')),
+      mode === 'demo' && connected && e(DerivDemoTicket, { api })
     );
   }
 

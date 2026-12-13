@@ -4,6 +4,7 @@
  * Les ordres réels restent explicitement bloqués (HTTP 403).
  */
 const express = require('express');
+const { parseDemoTicket } = require('../deriv/demo-ticket');
 
 function createDerivRouter({ requireAuth, derivBroker, limiteDerivLecture }) {
   const router = express.Router();
@@ -44,6 +45,19 @@ function createDerivRouter({ requireAuth, derivBroker, limiteDerivLecture }) {
       res.json(await (mode === undefined ? derivBroker.portefeuilleDemo() : derivBroker.portefeuilleCompte(mode)));
     } catch (e) {
       res.status(503).json({ success: false, error: String(e.message).slice(0, 200), ordersEnabled: false });
+    }
+  });
+
+  router.post('/api/deriv/demo-preview', requireAuth, limiteDerivLecture, async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    const ticket = parseDemoTicket(req.body);
+    if (!ticket) return res.status(400).json({ success: false, ordersEnabled: false, error: 'Vérifiez le marché, le sens, la durée et la mise entre 0,01 et 100.' });
+    try {
+      res.json(await derivBroker.propositionDemo(ticket));
+    } catch (e) {
+      res.status(503).json({ success: false, ordersEnabled: false, error: e.code === 'DEMO_REQUIRED'
+        ? 'Associez d’abord un compte Options Démo dans Broker Deriv.'
+        : 'Aucune cotation Démo confirmée pour ce ticket. Rien n’a été envoyé comme ordre.' });
     }
   });
 

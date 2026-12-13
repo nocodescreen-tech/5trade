@@ -57,6 +57,28 @@ async function authenticated(browser){
           await selector.selectOption('demo');
           assert.equal(await page.getByText(/REAL_FIX/).count(),0);
           assert.equal(await page.getByRole('link',{name:'Ouvrir Deriv',exact:true}).getAttribute('href'),'https://home.deriv.com/');
+          const ticket=page.getByRole('region',{name:'Ticket Deriv Démo',exact:true});
+          const quotes=[];
+          await page.route('**/api/deriv/demo-preview',route=>{
+            assert.equal(route.request().method(),'POST');
+            const input=route.request().postDataJSON();
+            quotes.push(input);
+            return route.fulfill({json:{success:true,mode:'demo',ordersEnabled:false,
+              symbol:input.symbol,side:input.side,minutes:input.minutes,amount:Number(input.stake),price:1.05,payout:1.9,currency:'USD',quotedAt:'2026-12-13T12:00:00Z'}});
+          });
+          const preview=ticket.getByRole('button',{name:'Obtenir le prix Démo',exact:true});
+          assert.equal(await preview.isDisabled(),true);
+          await ticket.getByRole('combobox',{name:'Marché Démo'}).selectOption('R_75');
+          await ticket.getByRole('combobox',{name:'Sens du contrat'}).selectOption('PUT');
+          await ticket.getByRole('combobox',{name:'Durée du contrat'}).selectOption('15');
+          await ticket.getByRole('textbox',{name:'Mise virtuelle'}).fill('1,05');
+          await preview.click();
+          await ticket.getByText(/Paiement total si gagnant/).waitFor({state:'visible'});
+          assert.deepEqual(quotes,[{symbol:'R_75',side:'PUT',minutes:15,stake:'1.05'}]);
+          await selector.selectOption('real');
+          assert.equal(await ticket.count(),0);
+          await selector.selectOption('demo');
+          assert.equal(await ticket.getByRole('textbox',{name:'Mise virtuelle'}).inputValue(),'');
         }
         if(id==='quant'){
           const panel=page.getByRole('region',{name:'Stratégies de recherche',exact:true});
