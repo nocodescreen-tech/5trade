@@ -144,6 +144,66 @@
             Number.isFinite(t.tp2)&&Array.isArray(t.executions)&&e('small',{style:{display:'block'}},
               'Entrée '+price(t.entree)+' · SL '+price(t.stop)+' · TP1 '+price(t.tp1)+' · TP2 '+price(t.tp2)+' · Sorties : '+t.executions.map(j=>j.niveau+' ('+Math.round(j.part*100)+' %)').join(', ')))))))));
   }
+  function ImportedResearch({api,symbol,provider}){
+    const {createElement:e,useState,useRef}=global.React;
+    const [id,setId]=useState(''),[unit,setUnit]=useState(''),[higher,setHigher]=useState(''),[width,setWidth]=useState(''),[side,setSide]=useState('');
+    const [busy,setBusy]=useState(false),[state,setState]=useState(null),[error,setError]=useState('');
+    const req=useRef(0);
+    const definitions={
+      'ema-structure':['EMA 9/21 + Structure de marché','Vérifie un croisement clôturé dans le sens de la structure. Le marché, l’unité et la largeur du pivot sont des choix de recherche ; la fiche ne fixe aucun objectif.'],
+      ob5:['Retournement et continuation sur OB 5 étoiles','Variante de recherche H4 → H1 → M15 → M5 : premier retour dans le sens H4 sur un OB 5★ frais. Ne teste pas un retournement contre le biais H4. Aucun stop ou objectif n’est inventé.'],
+      fractal:['Fractal Trend Strategy','Diagnostic partiel : fractales de Williams confirmées, structure, EMA 50/200, ATR 14 et cassure par clôture. Le retracement, les seuils, les sorties et le ratio net ne sont pas validés.']
+    };
+    const units=id==='fractal'?['1m','5m','15m']:['5m','15m','1h','4h'];
+    const reset=()=>{req.current++;setState(null);setError('');setBusy(false);};
+    const select=(label,value,fn,values)=>e('label',null,label,
+      e('select',{className:'fld',value,onChange:ev=>{reset();fn(ev.target.value);}},
+        e('option',{value:''},'Choisir…'),...values.map(([v,t])=>e('option',{key:v,value:v},t))));
+    const run=async ev=>{
+      ev.preventDefault();if(busy||!id||!symbol||!provider)return;
+      const n=++req.current;
+      setBusy(true);setError('');setState(null);
+      try{
+        const query=new URLSearchParams({symbol,provider,tf:unit,...(id==='fractal'?{higherTf:higher}:id==='ema-structure'?{width,...(side?{side}:{})}:{})});
+        const r=await api('/backtest/imported-research/'+id+'?'+query,{cache:'no-store'});
+        const d=await r.json();
+        if(!r.ok||d.success!==true)throw Error(d.error||'Lecture indisponible.');
+        if(d.id!==id||d.symbol!==symbol||d.provider!==provider||d.tf!==(id==='ob5'?'5m':unit)||
+          d.publication!==false||d.ordres!==false||d.ficheValidee!==false||
+          !Number.isSafeInteger(d.clotureAt)||!d.rapport||
+          (id==='fractal'&&d.higherTf!==higher)||(id==='ema-structure'&&(d.width!==Number(width)||d.side!==(side||null))))
+           throw Error('Réponse incohérente avec la demande.');
+        if(n===req.current)setState(d);
+      }catch(err){if(n===req.current)setError(err.message);}
+      finally{if(n===req.current)setBusy(false);}
+    };
+    const r=state?.rapport;
+    const sense=d=>({BUY:'haussier',SELL:'baissier',bullish:'haussière',bearish:'baissière',range:'sans tendance'}[d]||d);
+    const reasons={historique_insuffisant:'Historique insuffisant.',historique_incoherent_ou_non_cloture:'Historique incohérent.',clotures_recentes_discontinues:'Clôtures récentes discontinues.',range:'Pas de tendance exploitable.',structure_indeterminee:'Structure indéterminée.',croisement_absent:'Aucun croisement à cette clôture.',croisement_hors_structure:'Croisement opposé à la structure, ignoré.'};
+    return e('section',{className:'panel',style:{padding:18},'aria-label':'Vérification des fiches importées'},
+      e('h3',null,'Vérification des fiches importées'),
+      e('p',{className:'research-muted'},'Teste les règles codées sur le marché choisi ci-dessus. Ne modifie ni la fiche d’origine, ni les alertes, ni les ordres.'),
+      e('form',{onSubmit:run,style:{display:'grid',gap:8}},
+        select('Fiche à vérifier',id,v=>{setId(v);setUnit('');setHigher('');setWidth('');setSide('');},Object.entries(definitions).map(([k,[label]])=>[k,label])),
+        id&&e('p',null,definitions[id][1]),
+        id&&id!=='ob5'&&select('Unité d’exécution du diagnostic',unit,v=>{setUnit(v);setHigher('');},units.map(u=>[u,u])),
+        id==='ema-structure'&&e('label',null,'Bougies de chaque côté du pivot (1 à 5)',e('input',{className:'fld',type:'number',min:1,max:5,required:true,value:width,
+          onChange:ev=>{reset();setWidth(ev.target.value);}})),
+        id==='ema-structure'&&select('Position fictive à vérifier (facultatif)',side,setSide,[['BUY','Long simulé'],['SELL','Court simulé']]),
+        id==='fractal'&&select('Unité supérieure de confirmation',higher,setHigher,(unit==='15m'?['1h']:['15m','1h']).map(u=>[u,u])),
+        e('button',{type:'submit',className:'btn ghost sm',disabled:busy||!id||!symbol||!provider||(id!=='ob5'&&!unit)||(id==='fractal'&&!higher)||(id==='ema-structure'&&!/^[1-5]$/.test(width))},
+          busy?'Vérification en cours…':'Vérifier sur la dernière clôture')),
+      error&&e('p',{role:'alert',className:'research-error'},error),
+      r&&e('div',{role:'status',style:{marginTop:10}},
+        e('p',null,[state.symbol,state.provider,state.tf,'Clôture : '+date(state.clotureAt)+' (Matadi)'].join(' · ')),
+        id==='ema-structure'&&e('p',null,r.invalidation?'Scénario simulé invalidé : '+r.invalidation.motifs.map(m=>m==='croisement_inverse'?'croisement inverse':'perte de la structure directionnelle').join(' et ')+'.':r.entree?'Croisement '+sense(r.entree.direction)+' aligné avec la structure : motif de recherche.':reasons[r.raison]||(state.side?'Aucune invalidation observée sur cette clôture.':'Aucun motif confirmé.')),
+        id==='ob5'&&e('p',null,r.statut==='configuration_recherche_confirmee'?'Retour sur OB 5★ confirmé pour ce scénario de recherche.':r.raison||'Configuration non confirmée.'),
+        id==='fractal'&&e('p',null,r.candidat?'Cassure structurelle '+sense(r.candidat.sens)+' ; règles complètes non évaluées.':r.raison||'Aucune cassure confirmée.'),
+        id==='ob5'&&Array.isArray(r.preuve?.criteres)&&e('ul',null,...r.preuve.criteres.map((c,i)=>e('li',{key:i},c.label+' : '+(c.ok?'confirmé':'non confirmé')))),
+        id==='fractal'&&r.metrics&&e('p',null,'Structure : '+r.metrics.tendance+' · confirmation : '+r.metrics.confirmation+' · EMA 50 : '+price(r.metrics.ema50)+' · EMA 200 : '+price(r.metrics.ema200)+' · ATR 14 : '+price(r.metrics.atr14)),
+        id==='fractal'&&Array.isArray(r.manquants)&&e('ul',null,...r.manquants.map(x=>e('li',{key:x},x))),
+        e('p',{className:'research-muted'},'Diagnostic uniquement. Fiche non validée pour publication.')));
+  }
   function StrategyResearchLibrary({api}){
     const {createElement:e,useState,useEffect}=global.React;
     const [list,setList]=useState(null),[error,setError]=useState(''),[revision,refresh]=useState(0);
@@ -171,7 +231,8 @@
         e('label',null,'Unité de temps',e('select',{className:'fld',value:tf,onChange:ev=>setTf(ev.target.value)},
           ...[['5m','M5'],['15m','M15'],['1h','H1'],['4h','H4']].map(([v,label])=>e('option',{key:v,value:v},label)))),
         error&&e('div',{role:'alert'},error,' ',e('button',{type:'button',className:'btn ghost sm',onClick:()=>{setError('');setList(null);refresh(n=>n+1);}},'Réessayer'))),
-      e(StrategyResearchPanel,{api,symbol:selected?.symbol,provider:selected?.provider,tf}));
+      e(StrategyResearchPanel,{api,symbol:selected?.symbol,provider:selected?.provider,tf}),
+      e(ImportedResearch,{key:JSON.stringify([selected?.symbol,selected?.provider]),api,symbol:selected?.symbol,provider:selected?.provider}));
   }
   global.StrategyResearchLibrary=StrategyResearchLibrary;
   global.StrategyResearchPanel=StrategyResearchPanel;

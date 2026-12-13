@@ -30,7 +30,7 @@ function prochaineLiquidite(c,dir,entry){
   dir*(p.price-entry)>0&&!c.slice(p.i+3).some(x=>dir>0?x.h>=p.price:x.l<=p.price));
  return pivots.sort((a,b)=>dir*(a.price-b.price))[0]||null;
 }
-function evaluer(series,{at,ratio=CONFIG.ratioMin,coutPrix,bufferStop,zoneCache,expliquer=false}={}){
+function evaluer(series,{at,ratio=CONFIG.ratioMin,coutPrix,bufferStop,zoneCache,expliquer=false,diagnosticSeul=false}={}){
  let preuve;
  const no=(etape,raison)=>({...META,statut:'non_confirme',etape,raison,...(expliquer&&preuve?{preuve}:{})});
  if(!Number.isFinite(at)||![2,3,4].includes(ratio))return no('configuration','Horodatage et ratio 2, 3 ou 4 requis.');
@@ -76,6 +76,12 @@ function evaluer(series,{at,ratio=CONFIG.ratioMin,coutPrix,bufferStop,zoneCache,
  if(preuve)Object.assign(preuve,{ema20:fast,ema50:slow,cloture:b.c});
  if(dir*(fast-slow)<=0||dir*(b.c-fast)<=0||!rejet(b,zone.zone,dir))
   return no('M5','Le rejet, la clôture et les EMA 20/50 ne confirment pas ensemble.');
+ // The imported fiche has no execution model. Stop after technical
+ // confirmation: do not invent costs, a stop, a target, or a position.
+ if(diagnosticSeul===true)
+  return {...META,statut:'configuration_recherche_confirmee',etape:'M5',at,
+   raison:'Premier retour compatible avec le biais H4, sans modèle de risque.',
+   ...(expliquer&&preuve?{preuve}:{})};
  if(!Number.isFinite(bufferStop)||bufferStop<=0||!Number.isFinite(coutPrix)||coutPrix<0)
   return no('risque','Marge de stop et coût aller-retour en unités de prix requis.');
  const stop=(dir>0?zone.zone.low:zone.zone.high)-dir*bufferStop,r=Math.abs(b.c-stop);
@@ -185,4 +191,15 @@ async function comparerAsync(series,options) {
  while(!p.done){await new Promise(resolve=>setImmediate(resolve));p=g.next();}
  return p.value;
 }
-module.exports={evaluer,comparer,comparerAsync,suivi,rejet,UT,CONFIG};
+// Edition de recherche explicite et non équivalente au texte libre importé.
+// H4/H1/M15/M5 are research defaults, not attributed to the source.
+function observerFiche(series,{at}={}){
+ const {statut,etape,raison,preuve}=evaluer(series,{at,expliquer:true,diagnosticSeul:true});
+ return {mode:'ob5_lecture_fiche_recherche',version:'1.0.0',publishable:false,ordersExecuted:false,
+  perimetre:'Retour sur OB 5★ dans le sens H4 uniquement',
+  unitesRecherche:{biais:'4h',zone:'1h',structure:'15m',declenchement:'5m'},
+  emaRecherche:[20,50],contreTendanceEvaluee:false,modeleRisqueEvalue:false,
+  clotureAt:statut==='configuration_recherche_confirmee'?at:null,statut,etape,raison,
+  ...(preuve?{preuve}:{})};
+}
+module.exports={evaluer,comparer,comparerAsync,suivi,rejet,observerFiche,UT,CONFIG};
