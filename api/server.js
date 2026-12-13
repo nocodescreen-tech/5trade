@@ -2886,7 +2886,7 @@ async function profilsStrategies() {
     const actif=x.actif !== false;
     const executabilite = !actif ? 'inactive' : x.type && x.type !== 'strategy' ? 'documentation'
       : p.executable === false || p.partiel || p.reglesEcartees?.length || p.filtresEcartes?.length || p.timeframesRefusees?.length || !p.regles?.length ? 'incomplete' : 'executable';
-    return {...p,actif,executabilite,rentabiliteVerifiee:false};
+    return {...p,actif,etatBibliotheque:require('./strategy-engine/library-state').libraryState(x),executabilite,rentabiliteVerifiee:false};
   });
 }
 

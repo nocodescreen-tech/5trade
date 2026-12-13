@@ -1325,6 +1325,7 @@ function Strategies({ strategies, onDelete, onSaved }) {
   const readiness=s=>{
     const p=profilsReels?.get(s.id);
     if((s.type && s.type!=='strategy') || p?.executabilite==='documentation')return 'documentation';
+    if(p?.etatBibliotheque==='active_a_verifier')return 'incomplete';
     if(p?.actif===false || p?.executabilite==='inactive' || (!p && s.actif===false))return 'inactive';
     if(p?.executabilite==='executable')return p.version!=null && String(p.version).trim()?'executable':'unversioned';
     return p?.executabilite==='incomplete'?'incomplete':'unknown';
@@ -1345,7 +1346,7 @@ function Strategies({ strategies, onDelete, onSaved }) {
       .filter(x=>typeof x==='string' && x.trim() && x.trim().toLowerCase()!=='stratégie désactivée');
     const version=p?.version!=null && String(p.version).trim()?String(p.version):null;
     const versionLabel=version?'Version : '+version:p?'Version : non indiquée':'Version : non lue';
-    const usage=statut==='documentation'?'Référence uniquement':p?.actif===false || statut==='inactive'?'Désactivée':
+    const usage=statut==='documentation'?'Référence uniquement':p?.etatBibliotheque==='active_a_verifier'?'Active dans la bibliothèque · signaux bloqués tant que la fiche n’est pas validée':p?.actif===false || statut==='inactive'?'Désactivée':
       p?.actif===true?'Autorisée par la fiche, soumise aux règles du moteur':'Non confirmé';
     return React.createElement('div',{className:'strategy-readiness'},
       React.createElement('div',{className:'strategy-readiness-heading'},

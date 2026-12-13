@@ -5,8 +5,9 @@
   const date=t=>new Intl.DateTimeFormat('fr-CD',{dateStyle:'short',timeStyle:'short',timeZone:'Africa/Kinshasa'}).format(t);
   const fmt=(v,s='')=>Number.isFinite(v)?v.toFixed(2)+s:'Non mesurable';
   const price=v=>Number.isFinite(v)?new Intl.NumberFormat('fr-CD',{maximumFractionDigits:8}).format(v):'—';
-  function StrategyLiveReadings({api,symbol,provider,tf}){
+  function StrategyLiveReadings({api,symbol,provider,tf,rows}){
     const {createElement:e,useState,useEffect,useRef}=global.React;
+    const expected=new Set(rows.map(row=>row.id));
     const [loading,setLoading]=useState(false),[result,setResult]=useState(null),[error,setError]=useState('');
     const [qa,setQa]=useState(null),[qaError,setQaError]=useState(''),[qaBusy,setQaBusy]=useState(false);
     const qualification=async()=>{
@@ -33,8 +34,8 @@
         if(!r.ok||d.success!==true)throw Error(d.error||'Flux direct indisponible.');
         if(d.symbol!==symbol||d.provider!==provider||d.tf!==tf||
           d.mode!=='observation_recherche'||!Number.isSafeInteger(d.clotureAt)||d.clotureAt<=0||
-          !Array.isArray(d.lectures)||d.lectures.length!==6||new Set(d.lectures.map(x=>x.id)).size!==6||
-          d.lectures.some(x=>typeof x.id!=='string'||typeof x.titre!=='string'||typeof x.version!=='string'||
+          !Array.isArray(d.lectures)||d.lectures.length!==expected.size||new Set(d.lectures.map(x=>x.id)).size!==expected.size||
+          d.lectures.some(x=>!expected.has(x.id)||typeof x.titre!=='string'||typeof x.version!=='string'||
               !['detection_haussiere','detection_baissiere','aucun_motif'].includes(x.lecture))||
           d.publication?.envoiEffectue!==false||d.ordres!==false)throw Error('Réponse incohérente avec le flux demandé.');
         if(current.current===run)setResult(d);
@@ -44,8 +45,8 @@
     const labels={detection_haussiere:'Motif haussier',detection_baissiere:'Motif baissier',aucun_motif:'Aucun motif'};
     return e('section',{'aria-label':'Lectures sur le marché en direct',style:{marginBlock:14}},
       e('h4',null,'Marché en direct · dernière bougie clôturée'),
-      e('p',{className:'research-muted'},'Lecture des six méthodes sur les données du fournisseur choisi. Ni backtest, ni signal envoyé, ni ordre. Aucun repli sur le cache ou les archives.'),
-      e('button',{type:'button',className:'btn ghost sm',disabled:loading||qaBusy||!symbol||!provider,onClick:read},
+      e('p',{className:'research-muted'},'Lecture de toutes les méthodes du catalogue sur les données du fournisseur choisi. Ni backtest, ni signal envoyé, ni ordre. Aucun repli sur le cache ou les archives.'),
+      e('button',{type:'button',className:'btn ghost sm',disabled:loading||qaBusy||!symbol||!provider||!expected.size,onClick:read},
         loading?'Lecture du flux…':'Lire la dernière clôture'),
       e('button',{type:'button',className:'btn ghost sm',disabled:loading||qaBusy||!symbol||!provider,onClick:qualification},
         qaBusy?'Vérification en cours…':'Vérifier la règle EMA 9/21'),
@@ -62,7 +63,7 @@
   function StrategyResearchPanel({api,symbol,provider,tf}){
     const {createElement:e,useState,useEffect,useRef}=global.React;
     const [catalog,setCatalog]=useState(null),[catalogError,setCatalogError]=useState(''),[revision,setRevision]=useState(0);
-    const [ids,setIds]=useState(['ema-9-21']),[source,setSource]=useState('direct'),[cost,setCost]=useState(''),[modeSortie,setModeSortie]=useState('tp1_tp2');
+    const [exclus,setExclus]=useState([]),[source,setSource]=useState('direct'),[cost,setCost]=useState(''),[modeSortie,setModeSortie]=useState('tp1_tp2');
     const [busy,setBusy]=useState(false),[error,setError]=useState(''),[result,setResult]=useState(null);
     const current=useRef(0);
     useEffect(()=>{
@@ -74,7 +75,9 @@
       }).catch(err=>{if(alive)setCatalogError(err.message||'Catalogue indisponible.');});
       return ()=>{alive=false;current.current++;};
     },[api,revision]);
+    useEffect(()=>{current.current++;setResult(null);setError('');setBusy(false);},[symbol,provider,tf]);
     const rows=catalog?.strategies||[];
+    const ids=rows.filter(x=>!exclus.includes(x.id)).map(x=>x.id);
     const valid=!!symbol&&!!provider&&catalog?.unites?.includes(tf)&&ids.length>0&&cost.trim()!==''&&
       Number.isFinite(Number(cost))&&Number(cost)>=0&&Number(cost)<=1e6;
     const reset=()=>{setError('');setResult(null);};
@@ -99,19 +102,19 @@
       e('h3',null,'Stratégies · marché en direct et backtests'),
       e('p',null,symbol?[symbol,provider,tf].join(' · '):'Choisis d’abord un instrument actif et son fournisseur.'),
       e('p',{className:'research-muted'},'Ces stratégies se testent séparément des fiches importées. Aucun signal, ordre, classement automatique ni activation en direct.'),
-      e(StrategyLiveReadings,{key:JSON.stringify([symbol,provider,tf]),api,symbol,provider,tf}),
+      e(StrategyLiveReadings,{key:JSON.stringify([symbol,provider,tf]),api,symbol,provider,tf,rows}),
       catalogError&&e('div',{role:'alert'},e('p',{className:'research-error'},catalogError),
         e('button',{type:'button',className:'btn ghost sm',onClick:()=>{setCatalogError('');setRevision(x=>x+1);}},'Réessayer')),
       !catalog&&!catalogError&&e('p',{role:'status',className:'research-muted'},'Chargement du catalogue…'),
       catalog&&e('form',{onSubmit:run},
         e('fieldset',{disabled:busy,style:{border:0,padding:0,margin:0}},
-          e('legend',null,'Choisis une ou plusieurs stratégies'),
+          e('legend',null,'Toutes les stratégies sont sélectionnées par défaut pour le backtest'),
           e('div',{style:{display:'grid',gridTemplateColumns:'repeat(auto-fit, minmax(min(100%,235px),1fr))',gap:8,margin:'10px 0'}},
             ...rows.map(item=>e('label',{key:item.id,style:{display:'flex',alignItems:'start',gap:8,border:'1px solid var(--border)',borderRadius:8,padding:10}},
-              e('input',{type:'checkbox',checked:ids.includes(item.id),onChange:ev=>{const on=ev.target.checked;reset();setIds(prev=>on?[...prev,item.id]:prev.filter(x=>x!==item.id));}}),
-              e('span',null,e('strong',null,item.titre),e('br'),e('small',{className:'research-muted'},item.famille+' · v'+item.version+' · Active en simulation'),e('br'),item.regle)))),
+              e('input',{type:'checkbox',checked:ids.includes(item.id),onChange:ev=>{const on=ev.target.checked;reset();setExclus(prev=>on?prev.filter(x=>x!==item.id):[...new Set([...prev,item.id])]);}}),
+              e('span',null,e('strong',null,item.titre),e('br'),e('small',{className:'research-muted'},item.famille+' · v'+item.version+' · '+(ids.includes(item.id)?'Sélectionnée pour le test':'Non sélectionnée')),e('br'),item.regle)))),
           e('div',{style:{display:'flex',gap:10,alignItems:'end',flexWrap:'wrap'}},
-            e('button',{type:'button',className:'btn ghost sm',onClick:()=>{reset();setIds(rows.map(x=>x.id));}},'Tout sélectionner'),
+            e('button',{type:'button',className:'btn ghost sm',onClick:()=>{reset();setExclus([]);}},'Tout sélectionner'),
             e('label',null,'Source des stratégies',e('select',{className:'fld',value:source,onChange:ev=>{reset();setSource(ev.target.value);}},
               e('option',{value:'direct'},'Historique récent du fournisseur'),e('option',{value:'archive'},'Archives vérifiées'))),
             e('label',null,'Sorties simulées',e('select',{className:'fld',value:modeSortie,onChange:ev=>{reset();setModeSortie(ev.target.value);}},
@@ -168,7 +171,7 @@
         e('label',null,'Unité de temps',e('select',{className:'fld',value:tf,onChange:ev=>setTf(ev.target.value)},
           ...[['5m','M5'],['15m','M15'],['1h','H1'],['4h','H4']].map(([v,label])=>e('option',{key:v,value:v},label)))),
         error&&e('div',{role:'alert'},error,' ',e('button',{type:'button',className:'btn ghost sm',onClick:()=>{setError('');setList(null);refresh(n=>n+1);}},'Réessayer'))),
-      e(StrategyResearchPanel,{key:JSON.stringify([selected&&key(selected),tf]),api,symbol:selected?.symbol,provider:selected?.provider,tf}));
+      e(StrategyResearchPanel,{api,symbol:selected?.symbol,provider:selected?.provider,tf}));
   }
   global.StrategyResearchLibrary=StrategyResearchLibrary;
   global.StrategyResearchPanel=StrategyResearchPanel;

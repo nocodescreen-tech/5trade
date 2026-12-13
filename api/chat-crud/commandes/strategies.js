@@ -78,10 +78,10 @@ async function basculer(sujet, actif) {
     };
   }
   const id = fiche.id;
-  if ((fiche.actif !== false) === actif) {
+  if ((fiche.actif !== false) === actif && (actif || fiche.activationManuelle || fiche.source!=='decrite')) {
     return { ok: true, id, titre: fiche.title, inchange: true, raison: `déjà ${actif ? 'active' : 'inactive'}` };
   }
-  await DB.saveStrategyRecord({ ...fiche, actif });
+  await DB.saveStrategyRecord({ ...fiche, actif, activationManuelle:true });
   return { ok: true, id, titre: fiche.title, actif, raison: `${actif ? 'activée' : 'désactivée'} — le sélecteur en tient compte` };
 }
 
@@ -94,7 +94,7 @@ async function supprimer(sujet) {
   if (!fiche) return { erreur: `stratégie introuvable pour « ${String(sujet).slice(0, 60)} »` };
   const id = fiche.id;
   // Jamais de suppression silencieuse : on désactive et on le dit.
-  await DB.saveStrategyRecord({ ...fiche, actif: false });
+  await DB.saveStrategyRecord({ ...fiche, actif: false, activationManuelle:true });
   return {
     ok: true, id, titre: fiche.title, actif: false,
     raison: 'désactivée plutôt que supprimée : l’historique reste utilisable pour l’apprentissage. '
