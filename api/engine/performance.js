@@ -33,6 +33,11 @@ function exploitables(trades) {
  * @returns {{n, gagnants, perdants, neutres, winRate, profitFactor, expectancyR,
  *            gainMoyen, perteMoyenne, maxDrawdownR, rTotal}}
  */
+function ordreRealise(t) {
+  const datesClotureConnues=t.length>0&&t.every(x=>Number.isFinite(instant(x.closAt))&&(!Number.isFinite(instant(x.at))||instant(x.closAt)>=instant(x.at)));
+  return {ordre:datesClotureConnues?t.slice().sort((a,b)=>instant(a.closAt)-instant(b.closAt)):t,drawdownBasis:datesClotureConnues?'realized_close':'estimated_entry_order'};
+}
+
 function metriques(trades) {
   const t = exploitables(trades);
   const n = t.length;
@@ -51,7 +56,10 @@ function metriques(trades) {
 
   // Drawdown en R : écart maximal sous le plus haut cumulé.
   let cumul = 0, sommet = 0, maxDD = 0;
-  for (const x of t) {
+  // Realized equity follows closing times, not entry times. If closing
+  // timestamps are missing, retain the legacy ordering and label the estimate.
+  const {ordre,drawdownBasis}=ordreRealise(t);
+  for (const x of ordre) {
     cumul += x.r;
     if (cumul > sommet) sommet = cumul;
     const dd = sommet - cumul;
@@ -72,6 +80,7 @@ function metriques(trades) {
     gainMoyen: gagnants ? Math.round((gains / gagnants) * 1000) / 1000 : null,
     perteMoyenne: perdants ? Math.round((pertes / perdants) * 1000) / 1000 : null,
     maxDrawdownR: Math.round(maxDD * 100) / 100,
+    drawdownBasis,
     rTotal: Math.round(rTotal * 100) / 100
   };
 }
@@ -167,9 +176,9 @@ function parDimension(trades, cle, options = {}) {
 function verifierChronologie(trades) {
   const anomalies = [];
   for (const t of (trades || [])) {
-    const ouverture = t.at ? new Date(t.at).getTime() : null;
-    const cloture = t.closAt ? new Date(t.closAt).getTime() : null;
-    if (ouverture && cloture && cloture < ouverture) {
+    const ouverture = instant(t.at);
+    const cloture = instant(t.closAt);
+    if (Number.isFinite(ouverture) && Number.isFinite(cloture) && cloture < ouverture) {
       anomalies.push({ id: t.id || null, raison: 'clôture antérieure à l\'ouverture' });
     }
   }
@@ -196,4 +205,4 @@ function appliquerCout(trades, coutR) {
   });
 }
 
-module.exports = { rValide, instant, metriques, decouper, verdict, verdictDepuisMetriques, appliquerCout, parDimension, verifierChronologie, exploitables };
+module.exports = { ordreRealise, rValide, instant, metriques, decouper, verdict, verdictDepuisMetriques, appliquerCout, parDimension, verifierChronologie, exploitables };

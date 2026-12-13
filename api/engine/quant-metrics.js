@@ -6,14 +6,23 @@
  * données nécessaires sont insuffisantes (renvoie `null` explicitement).
  */
 
+const { rValide, instant, ordreRealise } = require('./performance');
+
 function computeQuantMetrics(trades = [], { initialCapital = 10_000, minSampleForRatios = 5 } = {}) {
-  const closed = (Array.isArray(trades) ? trades : []).filter(t => t && Number.isFinite(Number(t.pnl)));
+  const valid = (Array.isArray(trades) ? trades : [])
+    .filter(t => t && rValide(t.pnl) && (t.status == null || t.status === 'closed'))
+    .map(t => ({ ...t, at: t.openedAt ?? t.at, closAt: t.closedAt ?? t.closAt }))
+    .sort((a,b) => (Number.isFinite(instant(a.at))?instant(a.at):Infinity) - (Number.isFinite(instant(b.at))?instant(b.at):Infinity));
+  const { ordre: closed, drawdownBasis } = ordreRealise(valid);
   const tradeCount = closed.length;
   if (tradeCount === 0) {
     return {
       tradeCount: 0,
       winRate: null,
       profitFactor: null,
+      sansPerte: false,
+      drawdownBasis: null,
+      initialCapital,
       expectancy: null,
       averageR: null,
       maxDrawdown: null,
@@ -70,9 +79,9 @@ function computeQuantMetrics(trades = [], { initialCapital = 10_000, minSampleFo
       curLossStreak = 0;
     }
 
-    if (Number.isFinite(Number(t.r))) rValues.push(Number(t.r));
-    if (Number.isFinite(Number(t.mae))) maeValues.push(Number(t.mae));
-    if (Number.isFinite(Number(t.mfe))) mfeValues.push(Number(t.mfe));
+    if (rValide(t.r)) rValues.push(Number(t.r));
+    if (rValide(t.mae)) maeValues.push(Number(t.mae));
+    if (rValide(t.mfe)) mfeValues.push(Number(t.mfe));
 
     if (t.session) {
       const s = String(t.session);
@@ -119,6 +128,9 @@ function computeQuantMetrics(trades = [], { initialCapital = 10_000, minSampleFo
     tradeCount,
     winRate,
     profitFactor,
+    sansPerte: grossLoss === 0 && grossProfit > 0,
+    drawdownBasis,
+    initialCapital,
     expectancy,
     averageR,
     maxDrawdown: Number(maxDrawdown.toFixed(4)),

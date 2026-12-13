@@ -27,3 +27,18 @@ test('paper observation never treats ambiguous entry bar as a win',()=>{
  const obs={startAt:60000,expiresAt:180000,tfMs:60000,side:'long',entry:100,stop:95,targets:[110]};
  assert.equal(Paper.evaluate(obs,[{t:60000,o:100,h:111,l:94,c:105,closed:true}],120000).status,'ambiguous_entry_bar');
 });
+
+test('realized drawdown and quantitative ratios use closure chronology',()=>{
+ const Q=require('../engine/quantitative');
+ const trades=[{r:-2,at:0,closAt:4},{r:3,at:1,closAt:2},{r:-2,at:2,closAt:3}];
+ const m=P.metriques(trades);
+ assert.equal(m.maxDrawdownR,4);assert.equal(m.profitFactor,.75);assert.equal(m.drawdownBasis,'realized_close');
+ assert.equal(Q.ratios(trades).recoveryFactor,-.25);
+ const larger=[...trades,...Array.from({length:7},(_,i)=>({r:0,at:5+i,closAt:20+i}))];
+ const sim=Q.monteCarlo(larger,{iterations:100,graine:3});
+ assert.equal(sim.drawdownReel,4);assert.equal(sim.drawdownBasis,'realized_close');
+ assert.deepEqual(sim,Q.monteCarlo(larger,{iterations:100,graine:3}));
+ assert.equal(P.metriques([{r:2},{r:-1}]).drawdownBasis,'estimated_entry_order');
+ assert.equal(P.metriques([{r:2}]).profitFactor,null);assert.equal(P.metriques([{r:2}]).sansPerte,true);
+ assert.equal(P.verifierChronologie([{at:1,closAt:0}]).ok,false);
+});
