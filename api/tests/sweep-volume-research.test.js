@@ -22,3 +22,17 @@ test('confirmed sweep uses only closed past candles and correct target side',()=
   const r=replay([...a,bar(27,10.8,16,8,12),bar(28,12,13,11,12)],p);
   assert.equal(r.closed,1);assert.equal(r.trades[0].reason,'stop');assert.equal(r.trades[0].entryTime,27);assert.ok(r.trades[0].netR<0);
 });
+
+test('opening gap through TP1 precedes intrabar SL and gap through TP2 closes both legs',()=>{
+  const a=Array.from({length:20},(_,i)=>bar(i,13,14,12,13,100));
+  a.push(bar(20,11,14,8,11),bar(21,11,14,8,11),bar(22,11,14,9.6,11),bar(23,10,10.5,9,10),bar(24,10,10.5,9.5,10),bar(25,10,10.5,9.4,10),bar(26,9,11,8.5,10.8));
+  const s=setup(a,p),entry=10.8,risk=entry-s.stop;
+  const fill=bar(27,entry,entry+.01,entry-.01,entry);
+  const gap=(s.tp1+s.tp2)/2;
+  const r=replay([...a,fill,bar(28,gap,s.tp2+1,s.stop-1,entry)],p).trades[0];
+  assert.equal(r.reason,'stop');assert.equal(r.partial,true);
+  assert(Math.abs(r.netR-(p.tp1Fraction*(s.tp1-entry)-(1-p.tp1Fraction)*risk-p.costPoints)/risk)<1e-9);
+  const gap2=replay([...a,fill,bar(28,s.tp2+1,s.tp2+2,s.stop-1,entry)],p).trades[0];
+  assert.equal(gap2.reason,'tp2');
+  assert(Math.abs(gap2.netR-(p.tp1Fraction*(s.tp1-entry)+(1-p.tp1Fraction)*(s.tp2-entry)-p.costPoints)/risk)<1e-9);
+});
