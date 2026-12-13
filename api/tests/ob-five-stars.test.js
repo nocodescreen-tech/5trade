@@ -72,6 +72,12 @@ test('the H4/H1/M15/M5 paper path confirms only after all four closed-unit proof
  const inp={H4,H1,M15,M5},opts={at,coutPrix:.1,bufferStop:.1};
  const r=R.evaluer(inp,opts);
  assert.equal(r.statut,'setup_simule');
+ const missingH1={...inp,H1:H1.slice(0,-1)};
+ const staleCache=new Map([[missingH1.H1.at(-1).t,[{direction:'haussier',etat:'fresh',etoiles:5,zone:{low:103,high:106}}]]]);
+ const stale=R.evaluer(missingH1,{...opts,zoneCache:staleCache});
+ assert.equal(stale.statut,'non_confirme');
+ assert.equal(stale.etape,'H1');
+ assert.match(stale.raison,/fraîcheur indéterminée/);
  assert(r.preuves.ema20>r.preuves.ema50);
  assert(r.stop<103);
  assert(Math.abs((r.target-r.entree-r.coutPrix)/(r.risquePrix+r.coutPrix)-3)<1e-9);
@@ -97,4 +103,12 @@ test('OB HTTP research requires the selected provider; no cache substitution or 
  const invalid=await request({...q,provider:'not-selected',source:'direct'});assert.equal(invalid.code,422);assert.deepEqual(calls,[]);
  const direct=await request({...q,source:'direct'});assert.equal(direct.code,503);
  assert.equal(calls.length,4);assert(calls.every(x=>x[3]==='fixture'));
+});
+
+test('missing latest expected close cannot award freshness even within the old three-bar allowance',()=>{
+ const a=setup(),close=a.length*S;
+ assert.equal(analyze(a,close+S-1).candidats[0].etoiles,5);
+ const stale=analyze(a,close+S);
+ assert.deepEqual(stale.candidats,[]);
+ assert.match(stale.raison,/fraîcheur indéterminée/);
 });

@@ -37,7 +37,7 @@ function evaluer(series,{at,ratio=CONFIG.ratioMin,coutPrix,bufferStop,zoneCache,
  const h4=clos(series?.H4,UT.H4,at),h1=clos(series?.H1,UT.H1,at),m15=clos(series?.M15,UT.M15,at),m5=clos(series?.M5,UT.M5,at);
  if(h4.length<10||h1.length<19||m15.length<8||m5.length<50)return no('donnees','Historique clôturé insuffisant.');
  const b=m5.at(-1);
- if(b.t+UT.M5!==at||at-(h4.at(-1).t+UT.H4)>UT.H4||at-(m15.at(-1).t+UT.M15)>UT.M15)
+ if(b.t+UT.M5!==at||at-(h4.at(-1).t+UT.H4)>=UT.H4||at-(m15.at(-1).t+UT.M15)>=UT.M15)
   return no('donnees','Clôtures H4/M15/M5 absentes ou décalées.');
  const biais=Structure.marketStructure(h4,2).trend;
  if(!['bullish','bearish'].includes(biais))return no('H4','Le biais n’est ni haussier ni baissier.');
@@ -46,8 +46,9 @@ function evaluer(series,{at,ratio=CONFIG.ratioMin,coutPrix,bufferStop,zoneCache,
  // using the H1 candle enclosing the entry if it has not yet closed.
  const known=h1.filter(x=>x.t+UT.H1<=b.t);
  const lastH1=known.at(-1);
- const key=lastH1&&b.t-(lastH1.t+UT.H1)<=3*UT.H1?lastH1.t:null;
- let candidates=key===null?[]:zoneCache?.get(key);
+ const key=lastH1&&b.t-(lastH1.t+UT.H1)<UT.H1?lastH1.t:null;
+ if(key===null)return no('H1','Dernière clôture H1 attendue absente : fraîcheur indéterminée.');
+ let candidates=zoneCache?.get(key);
  if(!candidates){candidates=Ob.analyser(known,{step:UT.H1,at:b.t}).candidats;zoneCache?.set(key,candidates);}
  const zone=candidates.find(z=>side(z.direction)===dir&&z.etat==='fresh'&&z.etoiles===5&&intersects(b,z.zone));
  if(expliquer){

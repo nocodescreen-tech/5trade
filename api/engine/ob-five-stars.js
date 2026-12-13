@@ -59,7 +59,7 @@ function analyser(candles,{step,at=Date.now(),traceFrom=null}={}){
  const valid=c.every((b,i)=>[b.o,b.h,b.l,b.c].every(n=>Number.isFinite(n)&&n>0)&&
    b.l<=Math.min(b.o,b.c)&&b.h>=Math.max(b.o,b.c)&&b.l<=b.h&&(!i||b.t>c[i-1].t));
  if(!valid)return no('bougies invalides, dupliquées ou dans le mauvais ordre');
- if(at-(c.at(-1).t+step)>step*3)return no('dernière bougie clôturée trop ancienne');
+ if(at-(c.at(-1).t+step)>=step)return no('dernière bougie clôturée attendue absente : fraîcheur indéterminée');
  const w=RECHERCHE.pivotBars,p=RECHERCHE.atrBars;
  const pivots=Structure.swings(c,w);
  const history=i=>pivots.filter(s=>s.i+w<i);
