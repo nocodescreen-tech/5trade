@@ -9,7 +9,7 @@
  * annualiser supposerait un nombre de trades par an que nous ne connaissons pas.
  */
 
-const { metriques, exploitables } = require('./performance');
+const { metriques, exploitables, ordreRealise } = require('./performance');
 
 /** Générateur pseudo-aléatoire reproductible (LCG) : même graine, même résultat. */
 function aleatoire(graine = 42) {
@@ -27,7 +27,7 @@ const serie = trades => exploitables(trades).map(t => t.r);
  * @returns {{sharpe, sortino, calmar, recoveryFactor, pertesConsecutives, note}}
  */
 function ratios(trades) {
-  const r = serie(trades);
+  const r = ordreRealise(exploitables(trades)).ordre.map(t=>t.r);
   const n = r.length;
   if (n < 2) {
     return { sharpe: null, sortino: null, calmar: null, recoveryFactor: null,
@@ -43,7 +43,7 @@ function ratios(trades) {
 
   // metriques() attend des objets { r } : on emballe, sinon n vaut 0 et le
   // drawdown revient à zéro — ce qui rendait calmar et recovery silencieusement nuls.
-  const m = metriques(r.map(v => ({ r: v })));
+  const m = metriques(trades);
   const dd = m.maxDrawdownR;
 
   // Pertes consécutives : la série qui use le moral avant d'user le capital.
@@ -65,6 +65,7 @@ function ratios(trades) {
     calmarMotif: 'non calculable en R par trade : le Calmar exige un rendement annualisé',
     recoveryFactor: dd > 0 ? Math.round((m.rTotal / dd) * 100) / 100 : null,
     pertesConsecutives: pire,
+    drawdownBasis:m.drawdownBasis,
     note: n < 30 ? `seulement ${n} trade(s) : ratios indicatifs, pas démonstratifs` : ''
   };
 }
@@ -78,7 +79,8 @@ function ratios(trades) {
  * @param {{iterations?:number, graine?:number, seuilDouleur?:number}} [options]
  */
 function monteCarlo(trades, options = {}) {
-  const r = serie(trades);
+  const {ordre,drawdownBasis}=ordreRealise(exploitables(trades));
+  const r=ordre.map(t=>t.r);
   const iterations = Number.isFinite(options.iterations) ? Math.max(100, Math.min(20000, Math.floor(options.iterations))) : 2000;
   if (r.length < 10) {
     return { ok: false, raison: `${r.length} trade(s) : un Monte Carlo en dessous de 10 ne dit rien` };
@@ -114,13 +116,14 @@ function monteCarlo(trades, options = {}) {
   // length-1, ce qui rend les deux distincts et p=1.0 exactement le maximum.
   const centile = p => Math.round(dds[Math.min(dds.length - 1, Math.floor(p * (dds.length - 1)))] * 100) / 100;
 
-  const seuil = Number.isFinite(options.seuilDouleur) ? options.seuilDouleur : Math.max(maxDDreel, 1);
+  const seuil = Number.isFinite(options.seuilDouleur) && options.seuilDouleur>0 ? options.seuilDouleur : Math.max(maxDDreel, 1);
   const auDela = dds.filter(d => d > seuil * 2).length;
 
   return {
     ok: true, iterations, trades: r.length,
     total: Math.round(total * 100) / 100,
     drawdownReel: Math.round(maxDDreel * 100) / 100,
+    drawdownBasis,
     drawdownMedian: centile(0.5),
     drawdown95: centile(0.95),
     drawdownPire: centile(0.999),
