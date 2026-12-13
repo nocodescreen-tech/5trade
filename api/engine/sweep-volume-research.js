@@ -65,12 +65,21 @@ function replay(candles,params){
       const hit2=side===1?b.h>=t.tp2:b.l<=t.tp2;
       let exit=null,reason=null;
       const remaining=()=>t.partial?1-p.tp1Fraction:1;
-      // Ambiguous intrabar ordering is resolved against the strategy.
-      if(hitStop){exit=side===1?Math.min(b.o,t.stop):Math.max(b.o,t.stop);reason='stop';}
+      // The opening price is known before the intrabar extremes. Credit an
+      // already crossed target first, at its limit price (no invented improvement).
+      const stopAtOpen=side*(b.o-t.stop)<=0;
+      const takePartial=()=>{t.gross+=p.tp1Fraction*side*(t.tp1-t.entry);t.partial=true;};
+      if(stopAtOpen){exit=b.o;reason='stop';}
       else{
-        if(!t.partial&&hit1){t.gross+=p.tp1Fraction*side*(t.tp1-t.entry);t.partial=true;}
-        if(hit2&&t.partial){exit=t.tp2;reason='tp2';}
-        else if(i-t.entryIndex+1>=p.maxHolding){exit=b.c;reason='time';}
+        if(!t.partial&&side*(b.o-t.tp1)>=0)takePartial();
+        if(side*(b.o-t.tp2)>=0&&t.partial){exit=t.tp2;reason='tp2';}
+        // Remaining ambiguous intrabar ordering is resolved against the strategy.
+        else if(hitStop){exit=t.stop;reason='stop';}
+        else{
+          if(!t.partial&&hit1)takePartial();
+          if(hit2&&t.partial){exit=t.tp2;reason='tp2';}
+          else if(i-t.entryIndex+1>=p.maxHolding){exit=b.c;reason='time';}
+        }
       }
       if(reason){const gross=t.gross+remaining()*side*(exit-t.entry);trades.push({...t,exit,exitTime:b.t,reason,grossR:gross/t.risk,netR:(gross-p.costPoints)/t.risk});position=null;}
     }
