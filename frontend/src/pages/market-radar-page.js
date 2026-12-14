@@ -263,7 +263,9 @@
           e('strong',null,pilot.titre+' · '+(pilot.symbole==='frxEURUSD'?'EUR/USD M15':'R_75 M5')),
           e('p',{style:pilotRecent(pilot)?{color:'var(--green,#15803d)'}:undefined},pilotRecent(pilot)?'● Évaluée par le moteur · recherche uniquement':
             pilot.statut==='evalue'?'Dernière évaluation : lecture ancienne':'Non évaluée'),
-          e('p',null,pilot.raison+' '+pilot.retenues+' clôtures consécutives (minimum '+pilot.minimum+').'),
+          e('p',null,pilot.raison+' '+pilot.retenues+(pilot.fermeturesConfirmees
+            ? ' clôtures réelles, dont '+pilot.consecutivesRecentes+' consécutives après une fermeture Deriv vérifiée'
+            : ' clôtures consécutives')+' (minimum '+pilot.minimum+').'),
           pilot.clotureAt&&e('p',null,'Clôture Deriv : '+new Date(pilot.clotureAt).toLocaleString('fr-FR',{timeZone:'Africa/Kinshasa'})+' (Matadi)'),
           e('small',null,(pilot.unites?'Unités : '+pilot.unites.join(' / ')+'. ':'Hypothèse M15, pivot 2. ')+'Aucune diffusion de signal ni ordre.'))),
         e('p',{className:'research-muted'},'Lecture du dernier cycle sur bougies clôturées. Ces motifs ne sont ni des opportunités classées, ni des alertes, ni des ordres.'),

@@ -86,4 +86,16 @@ async function radarSessionQuality({market,symbol,requestedProvider,feed,tf,clos
     mesures:{...updated.mesures,trous:0,manquantes:0,fermeturesConfirmees:evidence.closedConfirmed}},details};
 }
 
-module.exports={radarSessionQuality,createCalendarCache,gapDays};
+// The caller submits only the bounded history it intends to evaluate.
+async function verifiedClosedGaps({market,symbol,requestedProvider,feed,tf,rows,now,mode}) {
+  if(mode!=='1'||!exactScope({symbol,requestedProvider,feed,tf}))return null;
+  const step=TF_MS[tf],days=gapDays(rows,step,now);
+  if(!days.length)return null;
+  try {
+    const evidence=disposition(rows,step,await Promise.all(days.map(calendarFor(market))),now);
+    return evidence.aligned===rows.length&&evidence.retained===0&&evidence.closedConfirmed>0&&
+      evidence.missing===evidence.closedConfirmed ? evidence : null;
+  } catch {return null;}
+}
+
+module.exports={radarSessionQuality,createCalendarCache,gapDays,verifiedClosedGaps};

@@ -1,10 +1,11 @@
 'use strict';
 const History=require('../data-engine/research-candles');
 const Ema=require('../engine/ema-structure-research');
+const {verifiedClosedGaps}=require('../data-engine/radar-session-quality');
 const scope={symbole:'frxEURUSD',provider:'deriv',tf:'15m',pivot:2};
 const step=900000;
 const titleKey=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();
-async function lire({market,symboles,profils,clock=Date.now,now=clock()}){
+async function lire({market,symboles,profils,clock=Date.now,now=clock(),sessionMode=process.env.RADAR_DERIV_EURUSD_SESSION??'1'}){
  const doc=profils.find(p=>titleKey(p.titre)==='ema 9/21 crossover + structure de marche');
  if(!doc||!symboles.some(x=>x?.symbol===scope.symbole&&x.provider===scope.provider))return null;
  const base={...scope,id:doc.id,titre:doc.titre,publication:false,ordres:false,minimum:Ema.MIN,
@@ -21,7 +22,18 @@ async function lire({market,symboles,profils,clock=Date.now,now=clock()}){
   if(close===null||now-close>=step)return {...base,observeAt:now,clotureAt:close,raison:'Clôture absente ou périmée.'};
   let i=candles.length-1;
   while(i>0&&candles[i].t-candles[i-1].t===step)i--;
-  const retained=candles.slice(i);
+  const continuous=candles.length-i;
+  let retained=candles.slice(i), confirmed=0;
+  // The recent tail stays continuous. Only the earlier warm-up may bridge
+  // a fully documented closure, never an in-session hole.
+  if(continuous>=2*scope.pivot+2&&continuous<Ema.MIN&&candles.length>=Ema.MIN){
+   const window=candles.slice(-Ema.MIN);
+   const evidence=await verifiedClosedGaps({market,symbol:scope.symbole,requestedProvider:scope.provider,
+    feed:r,tf:scope.tf,rows:window,now,mode:sessionMode});
+   now=clock();
+   if(now-close>=step)return {...base,observeAt:now,clotureAt:close,raison:'Clôture périmée pendant la vérification du calendrier.'};
+   if(evidence){retained=window;confirmed=evidence.closedConfirmed;}
+  }
   const o=Ema.observer(retained,{step,swingsWindow:scope.pivot,at:now});
   const raison={
     historique_insuffisant:'Pas assez de clôtures consécutives.',
@@ -30,7 +42,8 @@ async function lire({market,symboles,profils,clock=Date.now,now=clock()}){
     croisement_absent:'Aucun croisement à cette clôture.',
     croisement_hors_structure:'Croisement écarté : contraire à la structure.'
   }[o.raison]||(o.entree?'Motif de recherche détecté.':'Règles non concluantes.');
-  return {...base,observeAt:now,clotureAt:close,retenues:retained.length,statut:o.statut,raison};
+  return {...base,observeAt:now,clotureAt:close,retenues:retained.length,statut:o.statut,raison,
+    ...(confirmed?{fermeturesConfirmees:confirmed,consecutivesRecentes:continuous}:{})};
  }catch(e){return {...base,observeAt:clock(),raison:'Données Deriv insuffisantes ou non vérifiables.'};}
 }
 module.exports={lire};

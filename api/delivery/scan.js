@@ -357,7 +357,7 @@ async function scanComplet({ market, signals, tf = '15m', intervalleMin = INTERV
   signaux.sort((a, b) => (b.force || 0) - (a.force || 0));
   if (recherche && mode===MODES_SCAN.SURVEILLANCE) {
     [recherche.piloteImporte,recherche.pilotesSynthetiques]=await Promise.all([
-      EmaRadarPilote.lire({market,symboles,profils:demandees,clock}),
+      EmaRadarPilote.lire({market,symboles,profils:demandees,clock,sessionMode:radarSessionMode}),
       SyntheticRadar.lire({market,symboles,profils:demandees,clock})
     ]);
   }
