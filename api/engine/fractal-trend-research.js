@@ -44,7 +44,7 @@ function inspect({bars,higherBars,step,higherStep,asOf}={}){
  if(![60000,300000,900000].includes(step)||![900000,3600000].includes(higherStep)||higherStep<=step)
   throw Error('Unités de recherche incompatibles avec le cadre M1/M5/M15 → M15/H1.');
  const candles=eligiblePrefix(bars,{step,asOf});
- const boundaries={mode:'recherche_partielle',ficheValidee:false,publication:false,ordres:false,minimumR:MIN_RR,manquants:MISSING};
+ const boundaries={mode:'recherche_partielle',statut:'non_evalue',ficheValidee:false,publication:false,ordres:false,minimumR:MIN_RR,manquants:MISSING};
  const last=candles.at(-1);
  if(!last)return {...boundaries,candidat:null,raison:'Aucune clôture.'};
  const checkedAt=last.t+step;
@@ -62,6 +62,7 @@ function inspect({bars,higherBars,step,higherStep,asOf}={}){
   return {...out,raison:'Structure de confirmation non vérifiable.'};
  if(ema50===null||ema200===null||!(metrics.atr14>0))
   return {...out,raison:'Historique EMA/ATR insuffisant.'};
+ out.statut='evalue';
  if(!prev||!['haussiere','baissiere'].includes(trend))
   return {...out,raison:'Structure directionnelle non établie.'};
  if((trend==='haussiere'&&confirmation==='baissiere')||(trend==='baissiere'&&confirmation==='haussiere'))

@@ -41,3 +41,21 @@ test('an unavailable H4 only blocks OB and an inactive market does not trigger a
  assert.deepEqual(r.map(x=>x.statut),['evalue','non_evalue']);
  assert.match(r[1].raison,/4h/);
 });
+
+test('Fractal does not claim evaluation when M15 is valid but M5 ATR is zero',async()=>{
+ const {market}=fixture();
+ const fetch=market.getCandles;
+ market.getCandles=async(...args)=>{
+  const r=await fetch(...args);
+  if(args[1]==='5m')r.candles=r.candles.map(b=>({...b,o:100,c:100,h:100,l:100}));
+  return r;
+ };
+ const cycle=await Scan.scanComplet({market,mode:Scan.MODES_SCAN.SURVEILLANCE,radarRecherche:true,clock:()=>now,
+  symbolesAutorises:[marketId],strategies:[profiles[0]],signals:{decider(){assert.fail('wrong engine');}}});
+ const f=cycle.recherche.pilotesSynthetiques[0];
+ assert.equal(f.statut,'non_evalue');
+ assert.match(f.raison,/EMA\/ATR insuffisant/);
+ assert.equal(f.publication,false);
+ assert.equal(f.ordres,false);
+ assert.equal(cycle.signaux,0);
+});

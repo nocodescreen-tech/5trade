@@ -46,8 +46,7 @@ async function lire({market,symboles,profils,clock=Date.now}){
    if(model.id==='fractal'){
     const r=Fractal.inspect({bars:rows['5m'],higherBars:rows['15m'],step:steps['5m'],higherStep:steps['15m'],asOf:now});
     return {...meta,raison:r.raison||'Cassure structurelle observée, règles complètes non évaluées.',
-     statut:r.metrics?.ema200!==null&&['haussiere','baissiere','mixte'].includes(r.metrics?.confirmation)&&
-     !String(r.raison).includes('non vérifiable')?'evalue':'non_evalue'};
+     statut:r.statut};
    }
    const r=Ob.observerFiche({H4:rows['4h'],H1:rows['1h'],M15:rows['15m'],M5:rows['5m']},{at});
    const nonEvalue=r.etape==='donnees'||/absente|incomplet|continu requis/.test(r.raison||'');
