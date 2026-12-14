@@ -1821,6 +1821,9 @@ Réponds en JSON strict:
   }
 }
 
+const importReference=require('./strategy-engine/reference-import').createReferenceImporter({
+  load:loadAllStrategies,save:saveStrategy
+});
 const limiteImportWeb = limiteurMiddleware(creerLimiteur({max:5,fenetreMs:60000}), 'import-web');
 app.post('/api/scrape-strategies', requireAuth, limiteImportWeb, async (req, res) => {
   try {
@@ -1831,22 +1834,23 @@ app.post('/api/scrape-strategies', requireAuth, limiteImportWeb, async (req, res
     const results = [];
     for (const url of urls) {
       try {
-        const { title, text } = await fetchPageText(url);
-        if (!text || text.length < 100) throw new Error('Contenu insuffisant');
-        const parsed = await structureStrategyWithAI(text, url, title);
-        const strategy = {
-          id: newId('web_'),
-          title: parsed.title || title || url,
-          content: parsed.summary ? `${parsed.summary}\n\n${text.slice(0, 6000)}` : text.slice(0, 6000),
-          type: 'web-strategy',
-          source: 'scrape',
-          sourceUrl: url,
-          structured: parsed,
-          tags: parsed.tags || extractTags(text),
-          createdAt: new Date().toISOString()
-        };
-        await saveStrategy(strategy);
-        results.push({ success: true, url, strategy });
+        const {strategy,reused}=await importReference(url,async()=>{
+          const { title, text } = await fetchPageText(url);
+          if (!text || text.length < 100) throw new Error('Contenu insuffisant');
+          const parsed = await structureStrategyWithAI(text, url, title);
+          return {
+            id: newId('web_'),
+            title: parsed.title || title || url,
+            content: parsed.summary ? `${parsed.summary}\n\n${text.slice(0, 6000)}` : text.slice(0, 6000),
+            type: 'web-strategy',
+            source: 'scrape',
+            sourceUrl: url,
+            structured: parsed,
+            tags: parsed.tags || extractTags(text),
+            createdAt: new Date().toISOString()
+          };
+        });
+        results.push({ success: true, url, strategy, reused });
       } catch (e) {
         results.push({ success: false, url, error: e.message });
       }
@@ -1884,33 +1888,27 @@ app.post('/api/search-and-save', requireAuth, limiteImportWeb, async (req, res) 
 
     for (const item of found.slice(0, limit)) {
       try {
-        const { text } = await fetchPageText(item.url);
-        if (!text || text.length < 200) {
-          details.push({ ...item, skipped: 'contenu insuffisant' });
-          continue;
+        if(autoSave){
+          const {strategy,reused}=await importReference(item.url,async()=>{
+            const {text}=await fetchPageText(item.url);
+            if(!text||text.length<200)return null;
+            const parsed=await structureStrategyWithAI(text,item.url,item.title);
+            return {
+              id:newId('srch_'),title:parsed.title||item.title,
+              content:`${parsed.summary||''}\n\n${text.slice(0,6000)}`,
+              type:'web-strategy',source:'search',sourceUrl:item.url,structured:parsed,
+              tags:parsed.tags||extractTags(text),createdAt:new Date().toISOString()
+            };
+          });
+          if(!strategy){details.push({...item,skipped:'contenu insuffisant'});continue;}
+          if(!reused)saved.push(strategy);
+          details.push({...item,saved:!reused,reused,strategyId:strategy.id});
+        }else{
+          const {text}=await fetchPageText(item.url);
+          if(!text||text.length<200){details.push({...item,skipped:'contenu insuffisant'});continue;}
+          details.push({...item,textPreview:text.slice(0,400)});
         }
-        if (autoSave) {
-          const parsed = await structureStrategyWithAI(text, item.url, item.title);
-          const strategy = {
-            id: newId('srch_'),
-            title: parsed.title || item.title,
-            content: `${parsed.summary || ''}\n\n${text.slice(0, 6000)}`,
-            type: 'web-strategy',
-            source: 'search',
-            sourceUrl: item.url,
-            structured: parsed,
-            tags: parsed.tags || extractTags(text),
-            createdAt: new Date().toISOString()
-          };
-          await saveStrategy(strategy);
-          saved.push(strategy);
-          details.push({ ...item, saved: true, strategyId: strategy.id });
-        } else {
-          details.push({ ...item, textPreview: text.slice(0, 400) });
-        }
-      } catch (e) {
-        details.push({ ...item, error: e.message });
-      }
+      }catch(e){details.push({...item,error:e.message});}
     }
 
     res.json({ success: true, found, saved, details, query });
@@ -1948,22 +1946,23 @@ app.post('/api/scrape-forums', requireAuth, limiteImportWeb, async (req, res) =>
     const saved = [];
     for (const item of found.slice(0, limit)) {
       try {
-        const { text } = await fetchPageText(item.url);
-        if (!text || text.length < 200) continue;
-        const parsed = await structureStrategyWithAI(text, item.url, item.title);
-        const strategy = {
-          id: newId('forum_'),
-          title: parsed.title || item.title,
-          content: `${parsed.summary || ''}\n\n${text.slice(0, 6000)}`,
-          type: 'forum-strategy',
-          source: forum,
-          sourceUrl: item.url,
-          structured: parsed,
-          tags: parsed.tags || extractTags(text),
-          createdAt: new Date().toISOString()
-        };
-        await saveStrategy(strategy);
-        saved.push(strategy);
+        const {strategy,reused}=await importReference(item.url,async()=>{
+          const { text } = await fetchPageText(item.url);
+          if (!text || text.length < 200) return null;
+          const parsed = await structureStrategyWithAI(text, item.url, item.title);
+          return {
+            id: newId('forum_'),
+            title: parsed.title || item.title,
+            content: `${parsed.summary || ''}\n\n${text.slice(0, 6000)}`,
+            type: 'forum-strategy',
+            source: forum,
+            sourceUrl: item.url,
+            structured: parsed,
+            tags: parsed.tags || extractTags(text),
+            createdAt: new Date().toISOString()
+          };
+        });
+        if(strategy&&!reused)saved.push(strategy);
       } catch (e) {
         // continue
       }
