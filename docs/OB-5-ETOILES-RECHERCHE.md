@@ -29,3 +29,7 @@ jamais les bougies futures. Un contrôle séparé montre les cassures H1 avec
 déplacement qui échouent à la règle de sortie complète. Ce compteur n’est pas
 additionné aux refus M5. Les seuils, notes, conditions d’entrée et règles de
 publication demeurent inchangés.
+
+### Diagnostic du retour H1 sur R_75
+
+Le diagnostic distingue absence de contact avec une zone connue avant la bougie M5, sens opposé au H4, zone qui n'est plus fraîche et note inférieure à cinq. Il ne modifie pas le filtre de qualification. Le rejeu en lecture seule `node api/tools/audit-ob5-r75.cjs` a évalué 1 728 clôtures M5 Deriv du 7 au 13 décembre 2026 (fin UTC exclue) : 672 sans biais H4 directionnel et 1 056 où la bougie M5 n'a touché aucune zone H1 connue. Zéro configuration confirmée. Cela ne prouve pas qu'aucune zone n'a existé, ni qu'un retournement contre le biais H4 a été évalué. Aucun envoi, risque ou ordre.
