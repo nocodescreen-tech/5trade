@@ -159,13 +159,12 @@
     };
     const researchRows=readResearchRows(scanData,instruments);
     const researchForTf=researchRows.filter(row=>row.tf===tf);
-    const rawPilot=scanData?.recherche?.piloteImporte;
-    const pilot=rawPilot?.mode==='hypothese_recherche'&&rawPilot.publication===false&&rawPilot.ordres===false&&
-      rawPilot.provider==='deriv'&&rawPilot.symbole==='frxEURUSD'&&rawPilot.tf===tf&&
-      instruments.some(i=>i.actif!==false&&i.symbol===rawPilot.symbole&&i.provider===rawPilot.provider)?rawPilot:null;
-    const pilotRecent=pilot?.statut==='evalue'&&Number.isSafeInteger(pilot.clotureAt)&&
-      Number.isSafeInteger(pilot.observeAt)&&pilot.observeAt>=pilot.clotureAt&&pilot.observeAt-pilot.clotureAt<900000&&
-      Date.now()>=pilot.observeAt&&Date.now()-pilot.observeAt<1800000;
+    const pilots=[scanData?.recherche?.piloteImporte,...(Array.isArray(scanData?.recherche?.pilotesSynthetiques)?scanData.recherche.pilotesSynthetiques:[])]
+      .filter(p=>p?.mode==='hypothese_recherche'&&p.publication===false&&p.ordres===false&&
+        p.provider==='deriv'&&['frxEURUSD','R_75'].includes(p.symbole)&&p.tf===tf&&
+        instruments.some(i=>i.actif!==false&&i.symbol===p.symbole&&i.provider===p.provider));
+    const pilotRecent=p=>p.statut==='evalue'&&Number.isSafeInteger(p.clotureAt)&&Number.isSafeInteger(p.observeAt)&&
+      p.observeAt>=p.clotureAt&&p.observeAt-p.clotureAt<maxAge[p.tf]&&Date.now()>=p.observeAt&&Date.now()-p.observeAt<1800000;
 
     return e('div', { style: { display: 'grid', gap: 16 } },
       e('section', { className: 'panel', style: { padding: 18 } },
@@ -260,13 +259,13 @@
         className:'panel', style:{padding:18}, 'aria-label':'Surveillance des méthodes de recherche'
       },
         e('h3',null,'Surveillance des méthodes de recherche'),
-        pilot&&e('div',{className:'panel',style:{padding:10,marginBottom:10}},
-          e('strong',null,'EMA 9/21 + Structure · EUR/USD M15'),
-          e('p',{style:pilotRecent?{color:'var(--green,#15803d)'}:undefined},pilotRecent?'● Évaluée par le moteur · recherche uniquement':
+        ...pilots.map(pilot=>e('div',{key:pilot.id,className:'panel',style:{padding:10,marginBottom:10}},
+          e('strong',null,pilot.titre+' · '+(pilot.symbole==='frxEURUSD'?'EUR/USD M15':'R_75 M5')),
+          e('p',{style:pilotRecent(pilot)?{color:'var(--green,#15803d)'}:undefined},pilotRecent(pilot)?'● Évaluée par le moteur · recherche uniquement':
             pilot.statut==='evalue'?'Dernière évaluation : lecture ancienne':'Non évaluée'),
           e('p',null,pilot.raison+' '+pilot.retenues+' clôtures consécutives (minimum '+pilot.minimum+').'),
           pilot.clotureAt&&e('p',null,'Clôture Deriv : '+new Date(pilot.clotureAt).toLocaleString('fr-FR',{timeZone:'Africa/Kinshasa'})+' (Matadi)'),
-          e('small',null,'Hypothèse M15, pivot 2. Aucune diffusion de signal ni ordre.')),
+          e('small',null,(pilot.unites?'Unités : '+pilot.unites.join(' / ')+'. ':'Hypothèse M15, pivot 2. ')+'Aucune diffusion de signal ni ordre.'))),
         e('p',{className:'research-muted'},'Lecture du dernier cycle sur bougies clôturées. Ces motifs ne sont ni des opportunités classées, ni des alertes, ni des ordres.'),
         e('p',null,researchForTf.length
           ? `${researchForTf.length} marché(s) évalué(s) en ${tf} · ${researchForTf.reduce((n,row)=>n+row.methodes.length,0)} lectures`
