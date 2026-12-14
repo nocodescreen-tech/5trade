@@ -8071,6 +8071,7 @@ function LiveMarket({
       }
     }
   }, [decision, symbol]);
+
   // L’unité du graphique ne change pas la surveillance.
   const changerTf = setTf;
 
