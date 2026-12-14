@@ -19,3 +19,13 @@ test('an old or not evaluated cycle is not marked as a recent evaluation',()=>{
  const r=lireSuivis(wrap(ema,{...ob,statut:'non_evalue'}),instruments,now+3600000);
  assert.deepEqual(r.map(x=>x.etat),['ancien','non_evalue']);
 });
+
+test('EMA trace shows separate checks only for a recent supported reading',()=>{
+ const {lireReglesEma}=require('../../frontend/src/pages/strategy-research-panel');
+ const p={...ema,regles:{version:'ema-structure-observation-v1',structure:'range',croisement:'hausse',alignement:'non_confirme'}};
+ assert.deepEqual(lireReglesEma({id:'ema'},p,'evalue'),
+  ['Structure : en range','Croisement EMA 9/21 : haussier','Alignement : non confirmé']);
+ for(const state of ['ancien','non_evalue','absent'])assert.equal(lireReglesEma({id:'ema'},p,state),null);
+ assert.equal(lireReglesEma({id:'ob5'},p,'evalue'),null);
+ assert.equal(lireReglesEma({id:'ema'},{...p,regles:{...p.regles,structure:'constructor'}},'evalue'),null);
+});

@@ -19,6 +19,13 @@ test('automatic Radar actually runs the EMA structure rule with no alert or rank
  const cycle=await Scan.scanComplet({market,mode:Scan.MODES_SCAN.SURVEILLANCE,symbolesAutorises:[mark],clock:()=>now,
   strategies:[p],radarRecherche:true,signals:{decider:()=>assert.fail('wrong engine')},observer:()=>assert.fail('not an alert')});
  assert.equal(calls,1);
+ const ep=cycle.recherche.piloteImporte;
+ const normalized=require('../data-engine/research-candles').prepare(feed(120).candles,{provider:'deriv',step,now});
+ const expected=require('../engine/ema-structure-research').observer(normalized.candles,{step,swingsWindow:2,at:now});
+ assert.equal(ep.clotureAt,expected.clotureAt);
+ assert.deepEqual(ep.regles,{version:'ema-structure-observation-v1',structure:expected.structure,
+  croisement:expected.croisement==='BUY'?'hausse':expected.croisement==='SELL'?'baisse':'aucun',
+  alignement:expected.entree?'confirme':expected.raison==='croisement_hors_structure'?'oppose':'non_confirme'});
  assert.equal(cycle.signaux,0);
  assert.deepEqual(cycle.resultats,[]);
  assert.deepEqual([cycle.recherche.piloteImporte.statut,cycle.recherche.piloteImporte.retenues,
@@ -36,6 +43,8 @@ test('short history stays inconclusive; exact source and active fiche required',
  const wrong=await P.lire({market:{getCandles:async()=>({...feed(120),source:'cache'})},profils:[p],symboles:[mark],clock:()=>now});
  assert.equal(wrong.statut,'non_evalue');
  assert.equal(wrong.clotureAt,null);
+ assert.equal(wrong.regles,undefined);
+ assert.equal(out.regles,undefined);
 });
 
 const fridayEnd=Date.parse('2026-12-11T22:00:00Z');

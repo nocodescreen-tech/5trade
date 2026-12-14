@@ -235,6 +235,17 @@
       return {spec,p,etat:p.statut!=='evalue'?'non_evalue':recent?'evalue':'ancien'};
     });
   }
+  function lireReglesEma(spec,p,statut){
+    const r=p?.regles;
+    if(spec?.id!=='ema'||statut!=='evalue'||r?.version!=='ema-structure-observation-v1')return null;
+    const structure={bullish:'haussière',bearish:'baissière',range:'en range',indeterminee:'indéterminée'};
+    const croisement={hausse:'haussier',baisse:'baissier',aucun:'aucun'};
+    const alignement={confirme:'confirmé',oppose:'opposé',non_confirme:'non confirmé'};
+    if(!Object.hasOwn(structure,r.structure)||!Object.hasOwn(croisement,r.croisement)||
+      !Object.hasOwn(alignement,r.alignement))return null;
+    return ['Structure : '+structure[r.structure], 'Croisement EMA 9/21 : '+croisement[r.croisement],
+      'Alignement : '+alignement[r.alignement]];
+  }
   function lireBlocages(payload){
     const list=payload?.dernier?.surveillanceFiches;
     if(list?.publication!==false||list.ordres!==false||!Array.isArray(list.fiches))return [];
@@ -269,6 +280,7 @@
           p&&e('p',null,p.raison+
             (Number.isSafeInteger(p.retenues)?' '+p.retenues+' clôtures utilisées.':'')),
           Number.isSafeInteger(p?.clotureAt)&&p.clotureAt>0&&e('p',null,'Dernière clôture : '+date(p.clotureAt)+' (Matadi)'),
+          (lireReglesEma(spec,p,statut)||[]).map(ligne=>e('p',{key:ligne,className:'research-muted'},ligne)),
           e('small',null,spec.limites))),
       etat==='ready'&&!!blocages.length&&e('details',{style:{marginTop:12}},
         e('summary',null,'Pourquoi certaines fiches ne sont pas classées'),
@@ -276,7 +288,7 @@
           e('h4',null,f.titre),
           e('ul',null,...f.manquants.map((x,i)=>e('li',{key:i},x)))))));
   }
-  if(typeof module!=='undefined'&&module.exports)module.exports={lireSuivis,lireBlocages};
+  if(typeof module!=='undefined'&&module.exports)module.exports={lireSuivis,lireBlocages,lireReglesEma};
   function StrategyResearchLibrary({api}){
     const {createElement:e,useState,useEffect}=global.React;
     const [list,setList]=useState(null),[error,setError]=useState(''),[revision,refresh]=useState(0);

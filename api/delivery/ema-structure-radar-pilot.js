@@ -43,6 +43,11 @@ async function lire({market,symboles,profils,clock=Date.now,now=clock(),sessionM
     croisement_hors_structure:'Croisement écarté : contraire à la structure.'
   }[o.raison]||(o.entree?'Motif de recherche détecté.':'Règles non concluantes.');
   return {...base,observeAt:now,clotureAt:close,retenues:retained.length,statut:o.statut,raison,
+    ...(o.statut==='evalue'&&o.clotureAt===close?{regles:{
+      version:'ema-structure-observation-v1',structure:o.structure,
+      croisement:o.croisement==='BUY'?'hausse':o.croisement==='SELL'?'baisse':'aucun',
+      alignement:o.entree?'confirme':o.raison==='croisement_hors_structure'?'oppose':'non_confirme'
+    }}:{}),
     ...(confirmed?{fermeturesConfirmees:confirmed,consecutivesRecentes:continuous}:{})};
  }catch(e){return {...base,observeAt:clock(),raison:'Données Deriv insuffisantes ou non vérifiables.'};}
 }
