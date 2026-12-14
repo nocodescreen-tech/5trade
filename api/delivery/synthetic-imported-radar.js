@@ -4,7 +4,7 @@ const Fractal=require('../engine/fractal-trend-research');
 const Ob=require('../engine/ob-five-research');
 const scope={symbole:'R_75',provider:'deriv',tf:'5m'};
 const steps={'5m':300000,'15m':900000,'1h':3600000,'4h':14400000};
-const key=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();
+const {uniqueTitle}=require('./profile-surveillance-cycle');
 const models=[
  {id:'fractal',titre:'fractal trend strategy - scalping intraday',units:['5m','15m'],minimum:200},
  {id:'ob5',titre:'retournement et continuation sur ob 5 etoiles',units:['5m','15m','1h','4h'],minimum:50}
@@ -17,7 +17,7 @@ function tail(rows,tf,at){
 }
 async function lire({market,symboles,profils,clock=Date.now}){
  if(!symboles.some(x=>x?.symbol===scope.symbole&&x.provider===scope.provider))return [];
- const chosen=models.map(model=>({model,profile:profils.find(p=>key(p.titre)===model.titre)})).filter(x=>x.profile);
+ const chosen=models.map(model=>({model,profile:uniqueTitle(profils,model.titre)})).filter(x=>x.profile);
  if(!chosen.length)return [];
  // Each unique horizon is fetched at most once; a failed H4 should not
  // prevent evaluation of Fractal M5/M15.

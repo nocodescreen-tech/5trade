@@ -4,9 +4,9 @@ const Ema=require('../engine/ema-structure-research');
 const {verifiedClosedGaps}=require('../data-engine/radar-session-quality');
 const scope={symbole:'frxEURUSD',provider:'deriv',tf:'15m',pivot:2};
 const step=900000;
-const titleKey=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();
+const {uniqueTitle}=require('./profile-surveillance-cycle');
 async function lire({market,symboles,profils,clock=Date.now,now=clock(),sessionMode=process.env.RADAR_DERIV_EURUSD_SESSION??'1'}){
- const doc=profils.find(p=>titleKey(p.titre)==='ema 9/21 crossover + structure de marche');
+ const doc=uniqueTitle(profils,'ema 9/21 crossover + structure de marche');
  if(!doc||!symboles.some(x=>x?.symbol===scope.symbole&&x.provider===scope.provider))return null;
  const base={...scope,id:doc.id,titre:doc.titre,publication:false,ordres:false,minimum:Ema.MIN,
    mode:'hypothese_recherche',observeAt:now,clotureAt:null,retenues:0,statut:'non_evalue'};

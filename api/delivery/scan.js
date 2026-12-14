@@ -366,8 +366,11 @@ async function scanComplet({ market, signals, tf = '15m', intervalleMin = INTERV
       SyntheticRadar.lire({market,symboles,profils:demandees,clock})
     ]);
   }
+  const fin=clock();
+  const surveillanceFiches=require('./profile-surveillance-cycle').summarize(diagnosticsStrategies,recherche,symboles,fin);
   etat.dernier = {
-    at: new Date().toISOString(),
+    at: new Date(fin).toISOString(),
+    ...(surveillanceFiches?{surveillanceFiches}:{}),
     tf,
     mode,
     // Unités réellement parcourues : l'écran peut dire sur quoi le scan a porté.

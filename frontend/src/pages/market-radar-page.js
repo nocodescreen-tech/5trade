@@ -56,6 +56,12 @@
     }
     return 'Aucune opportunité fraîche classée dans ce cycle.';
   }
+  function ficheCoverage(scanData,now=Date.now()){
+    const at=Date.parse(scanData?.at),s=scanData?.surveillanceFiches;
+    if(!s||s.publication!==false||s.ordres!==false||!Number.isFinite(at)||at>now||
+      ![s.demandees,s.admissiblesClassement,s.suiviesSurClotures].every(x=>Number.isSafeInteger(x)&&x>=0&&x<=s.demandees))return null;
+    return {total:s.demandees,classement:s.admissiblesClassement,technique:s.suiviesSurClotures,recent:now-at<1800000};
+  }
   function scanCandidates(activeList,scanPayload,tf) {
     const raw=Array.isArray(scanPayload?.resultats)?scanPayload.resultats:[];
     return raw.filter(s=>s&&(s.tf||s.timeframe)===tf&&Number.isSafeInteger(s.clotureAt)&&s.clotureAt>0&&
@@ -157,6 +163,7 @@
       const sec = Math.round(ms / 1000);
       return sec < 60 ? `${sec}s` : `${Math.round(sec / 60)} min`;
     };
+    const fiches=ficheCoverage(scanData);
     const researchRows=readResearchRows(scanData,instruments);
     const researchForTf=researchRows.filter(row=>row.tf===tf);
     const pilots=(Array.isArray(scanData?.recherche?.pilotesSynthetiques)?scanData.recherche.pilotesSynthetiques:[])
@@ -245,8 +252,12 @@
                 emptyRadarMessage(scanData, tf)
               ),
         !loading && scanData?.couverture?.[tf] && e('p', { className: 'research-muted' },
-          `${tf} · Cotations utilisables : ${scanData.couverture[tf].cotationsValides}/${scanData.couverture[tf].demandes} · Évaluations par le moteur : ${scanData.couverture[tf].evaluations}`
+          `${tf} · Cotations utilisables : ${scanData.couverture[tf].cotationsValides}/${scanData.couverture[tf].demandes} · Évaluations pour le classement : ${scanData.couverture[tf].evaluations}`
         ),
+        !loading&&fiches&&fiches.total>0&&e('p',{className:'research-muted'},
+          fiches.recent
+            ? `Toutes unités · Surveillance spécialisée sur clôtures : ${fiches.technique}/${fiches.total} fiches · Admissibles au classement : ${fiches.classement}/${fiches.total}`
+            : 'Dernier bilan des fiches ancien. Aucun suivi récent confirmé.'),
         !loading && !!scanData?.erreurs?.length &&
           e('details', { style: { marginTop: 10 } },
             e('summary', null, `Refus et données indisponibles (${scanData.erreurs.length})`),
@@ -286,5 +297,5 @@
 
   global.readTradeScanSnapshot = readScanSnapshot;
   global.MarketRadarPage = MarketRadarPage;
-  if(typeof module!=='undefined'&&module.exports)module.exports={scanCandidates,readScanSnapshot,emptyRadarMessage,readResearchRows};
+  if(typeof module!=='undefined'&&module.exports)module.exports={scanCandidates,readScanSnapshot,emptyRadarMessage,readResearchRows,ficheCoverage};
 })(typeof window !== 'undefined' ? window : globalThis);
