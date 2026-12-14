@@ -23,6 +23,7 @@ const { rankOpportunities } = require('../engine/market-radar');
 const { shouldDeliverNotification, validateInteractiveButtons } = require('../delivery/notification-policy');
 const { createPreferencesController } = require('../controllers/preferences');
 const { randomUUID } = require('node:crypto');
+const { getBuildInfo } = require('../core/build-info');
 
 const {PATTERNS_KV_KEY,publicId,loadPatternState,presentCatalog,presentCustom,validateSpec,METRICS,OPS}=require('../engine/pattern-policy');
 
@@ -56,6 +57,7 @@ function createV2Router({ requireAuth, db, news, apiLatencyTracker, aiModelRegis
   router.get('/api/system/metrics', requireAuth, (req, res) => {
     res.json({
       success: true,
+      build: getBuildInfo(),
       latency: apiLatencyTracker.snapshot(),
       aiModels: aiModelRegistry.status(),
       jobQueueReady: !!jobQueue(),

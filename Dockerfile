@@ -17,12 +17,15 @@ ENV NODE_ENV=production \
 
 WORKDIR /app
 
+ARG GIT_SHA=""
+
 # Dépendances d'abord : cette couche reste en cache tant que le lockfile ne bouge pas.
 COPY api/package.json api/package-lock.json ./api/
 RUN cd api && npm ci --omit=dev && npm cache clean --force
 
 COPY . .
-RUN node frontend/build.js
+RUN node -e "const fs=require('node:fs'),{getBuildInfo}=require('./api/core/build-info');const info=getBuildInfo({env:{GIT_SHA:process.env.GIT_SHA||''},rootDir:'/app'});if(info.commitSha){fs.writeFileSync('/app/build-meta.json',JSON.stringify({commitSha:info.commitSha,builtAt:new Date().toISOString()}));}" \
+ && node frontend/build.js
 
 # Graines copiées dans le volume au premier démarrage : stratégies importées,
 # concepts, lexique, comptes, alertes, historique de signaux. Un volume neuf ne
