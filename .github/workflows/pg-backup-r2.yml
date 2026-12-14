@@ -62,7 +62,11 @@ jobs:
         run: |
           docker exec "$PG_CONTAINER" psql "$DRILL_URL" -v ON_ERROR_STOP=1 -c 'CREATE DATABASE drill_fixture'
           docker exec "$PG_CONTAINER" psql "$FIXTURE_URL" -v ON_ERROR_STOP=1 \
-            -c "CREATE TABLE backup_fixture (value text NOT NULL); INSERT INTO backup_fixture VALUES ('5TRADE restore verified')"
+            -c "CREATE TABLE backup_fixture (value text NOT NULL); INSERT INTO backup_fixture VALUES ('5TRADE restore verified');
+                CREATE TABLE signal_journal_records (cle text primary key, ordre bigserial not null, data jsonb not null);
+                CREATE TABLE signal_publications (publication_key text primary key, evaluation_id bigint not null, signal jsonb not null, created_at timestamptz not null default now(), state text not null, channels jsonb not null default '{}'::jsonb, finished_at timestamptz);
+                INSERT INTO signal_journal_records(cle,data) VALUES ('fixture-only', '{}');
+                INSERT INTO signal_publications(publication_key,evaluation_id,signal,state) VALUES ('fixture-only',1,'{}','sent')"
 
       - name: Create pg_dump archive & SHA-256 integrity manifest
         shell: bash
@@ -90,6 +94,24 @@ jobs:
             test "$RESULT" = '5TRADE restore verified'
           fi
           echo 'Restore drill verified.'
+
+      - name: Verify signal tables in restored archive
+        shell: bash
+        run: |
+          psql_drill() { docker exec "$PG_CONTAINER" psql "$DRILL_URL" -X -v ON_ERROR_STOP=1 -Atc "$1"; }
+          TABLES="$(psql_drill "SELECT count(*) FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind IN ('r','p') AND c.relname IN ('signal_journal_records','signal_publications')")"
+          if [[ "$TABLES" != 2 ]]; then
+            # Preserve the encrypted DB archive even if signal tables are missing.
+            echo '::warning::Restored archive does not contain both signal tables.'
+            if [[ "$CI_FIXTURE" == true ]]; then exit 1; fi
+          else
+            if [[ "$CI_FIXTURE" == true ]]; then
+              test "$(psql_drill "SELECT cle FROM public.signal_journal_records")" = fixture-only
+              test "$(psql_drill "SELECT state FROM public.signal_publications WHERE publication_key='fixture-only'")" = sent
+            fi
+            # Never log identifiers, row counts, or trade/publication contents.
+            echo 'Signal journal and publication tables verified in the restored archive.'
+          fi
 
       - name: Encrypt backup with AES-256-CBC (PBKDF2) & verify encrypted bytes
         shell: bash
