@@ -40,29 +40,42 @@ module.exports=function mount(app,{requireAuth,Market,actifs,clock=Date.now}){
    const units=id==='ob5'?['4h','1h','15m','5m']:id==='fractal'?[tf,higherTf]:[tf];
    const raw=await Promise.all(units.map(async u=>{
     const r=await Market.getCandles(symbol,u,MAX,provider);
-    if(r?.offline||r?.source==='cache'||r?.provider!==provider||!Array.isArray(r?.candles)||
+    if(r?.offline||r?.proxy||r?.source==='cache'||r?.provider!==provider||!Array.isArray(r?.candles)||
        r.candles.length>MAX||r.candles.some(x=>x?.provider&&x.provider!==provider))
      throw new ResearchError('Le flux exact du fournisseur n’a pas pu être vérifié.',503);
     return [u,r.candles];
    }));
    const now=clock();
-   const data=Object.fromEntries(raw.map(([u,b])=>{
+   const prepared=Object.fromEntries(raw.map(([u,b])=>{
     const step=Market.TF_MS[u];
     if(!Number.isSafeInteger(step)||step<=0)throw new ResearchError('Unité de temps indisponible.',422);
-    let candles;
-    try{({candles}=History.prepare(b,{provider,step,now}));}
+    try{return [u,History.prepare(b,{provider,step,now})];}
     catch(e){throw new ResearchError(e.message,422);}
-    if(id!=='ob5'){
-     // Never join pre-gap data to post-gap pivots or moving averages.
-     let i=candles.length-1;
-     while(i>0&&candles[i].t-candles[i-1].t===step)i--;
-     if(i>0)candles=candles.slice(i);
-    }
-    return [u,candles];
    }));
-   const unit=id==='ob5'?'5m':tf, step=Market.TF_MS[unit], candles=data[unit], last=candles.at(-1);
+   const unit=id==='ob5'?'5m':tf, step=Market.TF_MS[unit], last=prepared[unit].candles.at(-1);
    const at=last?last.t+step:null;
    if(at===null||now-at>=step)throw new ResearchError('Dernière clôture absente ou périmée. Aucun motif calculé.',422);
+   const historique=[];
+   const data=Object.fromEntries(units.map(u=>{
+    const dt=Market.TF_MS[u], all=prepared[u].candles;
+    // The Fractal confirmation may only use information available at the
+    // execution close. Cut off later bars BEFORE finding the last break.
+    const eligible=id==='fractal'&&u===higherTf?all.filter(x=>x.t+dt<=at):all;
+    let start=0;
+    if(id!=='ob5'&&eligible.length){
+     // A continuous warm-up remains an explicit requirement. Do not bridge
+     // any gap, relabel it as market closure, or invent candles.
+     start=eligible.length-1;
+     while(start>0&&eligible[start].t-eligible[start-1].t===dt)start--;
+    }
+    const retained=eligible.slice(start);
+    const minimum=u===unit?(id==='ema-structure'?Ema.MIN:id==='fractal'?Fractal.EMA_LONGUE:null):null;
+    const missing=start?Math.max(1,Math.floor((eligible[start].t-eligible[start-1].t)/dt)-1):0;
+    historique.push({unite:u,cloturesDisponibles:eligible.length,cloturesRetenues:retained.length,
+      minimum,ecartAvantFenetre:missing,derniereCloture:retained.length?retained.at(-1).t+dt:null});
+    return [u,retained];
+   }));
+   const candles=data[unit];
    let rapport;
    if(id==='ema-structure')rapport=Ema.observer(candles,{step,swingsWindow:Number(width),at:now,positionDirection:side??null});
    if(id==='ob5')rapport=Ob.observerFiche({H4:data['4h'],H1:data['1h'],M15:data['15m'],M5:candles},{at});
@@ -72,7 +85,7 @@ module.exports=function mount(app,{requireAuth,Market,actifs,clock=Date.now}){
    }
    return res.set('Cache-Control','no-store').json({success:true,id,symbol,provider,tf:unit,
       higherTf:id==='fractal'?higherTf:null,width:id==='ema-structure'?Number(width):null,side:id==='ema-structure'?side??null:null,
-      clotureAt:at,publication:false,ordres:false,ficheValidee:false,rapport});
+      clotureAt:at,publication:false,ordres:false,ficheValidee:false,historique,rapport});
   }catch(e){return error(e instanceof ResearchError?e.status:503,e instanceof ResearchError?e.message:'Le fournisseur n’a pas retourné de données vérifiables.');}
   finally{busy=false;}
  });
