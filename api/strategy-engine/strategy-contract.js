@@ -75,7 +75,7 @@ function marcheCanonique(value) {
   return MARKET_ALIASES.get(key) || (CLASSES_CONNUES.includes(key)?key:v);
 }
 function marcheConnu(v) {
-  return v==='*'||CLASSES_CONNUES.includes(v)||v==='synthetique:deriv'||v==='symbol:xauusd';
+  return v==='*'||CLASSES_CONNUES.includes(v)||v==='synthetique:deriv'||v==='symbol:xauusd'||v==='symbol:frxeurusd:deriv';
 }
 function marcheCompatible(marches,{classe,symbol,symbole,provider,proxy}={}) {
   if (!Array.isArray(marches) || !marches.length || marches.some(m=>!marcheConnu(m))) return false;
@@ -83,6 +83,7 @@ function marcheCompatible(marches,{classe,symbol,symbole,provider,proxy}={}) {
   const source=String(provider??'').trim().toLowerCase();
   return marches.some(m=>m==='*'||m===classe||
     (m==='synthetique:deriv'&&classe==='synthetique'&&source==='deriv')||
+    (m==='symbol:frxeurusd:deriv'&&classe==='forex'&&!proxy&&source==='deriv'&&sym==='frxeurusd')||
     (m==='symbol:xauusd'&&classe==='metaux'&&!proxy&&
        (sym==='xauusd'||sym==='xau/usd'||(source==='deriv'&&sym==='frxxauusd'))));
 }

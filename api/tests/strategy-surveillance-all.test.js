@@ -32,3 +32,17 @@ test('catalogue monitoring includes all strategies by default, ignores legacy se
   assert.ok(all.every(x=>x.monitoringEnabled===true));
   assert.ok(all.every(x=>!S.publiable(x)));
 });
+
+test('the exact Deriv EUR/USD scope never schedules a draft or an alternate feed',()=>{
+ const scope='symbol:frxeurusd:deriv';
+ const markets=[
+  {symbol:'frxEURUSD',provider:'deriv'},{symbol:'EURUSD',provider:'other'},
+  {symbol:'frxGBPUSD',provider:'deriv'},{symbol:'frxEURUSD',provider:'other'}
+ ];
+ const draft={...profile('draft','15m','brouillon'),marches:[scope]};
+ const accepted={...profile('qualified-fixture','15m'),marches:[scope]};
+ assert.deepEqual(S.planifier(markets,markets,[draft],{'15m':1}),[]);
+ assert.deepEqual(S.planifier(markets,markets,[draft,accepted],{'15m':1}),[
+  {symbol:'frxEURUSD',provider:'deriv',tf:'15m',profils:[accepted]}
+ ]);
+});
