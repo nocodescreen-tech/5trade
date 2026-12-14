@@ -174,3 +174,22 @@ test('simultaneous touches remain ambiguous and carry no measurable R',async()=>
   assert.equal(row.resultat,'ambigu');assert.equal(row.r,null);
   assert.equal(J.estMesurable(row),false);
 });
+
+test('the accepted publication reaches Journal with the same levels even when the raw detector has three or no targets',()=>{
+  const Policy=require('../engine/signal-policy');
+  for(const objectifs of [[],[110,120,130]]){
+    J.sauver({version:1,signaux:[]});
+    const winner={...str(),objectifs,levels:{entry:100,stop:95,target1:110,target2:120,target3:130},executable:true};
+    const profile={id:'one',version:'2.0.0',versionEtat:'validee'};
+    const publication=Policy.publication({decision:{decision:'ACHAT',risque:{ok:true},signal:winner,signauxRetenus:[winner]},
+      profile,symbol:'EURUSD',provider:'deriv',tf:'1m',at:t+step,context:{ok:true},confluence:{aligne:true,direction:'BUY'}});
+    assert.equal(publication.ok,true);
+    const normalized=Policy.planJournal(publication);
+    assert.equal(add([normalized],{...flux('deriv'),symbol:'EURUSD'}).ajoutes,1);
+    const [row]=J.charger().signaux;
+    assert.deepEqual([row.entree,row.stop,row.objectifs],[100,95,[110,120]]);
+    assert.equal(publication.levels.target3,130);
+    assert.equal(row.ordresExecutes,false);
+  }
+  assert.equal(Policy.planJournal({ok:false}),null);
+});
