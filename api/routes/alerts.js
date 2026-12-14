@@ -35,18 +35,30 @@ module.exports = function monterAlertes(app, deps) {
   app.get('/api/alerts/diagnostic', requireAuth, async (_req, res) => {
     const diagnostic=Alerts.diagnostic();
     const manques=[...diagnostic.manques];
-    let strategiesPubliables=0,fiches=[];
+    let strategiesPubliables=0,fiches=[],ciblesPlanifiees=null,profilsValides=[],registreVerifie=false;
     try {
       const Surveillance=require('../strategy-engine/surveillance');
       const profils=await deps.profilsSurveillance();
       if(!Array.isArray(profils))throw Error('Profils indisponibles');
-      strategiesPubliables=profils.filter(Surveillance.publiable).length;
+      profilsValides=profils.filter(Surveillance.publiable);
+      strategiesPubliables=profilsValides.length;
       fiches=profils.map(p=>({id:p.id,titre:p.titre||p.id,
         version:p.version,etat:p.versionEtat||null,etatBibliotheque:p.etatBibliotheque||null,publiable:Surveillance.publiable(p),
         raison:Surveillance.publiable(p)?null:(p.validationPublication?.raison||p.motif||p.versionEtat||'contrat non validé')}));
+      registreVerifie=true;
       if(!strategiesPubliables)manques.push('aucune version de stratégie validée pour publier automatiquement');
     }catch{manques.push('registre des stratégies non vérifiable');}
-    res.set('Cache-Control','no-store').json({success:true,...diagnostic,modeStrategies:'toutes_validees',strategies:fiches.length,anciennesSelections:diagnostic.strategies,
+    if(strategiesPubliables>0){
+      try{
+        const n=Alerts.ciblesPublication(profilsValides);
+        if(!Number.isSafeInteger(n)||n<0)throw Error('nombre de cibles invalide');
+        ciblesPlanifiees=n;
+        if(!n)manques.push('aucun marché actif compatible avec les versions validées');
+      }catch{manques.push('cibles de surveillance non vérifiables');}
+    }else if(registreVerifie){
+      ciblesPlanifiees=0;
+    }
+    res.set('Cache-Control','no-store').json({success:true,...diagnostic,ciblesPlanifiees,modeStrategies:'toutes_validees',strategies:fiches.length,anciennesSelections:diagnostic.strategies,
       fichesEnSurveillance:fiches.length,telegramConfigure:diagnostic.telegram,strategiesPubliables,fiches,pret:manques.length===0,manques});
   });
 
