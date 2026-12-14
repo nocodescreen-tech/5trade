@@ -12,6 +12,7 @@ const Frais = require('../core/frais');
 const Monitoring = require('../strategy-engine/monitoring-profile');
 const Research = require('../engine/strategies-research');
 const EmaRadarPilote = require('./ema-structure-radar-pilot');
+const SyntheticRadar = require('./synthetic-imported-radar');
 const History = require('../data-engine/research-candles');
 const UNITS_RESEARCH = new Set(['5m','15m','1h','4h']);
 
@@ -355,7 +356,10 @@ async function scanComplet({ market, signals, tf = '15m', intervalleMin = INTERV
 
   signaux.sort((a, b) => (b.force || 0) - (a.force || 0));
   if (recherche && mode===MODES_SCAN.SURVEILLANCE) {
-    recherche.piloteImporte=await EmaRadarPilote.lire({market,symboles,profils:demandees,clock});
+    [recherche.piloteImporte,recherche.pilotesSynthetiques]=await Promise.all([
+      EmaRadarPilote.lire({market,symboles,profils:demandees,clock}),
+      SyntheticRadar.lire({market,symboles,profils:demandees,clock})
+    ]);
   }
   etat.dernier = {
     at: new Date().toISOString(),
