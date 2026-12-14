@@ -85,8 +85,10 @@ let curseurSurveillance=0;
 // toujours — y compris après relecture en base, sinon un jeton posé en variable
 // serait écrasé par une vieille config.
 function appliquerEnvironnement() {
-  if (process.env.TELEGRAM_TOKEN) config.telegramToken = process.env.TELEGRAM_TOKEN.trim();
-  if (process.env.TELEGRAM_CHAT) config.telegramChat = process.env.TELEGRAM_CHAT.trim();
+  const token = (process.env.TELEGRAM_TOKEN || process.env.TELEGRAM_BOT_TOKEN || '').trim();
+  const chat = (process.env.TELEGRAM_CHAT || process.env.TELEGRAM_CHAT_ID || '').trim();
+  if (token) config.telegramToken = token;
+  if (chat) config.telegramChat = chat;
   return config;
 }
 

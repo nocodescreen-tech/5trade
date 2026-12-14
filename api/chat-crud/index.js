@@ -137,7 +137,11 @@ async function contexteTempsReel() {
     const skills = require('../skills/registry').lister();
     lignes.push('Compétences enregistrées : ' + (skills.map(s => `${s.id} (${s.actif ? 'active' : 'inactive'}, v${s.version})`).join(', ') || 'aucune'));
   } catch { lignes.push('Registre des compétences : non vérifié'); }
-  lignes.push('Telegram : ' + (process.env.TELEGRAM_BOT_TOKEN && process.env.TELEGRAM_CHAT_ID ? 'identifiants configurés, livraison non vérifiée' : 'configuration incomplète'));
+  const tgEnvReady = !!(process.env.TELEGRAM_TOKEN || process.env.TELEGRAM_BOT_TOKEN)
+    && !!(process.env.TELEGRAM_CHAT || process.env.TELEGRAM_CHAT_ID);
+  let tgConfigReady = false;
+  try { tgConfigReady = !!require('../delivery/alerts').diagnostic()?.telegram; } catch {}
+  lignes.push('Telegram : ' + (tgEnvReady || tgConfigReady ? 'identifiants configurés, livraison non vérifiée' : 'configuration incomplète'));
   // 6. Derniers événements publiés (stop touché, objectifs, expirations).
   try {
     const Flux = require('./flux');
