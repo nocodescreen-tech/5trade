@@ -178,6 +178,9 @@
       finally{if(n===req.current)setBusy(false);}
     };
     const r=state?.rapport;
+    const history=Array.isArray(state?.historique)?state.historique:[];
+    const execution=history.find(x=>x.unite===state.tf);
+    const warming=execution?.minimum>execution?.cloturesRetenues;
     const sense=d=>({BUY:'haussier',SELL:'baissier',bullish:'haussière',bearish:'baissière',range:'sans tendance'}[d]||d);
     const reasons={historique_insuffisant:'Historique insuffisant.',historique_incoherent_ou_non_cloture:'Historique incohérent.',clotures_recentes_discontinues:'Clôtures récentes discontinues.',range:'Pas de tendance exploitable.',structure_indeterminee:'Structure indéterminée.',croisement_absent:'Aucun croisement à cette clôture.',croisement_hors_structure:'Croisement opposé à la structure, ignoré.'};
     return e('section',{className:'panel',style:{padding:18},'aria-label':'Vérification des fiches importées'},
@@ -196,9 +199,14 @@
       error&&e('p',{role:'alert',className:'research-error'},error),
       r&&e('div',{role:'status',style:{marginTop:10}},
         e('p',null,[state.symbol,state.provider,state.tf,'Clôture : '+date(state.clotureAt)+' (Matadi)'].join(' · ')),
-        id==='ema-structure'&&e('p',null,r.invalidation?'Scénario simulé invalidé : '+r.invalidation.motifs.map(m=>m==='croisement_inverse'?'croisement inverse':'perte de la structure directionnelle').join(' et ')+'.':r.entree?'Croisement '+sense(r.entree.direction)+' aligné avec la structure : motif de recherche.':reasons[r.raison]||(state.side?'Aucune invalidation observée sur cette clôture.':'Aucun motif confirmé.')),
+        id!=='ob5'&&history.length>0&&e('ul',{className:'research-muted','aria-label':'Historique utilisé'},...history.map(x=>
+          e('li',{key:x.unite},x.unite+' : '+x.cloturesRetenues+' clôtures consécutives (sur '+x.cloturesDisponibles+' disponibles)'+
+            (x.minimum?' · minimum '+x.minimum:'')+(x.ecartAvantFenetre?' · historique coupé à la dernière interruption':'')+
+            (x.derniereCloture?' · dernière : '+date(x.derniereCloture)+' (Matadi)':'')))),
+        warming&&e('p',null,'Diagnostic incomplet : pas assez de clôtures consécutives. Ce n’est pas un verdict de marché.'),
+        id==='ema-structure'&&!warming&&e('p',null,r.invalidation?'Scénario simulé invalidé : '+r.invalidation.motifs.map(m=>m==='croisement_inverse'?'croisement inverse':'perte de la structure directionnelle').join(' et ')+'.':r.entree?'Croisement '+sense(r.entree.direction)+' aligné avec la structure : motif de recherche.':reasons[r.raison]||(state.side?'Aucune invalidation observée sur cette clôture.':'Aucun motif confirmé.')),
         id==='ob5'&&e('p',null,r.statut==='configuration_recherche_confirmee'?'Retour sur OB 5★ confirmé pour ce scénario de recherche.':r.raison||'Configuration non confirmée.'),
-        id==='fractal'&&e('p',null,r.candidat?'Cassure structurelle '+sense(r.candidat.sens)+' ; règles complètes non évaluées.':r.raison||'Aucune cassure confirmée.'),
+        id==='fractal'&&!warming&&e('p',null,r.candidat?'Cassure structurelle '+sense(r.candidat.sens)+' ; règles complètes non évaluées.':r.raison||'Aucune cassure confirmée.'),
         id==='ob5'&&Array.isArray(r.preuve?.criteres)&&e('ul',null,...r.preuve.criteres.map((c,i)=>e('li',{key:i},c.label+' : '+(c.ok?'confirmé':'non confirmé')))),
         id==='fractal'&&r.metrics&&e('p',null,'Structure : '+r.metrics.tendance+' · confirmation : '+r.metrics.confirmation+' · EMA 50 : '+price(r.metrics.ema50)+' · EMA 200 : '+price(r.metrics.ema200)+' · ATR 14 : '+price(r.metrics.atr14)),
         id==='fractal'&&Array.isArray(r.manquants)&&e('ul',null,...r.manquants.map(x=>e('li',{key:x},x))),
