@@ -235,6 +235,13 @@
       return {spec,p,etat:p.statut!=='evalue'?'non_evalue':recent?'evalue':'ancien'};
     });
   }
+  function lireBlocages(payload){
+    const list=payload?.dernier?.surveillanceFiches;
+    if(list?.publication!==false||list.ordres!==false||!Array.isArray(list.fiches))return [];
+    return list.fiches.filter(f=>f?.publication===false&&f.classement===false&&typeof f.id==='string'&&
+      typeof f.titre==='string'&&Array.isArray(f.manquants)&&f.manquants.some(x=>typeof x==='string'&&x.trim()))
+      .map(f=>({...f,manquants:f.manquants.filter(x=>typeof x==='string'&&x.trim())}));
+  }
   function StrategySpecialistStatus({api,instruments}){
     const {createElement:e,useState,useEffect}=global.React;
     const [snapshot,setSnapshot]=useState(null),[etat,setEtat]=useState('loading'),[revision,refresh]=useState(0);
@@ -247,6 +254,7 @@
       }).catch(()=>{if(alive){setSnapshot(null);setEtat('error');}});
       return ()=>{alive=false;};
     },[api,revision]);
+    const blocages=lireBlocages(snapshot);
     const labels={absent:'Aucun cycle disponible pour cette stratégie',non_evalue:'Non évaluée',evalue:'● Évaluée · recherche uniquement',ancien:'Dernière évaluation ancienne'};
     return e('section',{className:'panel',style:{padding:16},'aria-label':'Suivi des stratégies spécialisées'},
       e('h3',null,'Suivi des stratégies spécialisées'),
@@ -261,9 +269,14 @@
           p&&e('p',null,p.raison+
             (Number.isSafeInteger(p.retenues)?' '+p.retenues+' clôtures utilisées.':'')),
           Number.isSafeInteger(p?.clotureAt)&&p.clotureAt>0&&e('p',null,'Dernière clôture : '+date(p.clotureAt)+' (Matadi)'),
-          e('small',null,spec.limites))));
+          e('small',null,spec.limites))),
+      etat==='ready'&&!!blocages.length&&e('details',{style:{marginTop:12}},
+        e('summary',null,'Pourquoi certaines fiches ne sont pas classées'),
+        ...blocages.map(f=>e('article',{key:f.id},
+          e('h4',null,f.titre),
+          e('ul',null,...f.manquants.map((x,i)=>e('li',{key:i},x)))))));
   }
-  if(typeof module!=='undefined'&&module.exports)module.exports={lireSuivis};
+  if(typeof module!=='undefined'&&module.exports)module.exports={lireSuivis,lireBlocages};
   function StrategyResearchLibrary({api}){
     const {createElement:e,useState,useEffect}=global.React;
     const [list,setList]=useState(null),[error,setError]=useState(''),[revision,refresh]=useState(0);
