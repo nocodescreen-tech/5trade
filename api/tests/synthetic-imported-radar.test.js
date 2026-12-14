@@ -30,6 +30,8 @@ test('Radar executes both imported engines on only four shared requests, without
  assert.equal(r.signaux,0);
  const obs=r.recherche.pilotesSynthetiques;
  assert.deepEqual(obs.map(d=>d.statut),['evalue','evalue']);
+ assert.equal(obs[0].versionDiagnostic,'fractal-m5-m15-v1');
+ assert.equal(obs[1].versionDiagnostic,undefined);
  assert.deepEqual(obs.map(d=>[d.publication,d.ordres]),[[false,false],[false,false]]);
 });
 test('an unavailable H4 only blocks OB and an inactive market does not trigger a read',async()=>{
@@ -54,6 +56,7 @@ test('Fractal does not claim evaluation when M15 is valid but M5 ATR is zero',as
   symbolesAutorises:[marketId],strategies:[profiles[0]],signals:{decider(){assert.fail('wrong engine');}}});
  const f=cycle.recherche.pilotesSynthetiques[0];
  assert.equal(f.statut,'non_evalue');
+ assert.equal(f.versionDiagnostic,'fractal-m5-m15-v1');
  assert.match(f.raison,/EMA\/ATR insuffisant/);
  assert.equal(f.publication,false);
  assert.equal(f.ordres,false);

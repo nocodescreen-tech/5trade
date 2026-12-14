@@ -15,3 +15,7 @@ La relation prix/EMA50/EMA200 strictement ordonnée et l'obligation d'une struct
 Du 4 au 7 décembre (fin UTC exclue), le même audit sur 864 clôtures M5 vérifiées donne 16 cassures, 7 alignées avec l'hypothèse EMA stricte, et 4 également alignées avec la structure M15. Empreinte des séries préparées : `9cb3794fb822c8fc69d2137e1c1ad4e34290dc675d04be340478634313765ee4`. Il s’agit toujours de lectures partielles : pas de qualification du pullback, des sorties ni du rendement net, et aucun envoi ou ordre.
 
 Le statut du Radar provient de la décision du moteur : une confirmation M15 valable ne compense pas un ATR M5 nul ou un historique insuffisant. Aucune cassure après évaluation reste distincte de « non évaluée ».
+
+Le contrat de diagnostic serveur `fractal-m5-m15-v1` versionne uniquement ce contrôle de données et de structure, ni les alertes ni une stratégie complète.
+
+Sur cette troisième fenêtre, la simulation expérimentale de la PR #90, rejouée à paramètres inchangés (recherche du retour sur 12 barres, zone 0,5 ATR, marge 0,1 ATR, objectif 2R, limite 24 barres), ne trouve aucun retour qualifié après les filtres : aucun scénario à clôturer. Sur les deux premières fenêtres, elle produisait trois scénarios au total, un objectif et deux stops, soit 0R avant frais. Les règles exactes de la fiche (zone, gestion des sorties et coûts) restent non validées. Cette variante n'est pas retenue pour publication.
