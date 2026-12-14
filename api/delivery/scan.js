@@ -222,7 +222,8 @@ async function scanComplet({ market, signals, tf = '15m', intervalleMin = INTERV
         let diagnostic = null;
         let contexte=null;
         if(calendar&&mode!==MODES_SCAN.EXPLORATION){
-          contexte=await require('../moteurs/live-context').collect(closes,{symbol:symbole,provider:r.provider||provider,timeframe:unite},{calendar});
+          contexte=await require('../moteurs/live-context').collect(closes,{symbol:symbole,provider:r.provider||provider,timeframe:unite},{calendar,now:clock(),
+            fermetureRadar:session?.status==='applique'?{...session,rows:closes}:null});
           if(!contexte.ok){erreurs.push(symbole+' '+unite+' : '+contexte.refus.join(' · '));continue;}
           diagnostic=contexte.diagnostic;
         } else if (moteur.specialise&&moteur.analyser) {
