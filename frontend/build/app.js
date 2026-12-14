@@ -8071,23 +8071,9 @@ function LiveMarket({
       }
     }
   }, [decision, symbol]);
-  const changerTf = nouveauTf => {
-    setTf(nouveauTf);
-    api('/instruments/actifs/toggle', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify({
-        symbol,
-        tf: nouveauTf,
-        provider,
-        actif: true
-      })
-    }).then(r => r.json()).then(d => {
-      if (d.success && Array.isArray(d.instruments)) setActifs(d.instruments);
-    }).catch(() => {});
-  };
+
+  // L’unité du graphique ne change pas la surveillance.
+  const changerTf = setTf;
 
   // Calques visuels SMC interactifs sur le graphique
   const [calqueStructure, setCalqueStructure] = useState(true);

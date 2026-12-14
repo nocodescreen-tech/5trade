@@ -1,0 +1,22 @@
+'use strict';
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const vm=require('node:vm');
+const path=require('node:path');
+
+for(const file of ['src/app.jsx','build/app.js']){
+ test(file+': changing chart timeframe only updates chart state',()=>{
+  const source=fs.readFileSync(path.join(__dirname,'../../frontend',file),'utf8');
+  const start=source.indexOf('  const changerTf =');
+  const end=source.indexOf('  // Calques visuels SMC',start);
+  assert.ok(start!==-1&&end>start);
+  const changes=[];
+  const handler=vm.runInNewContext(source.slice(start,end)+'\nchangerTf',{
+   setTf:tf=>changes.push(tf),
+   api:()=>assert.fail('chart selector must not write surveillance')
+  });
+  for(const unit of ['1m','5m','15m','1h','4h'])handler(unit);
+  assert.deepEqual(changes,['1m','5m','15m','1h','4h']);
+ });
+}
