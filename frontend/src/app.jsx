@@ -2724,7 +2724,7 @@ function TradeSetupCard({ signal, decision, sens, onToJournal, symbol, tf, provi
               }
             }} disabled title="Exécution d’ordres désactivée : l’analyse et la recherche restent disponibles">
             <i className="fas fa-bolt" style={{ marginRight: 5 }}></i>
-            {derivTradeMsg || 'Ordres Deriv désactivés'}
+            {derivTradeMsg || 'Ordres indisponibles sur ce panneau'}
           </button>
 
           <button className="btn sm ghost" style={{ padding: '5px 8px', fontSize: 11 }}
@@ -8876,7 +8876,7 @@ function WorkstationNav({ items, current, onNavigate, compact, onToggle }) {
       const members=ids.map(id=>filtered.find(n=>n.id===id)).filter(Boolean);
       return members.length?h('div',{key:label,className:'workspace-nav-group'},h('div',{className:'workspace-nav-heading'},label),members.map(navButton)):null;
     }),!filtered.length&&h('p',{className:'workspace-nav-empty'},'Aucune page trouvée')),
-    h('div',{className:'workspace-sidebar-footer'},h('span',{className:'workspace-lock'},h('i',{className:'fas fa-shield-halved','aria-hidden':true}),h('span',null,'Observation & recherche')),h('small',null,'Ordres Deriv désactivés'))
+    h('div',{className:'workspace-sidebar-footer'},h('span',{className:'workspace-lock'},h('i',{className:'fas fa-shield-halved','aria-hidden':true}),h('span',null,'Observation & recherche')),h('small',null,'Ordres réels non transmis · Démo manuelle dans Risk Center'))
   );
 }
 function WorkstationMetrics({activeCount, price, live, offline, tickRate, decision, symbol}) {

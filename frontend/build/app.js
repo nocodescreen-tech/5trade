@@ -4947,7 +4947,7 @@ function TradeSetupCard({
     style: {
       marginRight: 5
     }
-  }), derivTradeMsg || 'Ordres Deriv désactivés'), /*#__PURE__*/React.createElement("button", {
+  }), derivTradeMsg || 'Ordres indisponibles sur ce panneau'), /*#__PURE__*/React.createElement("button", {
     className: "btn sm ghost",
     style: {
       padding: '5px 8px',
@@ -16367,7 +16367,7 @@ function WorkstationNav({
   }, h('i', {
     className: 'fas fa-shield-halved',
     'aria-hidden': true
-  }), h('span', null, 'Observation & recherche')), h('small', null, 'Ordres Deriv désactivés')));
+  }), h('span', null, 'Observation & recherche')), h('small', null, 'Ordres réels non transmis · Démo manuelle dans Risk Center')));
 }
 function WorkstationMetrics({
   activeCount,
