@@ -21,10 +21,10 @@ const bars=(tf,gap=false)=> {
   for(let t=currDay;t+step<=now;t+=step)if(!gap||t!==currDay+step)parts.push(make(t));
   return parts;
 };
-function fixture({symbol='frxEURUSD',provider='deriv',source='rest',missing=false,calendarMode='normal',stale=false,weekend=false,scanMode=Scan.MODES_SCAN.SURVEILLANCE}={}){
+function fixture({symbol='frxEURUSD',provider='deriv',source='rest',proxy=false,mixedProvider=false,missing=false,calendarMode='normal',stale=false,weekend=false,scanMode=Scan.MODES_SCAN.SURVEILLANCE}={}){
   let calendarCalls=0,engineCalls=0,currentClock=weekend?Date.parse('2026-12-05T22:00:00Z'):now;
   const market={TF_MS:{'5m':300000,'15m':900000},listSymbols:()=>[{symbol,provider}],
-    getCandles:async(_,tf)=>({provider,source,candles:weekend?bars(tf).filter(b=>b.t<currDay):stale?bars(tf).slice(0,-5):bars(tf,missing)}),
+    getCandles:async(_,tf)=>({provider,source,proxy,candles:mixedProvider?bars(tf).map((b,i)=>i===0?{...b,provider:'yahoo'}:b):weekend?bars(tf).filter(b=>b.t<currDay):stale?bars(tf).slice(0,-5):bars(tf,missing)}),
     providerById:()=>({id:'deriv',_askOnce:async ({trading_times:day})=>{
       calendarCalls++;
       if(calendarMode==='error')throw Error('fixture absent');
@@ -34,13 +34,13 @@ function fixture({symbol='frxEURUSD',provider='deriv',source='rest',missing=fals
         if(calendarMode==='symbols-shape')return {echo_req:{trading_times:day},trading_times:{markets:[{submarkets:[{symbols:{}}]}]}};
       }
       if(calendarMode==='timeout')currentClock=now+45*60000;
-      return schedule(day,calendarMode==='wrong'?{id:'frxGBPUSD'}:calendarMode==='echo'?{echo:'2026-12-10'}:{});
+      return schedule(day,calendarMode==='wrong'?{id:'frxUSDCHF'}:{id:symbol,...(calendarMode==='echo'?{echo:'2026-12-10'}:{})});
     }})
   };
   const options={market,signals:{decider:()=>{engineCalls++;return {decision:'NO_TRADE',raison:'cas-test'};}},
     clock:()=>currentClock,mode:scanMode,symbolesAutorises:[{symbol,provider}],
     tfsPour:()=>['5m','15m'],strategies:[{id:'invalid',executable:false}]};
-  return {run:mode=>Scan.scanComplet({...options,radarSessionMode:mode}),calls:()=>({calendarCalls,engineCalls})};
+  return {run:(mode,broaderMode)=>Scan.scanComplet({...options,radarSessionMode:mode,radarDerivSessionMode:broaderMode}),calls:()=>({calendarCalls,engineCalls})};
 }
 test('Radar admits only the confirmed weekend on exact EUR/USD M5 and M15; zero strategy stays zero',async()=>{
   const e=fixture(), r=await e.run('1');
@@ -74,7 +74,7 @@ test('true missing, wrong or missing schedule, stale and newly stale feeds all r
   }
 });
 test('no exemption or calendar request for unrelated instruments/providers or offline loads',async()=>{
-  for(const opts of [{symbol:'frxGBPUSD'},{symbol:'R_75'},{provider:'yahoo'},{source:'cache'}]){
+  for(const opts of [{symbol:'OTC_SPC'},{symbol:'R_75'},{provider:'yahoo'},{source:'cache'},{proxy:true},{mixedProvider:true}]){
     const e=fixture(opts),r=await e.run('1');
     assert.equal(e.calls().calendarCalls,0);
     assert.equal(r.couverture['5m'].cotationsValides,0);
@@ -148,4 +148,53 @@ test('deployment default applies to the exact Radar scope and can be disabled (n
   const off=await e.run('0');
   assert.ok(off.erreurs.some(x=>x.includes('données non fiables')));
   assert.equal(off.erreurs.some(x=>x.includes('marché fermé')),false);
+});
+
+test('same XAU/USD and GBP/USD candles: old Radar refuses, exact dated sessions admit without evaluating a strategy',async()=>{
+  for(const symbol of ['frxXAUUSD','frxGBPUSD']){
+    const old=fixture({symbol}), before=await old.run('1','0');
+    assert.equal(before.couverture['5m'].cotationsValides,0);
+    assert.equal(old.calls().calendarCalls,0);
+    const probe=fixture({symbol}), shadow=await probe.run('1','shadow');
+    assert.equal(shadow.couverture['5m'].cotationsValides,0);
+    assert.equal(shadow.couverture['5m'].sessionsDeriv[symbol].status,'observation');
+    const after=await probe.run('1','1');
+    const proof=after.couverture['5m'].sessionsDeriv[symbol];
+    assert.equal(after.couverture['5m'].cotationsValides,1);
+    assert.equal(after.couverture['5m'].evaluations,0);
+    assert.equal(proof.symbol,symbol);
+    assert.equal(proof.status,'applique');
+    assert.equal(proof.closedConfirmed,613);
+    assert.equal(proof.missingDuringOpen,0);
+    assert.equal(proof.unverified,0);
+    assert.equal(after.signaux,0);
+  }
+});
+
+test('broader Radar rejects one in-session gap, wrong contract calendars and stale feeds',async()=>{
+  for(const opts of [{missing:true},{calendarMode:'wrong'},{calendarMode:'echo'},{calendarMode:'error'},{calendarMode:'timeout'},{stale:true}]){
+    const r=await fixture({symbol:'frxXAUUSD',...opts}).run('1','1');
+    assert.equal(r.couverture['5m'].cotationsValides,0,JSON.stringify(opts));
+    assert.equal(r.signaux,0);
+    if(opts.missing)assert.equal(r.couverture['5m'].sessionsDeriv.frxXAUUSD.missingDuringOpen,1);
+    if(opts.calendarMode==='wrong')assert.equal(r.couverture['5m'].sessionsDeriv.frxXAUUSD.closedConfirmed,0);
+  }
+});
+
+test('different symbols share a dated market response but not each other’s trading times',async()=>{
+  let calls=0;
+  const day='2026-12-07';
+  const c=createCalendarCache(async()=>{
+    calls++;
+    const reply=schedule(day,{id:'frxEURUSD'});
+    reply.trading_times.markets[0].submarkets[0].symbols.push({
+      underlying_symbol:'frxXAUUSD',trading_days:week,times:{open:['06:00:00'],close:['18:00:00']}
+    });
+    return reply;
+  });
+  const [eur,gold,absent]=await Promise.all([c(day,'frxEURUSD'),c(day,'frxXAUUSD'),c(day,'frxGBPUSD')]);
+  assert.equal(calls,1);
+  assert.deepEqual(eur.times.open,['00:00:00']);
+  assert.deepEqual(gold.times.open,['06:00:00']);
+  assert.ok(absent.error);
 });

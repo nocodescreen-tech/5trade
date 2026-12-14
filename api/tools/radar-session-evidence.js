@@ -53,7 +53,7 @@ function sessionStatus(entry,now) {
 
 function disposition(rows,step,calendar,now) {
   if(![300000,900000].includes(step)||!Number.isSafeInteger(now)||!Array.isArray(rows)||rows.length>800)
-    throw Error('EUR/USD M5/M15: série de diagnostic non conforme.');
+    throw Error('Deriv M5/M15: série de diagnostic non conforme.');
   const aligned=rows.filter(b=>b?.closed===true&&Number.isSafeInteger(b.t)&&b.t>0&&b.t%step===0&&b.t+step<=now);
   if(aligned.some((b,i)=>i>0&&b.t<=aligned[i-1].t)) throw Error('Chronologie des clôtures non fiable.');
   const days=new Map();
@@ -79,4 +79,4 @@ function disposition(rows,step,calendar,now) {
   return {...result,retained:result.missingDuringOpen+result.unverified,
     excludedOffGrid:rows.filter(b=>b?.closed===true&&Number.isSafeInteger(b.t)&&b.t>0&&b.t+step<=now&&b.t%step!==0).length};
 }
-module.exports={symbolSchedule,disposition,sessionStatus};
+module.exports={symbolSchedule,disposition,sessionStatus,dayIntervals};

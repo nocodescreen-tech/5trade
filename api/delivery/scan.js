@@ -91,7 +91,7 @@ function unitesScan({symbole,provider,tf,tfsPour,profils,TF_MS,autoriserParDefau
  return [...new Set([...configuredFrames,...frames,...(!configuredFrames.length&&!frames.length&&autoriserParDefaut&&valid(canon(tf))?[canon(tf)]:[])])];
 }
 
-async function scanComplet({ market, signals, tf = '15m', intervalleMin = INTERVALLE_MIN, strategies = null, tfsPour = null, mode = MODES_SCAN.EXPLORATION, symbolesAutorises = null, observer = null, calendar = null, confluencesLive = null, decisionEngine = null, loadPatternState = null, radarSessionMode = process.env.RADAR_DERIV_EURUSD_SESSION ?? '1', radarRecherche = false, clock = Date.now } = {}) {
+async function scanComplet({ market, signals, tf = '15m', intervalleMin = INTERVALLE_MIN, strategies = null, tfsPour = null, mode = MODES_SCAN.EXPLORATION, symbolesAutorises = null, observer = null, calendar = null, confluencesLive = null, decisionEngine = null, loadPatternState = null, radarSessionMode = process.env.RADAR_DERIV_EURUSD_SESSION ?? '1', radarDerivSessionMode = process.env.RADAR_DERIV_FX_METALS_SESSION ?? '1', radarRecherche = false, clock = Date.now } = {}) {
   if (!market || !signals) throw new Error('scan complet : market et signals sont requis');
   const debut = Date.now();
   const recherche = radarRecherche && mode !== MODES_SCAN.EXPLORATION
@@ -175,9 +175,13 @@ async function scanComplet({ market, signals, tf = '15m', intervalleMin = INTERV
           ageDepuisCloture:Qualite.TF_MS[unite]>=4*3600000};
         const baseline=Qualite.analyser(r.candles||[],qualityOptions);
         const {quality:q,details:session,closedSession} = await radarSessionQuality({
-          baseline,qualityOptions,market,symbol:symbole,requestedProvider:provider,feed:r,tf:unite,closes,now,clock,mode:mode===MODES_SCAN.SURVEILLANCE?radarSessionMode:undefined
+          baseline,qualityOptions,market,symbol:symbole,requestedProvider:provider,feed:r,tf:unite,closes,now,clock,broaderMode:radarDerivSessionMode,mode:mode===MODES_SCAN.SURVEILLANCE?radarSessionMode:undefined
         });
-        if(session)bilan.sessionsEURUSD = session;
+        if(session){
+          (bilan.sessionsDeriv??={})[symbole]=session;
+          // Keep the pre-existing EUR/USD contract for diagnostics consumers.
+          if(symbole==='frxEURUSD')bilan.sessionsEURUSD=session;
+        }
         if (!q.ok) {
           const cause=q.problemes.filter(p => p.gravite === 'critique').map(p => p.detail).join(', ');
           erreurs.push(closedSession
