@@ -9,14 +9,18 @@ function publiable(p){return Monitoring.executable(p)&&p.validationPublication?.
 async function lire({config,docs,registry,profileFor}){
   if(!Array.isArray(docs))throw Error('Bibliothèque des stratégies indisponible');
   // Legacy alert allowlists must not exclude newly imported strategies.
-  const {monitoringEnabled}=require('./library-state');
+  const {monitoringEnabled,libraryState}=require('./library-state');
   const source=new Map(docs.filter(d=>idOk(d?.id)).map(d=>[d.id,d]));
   const ids=[...source.values()].filter(monitoringEnabled).map(d=>d.id);
   const profils=Monitoring.selectedProfiles(ids,docs,profileFor);
   const records=await registry.dernieres(ids);
   return profils.map(p=>{
     const doc=source.get(p.id),r=records.get(p.id);
-    p={...p,monitoringEnabled:true};
+    const etatBibliotheque=libraryState(doc);
+    const expliquer=x=>etatBibliotheque==='active_a_verifier'&&typeof x==='string'
+      ? x.split(' · ').map(m=>m==='stratégie désactivée'?'fiche active dans la bibliothèque, exécution à valider':m).join(' · '):x;
+    p={...p,monitoringEnabled:true,etatBibliotheque,
+      ...(p.motif?{motif:expliquer(p.motif)}:{}),...(Array.isArray(p.manquants)?{manquants:p.manquants.map(expliquer)}:{})};
     if(!doc||doc.type!=='strategy'||!Monitoring.executable(p))return {...p,executable:false,
       validationPublication:{ok:false,publication:false,raison:p.motif||'fiche non exécutable'}};
     const v=registry.verifierProfil(r,doc,p);
