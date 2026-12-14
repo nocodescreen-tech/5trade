@@ -174,7 +174,7 @@ async function scanComplet({ market, signals, tf = '15m', intervalleMin = INTERV
           // H4/D1 stay measured from the last completed candle.
           ageDepuisCloture:Qualite.TF_MS[unite]>=4*3600000};
         const baseline=Qualite.analyser(r.candles||[],qualityOptions);
-        const {quality:q,details:session,closedSession} = await radarSessionQuality({
+        const {quality:q,details:session,closedSession,proof} = await radarSessionQuality({
           baseline,qualityOptions,market,symbol:symbole,requestedProvider:provider,feed:r,tf:unite,closes,now,clock,broaderMode:radarDerivSessionMode,mode:mode===MODES_SCAN.SURVEILLANCE?radarSessionMode:undefined
         });
         if(session){
@@ -229,8 +229,9 @@ async function scanComplet({ market, signals, tf = '15m', intervalleMin = INTERV
         let contexte=null;
         if(calendar&&mode!==MODES_SCAN.EXPLORATION){
           contexte=await require('../moteurs/live-context').collect(closes,{symbol:symbole,provider:r.provider||provider,timeframe:unite},{calendar,now:clock(),
-            fermetureRadar:session?.status==='applique'?{...session,rows:closes}:null});
+            fermetureRadar:proof});
           if(!contexte.ok){erreurs.push(symbole+' '+unite+' : '+contexte.refus.join(' · '));continue;}
+          bilan.contextesValides=(bilan.contextesValides||0)+1;
           diagnostic=contexte.diagnostic;
         } else if (moteur.specialise&&moteur.analyser) {
           diagnostic = Moteurs.analyser(classe, closes.map(c => c.c), { symbol: symbole, classe, timeframe: unite });

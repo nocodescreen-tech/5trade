@@ -4,6 +4,7 @@ const Moteurs = require('./index');
 const { classifier } = require('../market-intelligence/instrument-classifier');
 const Qualite = require('../data-engine/quality');
 const { TF_MS } = Qualite;
+const {applyRadarClosure}=require('../data-engine/radar-session-quality');
 
 const macroInapplicable = () => ({
   applicable: false, verifie: false, bloque: false, ok: true,
@@ -23,19 +24,7 @@ function build(candles, meta, { macro = null, now = Date.now(), historical = fal
     refus.push('Bougie non clôturée ou horodatage invalide');
   }
   let quality = Qualite.analyser(rows, { timeframe: tf, maintenant: now, historique: historical, ageDepuisCloture: step >= 4 * 3600000 });
-  // The Radar already verified the exact dated provider calendar for these
-  // same rows. Preserve that proof across the second quality check only.
-  const critiquesRadar = quality.problemes.filter(p => p.gravite === Qualite.GRAVITE.critique);
-  if (!historical && meta.symbol === 'frxEURUSD' && meta.provider === 'deriv' &&
-      ['5m', '15m'].includes(tf) && fermetureRadar?.rows === rows &&
-      fermetureRadar?.status === 'applique' && fermetureRadar.retained === 0 &&
-      fermetureRadar.closedConfirmed > 0 && fermetureRadar.closedConfirmed === quality.mesures.manquantes &&
-      critiquesRadar.length === 1 && critiquesRadar[0].type === 'trous') {
-    const problemes = quality.problemes.filter(p => p.type !== 'trous');
-    quality = {...quality, ok: true, critiques: 0, avertissements: problemes.length, problemes,
-      score: Math.round((1 - Math.min(.35, problemes.length * .08)) * 100) / 100,
-      mesures: {...quality.mesures, trous: 0, manquantes: 0, fermeturesConfirmees: fermetureRadar.closedConfirmed}};
-  }
+  if(!historical)quality=applyRadarClosure(quality,fermetureRadar,{rows,symbol:meta.symbol,provider:meta.provider,tf});
   if (!quality.ok) {
     const critiques = quality.problemes.filter(p => p.gravite === Qualite.GRAVITE.critique);
     refus.push('Qualité des cotations insuffisante : ' + critiques.map(p => p.detail).join(' · '));

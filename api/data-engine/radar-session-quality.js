@@ -3,6 +3,7 @@
 const { analyser, TF_MS, GRAVITE } = require('./quality');
 const { symbolSchedule, disposition, sessionStatus, dayIntervals } = require('../tools/radar-session-evidence');
 const DAY=86400000, TTL=6*3600000, FAILED=120000, MAX_DAYS=5;
+const exactProofs=new WeakMap();
 const utcDay=t=>new Date(t).toISOString().slice(0,10);
 // Contract allowlist: Deriv spot metals and FX only; no synthetic, index, proxy
 // or alternative provider inherits a schedule from another instrument.
@@ -101,13 +102,24 @@ async function radarSessionQuality({market,symbol,requestedProvider,feed,tf,clos
   const apply=mode==='1'&&proven&&current.length===1&&current[0].type==='trous';
   const details={...evidence,symbol,provider:requestedProvider,status:!proven?'non_confirme':apply?'applique':'observation'};
   if(!apply)return {quality:updated,details};
-  // All raw gaps, on the same unmodified candles, are accounted for. Keep
-  // every other check (in particular freshness) and all warnings.
-  const problemes=updated.problemes.filter(p=>p.type!=='trous');
+  const proof=Object.freeze({});
+  exactProofs.set(proof,{rows:closes,symbol,provider:requestedProvider,tf,confirmed:evidence.closedConfirmed});
+  return {quality:applyRadarClosure(updated,proof,{rows:closes,symbol,provider:requestedProvider,tf}),details,proof};
+}
+
+// A diagnostic JSON object is not a proof. Only a calendar-verified token
+// for the same live array, contract and timeframe can clear this one refusal.
+function applyRadarClosure(quality,proof,{rows,symbol,provider,tf}){
+  const receipt=exactProofs.get(proof);
+  if(!receipt||receipt.rows!==rows||receipt.symbol!==symbol||receipt.provider!==provider||receipt.tf!==tf||
+      receipt.confirmed!==quality.mesures.manquantes)return quality;
+  const critical=quality.problemes.filter(p=>p.gravite===GRAVITE.critique);
+  if(critical.length!==1||critical[0].type!=='trous')return quality;
+  const problemes=quality.problemes.filter(p=>p.type!=='trous');
   const avertissements=problemes.length;
   const score=Math.round((1-Math.min(0.35,avertissements*0.08))*100)/100;
-  return {quality:{...updated,ok:true,critiques:0,avertissements,score,problemes,
-    mesures:{...updated.mesures,trous:0,manquantes:0,fermeturesConfirmees:evidence.closedConfirmed}},details};
+  return {...quality,ok:true,critiques:0,avertissements,score,problemes,
+    mesures:{...quality.mesures,trous:0,manquantes:0,fermeturesConfirmees:receipt.confirmed}};
 }
 
 // The caller submits only the bounded history it intends to evaluate.
@@ -122,4 +134,4 @@ async function verifiedClosedGaps({market,symbol,requestedProvider,feed,tf,rows,
   } catch {return null;}
 }
 
-module.exports={radarSessionQuality,createCalendarCache,gapDays,verifiedClosedGaps};
+module.exports={radarSessionQuality,applyRadarClosure,createCalendarCache,gapDays,verifiedClosedGaps};

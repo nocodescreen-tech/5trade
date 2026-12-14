@@ -21,10 +21,10 @@ const bars=(tf,gap=false)=> {
   for(let t=currDay;t+step<=now;t+=step)if(!gap||t!==currDay+step)parts.push(make(t));
   return parts;
 };
-function fixture({symbol='frxEURUSD',provider='deriv',source='rest',proxy=false,mixedProvider=false,missing=false,calendarMode='normal',stale=false,weekend=false,scanMode=Scan.MODES_SCAN.SURVEILLANCE}={}){
+function fixture({symbol='frxEURUSD',provider='deriv',source='rest',proxy=false,mixedProvider=false,liveContext=false,missing=false,calendarMode='normal',stale=false,weekend=false,scanMode=Scan.MODES_SCAN.SURVEILLANCE}={}){
   let calendarCalls=0,engineCalls=0,currentClock=weekend?Date.parse('2026-12-05T22:00:00Z'):now;
   const market={TF_MS:{'5m':300000,'15m':900000},listSymbols:()=>[{symbol,provider}],
-    getCandles:async(_,tf)=>({provider,source,proxy,candles:mixedProvider?bars(tf).map((b,i)=>i===0?{...b,provider:'yahoo'}:b):weekend?bars(tf).filter(b=>b.t<currDay):stale?bars(tf).slice(0,-5):bars(tf,missing)}),
+    getCandles:async(_,tf)=>({provider,source,proxy,candles:mixedProvider?bars(tf).map((b,i)=>i===0?{...b,provider:'yahoo'}:b):weekend?bars(tf).filter(b=>b.t<currDay):stale?bars(tf).slice(0,-5):liveContext?bars(tf,missing).map((b,i)=>({...b,c:99.5+(i%11)*.09})):bars(tf,missing)}),
     providerById:()=>({id:'deriv',_askOnce:async ({trading_times:day})=>{
       calendarCalls++;
       if(calendarMode==='error')throw Error('fixture absent');
@@ -38,7 +38,7 @@ function fixture({symbol='frxEURUSD',provider='deriv',source='rest',proxy=false,
     }})
   };
   const options={market,signals:{decider:()=>{engineCalls++;return {decision:'NO_TRADE',raison:'cas-test'};}},
-    clock:()=>currentClock,mode:scanMode,symbolesAutorises:[{symbol,provider}],
+    calendar:liveContext?async()=>({applicable:false,ok:true}):null,clock:()=>currentClock,mode:scanMode,symbolesAutorises:[{symbol,provider}],
     tfsPour:()=>['5m','15m'],strategies:[{id:'invalid',executable:false}]};
   return {run:(mode,broaderMode)=>Scan.scanComplet({...options,radarSessionMode:mode,radarDerivSessionMode:broaderMode}),calls:()=>({calendarCalls,engineCalls})};
 }
@@ -197,4 +197,15 @@ test('different symbols share a dated market response but not each other’s tra
   assert.deepEqual(eur.times.open,['00:00:00']);
   assert.deepEqual(gold.times.open,['06:00:00']);
   assert.ok(absent.error);
+});
+
+test('automatic Radar sends actual XAU/USD and GBP/USD receipts through its second quality check',async()=>{
+ for(const symbol of ['frxXAUUSD','frxGBPUSD']){
+  const r=await fixture({symbol,liveContext:true}).run('1','1');
+  assert.equal(r.couverture['5m'].cotationsValides,1);
+  assert.equal(r.couverture['5m'].contextesValides,1,JSON.stringify(r.erreurs));
+  assert.equal(r.couverture['5m'].evaluations,0);
+  assert.equal(r.signaux,0);
+  assert.ok(!r.erreurs.some(e=>e.includes('Qualité des cotations insuffisante')));
+ }
 });
