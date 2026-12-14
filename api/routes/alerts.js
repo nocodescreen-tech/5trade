@@ -42,13 +42,12 @@ module.exports = function monterAlertes(app, deps) {
       if(!Array.isArray(profils))throw Error('Profils indisponibles');
       strategiesPubliables=profils.filter(Surveillance.publiable).length;
       fiches=profils.map(p=>({id:p.id,titre:p.titre||p.id,
-        version:p.version,etat:p.versionEtat||null,publiable:Surveillance.publiable(p),
+        version:p.version,etat:p.versionEtat||null,etatBibliotheque:p.etatBibliotheque||null,publiable:Surveillance.publiable(p),
         raison:Surveillance.publiable(p)?null:(p.validationPublication?.raison||p.motif||p.versionEtat||'contrat non validé')}));
-      if(!strategiesPubliables)manques.push(diagnostic.strategies?'aucune version valide parmi les stratégies sélectionnées':
-        'aucune version de stratégie validée dans le registre pour publier automatiquement');
+      if(!strategiesPubliables)manques.push('aucune version de stratégie validée pour publier automatiquement');
     }catch{manques.push('registre des stratégies non vérifiable');}
-    res.set('Cache-Control','no-store').json({success:true,...diagnostic,modeStrategies:diagnostic.strategies?'selection':'toutes_validees',
-      strategiesPubliables,fiches,pret:manques.length===0,manques});
+    res.set('Cache-Control','no-store').json({success:true,...diagnostic,modeStrategies:'toutes_validees',strategies:fiches.length,anciennesSelections:diagnostic.strategies,
+      fichesEnSurveillance:fiches.length,telegramConfigure:diagnostic.telegram,strategiesPubliables,fiches,pret:manques.length===0,manques});
   });
 
   app.put('/api/alerts', requireAuth, (req, res) => {
