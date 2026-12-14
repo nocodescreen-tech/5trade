@@ -3,10 +3,10 @@ const test=require('node:test');
 const assert=require('node:assert/strict');
 const mount=require('../routes/alerts');
 
-async function inspect({strategies,profiles,mode='enabled'}){
+async function inspect({strategies,profiles,mode='enabled',ciblesPublication=()=>1}){
   const get=new Map();
   const app={get:(path,...handlers)=>get.set(path,handlers.at(-1)),put(){},post(){},delete(){},patch(){}};
-  mount(app,{requireAuth(){},Alerts:{diagnostic:()=>({pret:mode==='enabled',deliveryMode:mode,
+  mount(app,{requireAuth(){},Alerts:{ciblesPublication,diagnostic:()=>({pret:mode==='enabled',deliveryMode:mode,
     strategies,manques:mode==='enabled'?[]:['mode observation : envois externes bloqués']})},profilsSurveillance:profiles});
   let result;
   const res={set:(key,value)=>{assert.equal(key,'Cache-Control');assert.equal(value,'no-store');return res;},json:x=>{result=x;}};
@@ -36,4 +36,22 @@ test('rollout veto and registry failure remain blockers',async()=>{
   const x=await inspect({strategies:1,mode:'observation',profiles:async()=>{throw Error('DB unavailable');}});
   assert.equal(x.pret,false);
   assert.deepEqual(x.manques,['mode observation : envois externes bloqués','registre des stratégies non vérifiable']);
+});
+
+test('validated strategy without a compatible active market cannot be ready', async()=>{
+  const profile={regles:['R2'],versionEtat:'validee',validationPublication:{publication:true}};
+  const x=await inspect({strategies:1,profiles:async()=>[profile],
+    ciblesPublication:profils=>{assert.deepEqual(profils,[profile]);return 0;}});
+  assert.equal(x.strategiesPubliables,1);
+  assert.equal(x.ciblesPlanifiees,0);
+  assert.equal(x.pret,false);
+  assert.match(x.manques[0],/aucun marché actif compatible/);
+});
+test('planner unavailable is distinct from zero planned targets', async()=>{
+  const x=await inspect({strategies:1,
+    profiles:async()=>[{regles:['R2'],versionEtat:'validee',validationPublication:{publication:true}}],
+    ciblesPublication:()=>{throw Error('internal detail');}});
+  assert.equal(x.ciblesPlanifiees,null);
+  assert.equal(x.pret,false);
+  assert.deepEqual(x.manques,['cibles de surveillance non vérifiables']);
 });

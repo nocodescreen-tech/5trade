@@ -175,12 +175,22 @@ function diagnostic() {
     actif: !!c.actif,
     deliveryMode: Rollout.mode(),
     telegram: !!(c.telegramToken && c.telegramChat),
+    emailConfigure: !!c.email,
     strategies: (c.strategies || []).length,
     marches: (c.marches || []).length,
     intervalleSec: c.intervalleSec,
     pret: manques.length === 0,
     manques
   };
+}
+
+// Same planner as the live cycle; this check neither loads quotes nor sends.
+function ciblesPublication(profils) {
+  if (!deps?.market?.TF_MS) throw Error('surveillance non démarrée');
+  const InstrumentsActifs = require('../core/instruments-actifs');
+  const actifs = (deps.actifs || InstrumentsActifs.obtenirActifs)();
+  if (!Array.isArray(actifs)) throw Error('instruments actifs indisponibles');
+  return Surveillance.planifier(config.marches || [], actifs, profils, deps.market.TF_MS).length;
 }
 
 const get = () => config;
@@ -1217,6 +1227,6 @@ function retirerAbonnement(endpoint) {
 module.exports = {
   etatCycle,
   load, save, get, update, resetDedup, verifier, start, stop, compose, messageTelegram, DEFAUT,
-  hydrater, diagnostic,
+  hydrater, diagnostic, ciblesPublication,
   listerAbonnements, ajouterAbonnement, retirerAbonnement
 };
