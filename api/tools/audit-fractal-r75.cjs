@@ -2,13 +2,14 @@
 const {prepare}=require('../data-engine/research-candles');
 const {inspect}=require('../engine/fractal-trend-research');
 const {createHash}=require('node:crypto');
+const S=require('./fractal-r75-scenario.cjs');
 const lengths={5:300,15:240};
 const fixedWindows=[['2026-12-07','2026-12-10'],['2026-12-10','2026-12-13']];
 const ts=s=>Date.parse(s+'T00:00:00Z');
 function replay(low,high,start,end){
  const details={m5Observees:0,moteurEvalue:0,donneesIncompletes:0,cassures:0,
-  emaStrictes:0,emaEtStructureSuperieure:0,raisons:{}};
- let highIndex=0, lowFrom=0, highFrom=0;
+  emaStrictes:0,emaEtStructureSuperieure:0,retoursSurZone:0,cloturesScenario:0,positifsAvantFrais:0,brutR:0,sorties:{},raisons:{}};
+ let highIndex=0, lowFrom=0, highFrom=0, blockedThrough=-1;
  for(let i=0;i<low.length;i++){
   const b=low[i],at=b.t+300000;
   if(i&&b.t-low[i-1].t!==300000)lowFrom=i;
@@ -19,7 +20,8 @@ function replay(low,high,start,end){
   if(b.t<start||at>end)continue;
   details.m5Observees++;
   if(i-lowFrom+1<200||highIndex-highFrom<12){details.donneesIncompletes++;continue;}
-  const r=inspect({bars:low.slice(Math.max(lowFrom,i-lengths[5]+1),i+1),
+  const prefix=low.slice(Math.max(lowFrom,i-lengths[5]+1),i+1);
+  const r=inspect({bars:prefix,
    higherBars:high.slice(Math.max(highFrom,highIndex-lengths[15]),highIndex),step:300000,higherStep:900000,asOf:at});
   details.moteurEvalue++;
   if(!r.candidat){details.raisons[r.raison]=(details.raisons[r.raison]??0)+1;continue;}
@@ -29,9 +31,23 @@ function replay(low,high,start,end){
   const up=r.candidat.sens==='haussiere';
   if(up?close>ema50&&ema50>ema200:close<ema50&&ema50<ema200){
    details.emaStrictes++;
-   if(confirmation===r.candidat.sens)details.emaEtStructureSuperieure++;
+   if(confirmation!==r.candidat.sens)continue;
+   details.emaEtStructureSuperieure++;
+   const plan=S.setup(r.candidat,prefix,r.metrics.atr14);
+   if(!plan)continue;
+   details.retoursSurZone++;
+   if(i<=blockedThrough)continue;
+   const result=S.sortie(plan,low,i,end);
+   blockedThrough=result.next;
+   details.sorties[result.status]=(details.sorties[result.status]??0)+1;
+   if(Number.isFinite(result.brutR)){
+    details.cloturesScenario++;
+    if(result.brutR>0)details.positifsAvantFrais++;
+    details.brutR+=result.brutR;
+   }
   }
  }
+ details.brutR=+details.brutR.toFixed(4);
  return details;
 }
 async function audit(){
@@ -59,7 +75,7 @@ async function audit(){
    const [lo,hi]=await Promise.all([source(5,end,1200),source(15,end,560)]);
    reports.push({a,z,hash:createHash('sha256').update(JSON.stringify([lo,hi])).digest('hex'),...replay(lo,hi,start,end)});
   }
-  console.log(JSON.stringify({reports,publication:false,ordres:false,mode:'diagnostic partiel après coup'}));
+  console.log(JSON.stringify({reports,publication:false,ordres:false,mode:'diagnostic après coup, avant frais',hypothese:S.variant}));
  }finally{ws.close();}
 }
 if(require.main===module)audit().catch(e=>{console.error(e.message);process.exit(1);});

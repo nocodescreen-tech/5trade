@@ -20,3 +20,26 @@ test('a real gap cannot be silently included in EMA warmup',()=>{
  assert.equal(got.donneesIncompletes,69);
  assert.equal(got.moteurEvalue,0);
 });
+
+const {setup,sortie}=require('../tools/fractal-r75-scenario.cjs');
+test('pullback may not come from any candle before the pivot was confirmed or from the breakout itself',()=>{
+ const c={sens:'haussiere',pivotOppose:{price:100,confirmedAt:base+loStep}};
+ const prefix=[{t:base,l:99,h:101},{t:base+loStep,l:103,h:107},{t:base+2*loStep,l:99,h:111}];
+ assert.equal(setup(c,prefix,2),null);
+ prefix[1]={...prefix[1],l:100.5};
+ assert.deepEqual(setup(c,prefix,2),{up:true,stop:99.8});
+});
+test('simulated entry is the following open and ambiguity never assumes first target',()=>{
+ const signal={t:base,o:103,h:115,l:102,c:110};
+ const next={t:base+loStep,o:110,h:131,l:98,c:120};
+ assert.deepEqual(sortie({up:true,stop:100},[signal,next],0,base+2*loStep),
+    {status:'double_touche_stop_prioritaire',next:1,brutR:-1});
+ assert.deepEqual(sortie({up:true,stop:100},[signal,{...next,l:102}],0,base+2*loStep),
+    {status:'objectif',next:1,brutR:2});
+ assert.equal(sortie({up:true,stop:100},[signal,{...next,t:base+2*loStep}],0,base+3*loStep).status,'censure');
+});
+test('adverse gap through an existing stop uses next opening rather than the preferred stop price',()=>{
+ const rows=[{t:base,o:110,h:119,l:101,c:110},{t:base+loStep,o:110,h:119,l:104,c:107},
+  {t:base+2*loStep,o:96,h:105,l:93,c:103}];
+ assert.deepEqual(sortie({up:true,stop:100},rows,0,base+3*loStep),{status:'stop',next:2,brutR:-1.4});
+});
