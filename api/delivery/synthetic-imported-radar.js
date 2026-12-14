@@ -50,7 +50,8 @@ async function lire({market,symboles,profils,clock=Date.now}){
    }
    const r=Ob.observerFiche({H4:rows['4h'],H1:rows['1h'],M15:rows['15m'],M5:rows['5m']},{at});
    const nonEvalue=r.etape==='donnees'||/absente|incomplet|continu requis/.test(r.raison||'');
-   return {...meta,raison:r.raison,statut:nonEvalue?'non_evalue':'evalue'};
+   return {...meta,raison:r.raison,statut:nonEvalue?'non_evalue':'evalue',
+    versionDiagnostic:'ob5-h4-h1-m15-m5-v'+r.version,etape:r.etape,motif:r.motif};
   }catch{return {...meta,raison:'Historique incompatible avec le moteur.'};}
  });
 }

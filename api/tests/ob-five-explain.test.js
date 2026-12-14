@@ -42,3 +42,15 @@ test('replay reconciles counts, keeps bounded charts and does not change simulat
   assert.ok(x.bougies.every(b=>b.t+R.UT[x.tf]<=x.at));
  }
 });
+
+test('the OB contact diagnostic separates direction, freshness and rating without changing eligibility',()=>{
+ const b={l:100,h:103};
+ const x={zone:{low:101,high:102},direction:'haussier',etat:'fresh',etoiles:5};
+ const q=z=>R.qualificationContact(z,b,1);
+ assert.equal(q([{...x,zone:{low:104,high:105}}]).motif,'pas_de_contact');
+ assert.equal(q([{...x,direction:'baissier'}]).motif,'sens_oppose');
+ assert.equal(q([{...x,etat:'tested'}]).motif,'pas_de_zone_fraiche');
+ assert.equal(q([{...x,etoiles:4}]).motif,'note_inferieure_a_cinq');
+ assert.equal(q([{...x,etoiles:4},x]).zone,x);
+ assert.equal(q([x]).motif,null);
+});

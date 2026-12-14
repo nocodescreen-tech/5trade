@@ -25,6 +25,21 @@ function rejet(b,z,d){
  return intersects(b,z) && (d>0? b.c>z.high&&b.c>b.o&&b.l<Math.min(b.o,b.c)
    :b.c<z.low&&b.c<b.o&&b.h>Math.max(b.o,b.c));
 }
+function qualificationContact(candidats,bar,dir){
+ const contacts=candidats.filter(z=>intersects(bar,z.zone));
+ const compatibles=contacts.filter(z=>side(z.direction)===dir);
+ const fraiches=compatibles.filter(z=>z.etat==='fresh');
+ const zone=fraiches.find(z=>z.etoiles===5);
+ const motif=zone?null:!contacts.length?'pas_de_contact':!compatibles.length?'sens_oppose':
+    !fraiches.length?'pas_de_zone_fraiche':'note_inferieure_a_cinq';
+ return {zone,contacts,motif};
+}
+const CONTACT_REASONS={
+ pas_de_contact:'Aucune zone H1 touchée par la dernière clôture M5.',
+ sens_oppose:'Zone H1 touchée, mais son sens est opposé au biais H4.',
+ pas_de_zone_fraiche:'Zone H1 compatible touchée, mais elle n’est plus fraîche.',
+ note_inferieure_a_cinq:'Zone H1 fraîche et compatible touchée, mais elle n’atteint pas cinq étoiles.'
+};
 function prochaineLiquidite(c,dir,entry){
  const pivots=Structure.swings(c,2).filter(p=>p.type===(dir>0?'high':'low')&&
   dir*(p.price-entry)>0&&!c.slice(p.i+3).some(x=>dir>0?x.h>=p.price:x.l<=p.price));
@@ -50,13 +65,13 @@ function evaluer(series,{at,ratio=CONFIG.ratioMin,coutPrix,bufferStop,zoneCache,
  if(key===null)return no('H1','Dernière clôture H1 attendue absente : fraîcheur indéterminée.');
  let candidates=zoneCache?.get(key);
  if(!candidates){candidates=Ob.analyser(known,{step:UT.H1,at:b.t}).candidats;zoneCache?.set(key,candidates);}
- const zone=candidates.find(z=>side(z.direction)===dir&&z.etat==='fresh'&&z.etoiles===5&&intersects(b,z.zone));
+ const {zone,contacts,motif}=qualificationContact(candidates,b,dir);
  if(expliquer){
-  const contact=zone||candidates.filter(z=>intersects(b,z.zone)).sort((a,b)=>b.etoiles-a.etoiles)[0];
+  const contact=zone||contacts.sort((a,b)=>b.etoiles-a.etoiles)[0];
   if(contact)preuve={biais,zone:contact.zone,direction:contact.direction,note:contact.etoiles,etat:contact.etat,
     criteres:contact.criteres.map(({label,ok})=>({label,ok}))};
  }
- if(!zone)return no('H1','Aucune zone fraîche de cinq étoiles et du bon sens sur le retour actuel.');
+ if(!zone)return {...no('H1',CONTACT_REASONS[motif]),motif};
  const qualification=Math.max(zone.structure.confirmedAt,
   (zone.criteres[3]?.preuve?.at??-Infinity)+UT.H1);
  const depuis=m5.filter(x=>x.t>=qualification);
@@ -194,12 +209,12 @@ async function comparerAsync(series,options) {
 // Edition de recherche explicite et non équivalente au texte libre importé.
 // H4/H1/M15/M5 are research defaults, not attributed to the source.
 function observerFiche(series,{at}={}){
- const {statut,etape,raison,preuve}=evaluer(series,{at,expliquer:true,diagnosticSeul:true});
- return {mode:'ob5_lecture_fiche_recherche',version:'1.0.0',publishable:false,ordersExecuted:false,
+ const {statut,etape,raison,motif,preuve}=evaluer(series,{at,expliquer:true,diagnosticSeul:true});
+ return {mode:'ob5_lecture_fiche_recherche',version:'1.1.0',publishable:false,ordersExecuted:false,
   perimetre:'Retour sur OB 5★ dans le sens H4 uniquement',
   unitesRecherche:{biais:'4h',zone:'1h',structure:'15m',declenchement:'5m'},
   emaRecherche:[20,50],contreTendanceEvaluee:false,modeleRisqueEvalue:false,
-  clotureAt:statut==='configuration_recherche_confirmee'?at:null,statut,etape,raison,
+  clotureAt:statut==='configuration_recherche_confirmee'?at:null,statut,etape,raison,motif:motif??null,
   ...(preuve?{preuve}:{})};
 }
-module.exports={evaluer,comparer,comparerAsync,suivi,rejet,observerFiche,UT,CONFIG};
+module.exports={evaluer,comparer,comparerAsync,suivi,rejet,observerFiche,qualificationContact,UT,CONFIG};

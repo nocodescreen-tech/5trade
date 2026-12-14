@@ -31,7 +31,7 @@ test('Radar executes both imported engines on only four shared requests, without
  const obs=r.recherche.pilotesSynthetiques;
  assert.deepEqual(obs.map(d=>d.statut),['evalue','evalue']);
  assert.equal(obs[0].versionDiagnostic,'fractal-m5-m15-v1');
- assert.equal(obs[1].versionDiagnostic,undefined);
+ assert.equal(obs[1].versionDiagnostic,'ob5-h4-h1-m15-m5-v1.1.0');
  assert.deepEqual(obs.map(d=>[d.publication,d.ordres]),[[false,false],[false,false]]);
 });
 test('an unavailable H4 only blocks OB and an inactive market does not trigger a read',async()=>{
