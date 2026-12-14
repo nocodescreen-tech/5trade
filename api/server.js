@@ -135,6 +135,7 @@ const { createModelRegistry } = require('./ai/model-registry');
 const { auditStrategy } = require('./strategy-engine/quarantine');
 const { createJobQueue, createJobWorker } = require('./queues/job-queue');
 const { createV2Router } = require('./routes/v2');
+const { getBuildInfo } = require('./core/build-info');
 let backgroundJobQueue = null;
 let backgroundJobWorker = null;
 const aiModelRegistry = createModelRegistry({
@@ -194,7 +195,7 @@ app.get('/healthz', async (req,res)=>{
 app.get('/api/system/health',requireAuth,async(req,res)=>{
   try {
     const stockage=await DB.ping();
-    res.json({success:true,stockage,ia:{nvidia:!!process.env.NVIDIA_API_KEY,modeles:NVIDIA_MODELS.length,circuitBreakers:aiModelRegistry.status()},alertes:Alerts.diagnostic(),cycle:Alerts.etatCycle(),frais:{actifs:Frais.actifs(),verifies:Frais.verifies()},latency:apiLatencyTracker.snapshot(),uptime:Math.round(process.uptime()),at:new Date().toISOString()});
+    res.json({success:true,stockage,build:getBuildInfo(),ia:{nvidia:!!process.env.NVIDIA_API_KEY,modeles:NVIDIA_MODELS.length,circuitBreakers:aiModelRegistry.status()},alertes:Alerts.diagnostic(),cycle:Alerts.etatCycle(),frais:{actifs:Frais.actifs(),verifies:Frais.verifies()},latency:apiLatencyTracker.snapshot(),uptime:Math.round(process.uptime()),at:new Date().toISOString()});
   }catch{res.status(503).json({success:false,error:'Stockage indisponible'});}
 });
 
