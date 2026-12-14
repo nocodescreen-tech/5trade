@@ -5,11 +5,11 @@ const {marchesDeclares,normaliserUnites,normaliserEtapes,marcheConnu,marcheCompa
 function executable(p){
  return !!(p&&p.executable!==false&&p.actif!==false&&!p.partiel&&!p.reglesEcartees?.length&&!p.filtresEcartes?.length&&!p.timeframesRefusees?.length&&Array.isArray(p.regles)&&p.regles.length);
 }
-function compatible(p,{classe,symbol,provider,timeframe,regime}={}){
+function compatible(p,{classe,symbol,provider,timeframe,regime,proxy}={}){
  if(!p)return {ok:true};
  if(!executable(p))return {ok:false,reason:'stratégie non exécutable'};
  const markets=list(p.marches);
- if(markets.length&&!marcheCompatible(markets,{classe:normalize(classe),symbol,provider}))return {ok:false,reason:'stratégie incompatible avec '+classe};
+ if(markets.length&&!marcheCompatible(markets,{classe:normalize(classe),symbol,provider,proxy}))return {ok:false,reason:'stratégie incompatible avec '+classe};
  const O=require('./orchestrateur-tf');
  const tf=p.timeframesDeclares??p.timeframes;
  const roles=O.rolesDe({timeframes:tf});

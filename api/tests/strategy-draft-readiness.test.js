@@ -39,3 +39,21 @@ test('known market aliases never remove untranslated source requirements',()=>{
   assert.equal(M.compatible(p,{symbol:'XAUUSD',classe:'metaux',timeframe:'5m'}).ok,false);
   assert.deepEqual(C.marchesDeclares(d),['symbol:xauusd']);
 });
+
+test('an explicitly Deriv-only EUR/USD draft cannot be widened to other FX feeds',()=>{
+  const exact='symbol:frxeurusd:deriv';
+  const f=doc({actif:true,marches:[exact],moteur:{timeframes:['15m'],regles:['R9'],obligatoires:['R9'],seuilRegles:1}});
+  assert.deepEqual(C.marchesDeclares(f),[exact]);
+  const p=M.profilDeclare(f,Signals.profilDepuisStrategie);
+  assert.equal(M.executable(p),true,p.motif);
+  const valid={symbol:'frxEURUSD',provider:'deriv',classe:'forex',timeframe:'15m'};
+  assert.equal(C.marcheCompatible([exact],valid),true);
+  assert.equal(C.filtrerParClasse([f],valid.symbol,{provider:valid.provider}).compatibles.length,1);
+  assert.equal(M.compatible(p,valid).ok,true);
+  for(const patch of [{provider:'other'},{provider:undefined},{symbol:'EURUSD'},{symbol:'frxGBPUSD'},{proxy:true}]){
+    assert.equal(C.marcheCompatible([exact],{...valid,...patch}),false,JSON.stringify(patch));
+    assert.equal(M.compatible(p,{...valid,...patch}).ok,false,JSON.stringify(patch));
+  }
+  assert.equal(M.compatible(p,{...valid,timeframe:'5m'}).ok,false);
+  assert.equal(C.marcheConnu('symbol:eurusd'),false);
+});
