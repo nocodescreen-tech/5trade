@@ -37,3 +37,40 @@ test('short history stays inconclusive; exact source and active fiche required',
  assert.equal(wrong.statut,'non_evalue');
  assert.equal(wrong.clotureAt,null);
 });
+
+const fridayEnd=Date.parse('2026-12-11T22:00:00Z');
+const mondayStart=Date.parse('2026-12-14T00:00:00Z');
+function reopening({missing=false,unknown=false,stale=false}={}){
+ let instant=now, requests=0;
+ const all=[
+  ...Array.from({length:80},(_,i)=>fridayEnd-(80-i)*step),
+  ...Array.from({length:42},(_,i)=>mondayStart+i*step).filter((_,i)=>!missing||i!==5)
+ ].map(t=>({t,closed:true,o:1.1,c:1.1,h:1.101,l:1.099,v:10}));
+ const market={getCandles:async()=>({...feed(0),candles:all}),providerById:()=>({id:'deriv',_askOnce:async({trading_times:day})=>{
+  requests++;
+  if(stale)instant+=step;
+  const times=['2026-12-12','2026-12-13'].includes(day)?{open:['--'],close:['--']}:
+    {open:['00:00:00'],close:[day==='2026-12-11'?'22:00:00':'23:59:59']};
+  return {echo_req:{trading_times:unknown?'2026-12-10':day},trading_times:{markets:[{submarkets:[{symbols:[
+    {underlying_symbol:'frxEURUSD',trading_days:['Mon','Tue','Wed','Thu','Fri'],times}
+  ]}]}]}};
+ }})};
+ return {run:sessionMode=>P.lire({market,symboles:[mark],profils:[p],clock:()=>instant,sessionMode}),requests:()=>requests};
+}
+test('real aligned closes separated only by a proven closure can warm up EMA',async()=>{
+ const e=reopening(),r=await e.run('1');
+ assert.deepEqual([r.statut,r.retenues,r.consecutivesRecentes,r.fermeturesConfirmees],['evalue',60,42,200]);
+ assert.equal(r.clotureAt,now-2000);
+ assert.equal(r.publication,false);
+ assert.equal(r.ordres,false);
+ assert.equal(e.requests(),3);
+});
+test('unknown schedule, real hole, switch off or stale close cannot bridge the gap',async()=>{
+ for(const flags of [{missing:true},{unknown:true},{stale:true},{}]){
+  const e=reopening(flags), r=await e.run(Object.keys(flags).length?'1':'0');
+  assert.equal(r.statut,'non_evalue',JSON.stringify(flags));
+  assert.equal(r.fermeturesConfirmees,undefined);
+  if(!Object.keys(flags).length) assert.equal(e.requests(),0);
+  if(flags.stale) assert.match(r.raison,/périmée pendant/);
+ }
+});
