@@ -13,7 +13,7 @@ function bars(tf){
 function fixture(fn=(tf)=>({provider:'deriv',candles:bars(tf)})){
  const calls=[], routes=new Map(), requireAuth=()=>{};
  mount({get(path,auth,handler){assert.equal(auth,requireAuth);routes.set(path.split('/').at(-1),handler);}},{
-  requireAuth,actifs:()=>[{symbol:'R_75',provider:'deriv'},{symbol:'BTCUSDT',provider:'binance'}],
+  requireAuth,actifs:()=>[{symbol:'R_75',provider:'deriv'},{symbol:'frxEURUSD',provider:'deriv'},{symbol:'BTCUSDT',provider:'binance'}],
   clock:()=>now,Market:{TF_MS:step, async getCandles(symbol,tf,count,provider){
    calls.push([symbol,tf,count,provider]);return fn(tf);
   }}
@@ -35,6 +35,8 @@ test('three manual strategy reports retain exact source and cannot publish a sig
   assert.equal(r.body.id,id);
   assert.equal(r.body.clotureAt,Date.UTC(2026,11,13,9));
   assert.ok(r.body.rapport);
+  assert.deepEqual(r.body.historique.map(x=>x.unite),tfs);
+  assert.ok(r.body.historique.every(x=>x.cloturesDisponibles===250&&x.cloturesRetenues===250&&x.ecartAvantFenetre===0));
  }
 });
 test('invalid option, unsupported market, stale quotes and a substituted provider cannot produce a report',async()=>{
@@ -47,10 +49,30 @@ test('invalid option, unsupported market, stale quotes and a substituted provide
  for(const [payload,code] of [
   [{provider:'deriv',source:'cache',candles:bars('5m')},503],
   [{provider:'another',candles:bars('5m')},503],
+  [{provider:'deriv',proxy:true,candles:bars('5m')},503],
   [{provider:'deriv',candles:bars('5m').slice(0,-1)},422],
  ]){
   const r=await fixture(()=>payload).read('ema-structure',{tf:'5m',width:'2'});
   assert.equal(r.status,code);
   assert.equal(r.body.rapport,undefined);
  }
+});
+test('fresh Forex quotes do not hide a continuous warm-up shortage or stitch over an interruption',async()=>{
+ const f=fixture(tf=>{
+  const all=bars(tf), recent=tf==='15m'?8:25;
+  return {provider:'deriv',source:'rest',candles:all.filter((b,i)=>i<100||i>=all.length-recent)};
+ });
+ const ema=await f.read('ema-structure',{symbol:'frxEURUSD',tf:'15m',width:'2'});
+ assert.equal(ema.status,200);
+ assert.equal(ema.body.rapport.statut,'non_evalue');
+ assert.equal(ema.body.rapport.raison,'historique_insuffisant');
+ assert.deepEqual(ema.body.historique,[{unite:'15m',cloturesDisponibles:108,cloturesRetenues:8,
+   minimum:60,ecartAvantFenetre:142,derniereCloture:Date.UTC(2026,11,13,9)}]);
+ const fractal=await f.read('fractal',{symbol:'frxEURUSD',tf:'5m',higherTf:'15m'});
+ assert.equal(fractal.status,200);
+ assert.equal(fractal.body.rapport.candidat,null);
+ assert.equal(fractal.body.rapport.metrics.ema200,null);
+ assert.deepEqual(fractal.body.historique.map(x=>[x.unite,x.cloturesRetenues,x.minimum,x.ecartAvantFenetre]),
+  [['5m',25,200,125],['15m',8,null,142]]);
+ assert.deepEqual([fractal.body.publication,fractal.body.ordres,fractal.body.ficheValidee],[false,false,false]);
 });
