@@ -126,11 +126,13 @@ async function blocageCpi() {
 async function statutTelegram() {
   const lignes = ['📱 **État de livraison des notifications Telegram :**'];
   
-  // Vérification de la configuration d'envoi
-  const hasToken = !!process.env.TELEGRAM_BOT_TOKEN;
-  const hasChat = !!process.env.TELEGRAM_CHAT_ID;
+  // Vérification de la configuration d'envoi (les deux conventions de variables + base/config)
+  let diag = null;
+  try { diag = require('../../delivery/alerts').diagnostic(); } catch {}
+  const hasToken = !!(process.env.TELEGRAM_TOKEN || process.env.TELEGRAM_BOT_TOKEN || diag?.telegram);
+  const hasChat = !!(process.env.TELEGRAM_CHAT || process.env.TELEGRAM_CHAT_ID || diag?.telegram);
   if (!hasToken || !hasChat) {
-    lignes.push(`- ⚠️ **Configuration incomplète :** ${!hasToken ? 'TELEGRAM_BOT_TOKEN manquant' : ''} ${!hasChat ? 'TELEGRAM_CHAT_ID manquant' : ''}.`);
+    lignes.push(`- ⚠️ **Configuration incomplète :** ${!hasToken ? 'TELEGRAM_TOKEN/TELEGRAM_BOT_TOKEN manquant' : ''} ${!hasChat ? 'TELEGRAM_CHAT/TELEGRAM_CHAT_ID manquant' : ''}.`);
     lignes.push(`- *Conséquence :* Les alertes sont générées dans le journal mais ne peuvent pas être transmises au bot.`);
     return { texte: lignes.join('\n') };
   }

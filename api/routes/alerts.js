@@ -161,8 +161,9 @@ module.exports = function monterAlertes(app, deps) {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             chat_id: c.telegramChat,
-            text: '<b>5trade — test</b>\n\nSi tu lis ce message, les alertes Telegram '
-              + 'fonctionnent. Tu recevras ici chaque signal confirmé, une seule fois par signal.',
+            text: '<b>[TEST] 5trade — test canal Telegram (hors signal réel)</b>\n\n'
+              + 'Si tu lis ce message, les alertes Telegram fonctionnent. '
+              + 'Ceci est un test technique et non un signal de marché.',
             parse_mode: 'HTML',
             disable_web_page_preview: true
           }),
@@ -175,8 +176,8 @@ module.exports = function monterAlertes(app, deps) {
               + 'Vérifie le jeton et la conversation.'
           });
         }
-        return res.json({ success: true, canal: 'telegram',
-          message: 'Message envoyé : regarde ton téléphone.' });
+        return res.json({ success: true, canal: 'telegram', testOnly: true, signalRecorded: false,
+          message: 'Message [TEST] envoyé : regarde ton téléphone.' });
       }
 
       // Email : le destinataire vient de la configuration, sinon du compte en base.
@@ -187,14 +188,14 @@ module.exports = function monterAlertes(app, deps) {
       if (!to) return res.status(400).json({ error: 'Aucun destinataire : renseigne une adresse email' });
       await sendMail({
         to,
-        subject: '[5trade] Test d\'alerte',
+        subject: '[TEST][5trade] Test canal email (hors signal réel)',
         html: `<div style="font-family:system-ui,sans-serif;background:#0b1017;color:#e2e8f0;padding:20px;border-radius:12px">
-          <h2 style="margin:0 0 8px;color:#34d399">Alertes opérationnelles</h2>
+          <h2 style="margin:0 0 8px;color:#34d399">[TEST] Alertes opérationnelles (hors signal réel)</h2>
           <p style="color:#94a3b8;font-size:13.5px;margin:0">
-            Ce message confirme que 5trade peut te prévenir par email quand un signal
-            se confirme sur les marchés surveillés. Aucune action requise.</p></div>`
+            Ce message [TEST] confirme que 5trade peut te prévenir par email quand un signal
+            se confirme sur les marchés surveillés. Il ne représente aucun signal ni ordre.</p></div>`
       });
-      res.json({ success: true, to });
+      res.json({ success: true, canal: 'email', testOnly: true, signalRecorded: false, to });
     } catch (e) { res.status(500).json({ error: e.message }); }
   });
 
