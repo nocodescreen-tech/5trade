@@ -1,12 +1,20 @@
 'use strict';
 
 const { analyser, TF_MS, GRAVITE } = require('./quality');
-const { symbolSchedule, disposition, sessionStatus } = require('../tools/radar-session-evidence');
+const { symbolSchedule, disposition, sessionStatus, dayIntervals } = require('../tools/radar-session-evidence');
 const DAY=86400000, TTL=6*3600000, FAILED=120000, MAX_DAYS=5;
 const utcDay=t=>new Date(t).toISOString().slice(0,10);
+// Contract allowlist: Deriv spot metals and FX only; no synthetic, index, proxy
+// or alternative provider inherits a schedule from another instrument.
+const RADAR_SESSION_SYMBOLS=new Set([
+  'frxXAUUSD','frxXAGUSD','frxXPTUSD','frxXPDUSD',
+  'frxEURUSD','frxGBPUSD','frxUSDJPY','frxUSDCHF','frxUSDCAD','frxAUDUSD','frxNZDUSD',
+  'frxEURGBP','frxEURJPY','frxGBPJPY','frxEURCHF','frxAUDJPY','frxGBPCHF'
+]);
 const exactScope=({symbol,requestedProvider,feed,tf}) =>
-  symbol==='frxEURUSD' && requestedProvider==='deriv' && feed?.provider==='deriv' &&
-  ['5m','15m'].includes(tf) && ['rest','live'].includes(feed?.source) && !feed.offline && !feed.proxy;
+  requestedProvider==='deriv' && feed?.provider==='deriv' &&
+  ['5m','15m'].includes(tf) && ['rest','live'].includes(feed?.source) && !feed.offline && !feed.proxy &&
+  Array.isArray(feed.candles) && !feed.candles.some(b=>b?.provider&&b.provider!=='deriv');
 
 function gapDays(rows,step,now) {
   const aligned=rows.filter(b=>b?.closed===true&&Number.isSafeInteger(b.t)&&b.t>0&&b.t%step===0&&b.t+step<=now);
@@ -23,20 +31,35 @@ function gapDays(rows,step,now) {
   return [...dates];
 }
 
+const dayIntervalsTrusted=(entry,day)=>/^\d{4}-\d\d-\d\d$/.test(day)&&
+  Number.isFinite(Date.parse(day+'T00:00:00Z'))&&dayIntervals(entry,Date.parse(day+'T00:00:00Z'))!==null;
+
 function createCalendarCache(ask,clock=Date.now) {
   const cache=new Map();
-  return async day=>{
-    const cached=cache.get(day),now=clock();
-    if(cached&&cached.until>now)return cached.task;
-    if(cache.size>=16)cache.delete(cache.keys().next().value);
-    const entry={until:now+FAILED,task:null};
-    entry.task=Promise.resolve().then(()=>ask(day)).then(reply=>{
-      const exact=reply?.echo_req?.trading_times===day ? symbolSchedule(reply):null;
-      if(exact){entry.until=clock()+TTL;return {day,...exact};}
-      return {day,error:'Horaire Deriv exact non confirmé'};
-    }).catch(()=>({day,error:'Horaire Deriv indisponible'}));
-    cache.set(day,entry);
-    return entry.task;
+  return async (day,symbol='frxEURUSD')=>{
+    let entry=cache.get(day);
+    if(!entry||entry.until<=clock()){
+      if(cache.size>=16)cache.delete(cache.keys().next().value);
+      entry={until:clock()+FAILED,task:null,bySymbol:new Map()};
+      entry.task=Promise.resolve().then(()=>ask(day)).then(reply=>{
+        if(reply?.echo_req?.trading_times!==day||!Array.isArray(reply?.trading_times?.markets))return null;
+        return reply;
+      }).catch(()=>null);
+      // Cache the single dated provider response, but require exact independent
+      // evidence for each symbol. An invalid response retains the short TTL.
+      cache.set(day,entry);
+    }
+    const reply=await entry.task;
+    if(!entry.bySymbol.has(symbol)){
+      const exact=reply?symbolSchedule(reply,symbol):null;
+      if(exact&&dayIntervalsTrusted(exact,day)){
+        entry.until=clock()+TTL;
+        entry.bySymbol.set(symbol,{day,...exact});
+      }else{
+        entry.bySymbol.set(symbol,{day,error:'Horaire Deriv exact non confirmé'});
+      }
+    }
+    return entry.bySymbol.get(symbol);
   };
 }
 
@@ -52,13 +75,14 @@ function calendarFor(market) {
   return cachedCalendar;
 }
 
-async function radarSessionQuality({market,symbol,requestedProvider,feed,tf,closes,now,clock=Date.now,mode,baseline,qualityOptions}) {
-  if(!['shadow','1'].includes(mode)||!exactScope({symbol,requestedProvider,feed,tf}))return {quality:baseline};
+async function radarSessionQuality({market,symbol,requestedProvider,feed,tf,closes,now,clock=Date.now,mode,broaderMode='1',baseline,qualityOptions}) {
+  if(symbol!=='frxEURUSD')mode=mode==='1'?broaderMode:mode;
+  if(!RADAR_SESSION_SYMBOLS.has(symbol)||!['shadow','1'].includes(mode)||!exactScope({symbol,requestedProvider,feed,tf}))return {quality:baseline};
   const critical=baseline.problemes.filter(p=>p.gravite===GRAVITE.critique);
   // A confirmed closure changes the human-facing reason, never eligibility.
   // Do not replace other independent failures with a closure label.
   if(mode==='1'&&critical.length===1&&critical[0].type==='peremption'){
-    const entry=await calendarFor(market)(utcDay(now));
+    const entry=await calendarFor(market)(utcDay(now),symbol);
     if(sessionStatus(entry,clock())==='ferme'){
       return {quality:baseline,closedSession:true};
     }
@@ -67,7 +91,7 @@ async function radarSessionQuality({market,symbol,requestedProvider,feed,tf,clos
   if(critical.length!==1||critical[0].type!=='trous'||closes.length<20)return {quality:baseline};
   const step=TF_MS[tf], days=gapDays(closes,step,now);
   if(!days.length)return {quality:baseline};
-  const calendar=await Promise.all(days.map(calendarFor(market)));
+  const calendar=await Promise.all(days.map(day=>calendarFor(market)(day,symbol)));
   let evidence;
   try {evidence=disposition(closes,step,calendar,now);}
   catch {return {quality:baseline};}
@@ -75,7 +99,7 @@ async function radarSessionQuality({market,symbol,requestedProvider,feed,tf,clos
   const updated=analyser(feed.candles,{...qualityOptions,maintenant:clock()});
   const current=updated.problemes.filter(p=>p.gravite===GRAVITE.critique);
   const apply=mode==='1'&&proven&&current.length===1&&current[0].type==='trous';
-  const details={...evidence,status:!proven?'non_confirme':apply?'applique':'observation'};
+  const details={...evidence,symbol,provider:requestedProvider,status:!proven?'non_confirme':apply?'applique':'observation'};
   if(!apply)return {quality:updated,details};
   // All raw gaps, on the same unmodified candles, are accounted for. Keep
   // every other check (in particular freshness) and all warnings.
@@ -88,11 +112,11 @@ async function radarSessionQuality({market,symbol,requestedProvider,feed,tf,clos
 
 // The caller submits only the bounded history it intends to evaluate.
 async function verifiedClosedGaps({market,symbol,requestedProvider,feed,tf,rows,now,mode}) {
-  if(mode!=='1'||!exactScope({symbol,requestedProvider,feed,tf}))return null;
+  if(symbol!=='frxEURUSD'||mode!=='1'||!exactScope({symbol,requestedProvider,feed,tf}))return null;
   const step=TF_MS[tf],days=gapDays(rows,step,now);
   if(!days.length)return null;
   try {
-    const evidence=disposition(rows,step,await Promise.all(days.map(calendarFor(market))),now);
+    const evidence=disposition(rows,step,await Promise.all(days.map(day=>calendarFor(market)(day,symbol))),now);
     return evidence.aligned===rows.length&&evidence.retained===0&&evidence.closedConfirmed>0&&
       evidence.missing===evidence.closedConfirmed ? evidence : null;
   } catch {return null;}
