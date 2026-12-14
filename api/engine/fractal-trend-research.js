@@ -12,7 +12,7 @@ const MISSING=Object.freeze([
  'Marge ATR du stop et règle de sélection des objectifs structurels',
  'Allocations TP1/TP2/TP3 et formule du trailing'
 ]);
-const MIN_RR=2;
+const MIN_RR=2, EMA_LONGUE=200;
 function eligiblePrefix(bars,{step,asOf}) {
  if(!Array.isArray(bars)||!Number.isSafeInteger(step)||step<=0||!Number.isSafeInteger(asOf)||asOf<0)
   throw Error('Série, durée et instant de référence explicites requis.');
@@ -54,7 +54,7 @@ function inspect({bars,higherBars,step,higherStep,asOf}={}){
  const pivots=confirmed(pre,step);
  const trend=describeStructure(pivots);
  const confirmation=describeStructure(confirmed(higher,higherStep));
- const ema50=ema(candles,50).at(-1)??null, ema200=ema(candles,200).at(-1)??null;
+ const ema50=ema(candles,50).at(-1)??null, ema200=ema(candles,EMA_LONGUE).at(-1)??null;
  const metrics={checkedAt,close:last.c,ema50,ema200,atr14:atr(candles,14),tendance:trend,confirmation};
  const out={...boundaries,metrics,candidat:null};
  if(asOf-checkedAt>=step)return {...out,raison:'Clôture d’exécution périmée.'};
@@ -74,4 +74,4 @@ function inspect({bars,higherBars,step,higherStep,asOf}={}){
  return {...out,candidat:{type:'cassure_structure_seulement',sens:trend,niveau:reference,pivotOppose:oppose,
   conditionPullback:'non_evaluee',conditionsEma:'valeurs_mesurees_regle_exacte_non_specifiee'}};
 }
-module.exports={inspect,eligiblePrefix,confirmed,describeStructure,MIN_RR};
+module.exports={inspect,eligiblePrefix,confirmed,describeStructure,MIN_RR,EMA_LONGUE};
