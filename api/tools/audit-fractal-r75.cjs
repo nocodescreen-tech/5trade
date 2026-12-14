@@ -3,7 +3,7 @@ const {prepare}=require('../data-engine/research-candles');
 const {inspect}=require('../engine/fractal-trend-research');
 const {createHash}=require('node:crypto');
 const lengths={5:300,15:240};
-const fixedWindows=[['2026-12-07','2026-12-10'],['2026-12-10','2026-12-13']];
+const fixedWindows=[['2026-12-07','2026-12-10'],['2026-12-10','2026-12-13'],['2026-12-04','2026-12-07']];
 const ts=s=>Date.parse(s+'T00:00:00Z');
 function replay(low,high,start,end){
  const details={m5Observees:0,moteurEvalue:0,donneesIncompletes:0,cassures:0,
@@ -21,7 +21,8 @@ function replay(low,high,start,end){
   if(i-lowFrom+1<200||highIndex-highFrom<12){details.donneesIncompletes++;continue;}
   const r=inspect({bars:low.slice(Math.max(lowFrom,i-lengths[5]+1),i+1),
    higherBars:high.slice(Math.max(highFrom,highIndex-lengths[15]),highIndex),step:300000,higherStep:900000,asOf:at});
-  details.moteurEvalue++;
+  if(r.statut==='evalue')details.moteurEvalue++;
+  else details.donneesIncompletes++;
   if(!r.candidat){details.raisons[r.raison]=(details.raisons[r.raison]??0)+1;continue;}
   details.cassures++;
   // Filter hypothesis only, not a rule claimed to have come verbatim from the fiche.
