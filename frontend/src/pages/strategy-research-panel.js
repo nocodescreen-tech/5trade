@@ -212,6 +212,58 @@
         id==='fractal'&&Array.isArray(r.manquants)&&e('ul',null,...r.manquants.map(x=>e('li',{key:x},x))),
         e('p',{className:'research-muted'},'Diagnostic uniquement. Fiche non validée pour publication.')));
   }
+  const suivis=Object.freeze([
+    {id:'ema',titre:'EMA 9/21 + Structure',marche:'EUR/USD · M15',symbol:'frxEURUSD',tf:'15m',step:900000,
+      limites:'Hypothèse testée : croisement EMA et structure dans le même sens. Pas de publication automatique.'},
+    {id:'ob5',titre:'OB 5 étoiles',marche:'R_75 · H4 / H1 / M15 / M5',symbol:'R_75',tf:'5m',step:300000,
+      limites:'Testé : retour sur zone aligné avec le biais H4. Retournement contre ce biais : non évalué.'}
+  ]);
+  function lireSuivis(payload,instruments,now){
+    const cycle=payload?.dernier, at=Date.parse(cycle?.at), data=cycle?.recherche;
+    if(!Number.isFinite(at)||at>now||data?.mode!=='observation_recherche'||
+      data.publication!==false||data.ordres!==false)return suivis.map(spec=>({spec,p:null,etat:'absent'}));
+    const synth=Array.isArray(data.pilotesSynthetiques)?data.pilotesSynthetiques:[];
+    return suivis.map(spec=>{
+      const p=spec.id==='ema'?data.piloteImporte:synth.find(x=>x?.diagnostic==='ob5');
+      if(p?.mode!=='hypothese_recherche'||p.publication!==false||p.ordres!==false||p.provider!=='deriv'||
+        p.symbole!==spec.symbol||p.tf!==spec.tf||typeof p.raison!=='string'||
+        !instruments?.some(x=>x.symbol===spec.symbol&&x.provider==='deriv'&&x.actif!==false))
+        return {spec,p:null,etat:'absent'};
+      const observationValide=Number.isSafeInteger(p.observeAt)&&p.observeAt<=at;
+      const recent=observationValide&&Number.isSafeInteger(p.clotureAt)&&p.clotureAt>0&&
+        p.clotureAt<=p.observeAt&&p.observeAt-p.clotureAt<spec.step&&now-p.observeAt<1800000;
+      return {spec,p,etat:p.statut!=='evalue'?'non_evalue':recent?'evalue':'ancien'};
+    });
+  }
+  function StrategySpecialistStatus({api,instruments}){
+    const {createElement:e,useState,useEffect}=global.React;
+    const [snapshot,setSnapshot]=useState(null),[etat,setEtat]=useState('loading'),[revision,refresh]=useState(0);
+    useEffect(()=>{
+      let alive=true;
+      api('/scan',{method:'GET',cache:'no-store'}).then(async r=>{
+        if(!r.ok)throw Error('Suivi indisponible');
+        const d=await r.json();
+        if(alive){setSnapshot(d);setEtat('ready');}
+      }).catch(()=>{if(alive){setSnapshot(null);setEtat('error');}});
+      return ()=>{alive=false;};
+    },[api,revision]);
+    const labels={absent:'Aucun cycle disponible pour cette stratégie',non_evalue:'Non évaluée',evalue:'● Évaluée · recherche uniquement',ancien:'Dernière évaluation ancienne'};
+    return e('section',{className:'panel',style:{padding:16},'aria-label':'Suivi des stratégies spécialisées'},
+      e('h3',null,'Suivi des stratégies spécialisées'),
+      e('p',{className:'research-muted'},'Dernier cycle automatique. La surveillance ne signifie pas qu’un signal est prêt à être envoyé.'),
+      etat==='loading'&&e('p',{role:'status'},'Lecture du dernier cycle…'),
+      etat==='error'&&e('p',{role:'status'},'Suivi indisponible. Aucun changement appliqué.'),
+      e('button',{type:'button',className:'btn ghost sm',disabled:etat==='loading',onClick:()=>{setEtat('loading');refresh(x=>x+1);}},'Actualiser le suivi'),
+      ...lireSuivis(snapshot,instruments,Date.now()).map(({spec,p,etat:statut})=>
+        e('article',{key:spec.id,style:{marginTop:12}},
+          e('h4',null,spec.titre+' · '+spec.marche),
+          etat==='ready'&&instruments!==null&&e('p',{style:statut==='evalue'?{color:'var(--green,#15803d)'}:undefined},labels[statut]),
+          p&&e('p',null,p.raison+
+            (Number.isSafeInteger(p.retenues)?' '+p.retenues+' clôtures utilisées.':'')),
+          Number.isSafeInteger(p?.clotureAt)&&p.clotureAt>0&&e('p',null,'Dernière clôture : '+date(p.clotureAt)+' (Matadi)'),
+          e('small',null,spec.limites))));
+  }
+  if(typeof module!=='undefined'&&module.exports)module.exports={lireSuivis};
   function StrategyResearchLibrary({api}){
     const {createElement:e,useState,useEffect}=global.React;
     const [list,setList]=useState(null),[error,setError]=useState(''),[revision,refresh]=useState(0);
@@ -231,6 +283,7 @@
     },[api,revision]);
     const selected=list?.find(x=>key(x)===scope)||list?.find(x=>x.symbol==='frxXAUUSD'&&x.provider==='deriv')||list?.[0];
     return e('div',{style:{display:'grid',gap:8,marginBottom:20}},
+      e(StrategySpecialistStatus,{api,instruments:list}),
       e('div',{style:{display:'flex',alignItems:'end',flexWrap:'wrap',gap:10}},
         e('label',null,'Instrument',e('select',{className:'fld',value:selected?key(selected):'',disabled:!selected,
           onChange:ev=>setScope(ev.target.value)},...((list?.length?list:[null]).map(x=>x?
