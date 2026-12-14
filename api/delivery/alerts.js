@@ -1098,7 +1098,8 @@ async function verifierBrut(force = false) {
       }
       const journaliser=()=>{
         if(!deps.journal||typeof deps.journal.enregistrer!=='function')return;
-        const retenus=autorisationPublication?.ok?[{...autorisationPublication.winner,
+        const retenus=autorisationPublication?.ok?[{...SignalPolicy.planJournal(autorisationPublication),
+          at:closes.at(-1).t,
           strategieId:profil.id,strategieVersion:profil.version}]:
           (decision?.signauxRetenus||[]).filter(x=>x.executable===true);
         if(!retenus.length)return;

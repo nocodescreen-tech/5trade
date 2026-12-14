@@ -41,4 +41,12 @@ function publication({decision,profile,symbol,provider,tf,at,confluence,context,
  const dedupKey=buildDeduplicationKey({instrument:symbol,provider,timeframe:tf,strategyId:profile.id,strategyVersion:profile.version,direction:d,barTimestamp:at});
  return {ok:true,dedupKey,rr:valid.rr,ordersEnabled:false,winner,levels:{entry,stop,target1,target2,target3},direction:d};
 }
-module.exports={executionProfile,activeMatch,publication};
+// The Journal follows TP1/TP2; TP3 remains visible in the publication record.
+function planJournal(resultat){
+ if(resultat?.ok!==true)return null;
+ const {entry,stop,target1,target2}=resultat.levels;
+ return {...resultat.winner,sens:resultat.direction==='BUY'?'long':'short',
+   entree:Number(entry),stop:Number(stop),
+   objectifs:[target1,target2].filter(x=>x!=null).map(Number),rr:resultat.rr};
+}
+module.exports={executionProfile,activeMatch,publication,planJournal};
