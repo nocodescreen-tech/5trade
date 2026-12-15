@@ -385,7 +385,13 @@
           e('label', { htmlFor: 'wf-strategy', style: { display: 'grid', gap: 4, fontSize: 12 } },
             'Ma stratégie enregistrée',
             e('select', { id: 'wf-strategy', name: 'wfStrategyId', className: 'inp', disabled: wfRunning || !fiches.length,
-              value: selected?.id || '', onChange: (ev) => { setWfStrategyId(ev.target.value); setWfError(''); setWfResult(null); } },
+              value: selected?.id || '', onChange: (ev) => {
+                const id=ev.target.value, choice=fiches.find(p=>p.id===id);
+                setWfStrategyId(id); setWfError(''); setWfResult(null); setSdManual(false); setSdSettings({});
+                if(choice?.supplyDemand && choice.instrument && (!choice.eligible || scoped?.blocage)){
+                  setWfProvider('deriv');setWfTf('5m');setWfSymbol(choice.instrument);setWfSource('live');
+                }
+              } },
               e('option', { value: '' }, fiches.length ? 'Choisir une stratégie' : 'Aucune fiche disponible'),
               ...fiches.map(p => e('option', { key: p.id, value: p.id }, (p.titre || p.id) + (p.eligible ? '' : p.supplyDemand&&p.instrument?' · test sur '+p.instrument:' · non admissible')))
             )
