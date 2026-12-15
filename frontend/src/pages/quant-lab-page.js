@@ -103,6 +103,8 @@
     };
     const [wfError, setWfError] = useState('');
     const [wfResult, setWfResult] = useState(null);
+    const [proofHistory,setProofHistory]=useState(null);
+    const [proofRefresh,setProofRefresh]=useState(0);
     const [wfCandidates, setWfCandidates] = useState(null);
     const [wfRefresh, setWfRefresh] = useState(0);
     const [wfSyncing, setWfSyncing] = useState(false);
@@ -120,6 +122,27 @@
     const eligible = fiches.filter(p => p.eligible === true);
     const blocked = (scoped?.list || []).filter(p => p.eligible !== true);
     const selected = fiches.find(p => p.id === wfStrategyId);
+    const proofScope=(selected?.supplyDemand||selected?.srRetest)?selected.id:'';
+    useEffect(()=>{
+      let current=true;
+      if(!proofScope){setProofHistory(null);return undefined;}
+      setProofHistory({id:proofScope,loading:true});
+      (async()=>{
+        try{
+          const r=await api('/backtest/research-proofs?'+new URLSearchParams({ficheId:proofScope}));
+          const d=await r.json();
+          if(!r.ok||!Array.isArray(d.proofs))throw Error(d.error||'Historique indisponible');
+          if(current)setProofHistory({id:proofScope,rows:d.proofs});
+        }catch(err){if(current)setProofHistory({id:proofScope,error:err.message});}
+      })();
+      return ()=>{current=false;};
+    },[api,proofScope,proofRefresh]);
+    const exportProof=(report,id)=>{
+      const blob=new Blob([JSON.stringify(report,null,2)],{type:'application/json'});
+      const url=URL.createObjectURL(blob),a=document.createElement('a');
+      a.href=url;a.download='5trade-backtest-'+String(id).slice(0,12)+'.json';a.click();
+      setTimeout(()=>URL.revokeObjectURL(url),1000);
+    };
     useEffect(() => {
       const ls = global.FiveTradeLiveStream;
       if (!ls || typeof ls.subscribe !== 'function') return undefined;
@@ -208,6 +231,7 @@
         const d = await r.json().catch(() => ({}));
         if (!r.ok || d.success === false) throw new Error(d.error || `Walk-forward refusé (HTTP ${r.status})`);
         setWfResult(d);
+        if(d.persistence?.persisted)setProofRefresh(n=>n+1);
       } catch (err) {
         setWfError(err.message || 'Erreur lors du backtest walk-forward');
       } finally {
@@ -523,6 +547,21 @@
           e('summary', null, 'Fiches non admissibles (' + blocked.length + ')'),
           e('ul', null, ...blocked.map(p=>e('li',{key:p.id},e('strong',null,p.titre||p.id), ' : ' + (p.motif || 'contrat incomplet'))))),
         wfError && e('p', { role: 'alert', className: 'research-error', style: { marginTop: 10 } }, wfError),
+        proofScope && proofHistory?.id===proofScope && e('details',{style:{marginTop:12}},
+          e('summary',null,'Historique des preuves de recherche'),
+          e('p',{className:'research-muted'},'Les 20 dernières preuves de cette fiche, tous instruments confondus. Résultats historiques uniquement, pas une autorisation de publication.'),
+          e('button',{type:'button',className:'btn ghost sm',disabled:proofHistory.loading,onClick:()=>setProofRefresh(n=>n+1)},'Actualiser les preuves'),
+          proofHistory.loading&&e('p',{role:'status'},'Chargement…'),
+          proofHistory.error&&e('p',{role:'alert'},proofHistory.error),
+          proofHistory.rows?.length===0&&e('p',null,'Aucune preuve enregistrée.'),
+          ...(proofHistory.rows||[]).map(p=>{
+            const r=p.payload;
+            return e('div',{key:p.id,className:'research-result'},
+              e('strong',null,(r.instrument?.symbol||'—')+' · '+(r.instrument?.timeframe||'—')+' · '+new Date(p.created_at).toLocaleString('fr-FR')),
+              e('p',null,(r.candidates?.[0]?.version||'Version inconnue')+' · '+(r.data?.count??0)+' bougies · '+(r.outOfSample?.n??0)+' trades clôturés'),
+              e('p',null,r.qualificationRecherche?.statut==='criteres_atteints'?'Critères historiques atteints pour la variante':'Qualification historique non établie'),
+              e('button',{type:'button',className:'btn ghost sm',onClick:()=>exportProof(r,p.id)},'Exporter JSON'));
+          })),
         wfResult && e('div', { style: { marginTop: 12, padding: 12, borderRadius: 8, background: 'var(--panel2)', border: '1px solid var(--border)', fontSize: 12 } },
           e('div', { style: { fontWeight: 700, marginBottom: 6, color: 'var(--ok)' } },
             `Walk-Forward terminé · ${wfResult.instrument?.symbol || wfSymbol} (${wfResult.instrument?.timeframe || wfTf}) · ${wfResult.data?.count || 0} bougies`
