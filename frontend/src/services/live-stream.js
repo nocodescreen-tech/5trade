@@ -73,7 +73,8 @@
         'alert.dispatched',
         'archive.synced',
         'strategy.updated',
-        'analysis.completed'
+        'analysis.completed',
+        'chart.annotated'
       ];
       for (const type of eventTypes) {
         es.addEventListener(type, (ev) => {
