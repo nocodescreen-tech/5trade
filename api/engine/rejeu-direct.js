@@ -167,7 +167,12 @@ function rejouer(candles, meta, opts = {}, reglages = {}) {
       }
       const metaPas = Object.assign({}, meta, { at: decisionAt, date: decisionAt, time: decisionAt });
       verdict = DecisionEngine.decider(fen, metaPas, Object.assign({}, optionsPas, { date: decisionAt }));
-    } catch (e) { erreur = e.message; }
+      // A detector can return an explicit error instead of throwing. Do not
+      // convert that failure into a harmless NO_TRADE in a strict replay.
+      const ids=new Set((optionsPas.profils||[]).map(p=>'strat:'+p.id));
+      const failed=(verdict?.signaux||[]).filter(s=>s.status==='erreur'&&ids.has(s.id));
+      if(optionsPas.strategieStricte&&failed.length)throw Error('Évaluation stratégique incomplète : '+failed.map(s=>s.id).join(', '));
+    } catch (e) { erreur = e.message; verdict=null; }
 
     etapes.push({
       at: serie[i].t,
