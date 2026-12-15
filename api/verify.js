@@ -1425,7 +1425,7 @@ function tinyPng(W = 64, H = 40) {
     ok('sans conversation, la route explique quoi faire',
       /envoie-lui « salut »/.test(srvTg));
     ok('le test d\'envoi gère le canal Telegram',
-      /canal === 'telegram'/.test(srvTg) && /regarde ton téléphone/.test(srvTg));
+      /canal === 'telegram'/.test(srvTg) && /providerAccepted:true,receiptConfirmed:false,providerMessageId:/.test(srvTg) && /vérifie sa réception sur ton téléphone/.test(srvTg));
     ok('le test refuse un envoi sans jeton ni conversation',
       /Jeton du bot manquant/.test(srvTg) && /Conversation manquante/.test(srvTg));
 
