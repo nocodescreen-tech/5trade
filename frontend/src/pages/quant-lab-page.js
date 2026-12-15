@@ -107,6 +107,7 @@
     const [wfRefresh, setWfRefresh] = useState(0);
     const [wfSyncing, setWfSyncing] = useState(false);
     const [historyLength,setHistoryLength]=useState('2400');
+    const [mtfLength,setMtfLength]=useState('2400');
     const historyCount=historyLength==='90d'?Math.max(1000,Math.ceil(90*86400000/({'5m':300000,'15m':900000,'1h':3600000,'4h':14400000}[wfTf]||900000))):Number(historyLength);
     const [wfSyncMsg, setWfSyncMsg] = useState('');
     const [qualifying, setQualifying] = useState(false);
@@ -198,7 +199,7 @@
               pivot:sdNumber('pivot'),baseAtrMax:sdNumber('baseAtrMax'),rejetMecheRatio:sdNumber('rejetMecheRatio'),
               atrStopUT:sdSettings.atrStopUT,modeEntree:sdSettings.modeEntree,seuilRetestAtr:sdNumber('seuilRetestAtr'),
               delaiRetestM5:sdNumber('delaiRetestM5'),sorties:sdExits}}:{}),
-            bougies: wfSource === 'archive' ? 2400 : 800,
+            bougies: wfSource === 'archive' ? ((selected.supplyDemand||selected.srRetest)?Number(mtfLength):2400) : 800,
             train: 400,
             test: 200,
             pas: wfSource === 'archive' ? 10 : 5
@@ -223,7 +224,7 @@
         const r = await api('/market/archive/sync', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ symbol: wfSymbol.trim(), tf: wfTf, provider: wfProvider, nombre: (selected?.supplyDemand || selected?.srRetest)?2400:historyCount, multiTimeframe: !!(selected?.supplyDemand || selected?.srRetest) })
+          body: JSON.stringify({ symbol: wfSymbol.trim(), tf: wfTf, provider: wfProvider, nombre: (selected?.supplyDemand || selected?.srRetest)?Number(mtfLength):historyCount, multiTimeframe: !!(selected?.supplyDemand || selected?.srRetest) })
         });
         const d = await r.json().catch(() => ({}));
         if (!r.ok || d.success === false) throw new Error(d.error || `Synchronisation refusée (HTTP ${r.status})`);
@@ -394,6 +395,12 @@
             e('strong',null,'Préparation automatique S/R Retest'),
             e('p',null,selected.preparation?.resume),
             e('p',null,'Rebond et cassure-retest en recherche. N’altère pas la fiche et ne déclenche ni alerte ni ordre. Step Index et Range Break ne sont pas encore couverts.')),
+          (selected?.supplyDemand||selected?.srRetest) && e('label',{style:{display:'grid',gap:4}},
+            'Profondeur de l’archive MTF',e('select',{className:'inp',value:mtfLength,disabled:wfSyncing||wfRunning,onChange:ev=>{setMtfLength(ev.target.value);setWfResult(null);setWfSyncMsg('');setWfError('');}},
+              e('option',{value:'2400'},'2 400 bougies M5 · 8,3 j'),
+              e('option',{value:'5000'},'5 000 bougies M5 · 17,4 j'),
+              e('option',{value:'10000'},'10 000 bougies M5 · 34,7 j')),
+            e('small',null,wfSource==='archive'?'Synchroniser les quatre unités avant le rejeu étendu.':'Flux live : 800 bougies ; synchroniser pour utiliser la profondeur choisie.')),
           selected?.supplyDemand && e('fieldset',{style:{gridColumn:'1 / -1',padding:10}},
             e('legend',null,'Préparation automatique Supply/Demand'),
             e('p',{className:'research-muted'},'Le système prépare une variante de recherche. Les hypothèses ci-dessous ne sont pas écrites dans ta fiche et ne s’appliquent ni aux alertes ni aux ordres.'),
@@ -415,7 +422,7 @@
           ),
           e('label',{style:{display:'grid',gap:4}},'Historique modèles intégrés',e('select',{className:'inp',value:historyLength,disabled:wfSyncing||wfRunning||qualifying||loopRunning,onChange:ev=>{setHistoryLength(ev.target.value);setQualResults(null);setLoopResults(null);setWfSyncMsg('');}},e('option',{value:'2400'},'2 400 bougies'),e('option',{value:'90d'},'90 jours continus cibles (1 000 minimum)'),e('option',{value:'50000'},'50 000 bougies maximum'))),
           e('button', { type: 'button', className: 'btn ghost', disabled: wfSyncing || wfRunning || !wfSymbol.trim(), onClick: syncArchive },
-            wfSyncing ? 'Synchronisation…' : (selected?.supplyDemand||selected?.srRetest)?'Synchroniser M5/M15/H1/H4':'Synchroniser l’archive ('+historyCount.toLocaleString('fr-FR')+')'
+            wfSyncing ? 'Synchronisation…' : (selected?.supplyDemand||selected?.srRetest)?'Synchroniser M5/M15/H1/H4 ('+Number(mtfLength).toLocaleString('fr-FR')+')':'Synchroniser l’archive ('+historyCount.toLocaleString('fr-FR')+')'
           ),
           e('button', { type: 'button', className: 'btn ghost', disabled: qualifying || wfSyncing || !wfSymbol.trim(), onClick: runAutoQualify },
             qualifying ? 'Qualification OOS…' : 'Comparer les modèles intégrés (OOS)'
@@ -521,6 +528,17 @@
             `Walk-Forward terminé · ${wfResult.instrument?.symbol || wfSymbol} (${wfResult.instrument?.timeframe || wfTf}) · ${wfResult.data?.count || 0} bougies`
           ),
           e('div', { style: { color: 'var(--dim)' } }, wfResult.limite || 'Validation chronologique hors échantillon.'),
+          wfResult.evidence && e('details',null,
+            e('summary',null,'Preuves du rejeu versionné'),
+            e('p',null,'Archive : '+wfResult.data.count+'/'+wfResult.data.requested+' bougies · entraînement '+wfResult.evidence.train+' · validation '+wfResult.evidence.test+' · cycles max '+wfResult.evidence.maxFolds),
+            e('p',{style:{overflowWrap:'anywhere'}},'SHA-256 fiche : '+wfResult.evidence.ficheHash),
+            e('p',{style:{overflowWrap:'anywhere'}},'SHA-256 frais : '+wfResult.evidence.feeHash),
+            ...(wfResult.dataMtf||[]).map(x=>e('p',{key:x.timeframe,style:{overflowWrap:'anywhere'}},x.timeframe+' · '+x.count+' bougies · SHA-256 '+x.sha256)),
+            e('button',{type:'button',className:'btn',onClick:()=>{
+              const blob=new Blob([JSON.stringify(wfResult,null,2)],{type:'application/json'});
+              const url=URL.createObjectURL(blob),a=document.createElement('a');
+              a.href=url;a.download='5trade-backtest-'+wfResult.data.sha256.slice(0,12)+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+            }},'Exporter les preuves JSON')),
           wfResult.preparation&&e('div',null,wfResult.preparation.origine==='reglages_explicites'?'Réglages personnalisés':'Préparation de recherche automatique : '+wfResult.preparation.origine),
           e('div',null,(wfResult.outOfSample?.n ?? 0)===0
             ? ((wfResult.folds||[]).some(f=>f.selected)?'Aucun trade clôturé sur les fenêtres de validation.':'Aucune fenêtre de validation lancée : aucun candidat retenu à l’entraînement.')
