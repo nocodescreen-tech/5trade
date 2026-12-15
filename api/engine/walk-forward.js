@@ -44,10 +44,15 @@ function qualificationRecherche(candidats,folds,m,{varianteFigee=false}={}){
     motifs.push('Version de la fiche non confirmée dans le registre');
   if(folds.filter(x=>x.selected?.id===c?.id&&x.validation?.n>0&&!x.reason).length<2)
     motifs.push('Moins de deux fenêtres de validation avec des résultats nets');
-  if(!Number.isFinite(m.n)||m.n<20)motifs.push('Moins de 20 résultats clôturés hors échantillon');
-  if(!Number.isFinite(m.rTotal)||m.rTotal<=0)motifs.push('Résultat net non positif');
-  if(!Number.isFinite(m.profitFactor)||m.profitFactor<1.2)motifs.push('Profit Factor inférieur à 1,2 ou non mesurable');
-  if(!Number.isFinite(m.maxDrawdownR)||m.maxDrawdownR>12)motifs.push('Drawdown supérieur à 12 R ou non mesurable');
+  if(!Number.isFinite(m.n)||m.n<=0) {
+    motifs.push('Aucun résultat clôturé hors échantillon : résultat net, Profit Factor et drawdown non mesurables.');
+  } else {
+    if(m.n<20)motifs.push('Moins de 20 résultats clôturés hors échantillon');
+    if(!Number.isFinite(m.rTotal))motifs.push('Résultat net non mesurable');
+    else if(m.rTotal<=0)motifs.push('Résultat net non positif');
+    if(!Number.isFinite(m.profitFactor)||m.profitFactor<1.2)motifs.push('Profit Factor inférieur à 1,2 ou non mesurable');
+    if(!Number.isFinite(m.maxDrawdownR)||m.maxDrawdownR>12)motifs.push('Drawdown supérieur à 12 R ou non mesurable');
+  }
   return {statut:motifs.length?'non_etablie':'criteres_atteints',motifs,publicationAutorisee:false};
 }
 

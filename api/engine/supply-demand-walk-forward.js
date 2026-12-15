@@ -17,6 +17,15 @@ function correspond(doc){
   /^supply\s*\/\s*demand deriv indices h4\s*[-–—]\s*m5$/.test(title)&&
   [/\bh4\b/i,/\bh1\b/i,/\bm15\b/i,/\bm5\b/i,/\batr\b/i,/\b(RBR|DBR)\b/i,/\b(DBD|RBD)\b/i].every(r=>r.test(source));
 }
+function candidats(docs,{symbol,provider,tf},actifs,fees,frais=F){
+ const actifsDeriv=actifs.filter(x=>x.actif!==false&&x.provider==='deriv'&&scope.test(x.symbol));
+ actifsDeriv.sort((a,b)=>Number(frais.fraisPour(b.symbol,1,fees).connu)-Number(frais.fraisPour(a.symbol,1,fees).connu)
+  ||Number(b.symbol==='R_75')-Number(a.symbol==='R_75'));
+ const eligible=provider==='deriv'&&tf==='5m'&&actifsDeriv.some(x=>x.symbol===symbol);
+ return docs.filter(correspond).map(d=>({id:d.id,titre:d.title,eligible,supplyDemand:true,
+  instrument:actifsDeriv[0]?.symbol||null,preparation:{id:AUTOMATIQUE.id,resume:AUTOMATIQUE.resume},
+  motif:eligible?null:'Cette fiche se teste sur un indice synthétique Deriv actif avec un déclenchement en M5.'}));
+}
 function configurer(input={}){
  const params=S.configurer(input);
  const sorties=input.sorties;
@@ -121,4 +130,4 @@ async function executer({series,symbol,doc,reglages,fees,train,test,inspect}){
   qualificationRecherche:result.ok?WF.qualificationRecherche(result.candidates,result.folds,result.outOfSample,{varianteFigee:true}):undefined};
 }
 
-module.exports={units,scope,correspond,configurer,version,avancer,rejouer,executer,hash,AUTOMATIQUE,preparer};
+module.exports={units,scope,correspond,configurer,version,avancer,rejouer,executer,hash,AUTOMATIQUE,preparer,candidats};

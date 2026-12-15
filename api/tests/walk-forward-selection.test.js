@@ -44,3 +44,13 @@ test('historical verdict requires the exact saved version and multiple usable va
  assert.equal(wf.qualificationRecherche([c],[fold],m).statut,'non_etablie');
  assert.equal(wf.qualificationRecherche([c],[fold,fold],{...m,n:0,rTotal:0}).statut,'non_etablie');
 });
+
+test('un verdict vide ne rapporte pas une perte ni des métriques calculées',()=>{
+ const c={id:'fiche',version:'1.0.0',etatVersion:'brouillon'};
+ const v=WF.qualificationRecherche([c],[],{n:0,rTotal:0,profitFactor:null,maxDrawdownR:0});
+ assert.equal(v.statut,'non_etablie');
+ assert.match(v.motifs.join(' '),/Aucun résultat clôturé/);
+ assert.doesNotMatch(v.motifs.join(' '),/Résultat net non positif|inférieur/);
+ const loss=WF.qualificationRecherche([c],[],{n:25,rTotal:-3,profitFactor:.8,maxDrawdownR:4});
+ assert.ok(loss.motifs.includes('Résultat net non positif'));
+});

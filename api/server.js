@@ -175,7 +175,12 @@ app.use(express.json({ limit: LIMITE_CORPS, inflate: false }));
 // étouffent la surveillance. Quotas séparés : chaque route a son compteur.
 const { creer: creerLimiteur, middleware: limiteurMiddleware } = require('./security/limiteur');
 const limiteAnalyse = limiteurMiddleware(creerLimiteur({ max: 20, fenetreMs: 60000 }), 'analyse');
-const limiteBacktest = limiteurMiddleware(creerLimiteur({ max: 10, fenetreMs: 60000 }), 'backtest');
+const limiteCalculBacktest = limiteurMiddleware(creerLimiteur({ max: 10, fenetreMs: 60000 }), 'calcul backtest');
+const limiteLectureFiches = limiteurMiddleware(creerLimiteur({ max: 30, fenetreMs: 60000 }), 'lecture des fiches');
+const limiteBacktest = (req,res,next) => {
+  const liste = req.method === 'GET' && /^\/walk-forward(?:\/supply-demand)?\/candidates\/?$/i.test(req.path);
+  return (liste ? limiteLectureFiches : limiteCalculBacktest)(req,res,next);
+};
 app.use('/api/analyze', limiteAnalyse);
 app.use('/api/backtest', limiteBacktest);
 
@@ -4062,6 +4067,7 @@ app.post('/api/backtest/validation', requireAuth, async (req,res) => {
 
 const WFCandidate=require('./strategy-engine/walk-forward-candidate');
 const WFFrais=require('./core/frais');
+const SDWalkForward=require('./engine/supply-demand-walk-forward');
 function fraisWalkForward(symbol,configuration) {
   return WFFrais.fraisPour(symbol,1,configuration).connu ? null : {
     code:'WALK_FORWARD_COSTS_REQUIRED',
@@ -4077,18 +4083,23 @@ app.get('/api/backtest/walk-forward/candidates',requireAuth,async(req,res)=>{
     return res.status(400).json({success:false,error:'Instrument, fournisseur et unité de déclenchement requis'});
   try{
     const [docs,versions]=await Promise.all([loadAllStrategies(),Registry.carteVersions()]);
+    const config=WFFrais.configuration();
+    const spec=docs.some(SDWalkForward.correspond) ? SDWalkForward.candidats(docs,
+      {symbol,provider,tf},require('./core/instruments-actifs').obtenirActifs(),config,WFFrais) : [];
+    const specById=new Map(spec.map(d=>[d.id,d]));
     const candidats=docs.filter(d=>d?.id&&(!d.type||d.type==='strategy')).map(doc=>{
+      if(specById.has(doc.id))return specById.get(doc.id);
       const e=WFCandidate.inspecter(doc,{symbol,provider,tf},Signals.profilDepuisStrategie,versions?.[doc.id]);
       return {id:doc.id,titre:doc.title||doc.id,eligible:e.ok,motif:e.motif};
     });
-    return res.json({success:true,candidats,blocage:fraisWalkForward(symbol,WFFrais.configuration())});
+    return res.json({success:true,candidats,blocage:fraisWalkForward(symbol,config)});
   }catch{
     return res.status(503).json({success:false,error:'Liste des stratégies indisponible.'});
   }
 });
 
 // Research only: exact declared candidates, fixed configuration, no live promotion.
-app.post('/api/backtest/walk-forward',requireAuth,limiteBacktest,async(req,res)=>{
+app.post('/api/backtest/walk-forward',requireAuth,async(req,res)=>{
   if(validationChronologiqueEnCours)return res.status(429).json({success:false,error:'Recherche déjà en cours'});
   const b=req.body||{},symbol=typeof b.symbol==='string'?b.symbol.trim():'',provider=typeof b.provider==='string'?b.provider.trim():'',tf=typeof b.tf==='string'?b.tf:'5m';
   if(b.source!==undefined && !['archive','live'].includes(b.source))
@@ -4138,7 +4149,7 @@ require('./routes/stream').registerStreamRoutes(app,{requireAuth});
 require('./routes/paper-ticket')(app,{requireAuth,Market});
 
 // Prototype mathématique isolé du moteur live : paramètres et coûts explicites.
-app.post('/api/backtest/sweep-volume',requireAuth,limiteBacktest,async(req,res)=>{
+app.post('/api/backtest/sweep-volume',requireAuth,async(req,res)=>{
   const b=req.body||{},symbol=typeof b.symbol==='string'?b.symbol.trim():'',tf=b.tf,provider=b.provider,count=b.bougies;
   if(!symbol||symbol.length>40||!['1m','5m'].includes(tf)||provider!=='binance'||!Number.isInteger(count)||count<200||count>800)
     return res.status(422).json({success:false,error:'Recherche M1/M5 : symbole, fournisseur Binance (volume échangé), 200 à 800 bougies requis. Deriv ne fournit pas le volume nécessaire au POC.'});

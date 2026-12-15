@@ -37,17 +37,7 @@ module.exports=function monter(app,{requireAuth,Market,actifs=Instruments.obteni
  if(typeof app.post!=='function')return;
  app.get('/api/backtest/walk-forward/supply-demand/candidates',requireAuth,async(req,res)=>{
   try{
-   const config=feeConfig();
-   const possibles=actifs().filter(x=>x.actif!==false&&x.provider==='deriv'&&W.scope.test(x.symbol));
-   possibles.sort((a,b)=>Number(Fees.fraisPour(b.symbol,1,config).connu)-Number(Fees.fraisPour(a.symbol,1,config).connu)
-     ||Number(b.symbol==='R_75')-Number(a.symbol==='R_75'));
-   const instrument=possibles[0]?.symbol||null, admissible=covered(req.query||{});
-   const candidats=(await listStrategies()).filter(W.correspond).map(d=>({
-    id:d.id,titre:d.title,eligible:admissible,supplyDemand:true,instrument,
-    preparation:{id:W.AUTOMATIQUE.id,resume:W.AUTOMATIQUE.resume},
-    motif:admissible?null:'Choisir un indice synthétique Deriv actif et le déclenchement M5.'
-   }));
-   return res.json({success:true,candidats});
+   return res.json({success:true,candidats:W.candidats(await listStrategies(),req.query||{},actifs(),feeConfig())});
   }catch{return res.status(503).json({success:false,error:'Fiches Supply/Demand indisponibles.'});}
  });
  let running=false;

@@ -77,3 +77,33 @@ test('a test can create and bind an immutable first research draft, never a publ
  assert.match(refused.raisonVersion,/contrat actuel/);
  assert.equal(writes,1);
 });
+
+test('the production middleware separates saved-library reads from expensive backtests',()=>{
+ const src=fs.readFileSync(require.resolve('../server'),'utf8');
+ const code=src.slice(src.indexOf('const limiteCalculBacktest'),src.indexOf("app.use('/api/analyze', limiteAnalyse)"));
+ const limits=require('../security/limiteur');
+ const run=new Function('creerLimiteur','limiteurMiddleware',code+'return limiteBacktest;')(limits.creer,limits.middleware);
+ const invoke=(method,path)=>{
+  let status=200;
+  run({method,path,ip:'127.0.0.1'},{set(){},status(n){status=n;return this;},json(){}},()=>{});
+  return status;
+ };
+ for(let i=0;i<10;i++)assert.equal(invoke('POST','/walk-forward'),200);
+ assert.equal(invoke('POST','/walk-forward'),429);
+ assert.equal(invoke('GET','/walk-forward/candidates'),200);
+ assert.equal(invoke('GET','/walk-forward/supply-demand/candidates'),200);
+ assert.equal(invoke('POST','/walk-forward/candidates'),429);
+ assert.equal(invoke('GET','/'),429);
+});
+
+test('one catalogue can keep the saved Supply/Demand fiche visible outside M5',()=>{
+ const wf=require('../engine/supply-demand-walk-forward');
+ const doc={id:'sd',title:'Supply/Demand Deriv Indices H4-M5',content:'H4 H1 M15 M5 ATR RBR DBD'};
+ const actifs=[{symbol:'R_75',provider:'deriv',actif:true},{symbol:'R_50',provider:'deriv',actif:false}];
+ const args=[actifs,{parSymbole:{R_75:{spread:.8,glissement:.15}}}];
+ const c=tf=>wf.candidats([doc],{symbol:'R_75',provider:'deriv',tf},...args)[0];
+ assert.equal(c('15m').eligible,false);
+ assert.equal(c('15m').instrument,'R_75');
+ assert.equal(c('5m').eligible,true);
+ assert.equal(c('5m').preparation.id,'sd-reference-v1');
+});
