@@ -1751,8 +1751,9 @@ app.put('/api/knowledge/:id', requireAuth, async (req, res) => {
       updatedAt: new Date().toISOString()
     };
 
-    if(titreFinal!==existante.title||contenuFinal!==existante.content||maj.type!==existante.type||
-       JSON.stringify(maj.moteur)!==JSON.stringify(existante.moteur||null)){
+    const modificationReelle=titreFinal!==existante.title||contenuFinal!==existante.content||maj.type!==existante.type||
+       JSON.stringify(maj.moteur)!==JSON.stringify(existante.moteur||null);
+    if(modificationReelle){
       if(existante.researchPlan){
         maj.researchHistory=[...(Array.isArray(existante.researchHistory)?existante.researchHistory:[]),
           {plan:existante.researchPlan,remplaceLe:maj.updatedAt}].slice(-8);
@@ -1762,8 +1763,24 @@ app.put('/api/knowledge/:id', requireAuth, async (req, res) => {
     }
     if(!await saveStrategy(maj,existante))
       return res.status(409).json({success:false,error:'La fiche a changé. Recharge-la avant de réenregistrer.'});
-    const profil = Signals.profilDepuisStrategie(maj);
-    res.json({ success: true, strategy: maj, profil });
+    let strategy=maj,rechercheEtat='non_requise';
+    if(modificationReelle && req.body?.autoComplete!==false){
+      const { completeStrategyContract,necessaire }=require('./strategy-engine/contract-completer');
+      if(necessaire(maj)){
+        try{
+          const iaFn=(process.env.NVIDIA_API_KEY||process.env.GEMINI_API_KEY)?analyserIA:null;
+          const out=await completeStrategyContract(maj,{analyserIA:iaFn});
+          if(out.addedFields.length){
+            if(await saveStrategy(out.strategy,maj)){
+              strategy=out.strategy;
+              rechercheEtat=strategy.researchPlan.completion.etat;
+            }else rechercheEtat='fiche_modifiee_entre_temps';
+          }
+        }catch{rechercheEtat='analyse_indisponible';}
+      }
+    }
+    const profil = Signals.profilDepuisStrategie(strategy);
+    res.json({ success: true, strategy, profil, rechercheEtat });
   } catch (error) {
     res.status(500).json({ error: error.message });
   }
