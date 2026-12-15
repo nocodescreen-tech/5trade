@@ -35,3 +35,14 @@ test('proof listing takes identity from session, not request query',async()=>{
  await list({session:{username:'alice'},query:{ficheId:'fixture',owner:'bob'}},res);
  assert.deepEqual(calls,[['alice','fixture']]);assert.equal(res.body.success,true);
 });
+
+test('exact fiche evidence has a separate immutable mode and cannot authorize publication',()=>{
+ const exact={...report,mode:'fiche_exacte_recherche',data:{count:800,sha256:'a'.repeat(64)},dataMtf:[],selectionAppliedToLive:false,independentValidationProven:false};
+ const p=P.prepareExact('owner',exact);
+ assert.equal(p.payload.mode,'fiche_exacte_recherche');
+ assert.equal(p.id,P.prepareExact('owner',structuredClone(exact)).id);
+ assert.throws(()=>P.prepareExact('owner',{...exact,publicationAutorisee:true}));
+ assert.throws(()=>P.prepareExact('owner',{...exact,selectionAppliedToLive:true}));
+ assert.throws(()=>P.prepareExact('owner',{...exact,candidates:[{id:'other'}]}));
+ assert.throws(()=>P.prepare('owner',exact));
+});

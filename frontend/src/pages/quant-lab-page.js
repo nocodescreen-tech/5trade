@@ -122,7 +122,7 @@
     const eligible = fiches.filter(p => p.eligible === true);
     const blocked = (scoped?.list || []).filter(p => p.eligible !== true);
     const selected = fiches.find(p => p.id === wfStrategyId);
-    const proofScope=(selected?.supplyDemand||selected?.srRetest)?selected.id:'';
+    const proofScope=selected?.id||'';
     useEffect(()=>{
       let current=true;
       if(!proofScope){setProofHistory(null);return undefined;}
@@ -565,8 +565,8 @@
             const r=p.payload;
             return e('div',{key:p.id,className:'research-result'},
               e('strong',null,(r.instrument?.symbol||'—')+' · '+(r.instrument?.timeframe||'—')+' · '+new Date(p.created_at).toLocaleString('fr-FR')),
-              e('p',null,(r.candidates?.[0]?.version||'Version inconnue')+' · '+(r.data?.count??0)+' bougies · '+(r.outOfSample?.n??0)+' trades clôturés'),
-              e('p',null,r.qualificationRecherche?.statut==='criteres_atteints'?'Critères historiques atteints pour la variante':'Qualification historique non établie'),
+              e('p',null,(r.mode==='fiche_exacte_recherche'?'Fiche exacte · ':'Variante de recherche · ')+(r.candidates?.[0]?.version||'Version inconnue')+' · '+(r.data?.count??0)+' bougies · '+(r.outOfSample?.n??0)+' trades clôturés'),
+              e('p',null,r.qualificationRecherche?.statut==='criteres_atteints'?'Critères historiques atteints · recherche uniquement':'Qualification historique non établie'),
               e('button',{type:'button',className:'btn ghost sm',onClick:()=>exportProof(r,p.id)},'Exporter JSON'));
           })),
         wfResult && e('div', { style: { marginTop: 12, padding: 12, borderRadius: 8, background: 'var(--panel2)', border: '1px solid var(--border)', fontSize: 12 } },
@@ -578,9 +578,9 @@
           wfResult.evidence && e('details',null,
             e('summary',null,'Preuves du rejeu versionné'),
             wfResult.persistence && e('p',null,wfResult.persistence.persisted?'Preuve enregistrée dans PostgreSQL · '+wfResult.persistence.id:'Preuve non enregistrée : '+wfResult.persistence.reason),
-            e('p',null,'Archive : '+wfResult.data.count+'/'+wfResult.data.requested+' bougies · entraînement '+wfResult.evidence.train+' · validation '+wfResult.evidence.test+' · cycles max '+wfResult.evidence.maxFolds),
+            e('p',null,'Historique : '+wfResult.data.count+'/'+(wfResult.data.requested??wfResult.replayCoverage?.requested??wfResult.data.count)+' bougies · entraînement '+(wfResult.evidence.train??wfResult.replayCoverage?.train??'—')+' · validation '+(wfResult.evidence.test??wfResult.replayCoverage?.test??'—')+' · cycles max '+(wfResult.evidence.maxFolds??wfResult.replayCoverage?.maxFolds??'—')),
             e('p',{style:{overflowWrap:'anywhere'}},'SHA-256 fiche : '+wfResult.evidence.ficheHash),
-            e('p',{style:{overflowWrap:'anywhere'}},'SHA-256 frais : '+wfResult.evidence.feeHash),
+            wfResult.evidence.feeHash&&e('p',{style:{overflowWrap:'anywhere'}},'SHA-256 frais : '+wfResult.evidence.feeHash),
             ...(wfResult.dataMtf||[]).map(x=>e('p',{key:x.timeframe,style:{overflowWrap:'anywhere'}},x.timeframe+' · '+x.count+' bougies · SHA-256 '+x.sha256)),
             e('button',{type:'button',className:'btn',onClick:()=>{
               const blob=new Blob([JSON.stringify(wfResult,null,2)],{type:'application/json'});

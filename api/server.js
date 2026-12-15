@@ -4175,7 +4175,14 @@ app.post('/api/backtest/walk-forward',requireAuth,async(req,res)=>{
     const risk=require('./risk/risque').configuration();
     const result=await WF.walkForward({candles,candidates:profiles,train,test,maxFolds,
       run:(window,p)=>Replay.rejouer(window,{symbol,timeframe:tf,provider},{profils:[p],strategieStricte:true,frais:fees},{fenetre:60,pas,maxEtapes:Math.ceil(window.length/pas),compatibiliteStricte:true,initialCapital:risk.capital,riskPct:risk.risquePct,confluenceHistorique,optionsDecision:{exigerAlignement:true,verifierSession:true,verifierFrais:'strict'}})});
-    return res.status(result.ok?200:422).json({success:result.ok,...result,instrument:{symbol,provider,timeframe:tf},replayCoverage:{requested:count,actual:candles.length,pas,train,test,maxFolds,completeRequested:candles.length>=count,allEligibleClosesRequested:pas===1},data:{source:archived?'archive':'provider',count:candles.length,first:candles[0]?.t,last:candles.at(-1)?.t,sha256:require('node:crypto').createHash('sha256').update(JSON.stringify(candles)).digest('hex')},fees,configurationRisque:{capital:risk.capital,risquePct:risk.risquePct},dataMtf,limite:'Rejeu MTF chronologique avec 60 bougies de chauffe dans chaque fenêtre d’exécution et historique supérieur antérieur à chaque décision. Coûts actuels déclarés ; calendrier historique et parité complète avec le direct non validés. Aucun ordre ni changement live.'});
+    const report={success:result.ok,...result,mode:'fiche_exacte_recherche',publicationAutorisee:false,instrument:{symbol,provider,timeframe:tf},replayCoverage:{requested:count,actual:candles.length,pas,train,test,maxFolds,completeRequested:candles.length>=count,allEligibleClosesRequested:pas===1},data:{source:archived?'archive':'provider',count:candles.length,first:candles[0]?.t,last:candles.at(-1)?.t,sha256:require('node:crypto').createHash('sha256').update(JSON.stringify(candles)).digest('hex')},fees,configurationRisque:{capital:risk.capital,risquePct:risk.risquePct},dataMtf,limite:'Rejeu MTF chronologique avec 60 bougies de chauffe dans chaque fenêtre d’exécution et historique supérieur antérieur à chaque décision. Coûts actuels déclarés ; calendrier historique et parité complète avec le direct non validés. Aucun ordre ni changement live.'};
+    if(result.ok&&ids.length===1){
+      const doc=candidatsRecherche[0].doc;
+      report.evidence={ficheId:doc.id,ficheHash:require('node:crypto').createHash('sha256').update(JSON.stringify([doc.id,doc.title,doc.content])).digest('hex'),publicationAutorisee:false};
+      report.persistence={persisted:false,reason:'Registre indisponible ou session non identifiée'};
+      try{if(req.session?.username){const store=require('./data-engine/research-proofs').repository();await store.init();report.persistence=await store.saveExact(req.session.username,report);}}catch{report.persistence={persisted:false,reason:'Écriture PostgreSQL non confirmée'};}
+    }
+    return res.status(result.ok?200:422).json(report);
   }catch(e){return res.status(422).json({success:false,error:String(e.message).slice(0,200)});}
   finally{validationChronologiqueEnCours=false;}
 });
