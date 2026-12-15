@@ -48,8 +48,10 @@ describe('Live AI TradingView Chart Annotations', () => {
     };
     const candles = makeCandlesWithFvg(60);
     registerChartAiRoutes(app, {
-      Market: { TF_MS: { '5m': 300000 }, async getCandles() { return { candles }; } },
-      Patterns: { analyse: () => ({ atr: 3.5, retenus: [] }) }
+      Market: { TF_MS: { '5m': 300000, '15m': 900000, '1h': 3600000, '4h': 14400000, '1d': 86400000 }, async getCandles() { return { candles }; } },
+      Patterns: { analyse: () => ({ atr: 3.5, retenus: [] }) },
+      filtreCalendrier: async () => ({ ok: true, detail: 'Calendrier libre' }),
+      loadAllStrategies: async () => [{ id: 'bollinger-20', title: 'Bollinger 20', qualifieeOOS: true }]
     });
 
     const events = [];
@@ -62,6 +64,10 @@ describe('Live AI TradingView Chart Annotations', () => {
     );
     assert.equal(postBody.success, true);
     assert.ok(postBody.annotations.lines.length >= 2);
+    assert.equal(postBody.annotations.mtf.alignment, 'ALIGNED');
+    assert.ok(postBody.annotations.mtf.timeframes.length >= 2);
+    assert.equal(postBody.annotations.fundamental.calendarOk, true);
+    assert.equal(postBody.annotations.strategies[0].qualifieeOOS, true);
     assert.equal(events.length, 1);
 
     let getBody = null;

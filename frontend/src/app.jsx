@@ -5364,8 +5364,38 @@ function LiveMarket({ onToJournal }) {
                 </button>
               )}
               {aiAnnotations?.summary && (
-                <div style={{ width: '100%', fontSize: 11.5, color: '#c4b5fd' }}>
-                  <i className="fas fa-robot" style={{ marginRight: 6 }}></i>{aiAnnotations.summary}
+                <div style={{ width: '100%', fontSize: 11.5, color: '#c4b5fd', display: 'flex', flexDirection: 'column', gap: 6 }}>
+                  <div><i className="fas fa-robot" style={{ marginRight: 6 }}></i>{aiAnnotations.summary}</div>
+                  {aiAnnotations?.mtf?.timeframes?.length > 0 && (
+                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+                      <span className="badge" style={{
+                        background: aiAnnotations.mtf.alignment === 'ALIGNED' ? 'rgba(16,185,129,.16)' : aiAnnotations.mtf.alignment === 'CONFLICT' ? 'rgba(239,68,68,.16)' : 'rgba(245,158,11,.16)',
+                        color: aiAnnotations.mtf.alignment === 'ALIGNED' ? 'var(--green)' : aiAnnotations.mtf.alignment === 'CONFLICT' ? '#f87171' : '#fbbf24'
+                      }}>MTF: {aiAnnotations.mtf.alignment}</span>
+                      {aiAnnotations.mtf.timeframes.map((m, idx) => (
+                        <span key={idx} className="badge" style={{
+                          background: 'var(--panel2)',
+                          color: m.bias === 'BULLISH' ? '#34d399' : m.bias === 'BEARISH' ? '#f87171' : 'var(--muted)',
+                          border: '1px solid var(--border)'
+                        }}>
+                          {m.tf.toUpperCase()}: {m.bias}{m.rsi14 != null ? ` · RSI ${m.rsi14}` : ''}{m.patternsCount ? ` · ${m.patternsCount} motif(s)` : ''}
+                        </span>
+                      ))}
+                      {aiAnnotations.fundamental && (
+                        <span className="badge" style={{
+                          background: aiAnnotations.fundamental.calendarOk ? 'rgba(59,130,246,.12)' : 'rgba(239,68,68,.16)',
+                          color: aiAnnotations.fundamental.calendarOk ? '#93c5fd' : '#f87171'
+                        }}>
+                          News: {aiAnnotations.fundamental.calendarOk ? 'OK' : 'BLOQUÉ'}
+                        </span>
+                      )}
+                      {aiAnnotations.strategies?.length > 0 && (
+                        <span className="badge" style={{ background: 'rgba(167,139,250,.14)', color: '#c4b5fd' }}>
+                          {aiAnnotations.strategies.filter(s => s.qualifieeOOS).length}/{aiAnnotations.strategies.length} strat. OOS
+                        </span>
+                      )}
+                    </div>
+                  )}
                 </div>
               )}
             </div>
