@@ -57,7 +57,10 @@ module.exports=function monter(app,{requireAuth,Market,actifs=Instruments.obteni
    if(!doc)throw Error('La fiche enregistrée ne correspond plus au moteur de recherche sélectionné.');
    const fees=feeConfig();
    if(!Fees.fraisPour(symbol,1,fees).connu)throw Error('Renseigner les frais et le glissement de cet instrument avant le rejeu.');
-   const n=source==='archive'?2400:800,train=400,test=200;
+   const n=source==='archive'?(b.bougies??2400):800;
+   if(!Number.isInteger(n)||n<800||n>10000)throw Error('Historique MTF : 800 à 10000 bougies archivées.');
+   const train=n<=2400?400:Math.floor(n*.4),test=n<=2400?200:Math.floor(n*.15);
+   const maxFolds=n<=2400?3:Math.floor((n-train)/test);
    const archive=source==='archive'?loadArchive():null;
    if(archive)await archive.init();
    const asOf=clock();
@@ -69,6 +72,7 @@ module.exports=function monter(app,{requireAuth,Market,actifs=Instruments.obteni
    }
    const m5=eligiblePrefix(await read('5m',n+90),{step:Research.UT.M5,asOf});
    const fenetre=m5.slice(60).slice(-n);
+   if(source==='archive'&&n>2400&&fenetre.length<n)throw Error('Archive M5 incomplète : '+fenetre.length+'/'+n+' bougies. Synchroniser les quatre unités.');
    if(fenetre.length<train+2*test)throw Error('Historique M5 insuffisant : 60 bougies de chauffe et 800 bougies d’essai requises.');
    const end=fenetre.at(-1).t+Research.UT.M5,start=fenetre[0].t;
    const higher=await Promise.all(['H4','H1','M15'].map(async k=>{
@@ -76,11 +80,12 @@ module.exports=function monter(app,{requireAuth,Market,actifs=Instruments.obteni
     return [k,eligiblePrefix(await read(W.units[k],count,end-step),{step,asOf:end})];
    }));
    const series={...Object.fromEntries(higher),M5:m5,fenetre};
-   const result=await W.executer({series,symbol,doc,reglages,fees,train,test,...(sr?{inspect:SR.inspecter,engineId:SR.PREFS.id}:{})});
+   const result=await W.executer({series,symbol,doc,reglages,fees,train,test,maxFolds,...(sr?{inspect:SR.inspecter,engineId:SR.PREFS.id}:{})});
    return res.status(result.ok?200:422).json({success:result.ok,...result,instrument:{symbol,provider:'deriv',timeframe:'5m'},
-    data:{count:fenetre.length,source,sha256:W.hash(fenetre)},
+    data:{count:fenetre.length,requested:n,source,from:start,to:end,sha256:W.hash(fenetre)},
+    evidence:{schema:1,ficheId:doc.id,ficheHash:W.hash([doc.id,doc.title,doc.content]),feeHash:W.hash(fees),train,test,maxFolds,publicationAutorisee:false},
     preparation:{origine,reglages},
-    dataMtf:Object.entries(W.units).map(([k,timeframe])=>({timeframe,count:series[k].length,sha256:W.hash(series[k])})),
+    dataMtf:Object.entries(W.units).map(([k,timeframe])=>({timeframe,count:series[k].length,from:series[k][0]?.t,to:series[k].at(-1)?.t+Research.UT[k],sha256:W.hash(series[k])})),
     limite:'Variante de recherche. Entrée à l’ouverture M5 suivante, stop prioritaire sur une bougie ambiguë, sorties partielles et frais déclarés. Aucun accès au compte de trading.'});
   }catch(e){return res.status(422).json({success:false,error:String(e.message).slice(0,220)});}
   finally{running=false;}

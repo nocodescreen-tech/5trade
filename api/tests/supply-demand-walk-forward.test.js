@@ -94,3 +94,45 @@ test('automatic request needs no user parameters, uses configured fees and reads
  assert.equal(res.body.publicationAutorisee,false);
  assert.equal(res.body.qualificationRecherche.statut,'non_etablie');
 });
+
+test('extended MTF requests reject invalid sizes and incomplete archives before any higher-frame reads',async()=>{
+ const routes=new Map(),reads=[];
+ const asOf=S.UT.H4*1000;
+ require('../routes/supply-demand-research')({get:(p,m,f)=>routes.set(p,f),post:(p,m,f)=>routes.set(p,f)},{
+  requireAuth(){},listStrategies:async()=>[doc],clock:()=>asOf,feeConfig:()=>fees,
+  actifs:()=>[{symbol:'R_75',provider:'deriv'}],
+  loadArchive:()=>({init:async()=>{},read:async(symbol,tf,provider,opts)=>{
+   reads.push({tf,provider,opts});
+   return Array.from({length:2490},(_,i)=>mk(asOf-(2490-i)*S.UT.M5));
+  }})
+ });
+ const res={status(s){this.s=s;return this;},json(d){this.body=d;return this;}};
+ const run=routes.get('/api/backtest/walk-forward/supply-demand');
+ const base={symbol:'R_75',provider:'deriv',tf:'5m',strategyId:doc.id,source:'archive'};
+ await run({body:{...base,bougies:10001}},res);
+ assert.equal(res.s,422);assert.equal(reads.length,0);
+ await run({body:{...base,bougies:5000}},res);
+ assert.equal(res.s,422);assert.match(res.body.error,/Archive M5 incomplète/);
+ assert.equal(reads.length,1);assert.equal(reads[0].tf,'5m');
+ assert.equal(reads[0].opts.limite,5090);
+});
+test('MTF results expose actual versioned evidence for the requested history and configured fees',async()=>{
+ const routes=new Map(),asOf=S.UT.H4*1000;
+ require('../routes/supply-demand-research')({get:(p,m,f)=>routes.set(p,f),post:(p,m,f)=>routes.set(p,f)},{
+  requireAuth(){},listStrategies:async()=>[doc],clock:()=>asOf,feeConfig:()=>fees,
+  actifs:()=>[{symbol:'R_75',provider:'deriv'}],
+  Market:{getCandles:async(symbol,tf,n,provider)=>{
+   const step=S.UT[Object.keys(W.units).find(k=>W.units[k]===tf)];
+   return {provider,candles:Array.from({length:n},(_,i)=>mk(asOf-(n-i)*step))};
+  }}
+ });
+ const res={status(s){this.s=s;return this;},json(d){this.body=d;return this;}};
+ await routes.get('/api/backtest/walk-forward/supply-demand')({body:{symbol:'R_75',provider:'deriv',tf:'5m',strategyId:doc.id,source:'live'}},res);
+ assert.equal(res.s,200,res.body.error);
+ assert.equal(res.body.data.requested,800);
+ assert.equal(res.body.evidence.ficheHash,W.hash([doc.id,doc.title,doc.content]));
+ assert.equal(res.body.evidence.feeHash,W.hash(fees));
+ assert.equal(res.body.evidence.publicationAutorisee,false);
+ assert.equal(res.body.dataMtf.length,4);
+ for(const d of res.body.dataMtf){assert.match(d.sha256,/^[a-f0-9]{64}$/);assert.ok(d.to>d.from);}
+});
