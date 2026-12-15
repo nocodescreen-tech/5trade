@@ -47,6 +47,8 @@ function registerArchiveSyncRoutes(app, { requireAuth, loadAllStrategies, saveSt
 
   app.post('/api/strategies/qualify-all', auth, async (req, res) => {
     const b = req.body || {};
+    const nombre = b.nombre ?? 2400;
+    if(!Number.isInteger(nombre)||nombre<1000||nombre>50000)return res.status(400).json({success:false,error:'Nombre de bougies invalide (1000–50000)'});
     const symbol = typeof b.symbol === 'string' ? b.symbol.trim() : 'frxXAUUSD';
     const tf = typeof b.tf === 'string' ? b.tf.trim() : '15m';
     const provider = typeof b.provider === 'string' ? b.provider.trim() : 'deriv';
