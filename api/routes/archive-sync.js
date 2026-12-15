@@ -92,6 +92,43 @@ function registerArchiveSyncRoutes(app, { requireAuth, loadAllStrategies, saveSt
       return res.status(400).json({ success: false, error: 'Nombre de bougies hors limites (200–50000, MTF 10000 max)' });
     }
 
+    // Exact saved fiche: derive all units on the server, not from client guesses.
+    if(b.strategyId!==undefined&&b.multiTimeframe!==true){
+      if(typeof b.strategyId!=='string'||!b.strategyId||b.strategyId.length>120||nombre<800||nombre>10000)
+        return res.status(400).json({success:false,error:'Fiche et profondeur 800–10000 requises'});
+      if(!DB.isPg())return res.status(503).json({success:false,error:'PostgreSQL requis pour les archives de la fiche'});
+      try{
+        const Signals=require('../engine/signals'), MTF=require('../strategy-engine/mtf-history');
+        const docs=await loadAllStrategies(),doc=docs.find(d=>d.id===b.strategyId);
+        const candidate=require('../strategy-engine/walk-forward-candidate').inspecter(doc,{symbol,provider,tf},Signals.profilDepuisStrategie);
+        if(!candidate.ok)throw Error(candidate.motif);
+        const profiles=[{...candidate.profil,id:doc.id}];
+        const repo=Archive.repository();await repo.init();
+        const asOf=Date.now(),step=Market.TF_MS[tf];
+        async function sync(unit,count){
+          const meta=await Historique.telecharger({symbol,tf:unit,nombre:count,provider});
+          if(meta.provider!==provider)throw Error('Historique hors fournisseur');
+          const bars=Historique.charger(provider,symbol,unit).filter(x=>x.closed===true&&Number.isFinite(x.t)&&x.t+Market.TF_MS[unit]<=asOf);
+          const written=await repo.write(symbol,unit,provider,bars);
+          if(!written?.ok)throw Error('Écriture PostgreSQL non confirmée : '+unit);
+        }
+        await sync(tf,nombre+1);
+        const candles=await repo.read(symbol,tf,provider,{limite:nombre,jusqua:asOf-step});
+        if(candles.length<nombre)throw Error('Archive '+tf+' incomplète : '+candles.length+'/'+nombre);
+        const end=candles.at(-1).t+step,start=candles[0].t;
+        for(const unit of MTF.requiredUnits(profiles,tf)){
+          const duration=Market.TF_MS[unit];
+          if(!duration)throw Error('Unité non supportée : '+unit);
+          const count=Math.ceil((asOf-start)/duration)+301;
+          if(count>50000)throw Error('Historique trop ancien : '+unit);
+          await sync(unit,count);
+        }
+        const verified=await MTF.prepare({candles,profiles,symbol,tf,provider,archive:repo,market:Market,quality:require('../data-engine/quality'),signals:Signals});
+        return res.json({success:true,symbol,provider,tf,obtenues:candles.length,pgSynced:true,jours:+((end-start)/86400000).toFixed(1),
+          coverage:[{timeframe:tf,count:candles.length,first:start,last:candles.at(-1).t},...verified.dataMtf],publicationAutorisee:false});
+      }catch(e){return res.status(422).json({success:false,error:String(e.message).slice(0,220)});}
+    }
+
     if(b.multiTimeframe===true){
       if(provider!=='deriv'||tf!=='5m'||!require('../engine/supply-demand-walk-forward').scope.test(symbol))
         return res.status(422).json({success:false,error:'Synchronisation MTF : indice synthétique Deriv et M5 requis'});
@@ -103,8 +140,9 @@ function registerArchiveSyncRoutes(app, { requireAuth, loadAllStrategies, saveSt
           const meta=await Historique.telecharger({symbol,tf:unit,nombre:count,provider});
           if(meta.provider!==provider)throw Error('Historique hors fournisseur');
           const bars=Historique.charger(provider,symbol,unit).filter(b=>b.closed===true&&b.t+Market.TF_MS[unit]<=asOf);
-          await repo.write(symbol,unit,provider,bars);
-          return bars;
+          const written=await repo.write(symbol,unit,provider,bars);
+          if(!written?.ok)throw Error('Écriture PostgreSQL non confirmée : '+unit);
+          return repo.read(symbol,unit,provider,{limite:count,jusqua:asOf-Market.TF_MS[unit]});
         }
         const prefix=require('../engine/fractal-trend-research').eligiblePrefix;
         const m5=prefix(await sync('5m',nombre+91),{step,asOf});
