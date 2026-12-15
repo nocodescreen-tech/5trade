@@ -387,6 +387,17 @@ async function scanComplet({ market, signals, tf = '15m', intervalleMin = INTERV
     resultats: signaux
   };
   etat.erreurs = erreurs.slice(0, 20);
+  try {
+    const EventBus = require('../core/event-bus');
+    EventBus.publish(EventBus.EVENTS.SCANNER_CYCLE, {
+      at: etat.dernier.at,
+      tf,
+      mode,
+      marches: symboles.length,
+      signaux: signaux.length,
+      dureeMs: etat.dernier.dureeMs
+    });
+  } catch {}
   return etat.dernier;
 }
 

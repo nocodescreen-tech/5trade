@@ -7,11 +7,23 @@
     const React = global.React;
     const e = React.createElement;
     const [streamStatus, setStreamStatus] = React.useState('offline');
+    const [eventsOpen, setEventsOpen] = React.useState(false);
+    const [liveEvents, setLiveEvents] = React.useState([]);
     React.useEffect(() => {
       const ls = global.FiveTradeLiveStream;
       if (!ls) return undefined;
       ls.connect();
-      return ls.onStatus(setStreamStatus);
+      const unsubStatus = ls.onStatus(setStreamStatus);
+      const unsubEv = ls.subscribe((ev) => {
+        if (ev?.type === 'connected' && Array.isArray(ev?.payload?.recent)) {
+          setLiveEvents(ev.payload.recent.slice(-8).reverse());
+          return;
+        }
+        if (ev?.type) {
+          setLiveEvents((prev) => [{ type: ev.type, ts: ev?.payload?.ts || new Date().toISOString(), payload: ev?.payload?.payload || ev?.payload }, ...prev].slice(0, 8));
+        }
+      });
+      return () => { unsubStatus(); unsubEv(); };
     }, []);
     const btnStyle = {
       background: 'var(--panel)',
@@ -26,13 +38,44 @@
     return e(
       'div',
       { style: { position: 'fixed', right: 14, bottom: 14, zIndex: 900, display: 'flex', gap: 6, alignItems: 'center' } },
-      e(
-        'span',
+      eventsOpen && e(
+        'div',
         {
-          title: 'Flux temps réel SSE',
+          style: {
+            position: 'absolute',
+            right: 0,
+            bottom: 42,
+            width: 300,
+            maxHeight: 240,
+            overflow: 'auto',
+            background: 'var(--panel)',
+            border: '1px solid var(--border2)',
+            borderRadius: 10,
+            padding: 10,
+            boxShadow: 'var(--shadow)',
+            fontSize: 11.5
+          }
+        },
+        e('div', { style: { fontWeight: 700, marginBottom: 6, display: 'flex', justifyContent: 'space-between' } },
+          e('span', null, 'Flux temps réel SSE'),
+          e('span', { style: { color: streamStatus === 'connected' ? 'var(--green)' : 'var(--dim)' } }, streamStatus)
+        ),
+        liveEvents.length === 0
+          ? e('div', { style: { color: 'var(--dim)' } }, 'Aucun événement récent.')
+          : liveEvents.map((ev, i) => e('div', { key: i, style: { padding: '4px 0', borderTop: '1px solid var(--border)' } },
+              e('strong', { style: { color: 'var(--txt)' } }, ev.type),
+              ' · ',
+              e('span', { style: { color: 'var(--dim)' } }, String(ev.ts || '').slice(11, 19))
+            ))
+      ),
+      e(
+        'button',
+        {
+          type: 'button',
+          onClick: () => setEventsOpen((v) => !v),
+          title: 'Flux temps réel SSE (cliquer pour voir les événements)',
           style: {
             ...btnStyle,
-            cursor: 'default',
             display: 'inline-flex',
             alignItems: 'center',
             gap: 5,

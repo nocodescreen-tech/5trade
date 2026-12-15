@@ -134,6 +134,13 @@
     }, [api, rankFromScan, tf]);
 
     useEffect(() => { loadAll(); }, [loadAll]);
+    useEffect(() => {
+      const ls = global.FiveTradeLiveStream;
+      if (!ls || typeof ls.subscribe !== 'function') return undefined;
+      return ls.subscribe((ev) => {
+        if (['scanner.cycle', 'signal.published'].includes(ev?.type)) void loadAll();
+      });
+    }, [loadAll]);
 
     const lancerScan = async () => {
       setScanning(true);
