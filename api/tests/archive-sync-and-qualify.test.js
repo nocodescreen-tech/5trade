@@ -114,3 +114,9 @@ describe('OOS Strategy Qualifier & Archive Sync', () => {
     assert.equal(resQualBadTf.statusCode, 400);
   });
 });
+
+it('rejects unsupported MTF provider before fetching history', async()=>{
+ const app=makeMockApp();registerArchiveSyncRoutes(app);
+ const res=makeMockRes();await app.routes['/api/market/archive/sync']({body:{symbol:'R_75',tf:'5m',provider:'yahoo',multiTimeframe:true}},res);
+ assert.equal(res.statusCode,422);
+});
