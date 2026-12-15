@@ -29,24 +29,39 @@ async function lire({config,docs,registry,profileFor}){
       validationPublication:{...v,publication:v.ok===true&&v.publication===true}};
   });
 }
-function planifier(marches,actifs,profils,TF_MS){
-  const cibles=new Map();
+function diagnosticPlan(marches,actifs,profils,TF_MS){
+  const cibles=new Map(),details=[],seen=new Set();
   for(const m of marches){
-    if(!Monitoring.activeMarket(m,actifs))continue;
+    const keyMarche=JSON.stringify([m.provider,m.symbol]);
+    if(seen.has(keyMarche))continue;
+    seen.add(keyMarche);
     const classe=classifier(m.symbol,{provider:m.provider}).classe;
-    if(classe==='synthetique')continue;
-    for(const p of profils){
-      if(!publiable(p)||!marcheCompatible(p.marches||marchesDeclares(p),{classe,symbol:m.symbol,provider:m.provider}))continue;
+    const detail={symbol:m.symbol,provider:m.provider,classe,cibles:0,strategies:0,raison:null};
+    details.push(detail);
+    if(!Monitoring.activeMarket(m,actifs)){detail.raison='instrument_inactif';continue;}
+    if(classe==='synthetique'){detail.raison='synthetique_recherche_uniquement';continue;}
+    const valides=profils.filter(publiable);
+    if(!valides.length){detail.raison='aucune_version_publiable';continue;}
+    const compatibles=valides.filter(p=>marcheCompatible(p.marches||marchesDeclares(p),{classe,symbol:m.symbol,provider:m.provider}));
+    if(!compatibles.length){detail.raison='aucune_fiche_compatible';continue;}
+    const keys=new Set(),ids=new Set();
+    for(const p of compatibles){
       for(const tf of TF.rolesDe({timeframes:p.timeframesDeclares}).execution.map(TF.tfCanonique)){
         if(!tf||!Object.hasOwn(TF_MS||{},tf))continue;
         const key=JSON.stringify([m.provider,m.symbol,tf]);
+        keys.add(key);ids.add(p.id);
         if(!cibles.has(key))cibles.set(key,{symbol:m.symbol,provider:m.provider,tf,profils:[]});
         const c=cibles.get(key);
         if(!c.profils.some(x=>x.id===p.id))c.profils.push(p);
       }
     }
+    detail.cibles=keys.size;detail.strategies=ids.size;
+    if(!keys.size)detail.raison='aucune_unite_execution_supportee';
   }
-  return [...cibles.values()];
+  return {cibles:[...cibles.values()],details};
+}
+function planifier(marches,actifs,profils,TF_MS){
+  return diagnosticPlan(marches,actifs,profils,TF_MS).cibles;
 }
 function lotCyclique(cibles,curseur=0,limite=20){
   const n=cibles.length;
@@ -54,4 +69,4 @@ function lotCyclique(cibles,curseur=0,limite=20){
   const offset=curseur%n, taille=Math.min(n,limite);
   return {lot:Array.from({length:taille},(_,i)=>cibles[(offset+i)%n]),suivant:(offset+taille)%n};
 }
-module.exports={lire,publiable,planifier,lotCyclique};
+module.exports={lire,publiable,planifier,diagnosticPlan,lotCyclique};
