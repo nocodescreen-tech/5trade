@@ -153,6 +153,8 @@ module.exports = function monterAlertes(app, deps) {
       const c = Alerts.get();
       const canal = String((req.body && req.body.canal) || 'email');
 
+      if(!['telegram','email'].includes(canal))return res.status(400).json({success:false,error:'Canal de test inconnu'});
+
       // Telegram : un vrai message. Un jeton valide ne prouve rien — il faut que le
       // message arrive sur le téléphone.
       if (canal === 'telegram') {
@@ -174,14 +176,15 @@ module.exports = function monterAlertes(app, deps) {
           signal: AbortSignal.timeout(15000) // 15s max
         });
         const d = await r.json().catch(() => ({}));
-        if (!d.ok) {
+        if (!r.ok || d.ok!==true || !Number.isSafeInteger(d.result?.message_id) || d.result.message_id<=0) {
           return res.status(400).json({
             error: `Telegram refuse l'envoi (${d.description || 'HTTP ' + r.status}). `
               + 'Vérifie le jeton et la conversation.'
           });
         }
         return res.json({ success: true, canal: 'telegram', testOnly: true, signalRecorded: false,
-          message: 'Message [TEST] envoyé : regarde ton téléphone.' });
+          providerAccepted:true,receiptConfirmed:false,providerMessageId:d.result.message_id,
+          message: 'Message [TEST] accepté par Telegram ; vérifie sa réception sur ton téléphone.' });
       }
 
       // Email : le destinataire vient de la configuration, sinon du compte en base.
@@ -190,7 +193,8 @@ module.exports = function monterAlertes(app, deps) {
       const compte = await DB.getAccount();
       const to = c.email || (compte && compte.email);
       if (!to) return res.status(400).json({ error: 'Aucun destinataire : renseigne une adresse email' });
-      await sendMail({
+      const acceptance=await sendMail({
+        singleAttempt:true,
         to,
         subject: '[TEST][5trade] Test canal email (hors signal réel)',
         html: `<div style="font-family:system-ui,sans-serif;background:#0b1017;color:#e2e8f0;padding:20px;border-radius:12px">
@@ -199,8 +203,9 @@ module.exports = function monterAlertes(app, deps) {
             Ce message [TEST] confirme que 5trade peut te prévenir par email quand un signal
             se confirme sur les marchés surveillés. Il ne représente aucun signal ni ordre.</p></div>`
       });
-      res.json({ success: true, canal: 'email', testOnly: true, signalRecorded: false, to });
-    } catch (e) { res.status(500).json({ error: e.message }); }
+      if(acceptance?.ok!==true)return res.status(502).json({success:false,canal:'email',testOnly:true,signalRecorded:false,providerAccepted:false,receiptConfirmed:false,error:'Acceptation email non confirmée'});
+      res.json({ success: true, canal: 'email', testOnly: true, signalRecorded: false, to,providerAccepted:true,receiptConfirmed:false,message:'Message [TEST] accepté par le service email ; vérifie ta boîte de réception.' });
+    } catch { res.status(502).json({success:false,testOnly:true,signalRecorded:false,providerAccepted:false,receiptConfirmed:false,error:'Acceptation du message [TEST] non confirmée. Aucune relance automatique.'}); }
   });
 
   function buildTelegramCmdCtx(c) {
