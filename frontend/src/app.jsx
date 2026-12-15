@@ -635,6 +635,7 @@ function Auth({ onLogin }) {
 
 function Analyzer({ onDone }) {
   const [files, setFiles] = useState([]);
+  const [autoTf, setAutoTf] = useState(true);
   const [tfs, setTfs] = useState('M5, M30, H1');
   const [pair, setPair] = useState('XAUUSD');
   const [notes, setNotes] = useState('');
@@ -661,13 +662,14 @@ function Analyzer({ onDone }) {
   const run = async () => {
     if (active.current) return;
     if (!files.length) { setErr('Ajoutez au moins une capture.'); return; }
-    const units=tfs.split(',').map(x=>x.trim().toUpperCase()).filter(Boolean);
-    if (units.length!==files.length || units.some(x=>!['M1','M5','M15','M30','H1','H4','D1'].includes(x))) {setErr('Indiquez une unité de temps valide par capture.');return;}
+    const units = autoTf ? ['AUTO'] : tfs.split(',').map(x=>x.trim().toUpperCase()).filter(Boolean);
+    if (!autoTf && (units.length!==files.length || units.some(x=>!['M1','M5','M15','M30','H1','H4','D1'].includes(x)))) {setErr('Indiquez une unité de temps valide par capture.');return;}
     const controller=new AbortController();active.current=controller;
-    setBusy(true); setErr(''); setPhase('Analyse envoyée au serveur');
+    setBusy(true); setErr(''); setPhase('Analyse envoyée au serveur (auto-détection TF + données live)');
     const fd = new FormData();
     files.forEach(f => fd.append('charts', f));
     fd.append('pair', pair); fd.append('timeframes', units.join(', '));
+    fd.append('autoDetect', autoTf ? 'true' : 'false');
     fd.append('notes', notes); fd.append('maxStrategies', String(maxStrat));
     try {
       const d=await lireJsonApi(await api('/analyze',{method:'POST',body:fd,signal:controller.signal}),'Analyse');
@@ -696,8 +698,15 @@ function Analyzer({ onDone }) {
               <input className="fld" value={pair} onChange={e=>setPair(e.target.value.toUpperCase())} />
             </div>
             <div>
-              <label className="lbl" style={{marginTop:0}}>Timeframes (ordre des images)</label>
-              <input className="fld" value={tfs} onChange={e=>setTfs(e.target.value)} placeholder="M5, M30, H1" />
+              <label className="lbl" style={{marginTop:0}}>Timeframes</label>
+              <select className="fld" aria-label="Mode de détection timeframe" value={autoTf ? 'auto' : 'manual'}
+                onChange={e=>setAutoTf(e.target.value === 'auto')}>
+                <option value="auto">Auto-détection (recommandé)</option>
+                <option value="manual">Saisie manuelle</option>
+              </select>
+              {!autoTf && (
+                <input className="fld" style={{marginTop:6}} value={tfs} onChange={e=>setTfs(e.target.value)} placeholder="M5, M30, H1" />
+              )}
             </div>
             <div>
               <label className="lbl" style={{marginTop:0}}>Stratégies à combiner</label>
@@ -736,7 +745,7 @@ function Analyzer({ onDone }) {
                   <div style={{ position:'absolute', top:6, left:6, background:'rgba(7,10,17,.82)',
                     border:'1px solid var(--border)', borderRadius:8, padding:'2px 8px',
                     fontSize:10.5, fontWeight:700, color:'#8fb4ff' }}>
-                    {(tfs.split(',')[i]||`#${i+1}`).trim()}
+                    {autoTf ? `AUTO #${i+1}` : (tfs.split(',')[i]||`#${i+1}`).trim()}
                   </div>
                   <button onClick={()=>setFiles(files.filter((_,j)=>j!==i))}
                     style={{ position:'absolute', top:6, right:6, width:24, height:24, borderRadius:8,
@@ -777,8 +786,11 @@ function Analyzer({ onDone }) {
 /* ══════════════ RÉSULTAT ══════════════ */
 
 function Result({ result, onToJournal }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(true);
   const { analysis, recommendations: rec } = result;
+  const cmp = analysis?.comparison;
+  const mkt = analysis?.marketSnapshot;
+  const fund = analysis?.fundamental;
 
   // On ne devine jamais un prix : le plan est textuel (zone/déclencheur).
   // On reporte paire, sens, stratégies et le plan en notes ; le trader saisit
@@ -879,6 +891,50 @@ function Result({ result, onToJournal }) {
                 <span style={{ color:'var(--muted)', fontSize:12.5 }}>{tp.reason}</span>
               </div>
             ))}
+          </div>
+        </Reveal>
+      )}
+
+      {(cmp || mkt || fund) && (
+        <Reveal delay={160}>
+          <div className="panel" style={{ padding:18, marginTop:14 }}>
+            <div style={{ display:'flex', justifyContent:'space-between', alignItems:'center', flexWrap:'wrap', gap:8, marginBottom:10 }}>
+              <h3 style={{ fontWeight:700, fontSize:14, display:'flex', alignItems:'center', gap:9 }}>
+                <i className="fas fa-scale-balanced" style={{ color:'#60a5fa' }}></i>
+                Comparaison Capture ↔ Données Réelles ↔ Fondamental
+              </h3>
+              <span className="badge" style={{
+                background: cmp?.alignment==='ALIGNED' ? 'rgba(16,185,129,.16)' : cmp?.alignment==='CONFLICT' ? 'rgba(239,68,68,.16)' : 'rgba(245,158,11,.16)',
+                color: cmp?.alignment==='ALIGNED' ? '#34d399' : cmp?.alignment==='CONFLICT' ? '#f87171' : '#fbbf24'
+              }}>
+                {cmp?.alignment || 'UNVERIFIED'} · {(analysis.timeframes || []).join(', ')}{analysis.autoDetected ? ' (Auto)' : ''}
+              </span>
+            </div>
+            {cmp?.summary && <p style={{ fontSize:13, color:'var(--muted)', marginBottom:10 }}>{cmp.summary}</p>}
+            {mkt?.timeframes?.length > 0 && (
+              <div style={{ display:'grid', gap:8, gridTemplateColumns:'repeat(auto-fit,minmax(210px,1fr))', marginBottom:10 }}>
+                {mkt.timeframes.map((t, i) => (
+                  <div key={i} style={{ padding:'10px 12px', borderRadius:10, background:'rgba(15,23,42,.55)', border:'1px solid var(--border)' }}>
+                    <div style={{ display:'flex', justifyContent:'space-between', fontSize:12, fontWeight:700 }}>
+                      <span>{t.timeframe} ({t.provider || 'marché'})</span>
+                      <span style={{ color: t.bias==='bullish'?'#34d399':t.bias==='bearish'?'#f87171':'var(--muted)' }}>{t.available ? (t.bias || 'neutre').toUpperCase() : 'INDISPONIBLE'}</span>
+                    </div>
+                    {t.available ? (
+                      <div style={{ fontSize:12, color:'var(--muted)', marginTop:4, lineHeight:1.5 }}>
+                        Prix: <b style={{color:'var(--txt)'}}>{t.price}</b> · RSI: {t.rsi14 ?? '—'} · ATR: {t.atr14 ?? '—'}
+                        {t.patterns?.length > 0 && <div style={{marginTop:3, color:'#93c5fd'}}>Motifs: {t.patterns.map(p=>p.nom).join(', ')}</div>}
+                      </div>
+                    ) : <div style={{ fontSize:12, color:'var(--dim)', marginTop:4 }}>{t.reason}</div>}
+                  </div>
+                ))}
+              </div>
+            )}
+            {fund && (
+              <div style={{ fontSize:12.5, color: fund.calendarOk ? 'var(--muted)' : '#fca5a5' }}>
+                <i className="fas fa-newspaper" style={{ marginRight:6, color:'#fbbf24' }}></i>
+                Calendrier: {fund.calendarDetail}{fund.macroBias ? ` · Macro: ${fund.macroBias}` : ''}
+              </div>
+            )}
           </div>
         </Reveal>
       )}

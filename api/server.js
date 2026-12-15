@@ -2084,34 +2084,24 @@ app.post('/api/analyze', requireAuth, rateLimitAnalyse, chartUpload, async (req,
       return res.status(400).json({ error: 'Aucune image uploadée' });
     }
 
-    const pair = req.body.pair || 'XAUUSD';
-    let timeframes = req.body.timeframes || req.body.timeframe || 'H1';
-    if (typeof timeframes === 'string') {
-      timeframes = timeframes.split(',').map(t => t.trim()).filter(Boolean);
-    }
+    const CaptureAnalyzer = require('./delivery/capture-analyzer');
+    const rawPair = req.body.pair || 'XAUUSD';
+    const rawTfInput = req.body.timeframes || req.body.timeframe || 'AUTO';
+    const rawTfs = typeof rawTfInput === 'string'
+      ? rawTfInput.split(',').map(t => t.trim()).filter(Boolean)
+      : (Array.isArray(rawTfInput) ? rawTfInput : ['AUTO']);
+    const autoDetect = req.body.autoDetect === 'true' || req.body.autoDetect === true || !rawTfs.length || rawTfs.some(t => /^auto$/i.test(t));
     const notes = req.body.notes || '';
     const maxStrategies = parseInt(req.body.maxStrategies || '3', 10);
 
-    // 1. Analyse visuelle (vision multimodale)
-    const visionPrompt = `Tu es un trader professionnel en analyse price action (aucun indicateur, uniquement structure, prix brut, liquidité).
-Analyse les ${files.length} capture(s) de graphique(s) TradingView fournie(s).
-
-Paire: ${pair}
-Timeframes (dans l'ordre des images): ${timeframes.join(', ')}
-${notes ? 'Contexte du trader: ' + notes : ''}
-
-Pour CHAQUE timeframe, décris précisément :
-- tendance et structure (HH/HL, LH/LL, range)
-- niveaux clés (support/résistance, zones de liquidité)
-- order blocks / FVG / imbalances visibles
-- dernier CHoCH / BOS
-- signaux de réaction (rejet, engulfing, pin bar)
-- biais (bullish / bearish / neutre) et pourquoi
-
-Puis donne une lecture multi-timeframe : alignement ou conflit entre les timeframes.
-Sois factuel : ne décris que ce qui est réellement visible. Si une image est illisible, dis-le.
-
-Réponds en texte structuré, dense et exploitable.`;
+    // 1. Analyse visuelle (vision multimodale + auto-détection TF/Paire)
+    const visionPrompt = CaptureAnalyzer.buildVisionPrompt({
+      pair: rawPair,
+      timeframes: autoDetect ? [] : rawTfs,
+      autoDetect,
+      notes,
+      fileCount: files.length
+    });
 
     // 1. Analyse visuelle — Gemini (les modèles texte ne lisent pas les images)
     const images = [];
@@ -2130,23 +2120,41 @@ Réponds en texte structuré, dense et exploitable.`;
       visionAnalysis = `Analyse visuelle indisponible (${e.message}).`;
     }
 
-    // 1b. Vérification du calendrier économique — bloquer si news à fort impact
-    const cal = await filtreCalendrier(pair);
-    if (!cal.ok) {
+    const detected = autoDetect
+      ? CaptureAnalyzer.parseAutoDetect(visionAnalysis, rawPair, ['M15', 'H1'], files.length)
+      : { pair: String(rawPair).toUpperCase(), timeframes: rawTfs, autoDetected: false };
+    const pair = detected.pair;
+    const timeframes = detected.timeframes;
+
+    // 1b. Données marché live + motifs + contexte fondamental & calendrier
+    const { marketSnapshot, fundamental } = await CaptureAnalyzer.gatherMarketAndFundamentalContext({
+      pair,
+      timeframes,
+      Market,
+      Patterns: require('./engine/patterns'),
+      filtreCalendrier
+    });
+
+    if (!fundamental.calendarOk) {
+      const comparison = CaptureAnalyzer.compareVisionWithMarket({ visionAnalysis, marketSnapshot, fundamental, strategies: [] });
       return res.json({
         success: true,
         analysis: {
           pair,
           timeframes,
+          autoDetected: detected.autoDetected,
           visionAnalysis,
+          marketSnapshot,
+          fundamental,
+          comparison,
           imagesAnalyzed: files.length,
           analysisDate: new Date().toISOString(),
           bloque: true,
-          raison: cal.detail
+          raison: fundamental.calendarDetail
         },
         recommendations: {
           action: 'HOLD',
-          reason: cal.detail,
+          reason: fundamental.calendarDetail,
           confidence: 'low',
           entry: {},
           nextSteps: [],
@@ -2158,22 +2166,15 @@ Réponds en texte structuré, dense et exploitable.`;
     // 2. Recherche dans la base de connaissance
     const all = await loadAllStrategies();
     const matched = searchKnowledgeBase(all, { pair, timeframes, visionAnalysis });
-    // Les mots-clés ne prouvent pas la compatibilité : on confronte les fiches à
-    // la classe réelle de l'instrument.
-    //
-    // PAS DE REPLI sur `matched`. Une fiche qui ne déclare pas son marché reste
-    // NON ÉVALUABLE : on ne peut ni l'accepter ni la refuser, donc elle ne part
-    // pas dans le plan. Un mot-clé commun — « session », « imbalance » — servait
-    // de preuve et faisait entrer dans le plan une stratégie Forex sur un indice
-    // synthétique. Une connaissance explique un concept ; elle n'autorise pas
-    // une exécution.
     const parClasse = require('./strategy-engine/strategy-contract').filtrerParClasse(matched, pair);
     const top = parClasse.compatibles.slice(0, maxStrategies);
+    const comparison = CaptureAnalyzer.compareVisionWithMarket({ visionAnalysis, marketSnapshot, fundamental, strategies: top });
+    const liveContextBlock = CaptureAnalyzer.formatContextForPlan({ marketSnapshot, fundamental, comparison });
 
-    // 3. Combinaison des stratégies + plan d'action (NVIDIA NIM)
+    // 3. Combinaison des stratégies + plan d'action (enrichi données réelles + fondamental)
     let plan;
     try {
-      plan = await buildPlan({ pair, timeframes, visionAnalysis, strategies: top });
+      plan = await buildPlan({ pair, timeframes, visionAnalysis, strategies: top, liveContextBlock });
     } catch (e) {
       plan = {
         action: 'HOLD',
@@ -2205,7 +2206,11 @@ Réponds en texte structuré, dense et exploitable.`;
     const analysis = {
       pair,
       timeframes,
+      autoDetected: detected.autoDetected,
       visionAnalysis,
+      marketSnapshot,
+      fundamental,
+      comparison,
       imagesAnalyzed: files.length,
       charts: chartUrls,
       storage: storageStatus(),
@@ -2293,7 +2298,7 @@ function searchKnowledgeBase(all, { pair, timeframes, visionAnalysis }) {
     .sort((a, b) => b.relevanceScore - a.relevanceScore);
 }
 
-async function buildPlan({ pair, timeframes, visionAnalysis, strategies }) {
+async function buildPlan({ pair, timeframes, visionAnalysis, strategies, liveContextBlock = '' }) {
   const strategiesBlock = strategies.length
     ? strategies.map((s, i) => {
         const rules = s.structured?.rules || {};
@@ -2324,7 +2329,7 @@ TIMEFRAMES: ${timeframes.join(', ')}
 === ANALYSE VISUELLE DES GRAPHIQUES ===
 ${visionAnalysis}
 
-=== STRATÉGIES DISPONIBLES DANS LA BASE ===
+${liveContextBlock ? liveContextBlock + '\n\n' : ''}=== STRATÉGIES DISPONIBLES DANS LA BASE ===
 ${strategiesBlock}
 
 === DÉFINITIONS DES TERMES EN JEU (à respecter à la lettre) ===
