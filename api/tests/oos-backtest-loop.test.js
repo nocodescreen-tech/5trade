@@ -75,3 +75,15 @@ it('extended history is explicitly bounded and does not truncate to legacy limit
  assert.equal(result.publicationAutorisee,false);
  assert.throws(()=>runOosBacktestLoop({...opts,nombre:50001}),/Nombre de bougies/);
 });
+it('robustness uses deterministic historical results and explicitly higher costs',()=>{
+ const opts={symbol:'frxXAUUSD',provider:'deriv',tf:'15m',candles:makeSeries(),strategyIds:['sweep-10']};
+ const a=runOosBacktestLoop(opts),b=runOosBacktestLoop(opts);
+ assert.equal(a.ok,true);assert.deepEqual(a,b);
+ for(const row of a.leaderboard){
+  assert.equal(row.robustness.publicationAutorisee,false);
+  assert.deepEqual(row.robustness.stress.map(s=>s.factor),[1.25,1.5,2]);
+  assert.ok(row.robustness.stress.every(s=>s.coutPrix>=row.coutPrix-0.000001));
+  if(row.robustness.monteCarlo.ok)assert.equal(row.robustness.monteCarlo.trades,row.trades);
+  if(row.robustness.bootstrap.ok)assert.equal(row.robustness.bootstrap.sample,row.trades);
+ }
+});
