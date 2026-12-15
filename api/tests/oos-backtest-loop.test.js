@@ -63,3 +63,15 @@ it('single exit comparison and loop share exact evidence and metrics',()=>{
  const repeated=makeSeries();repeated[501].t=repeated[500].t;
  assert.equal(runOosBacktestLoop({...opts,candles:repeated}).ok,false);
 });
+
+it('extended history is explicitly bounded and does not truncate to legacy limit',()=>{
+ const candles=makeSeries(9000);
+ const shift=Date.now()-candles.at(-1).t-2*TF_MS['15m'];
+ for(const c of candles)c.t+=shift;
+ const opts={symbol:'frxXAUUSD',provider:'deriv',tf:'15m',candles,strategyIds:['sweep-10'],nombre:9000};
+ const result=runOosBacktestLoop(opts);
+ assert.equal(result.ok,true);assert.equal(result.totalCandles,9000);
+ assert.equal(result.leaderboard[0].oosCandles,3600);
+ assert.equal(result.publicationAutorisee,false);
+ assert.throws(()=>runOosBacktestLoop({...opts,nombre:50001}),/Nombre de bougies/);
+});

@@ -4,6 +4,7 @@
 const I=require('./indicators');
 const {createHash}=require('node:crypto');
 const VERSION='1.0.0';
+const MAX_REPLAY_CANDLES=50000;
 const CONFIG=Object.freeze({chauffe:100,atr:14,stopAtr:1.5,objectifNetR:2,dureeMax:24});
 const crossed=(prev,next,level)=>prev<=level&&next>level?1:prev>=level&&next<level?-1:0;
 const mean=a=>a.reduce((s,x)=>s+x,0)/a.length;
@@ -121,7 +122,7 @@ function replay(candles,id,{step,coutPrix,modeSortie=MODE_SORTIE.UNIQUE}={}){
  const preparer=methods.get(id);
  if(!Object.values(MODE_SORTIE).includes(modeSortie)||!preparer||!Number.isSafeInteger(step)||step<=0||!Number.isFinite(coutPrix)||coutPrix<0||coutPrix>1e6)
   throw new Error('Stratégie, unité et coût aller-retour explicite requis.');
- if(!Array.isArray(candles)||candles.length<CONFIG.chauffe+2||candles.length>2400||
+ if(!Array.isArray(candles)||candles.length<CONFIG.chauffe+2||candles.length>MAX_REPLAY_CANDLES||
    !candles.every(valid)||candles.some((b,i)=>i>0&&(b.t<=candles[i-1].t||(b.t-candles[i-1].t)%step!==0)))
   throw new Error('Historique clôturé insuffisant, invalide ou mal aligné.');
  const evaluer=preparer(candles),atr=atrParBougie(candles,CONFIG.atr);
@@ -187,4 +188,4 @@ function replay(candles,id,{step,coutPrix,modeSortie=MODE_SORTIE.UNIQUE}={}){
    profitFactor:pertes.length?gains.reduce((s,t)=>s+t.netR,0)/-pertes.reduce((s,t)=>s+t.netR,0):null},
   trades};
 }
-module.exports={strategies,CONFIG,VERSION,MODE_SORTIE,replay,observer,identity};
+module.exports={strategies,CONFIG,VERSION,MAX_REPLAY_CANDLES,MODE_SORTIE,replay,observer,identity};
