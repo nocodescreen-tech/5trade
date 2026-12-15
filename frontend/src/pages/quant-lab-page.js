@@ -133,16 +133,7 @@
           const r = await api('/backtest/walk-forward/candidates?' + scope);
           const d = await r.json();
           if (!r.ok || !Array.isArray(d.candidats)) throw new Error(d.error || 'Stratégies indisponibles.');
-          let list=d.candidats;
-          try{
-            const spec=await api('/backtest/walk-forward/supply-demand/candidates?'+scope);
-            const j=await spec.json();
-            if(spec.ok&&Array.isArray(j.candidats)){
-              const special=new Map(j.candidats.map(p=>[p.id,p]));
-              list=list.map(p=>special.get(p.id)||p);
-            }
-          }catch{/* Other Walk-Forward candidates remain available. */}
-          if (current) setWfCandidates({scope,list,blocage:d.blocage || null});
+          if (current) setWfCandidates({scope,list:d.candidats,blocage:d.blocage || null});
         } catch (err) {
           if (current) setWfCandidates({scope,list:[],error:err.message || 'Stratégies indisponibles.'});
         }
@@ -392,8 +383,8 @@
                   setWfProvider('deriv');setWfTf('5m');setWfSymbol(choice.instrument);setWfSource('live');
                 }
               } },
-              e('option', { value: '' }, fiches.length ? 'Choisir une stratégie' : 'Aucune fiche disponible'),
-              ...fiches.map(p => e('option', { key: p.id, value: p.id }, (p.titre || p.id) + (p.eligible ? '' : p.supplyDemand&&p.instrument?' · test sur '+p.instrument:' · non admissible')))
+              e('option', { value: '' }, !scope?'Choisir un instrument':!scoped?'Chargement des fiches…':scoped.error?'Chargement impossible':fiches.length?'Choisir une stratégie':'Aucune stratégie enregistrée'),
+              ...fiches.map(p => e('option', { key: p.id, value: p.id }, (p.titre || p.id) + (p.eligible ? '' : p.supplyDemand&&p.instrument?' · test sur '+p.instrument+' M5':' · non admissible')))
             )
           ),
           selected?.supplyDemand && e('fieldset',{style:{gridColumn:'1 / -1',padding:10}},
@@ -428,8 +419,8 @@
         wfSyncMsg && e('p', { role: 'status', className: 'research-muted', style: { marginTop: 8, color: 'var(--green)' } }, wfSyncMsg),
         loopResults?.leaderboard?.length > 0 && e('div', { style: { marginTop: 12, padding: 12, borderRadius: 8, background: 'var(--panel2)', border: '1px solid var(--border)' } },
           e('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8, fontSize: 12.5 } },
-            e('strong', null, `Backtest Loop OOS · ${loopResults.testedVariants} variantes testées`),
-            e('span', { style: { color: loopResults.qualifiedCount > 0 ? 'var(--green)' : 'var(--dim)' } }, `${loopResults.qualifiedCount} qualifiée(s)`)
+            e('strong', null, `Backtest Loop OOS · ${loopResults.testedVariants} variantes de modèles intégrés`),
+            e('span', { style: { color: loopResults.qualifiedCount > 0 ? 'var(--green)' : 'var(--dim)' } }, `${loopResults.qualifiedCount} variante(s) aux critères historiques atteints`)
           ),
           e('div', { className: 'research-table-wrap' },
             e('table', { className: 'research-table' },
@@ -437,7 +428,7 @@
               e('tbody', null, loopResults.leaderboard.map((r, idx) => e('tr', { key: `${r.strategyId}-${r.modeSortie}-${idx}` },
                 e('td', null, e('strong', null, r.strategyId)),
                 e('td', null, r.modeSortie),
-                e('td', null, e('span', { style: { color: r.verdict === 'QUALIFIED' ? 'var(--green)' : '#f87171', fontWeight: 700 } }, r.verdict)),
+                e('td', null, e('span', { style: { color: r.verdict === 'QUALIFIED' ? 'var(--green)' : '#f87171', fontWeight: 700 } }, r.verdict==='QUALIFIED'?'Critères atteints':'Critères non atteints')),
                 e('td', null, r.trades),
                 e('td', null, r.netR ?? '—'),
                 e('td', null, r.profitFactor ?? '—'),
@@ -449,7 +440,7 @@
         qualResults?.results?.length > 0 && e('div', { style: { marginTop: 12, padding: 12, borderRadius: 8, background: 'var(--panel2)', border: '1px solid var(--border)' } },
           e('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8, fontSize: 12.5 } },
             e('strong', null, `Modèles intégrés (OOS), pas tes fiches · ${qualResults.results[0]?.symbol} ${qualResults.results[0]?.tf}`),
-            e('span', { style: { color: 'var(--dim)' } }, `${qualResults.results.filter(r => r.verdict === 'QUALIFIED').length} qualifiée(s) / ${qualResults.results.length}`)
+            e('span', { style: { color: 'var(--dim)' } }, `${qualResults.results.filter(r => r.verdict === 'QUALIFIED').length} / ${qualResults.results.length} aux critères historiques atteints`)
           ),
           e('div', { style: { display: 'grid', gap: 6 } },
             qualResults.results.map((r) => e('div', {
@@ -457,7 +448,7 @@
               style: { display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, padding: '6px 8px', borderRadius: 6, background: 'rgba(15,23,42,.45)', fontSize: 12 }
             },
               e('span', null, e('strong', null, r.strategyId), ' · ',
-                e('span', { style: { color: r.verdict === 'QUALIFIED' ? 'var(--green)' : '#f87171', fontWeight: 700 } }, r.verdict)
+                e('span', { style: { color: r.verdict === 'QUALIFIED' ? 'var(--green)' : '#f87171', fontWeight: 700 } }, r.verdict==='QUALIFIED'?'Critères atteints':'Critères non atteints')
               ),
               e('span', { style: { color: 'var(--muted)' } },
                 `Trades: ${r.trades} · Win: ${r.winRate != null ? (r.winRate * 100).toFixed(1) + '%' : '—'} · NetR: ${r.netR ?? '—'} · PF: ${r.profitFactor ?? '—'} · DD: ${r.drawdownR ?? '—'}R`
@@ -467,10 +458,13 @@
         ),
         !scope && e('p', {className:'research-muted'}, 'Saisissez un instrument.'),
         scope && !scoped && e('p', {role:'status',className:'research-muted'}, 'Vérification des stratégies pour ce marché…'),
-        scoped?.error && e('p', {role:'alert',className:'research-error'}, scoped.error),
+        scoped?.error && e('div', {role:'alert',className:'research-error'}, scoped.error,' ',
+          e('button',{type:'button',className:'btn ghost sm',onClick:()=>{setWfCandidates(null);setWfRefresh(n=>n+1);}},'Recharger les fiches')),
         scoped?.blocage && e('div',{role:'status',className:'research-muted'},scoped.blocage.message,' ',
           e('button',{type:'button',className:'btn ghost sm',onClick:()=>setWfRefresh(n=>n+1)},'Revérifier les coûts')),
-        scoped && !scoped.error && !eligible.length && e('p',{className:'research-muted'}, 'Aucune stratégie testable sur cet instrument, ce fournisseur et cette unité.'),
+        scoped && !scoped.error && !eligible.length && e('p',{className:'research-muted'}, fiches.some(p=>p.supplyDemand&&p.instrument)
+          ?'Aucune fiche testable dans ce périmètre. Sélectionne la fiche Supply/Demand pour passer automatiquement sur son instrument et en M5.'
+          :'Aucune stratégie testable sur cet instrument, ce fournisseur et cette unité.'),
         selected && !selected.eligible && e('p',{role:'status',className:'research-error'},
           (selected.titre||selected.id)+' ne peut pas être testée sur ce marché : '+(selected.motif||'contrat incomplet')),
         blocked.length>0 && e('details', {style:{marginTop:12},open:!eligible.length || undefined},
@@ -483,8 +477,10 @@
           ),
           e('div', { style: { color: 'var(--dim)' } }, wfResult.limite || 'Validation chronologique hors échantillon.'),
           wfResult.preparation&&e('div',null,wfResult.preparation.origine==='reglages_explicites'?'Réglages personnalisés':'Préparation de recherche automatique : '+wfResult.preparation.origine),
-          e('div',null,'Hors échantillon : ' + (wfResult.outOfSample?.n ?? 0) + ' résultat(s) clôturé(s). ' +
-            (Number.isFinite(wfResult.outOfSample?.expectancyR) ? 'Espérance nette : ' + wfResult.outOfSample.expectancyR.toFixed(2) + ' R.' : 'Espérance non mesurable.')),
+          e('div',null,(wfResult.outOfSample?.n ?? 0)===0
+            ? ((wfResult.folds||[]).some(f=>f.selected)?'Aucun trade clôturé sur les fenêtres de validation.':'Aucune fenêtre de validation lancée : aucun candidat retenu à l’entraînement.')
+            : 'Hors échantillon : ' + wfResult.outOfSample.n + ' résultat(s) clôturé(s). ' +
+              (Number.isFinite(wfResult.outOfSample.expectancyR) ? 'Espérance nette : ' + wfResult.outOfSample.expectancyR.toFixed(2) + ' R.' : 'Espérance non mesurable.')),
           wfResult.qualificationRecherche && e('div',{className:'research-result'},
             e('strong',null,wfResult.qualificationRecherche.statut==='criteres_atteints'
               ?(wfResult.mode==='variante_recherche'?'Critères atteints pour la variante · recherche uniquement':'Critères historiques atteints · recherche uniquement'):'Qualification historique non établie'),
