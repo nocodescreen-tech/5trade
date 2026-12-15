@@ -54,3 +54,18 @@ test('un verdict vide ne rapporte pas une perte ni des métriques calculées',()
  const loss=WF.qualificationRecherche([c],[],{n:25,rTotal:-3,profitFactor:.8,maxDrawdownR:4});
  assert.ok(loss.motifs.includes('Résultat net non positif'));
 });
+
+test('a profitable replay cannot qualify if a selected validation is sampled or has an ambiguous outcome',async()=>{
+ const makeTrades=window=>Array.from({length:20},(_,i)=>({at:window[i].t,clotureAt:window[i+1].t,resultat:i%4?'tp2':'sl',rNet:i%4?1:-1,fraisConnus:true}));
+ const opts={candles:bars,candidates:[{id:'a',version:'1.0.0',etatVersion:'brouillon'}],train:200,test:100,minTrades:10};
+ const sampled=await WF.walkForward({...opts,run:async window=>({trades:makeTrades(window),coverage:{pas:window.length===100?5:1,skipsSampling:window.length===100?40:0,unprocessed:0}})});
+ assert.equal(sampled.outOfSample.n,40);
+ assert.equal(sampled.coverage.validationCandles,200);
+ assert.equal(sampled.coverage.failedValidation,2);
+ assert.equal(sampled.qualificationRecherche.statut,'non_etablie');
+ assert.match(sampled.qualificationRecherche.motifs.join(' '),/échantillonné/);
+ const ambiguous=await WF.walkForward({...opts,run:async window=>({trades:window.length===100?[...makeTrades(window),{resultat:'ambigu'}]:makeTrades(window)})});
+ assert.equal(ambiguous.coverage.failedValidation,2);
+ assert.equal(ambiguous.outOfSample.n,0);
+ assert.equal(ambiguous.qualificationRecherche.statut,'non_etablie');
+});
