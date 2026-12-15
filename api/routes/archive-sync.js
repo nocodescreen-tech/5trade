@@ -5,9 +5,9 @@ const Historique = require('../sources/historique');
 const Market = require('../sources/market');
 const Archive = require('../data-engine/provider-candles');
 const EventBus = require('../core/event-bus');
-const { evaluateSeriesOOS } = require('../tools/qualify-strategies-oos.cjs');
+const { runAutoQualification } = require('../strategy-engine/auto-qualifier');
 
-function registerArchiveSyncRoutes(app, { requireAuth } = {}) {
+function registerArchiveSyncRoutes(app, { requireAuth, loadAllStrategies, saveStrategy } = {}) {
   if (!app || typeof app.post !== 'function') throw Error('Express app requis');
   const auth = typeof requireAuth === 'function' ? requireAuth : (_req, _res, next) => next();
 
@@ -16,24 +16,20 @@ function registerArchiveSyncRoutes(app, { requireAuth } = {}) {
     const symbol = typeof b.symbol === 'string' ? b.symbol.trim() : 'frxXAUUSD';
     const tf = typeof b.tf === 'string' ? b.tf.trim() : '15m';
     const provider = typeof b.provider === 'string' ? b.provider.trim() : 'deriv';
+    const autoSync = b.autoSync !== false;
     if (!symbol || !Object.hasOwn(Market.TF_MS, tf)) {
       return res.status(400).json({ success: false, error: 'Symbole et unité de temps valides requis' });
     }
     try {
-      let candles = [];
-      if (DB.isPg()) {
-        const repo = Archive.repository();
-        await repo.init();
-        candles = await repo.read(symbol, tf, provider, { limite: 2400 });
-      }
-      if (!candles.length) {
-        try {
-          candles = Historique.charger(provider, symbol, tf);
-        } catch {
-          candles = [];
-        }
-      }
-      const evaluation = evaluateSeriesOOS({ provider, symbol, tf, candles, strategyIds: b.strategyIds });
+      const evaluation = await runAutoQualification({
+        provider,
+        symbol,
+        tf,
+        autoSync,
+        strategyIds: b.strategyIds,
+        loadStrategies: loadAllStrategies,
+        saveStrategy
+      });
       return res.status(evaluation.ok ? 200 : 422).json({ success: evaluation.ok, ...evaluation });
     } catch (e) {
       return res.status(500).json({ success: false, error: String(e?.message || e).slice(0, 200) });
@@ -83,6 +79,19 @@ function registerArchiveSyncRoutes(app, { requireAuth } = {}) {
         });
       } catch {}
 
+      let qualification = null;
+      if (candles.length >= 1000) {
+        qualification = await runAutoQualification({
+          provider: meta.provider,
+          symbol,
+          tf,
+          candles,
+          autoSync: false,
+          loadStrategies: loadAllStrategies,
+          saveStrategy
+        }).catch(() => null);
+      }
+
       return res.json({
         success: true,
         provider: meta.provider,
@@ -94,7 +103,8 @@ function registerArchiveSyncRoutes(app, { requireAuth } = {}) {
         pgSynced,
         debut: meta.debut,
         fin: meta.fin,
-        jours: meta.jours
+        jours: meta.jours,
+        qualification
       });
     } catch (e) {
       return res.status(502).json({ success: false, error: String(e?.message || e).slice(0, 200) });

@@ -4126,7 +4126,7 @@ app.post('/api/backtest/walk-forward',requireAuth,limiteBacktest,async(req,res)=
   finally{validationChronologiqueEnCours=false;}
 });
 require('./routes/strategies-research')(app,{requireAuth,Market});
-require('./routes/archive-sync').registerArchiveSyncRoutes(app,{requireAuth});
+require('./routes/archive-sync').registerArchiveSyncRoutes(app,{requireAuth,loadAllStrategies:typeof loadAllStrategies==='function'?loadAllStrategies:undefined,saveStrategy:typeof saveStrategy==='function'?saveStrategy:undefined});
 require('./routes/stream').registerStreamRoutes(app,{requireAuth});
 require('./routes/paper-ticket')(app,{requireAuth,Market});
 
@@ -4610,6 +4610,11 @@ async function start() {
   paperMonitorRuntime=paperMonitor;
   await paperMonitor.init();
   paperMonitor.start();
+  require('./strategy-engine/auto-qualifier').startAutoQualificationScheduler({
+    getTargets: async () => (await InstrumentsActifs.obtenirActifs()) || [{ symbol: 'frxXAUUSD', tf: '15m', provider: 'deriv' }],
+    loadStrategies: loadAllStrategies,
+    saveStrategy
+  });
   Scan.start({
     confluencesLive,
     decisionEngine: DecisionEngine,
