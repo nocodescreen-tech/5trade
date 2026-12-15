@@ -193,3 +193,40 @@ test('the accepted publication reaches Journal with the same levels even when th
   }
   assert.equal(Policy.planJournal({ok:false}),null);
 });
+
+test('demonstration: approved decision, durable claim, channel acknowledgement and journal share the same publication',async()=>{
+ const Policy=require('../engine/signal-policy'),Publications=require('../delivery/signal-publications');
+ const winner={...str(),executable:true,levels:{entry:100,stop:95,target1:110,target2:120}};
+ const p=Policy.publication({decision:{decision:'ACHAT',risque:{ok:true},signal:winner,signauxRetenus:[winner]},profile:{id:'one',version:'2.0.0',versionEtat:'validee'},symbol:'EURUSD',provider:'deriv',tf:'1m',at:t+step,context:{ok:true},confluence:{aligne:true,direction:'BUY'}});
+ assert.equal(p.ok,true);assert.equal(p.ordersEnabled,false);
+ const rows=new Map();
+ const sql=async(parts,...args)=>{
+  const q=parts.join('?');
+  if(q.includes('insert into signal_publications')){
+   const [key,evaluation_id,signal]=args;
+   if(rows.has(key))return [];
+   rows.set(key,{publication_key:key,evaluation_id,signal,state:'sending'});return [{}];
+  }
+  if(q.includes('update signal_publications')){
+   const [state,channels,key]=args;Object.assign(rows.get(key),{state,channels});return [];
+  }
+  if(q.includes('from signal_publications'))return [...rows.values()];
+  return [];
+ };sql.json=x=>x;
+ const repo=Publications.repository(sql);
+ assert.equal(await repo.claim(p.dedupKey,'42',{symbol:'EURUSD',provider:'deriv',levels:p.levels}),true);
+ assert.equal(await repo.claim(p.dedupKey,'42',{symbol:'EURUSD',provider:'deriv'}),false);
+ assert.equal(await repo.finish(p.dedupKey,{email:true,telegram:true}),'sent');
+ const plan={...Policy.planJournal(p),strategieVersion:'2.0.0',publicationKey:p.dedupKey,evaluationId:'42'};
+ const meta={...flux('deriv'),symbol:'EURUSD'};
+ assert.equal(add([plan],meta).ajoutes,1);
+ assert.equal(add([plan],meta).ajoutes,0);
+ const record=J.charger().signaux[0],receipt=(await repo.recent())[0];
+ assert.deepEqual(record.publications,[{key:receipt.publication_key,evaluationId:receipt.evaluation_id}]);
+ assert.deepEqual([record.entree,record.stop,...record.objectifs],[receipt.signal.levels.entry,receipt.signal.levels.stop,receipt.signal.levels.target1,receipt.signal.levels.target2]);
+ assert.equal(record.ordresExecutes,false);
+ assert.deepEqual(receipt.channels,{email:true,push:false,telegram:true});
+ // Same setup from a correlated strategy keeps both trace references.
+ add([{...plan,id:'strat:two',publicationKey:'other-key',evaluationId:'43'}],meta);
+ assert.equal(J.charger().signaux[0].publications.length,2);
+});
