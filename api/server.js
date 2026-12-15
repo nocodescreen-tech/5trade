@@ -1769,6 +1769,9 @@ app.post('/api/strategies/complete-all', requireAuth, async (req, res) => {
         updated.push({ id: doc.id, title: doc.title, mode: out.mode, addedFields: out.addedFields });
       }
     }
+    if (updated.length > 0) {
+      try { const EventBus = require('./core/event-bus'); EventBus.publish(EventBus.EVENTS.STRATEGY_UPDATED, { count: updated.length, ids: updated.map(u => u.id) }); } catch {}
+    }
     res.json({ success: true, completedCount: updated.length, updated });
   } catch (error) {
     res.status(500).json({ error: error.message });
@@ -1784,6 +1787,7 @@ app.post('/api/strategies/:id/complete-contract', requireAuth, async (req, res) 
     const iaFn = (process.env.NVIDIA_API_KEY || process.env.GEMINI_API_KEY) ? analyserIA : null;
     const out = await completeStrategyContract(doc, { analyserIA: iaFn });
     await saveStrategy(out.strategy);
+    try { const EventBus = require('./core/event-bus'); EventBus.publish(EventBus.EVENTS.STRATEGY_UPDATED, { id: out.strategy.id, addedFields: out.addedFields }); } catch {}
     res.json({
       success: true,
       strategy: out.strategy,
@@ -2074,207 +2078,20 @@ const chartUpload = upload.fields([
   { name: 'chart', maxCount: 1 }
 ]);
 
-app.post('/api/analyze', requireAuth, rateLimitAnalyse, chartUpload, async (req, res) => {
-  try {
-    const files = [
-      ...(req.files?.charts || []),
-      ...(req.files?.chart || [])
-    ];
-    if (files.length === 0) {
-      return res.status(400).json({ error: 'Aucune image uploadée' });
-    }
-
-    const CaptureAnalyzer = require('./delivery/capture-analyzer');
-    const rawPair = req.body.pair || 'XAUUSD';
-    const rawTfInput = req.body.timeframes || req.body.timeframe || 'AUTO';
-    const rawTfs = typeof rawTfInput === 'string'
-      ? rawTfInput.split(',').map(t => t.trim()).filter(Boolean)
-      : (Array.isArray(rawTfInput) ? rawTfInput : ['AUTO']);
-    const autoDetect = req.body.autoDetect === 'true' || req.body.autoDetect === true || !rawTfs.length || rawTfs.some(t => /^auto$/i.test(t));
-    const notes = req.body.notes || '';
-    const maxStrategies = parseInt(req.body.maxStrategies || '3', 10);
-
-    // 1. Analyse visuelle (vision multimodale + auto-détection TF/Paire)
-    const visionPrompt = CaptureAnalyzer.buildVisionPrompt({
-      pair: rawPair,
-      timeframes: autoDetect ? [] : rawTfs,
-      autoDetect,
-      notes,
-      fileCount: files.length
-    });
-
-    // 1. Analyse visuelle — Gemini (les modèles texte ne lisent pas les images)
-    const images = [];
-    for (const f of files) {
-      images.push({
-        mimeType: f.mimetype || 'image/png',
-        base64: (await fs.readFile(f.path)).toString('base64')
-      });
-    }
-    // IA visuelle coupée (clé absente, quota épuisé) : on continue en mode
-    // dégradé — recherche locale + plan local — au lieu d'échouer.
-    let visionAnalysis = '';
-    try {
-      visionAnalysis = await vision.analyzeImages(images, visionPrompt);
-    } catch (e) {
-      visionAnalysis = `Analyse visuelle indisponible (${e.message}).`;
-    }
-
-    const detected = autoDetect
-      ? CaptureAnalyzer.parseAutoDetect(visionAnalysis, rawPair, ['M15', 'H1'], files.length)
-      : { pair: String(rawPair).toUpperCase(), timeframes: rawTfs, autoDetected: false };
-    const pair = detected.pair;
-    const timeframes = detected.timeframes;
-
-    // 1b. Données marché live + motifs + contexte fondamental & calendrier
-    const { marketSnapshot, fundamental } = await CaptureAnalyzer.gatherMarketAndFundamentalContext({
-      pair,
-      timeframes,
-      Market,
-      Patterns: require('./engine/patterns'),
-      filtreCalendrier
-    });
-
-    if (!fundamental.calendarOk) {
-      const comparison = CaptureAnalyzer.compareVisionWithMarket({ visionAnalysis, marketSnapshot, fundamental, strategies: [] });
-      return res.json({
-        success: true,
-        analysis: {
-          pair,
-          timeframes,
-          autoDetected: detected.autoDetected,
-          visionAnalysis,
-          marketSnapshot,
-          fundamental,
-          comparison,
-          imagesAnalyzed: files.length,
-          analysisDate: new Date().toISOString(),
-          bloque: true,
-          raison: fundamental.calendarDetail
-        },
-        recommendations: {
-          action: 'HOLD',
-          reason: fundamental.calendarDetail,
-          confidence: 'low',
-          entry: {},
-          nextSteps: [],
-          risk: 'high'
-        }
-      });
-    }
-
-    // 2. Recherche dans la base de connaissance
-    const all = await loadAllStrategies();
-    const matched = searchKnowledgeBase(all, { pair, timeframes, visionAnalysis });
-    const parClasse = require('./strategy-engine/strategy-contract').filtrerParClasse(matched, pair);
-    const top = parClasse.compatibles.slice(0, maxStrategies);
-    const comparison = CaptureAnalyzer.compareVisionWithMarket({ visionAnalysis, marketSnapshot, fundamental, strategies: top });
-    const liveContextBlock = CaptureAnalyzer.formatContextForPlan({ marketSnapshot, fundamental, comparison });
-
-    // 3. Combinaison des stratégies + plan d'action (enrichi données réelles + fondamental)
-    let plan;
-    try {
-      plan = await buildPlan({ pair, timeframes, visionAnalysis, strategies: top, liveContextBlock });
-    } catch (e) {
-      plan = {
-        action: 'HOLD',
-        reason: 'Combinaison indisponible: ' + e.message,
-        confidence: 'low',
-        entry: {}, nextSteps: [], risk: 'medium'
-      };
-    }
-
-    // Upload des captures vers Cloudinary (si configuré), puis nettoyage
-    const chartUrls = [];
-    for (const f of files) {
-      if (cloudReady()) {
-        try {
-          const up = await uploadToCloudinary(f.path);
-          chartUrls.push({
-            url: up.secure_url,
-            publicId: up.public_id,
-            width: up.width,
-            height: up.height
-          });
-        } catch (e) {
-          console.error('Cloudinary upload:', e.message);
-        }
-      }
-      await fs.unlink(f.path).catch(() => {});
-    }
-
-    const analysis = {
-      pair,
-      timeframes,
-      autoDetected: detected.autoDetected,
-      visionAnalysis,
-      marketSnapshot,
-      fundamental,
-      comparison,
-      imagesAnalyzed: files.length,
-      charts: chartUrls,
-      storage: storageStatus(),
-      analysisDate: new Date().toISOString()
-    };
-    try {
-      const EventBus = require('./core/event-bus');
-      EventBus.publish(EventBus.EVENTS.ANALYSIS_COMPLETED, {
-        pair,
-        timeframes,
-        alignment: comparison?.alignment || 'UNVERIFIED',
-        action: plan?.action || 'HOLD'
-      });
-    } catch {}
-
-    const recommendations = {
-      ...plan,
-      strategiesUsed: top.map(s => ({
-        id: s.id,
-        title: s.title,
-        type: s.type,
-        source: s.source,
-        relevanceScore: s.relevanceScore
-      })),
-      candidatesFound: matched.length,
-      // Ce que la sélection a réellement vérifié, et ce qu'elle n'a pas pu.
-      compatibilite: {
-        instrument: {
-          symbole: parClasse.instrument.symbole,
-          classe: parClasse.instrument.classe,
-          reconnu: parClasse.instrument.reconnu
-        },
-        verifiee: parClasse.compatibles.length > 0,
-        compatibles: parClasse.compatibles.map(x => x.id),
-        refusees: parClasse.refusees.map(x => ({ id: x.id, titre: x.title || x.titre, raison: x.raison })),
-        nonDeclarees: parClasse.nonDeclarees.length,
-        note: parClasse.compatibles.length ? null
-          : 'Aucune fiche ne déclare son marché : sélection par mots-clés, compatibilité NON vérifiée.'
-      }
-    };
-
-    const historyId = newId('hist_');
-    await appendHistory({
-      id: historyId,
-      pair,
-      timeframes,
-      action: plan.action,
-      confidence: plan.confidence,
-      reason: plan.reason,
-      strategiesUsed: recommendations.strategiesUsed,
-      timestamp: analysis.analysisDate
-    });
-    // Référence stable : permet de rattacher un trade à l'analyse qui l'a produit
-    analysis.analysisId = historyId;
-
-    res.json({ success: true, analysis, recommendations });
-  } catch (error) {
-    console.error('Erreur analyse : traitement indisponible');
-    res.status(500).json({ error: 'Analyse indisponible' });
-  } finally {
-    const uploads = [...(req.files?.charts || []), ...(req.files?.chart || [])];
-    await Promise.all(uploads.map(f => fs.unlink(f.path).catch(() => {})));
-  }
+const handleAnalyze = require('./routes/analyze').createAnalyzeHandler({
+  vision,
+  filtreCalendrier,
+  loadAllStrategies,
+  searchKnowledgeBase,
+  buildPlan,
+  cloudReady,
+  uploadToCloudinary,
+  storageStatus,
+  Market,
+  appendHistory,
+  newId
 });
+app.post('/api/analyze', requireAuth, rateLimitAnalyse, chartUpload, handleAnalyze);
 
 function searchKnowledgeBase(all, { pair, timeframes, visionAnalysis }) {
   const tfList = Array.isArray(timeframes) ? timeframes : [timeframes];
