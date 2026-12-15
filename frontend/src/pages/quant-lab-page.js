@@ -223,10 +223,8 @@
               pivot:sdNumber('pivot'),baseAtrMax:sdNumber('baseAtrMax'),rejetMecheRatio:sdNumber('rejetMecheRatio'),
               atrStopUT:sdSettings.atrStopUT,modeEntree:sdSettings.modeEntree,seuilRetestAtr:sdNumber('seuilRetestAtr'),
               delaiRetestM5:sdNumber('delaiRetestM5'),sorties:sdExits}}:{}),
-            bougies: wfSource === 'archive' ? ((selected.supplyDemand||selected.srRetest)?Number(mtfLength):2400) : 800,
-            train: 400,
-            test: 200,
-            pas: wfSource === 'archive' ? 10 : 5
+            bougies: wfSource === 'archive' ? Number(mtfLength) : 800,
+            pas: 1
           })
         });
         const d = await r.json().catch(() => ({}));
@@ -249,7 +247,7 @@
         const r = await api('/market/archive/sync', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ symbol: wfSymbol.trim(), tf: wfTf, provider: wfProvider, nombre: (selected?.supplyDemand || selected?.srRetest)?Number(mtfLength):historyCount, multiTimeframe: !!(selected?.supplyDemand || selected?.srRetest) })
+          body: JSON.stringify({ symbol: wfSymbol.trim(), tf: wfTf, provider: wfProvider, nombre: selected?Number(mtfLength):historyCount, multiTimeframe: !!(selected?.supplyDemand || selected?.srRetest) })
         });
         const d = await r.json().catch(() => ({}));
         if (!r.ok || d.success === false) throw new Error(d.error || `Synchronisation refusée (HTTP ${r.status})`);
@@ -420,12 +418,12 @@
             e('strong',null,'Préparation automatique S/R Retest'),
             e('p',null,selected.preparation?.resume),
             e('p',null,'Rebond et cassure-retest en recherche. N’altère pas la fiche et ne déclenche ni alerte ni ordre. Step Index et Range Break ne sont pas encore couverts.')),
-          (selected?.supplyDemand||selected?.srRetest) && e('label',{style:{display:'grid',gap:4}},
-            'Profondeur de l’archive MTF',e('select',{className:'inp',value:mtfLength,disabled:wfSyncing||wfRunning,onChange:ev=>{setMtfLength(ev.target.value);setWfResult(null);setWfSyncMsg('');setWfError('');}},
-              e('option',{value:'2400'},'2 400 bougies M5 · 8,3 j'),
-              e('option',{value:'5000'},'5 000 bougies M5 · 17,4 j'),
-              e('option',{value:'10000'},'10 000 bougies M5 · 34,7 j')),
-            e('small',null,wfSource==='archive'?'Synchroniser les quatre unités avant le rejeu étendu.':'Flux live : 800 bougies ; synchroniser pour utiliser la profondeur choisie.')),
+          selected && e('label',{style:{display:'grid',gap:4}},
+            'Profondeur de l’archive de la fiche',e('select',{className:'inp',value:mtfLength,disabled:wfSyncing||wfRunning,onChange:ev=>{setMtfLength(ev.target.value);setWfResult(null);setWfSyncMsg('');setWfError('');}},
+              e('option',{value:'2400'},'2 400 bougies'),
+              e('option',{value:'5000'},'5 000 bougies'),
+              e('option',{value:'10000'},'10 000 bougies')),
+            e('small',null,wfSource==='archive'?'Synchroniser les unités déclarées avant le rejeu étendu.':'Flux live : 800 bougies ; synchroniser pour utiliser la profondeur choisie.')),
           selected?.supplyDemand && e('fieldset',{style:{gridColumn:'1 / -1',padding:10}},
             e('legend',null,'Préparation automatique Supply/Demand'),
             e('p',{className:'research-muted'},'Le système prépare une variante de recherche. Les hypothèses ci-dessous ne sont pas écrites dans ta fiche et ne s’appliquent ni aux alertes ni aux ordres.'),
@@ -455,7 +453,7 @@
           ),
           e('label',{style:{display:'grid',gap:4}},'Historique modèles intégrés',e('select',{className:'inp',value:historyLength,disabled:wfSyncing||wfRunning||qualifying||loopRunning,onChange:ev=>{setHistoryLength(ev.target.value);setQualResults(null);setLoopResults(null);setWfSyncMsg('');}},e('option',{value:'2400'},'2 400 bougies'),e('option',{value:'90d'},'90 jours continus cibles (1 000 minimum)'),e('option',{value:'50000'},'50 000 bougies maximum'))),
           e('button', { type: 'button', className: 'btn ghost', disabled: wfSyncing || wfRunning || !wfSymbol.trim(), onClick: syncArchive },
-            wfSyncing ? 'Synchronisation…' : (selected?.supplyDemand||selected?.srRetest)?'Synchroniser M5/M15/H1/H4 ('+Number(mtfLength).toLocaleString('fr-FR')+')':'Synchroniser l’archive ('+historyCount.toLocaleString('fr-FR')+')'
+            wfSyncing ? 'Synchronisation…' : (selected?.supplyDemand||selected?.srRetest)?'Synchroniser M5/M15/H1/H4 ('+Number(mtfLength).toLocaleString('fr-FR')+')':'Synchroniser l’archive ('+(selected?Number(mtfLength):historyCount).toLocaleString('fr-FR')+')'
           ),
           e('button', { type: 'button', className: 'btn ghost', disabled: qualifying || wfSyncing || !wfSymbol.trim(), onClick: runAutoQualify },
             qualifying ? 'Qualification OOS…' : 'Comparer les modèles intégrés (OOS)'
@@ -576,6 +574,7 @@
             `Walk-Forward terminé · ${wfResult.instrument?.symbol || wfSymbol} (${wfResult.instrument?.timeframe || wfTf}) · ${wfResult.data?.count || 0} bougies`
           ),
           e('div', { style: { color: 'var(--dim)' } }, wfResult.limite || 'Validation chronologique hors échantillon.'),
+          wfResult.replayCoverage && e('p',null,'Rejeu : '+wfResult.replayCoverage.actual+'/'+wfResult.replayCoverage.requested+' bougies · pas '+wfResult.replayCoverage.pas+' · '+(wfResult.coverage?.validationCandles??0)+' bougies en fenêtres OOS · '+(wfResult.coverage?.unusedTail??0)+' en fin non testée'),
           wfResult.evidence && e('details',null,
             e('summary',null,'Preuves du rejeu versionné'),
             wfResult.persistence && e('p',null,wfResult.persistence.persisted?'Preuve enregistrée dans PostgreSQL · '+wfResult.persistence.id:'Preuve non enregistrée : '+wfResult.persistence.reason),
