@@ -5,11 +5,13 @@ const Policy=require('../engine/signal-policy');
 const W=require('../engine/supply-demand-walk-forward');
 const SR=require('../engine/sr-retest-research');
 const Fees=require('../core/frais');
+const DB=require('../core/db');
+const Proofs=require('../data-engine/research-proofs');
 const {eligiblePrefix}=require('../engine/fractal-trend-research');
 
 const scope=/^(R_(?:10|25|50|75|100|150|250)|1HZ(?:10|25|50|75|100|150|250)V|BOOM\d+|CRASH\d+|JD\d+)$/i;
 module.exports=function monter(app,{requireAuth,Market,actifs=Instruments.obtenirActifs,clock=Date.now,listStrategies=()=>require('../core/db').listStrategies(),
- feeConfig=Fees.configuration,loadArchive=()=>require('../data-engine/provider-candles').repository()}={}){
+ feeConfig=Fees.configuration,loadArchive=()=>require('../data-engine/provider-candles').repository(),loadProofs=()=>DB.isPg()?Proofs.repository():null}={}){
  app.get('/api/market/supply-demand/research',requireAuth,async(req,res)=>{
   const q=req.query||{},symbol=typeof q.symbol==='string'?q.symbol.trim():'';
   if(q.provider!=='deriv'||!scope.test(symbol)||!Policy.activeMatch({symbol,provider:'deriv'},actifs()))
@@ -40,6 +42,16 @@ module.exports=function monter(app,{requireAuth,Market,actifs=Instruments.obteni
   try{
    return res.json({success:true,candidats:W.candidats(await listStrategies(),req.query||{},actifs(),feeConfig())});
   }catch{return res.status(503).json({success:false,error:'Fiches Supply/Demand indisponibles.'});}
+ });
+ app.get('/api/backtest/research-proofs',requireAuth,async(req,res)=>{
+  const owner=req.session?.username,ficheId=req.query?.ficheId;
+  if(!owner)return res.status(401).json({success:false,error:'Session requise.'});
+  if(typeof ficheId!=='string'||!ficheId||ficheId.length>120)return res.status(400).json({success:false,error:'Identifiant de fiche requis.'});
+  try{
+   const store=loadProofs();if(!store)throw Error('Stockage indisponible');
+   await store.init();
+   return res.json({success:true,proofs:await store.list(owner,ficheId)});
+  }catch{return res.status(503).json({success:false,error:'Registre PostgreSQL indisponible.'});}
  });
  let running=false;
  const run=(sr=false)=>async(req,res)=>{
@@ -81,12 +93,17 @@ module.exports=function monter(app,{requireAuth,Market,actifs=Instruments.obteni
    }));
    const series={...Object.fromEntries(higher),M5:m5,fenetre};
    const result=await W.executer({series,symbol,doc,reglages,fees,train,test,maxFolds,...(sr?{inspect:SR.inspecter,engineId:SR.PREFS.id}:{})});
-   return res.status(result.ok?200:422).json({success:result.ok,...result,instrument:{symbol,provider:'deriv',timeframe:'5m'},
+   const report={success:result.ok,...result,instrument:{symbol,provider:'deriv',timeframe:'5m'},
     data:{count:fenetre.length,requested:n,source,from:start,to:end,sha256:W.hash(fenetre)},
     evidence:{schema:1,ficheId:doc.id,ficheHash:W.hash([doc.id,doc.title,doc.content]),feeHash:W.hash(fees),train,test,maxFolds,publicationAutorisee:false},
     preparation:{origine,reglages},
     dataMtf:Object.entries(W.units).map(([k,timeframe])=>({timeframe,count:series[k].length,from:series[k][0]?.t,to:series[k].at(-1)?.t+Research.UT[k],sha256:W.hash(series[k])})),
-    limite:'Variante de recherche. Entrée à l’ouverture M5 suivante, stop prioritaire sur une bougie ambiguë, sorties partielles et frais déclarés. Aucun accès au compte de trading.'});
+    limite:'Variante de recherche. Entrée à l’ouverture M5 suivante, stop prioritaire sur une bougie ambiguë, sorties partielles et frais déclarés. Aucun accès au compte de trading.'};
+   if(result.ok){
+    report.persistence={persisted:false,reason:'Registre indisponible ou session non identifiée'};
+    try{const store=loadProofs();if(store&&req.session?.username){await store.init();report.persistence=await store.save(req.session.username,report);}}catch{report.persistence={persisted:false,reason:'Écriture PostgreSQL non confirmée'};}
+   }
+   return res.status(result.ok?200:422).json(report);
   }catch(e){return res.status(422).json({success:false,error:String(e.message).slice(0,220)});}
   finally{running=false;}
  };
