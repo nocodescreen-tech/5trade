@@ -2446,6 +2446,26 @@ function Strategies({
   // Fonctionnement de la stratégie : règles, style, unités de temps, seuils et
   // réglages de calcul. C'est ce qui décide COMMENT elle analyse le marché.
   const [moteur, setMoteur] = useState(null);
+  const [completingAll, setCompletingAll] = useState(false);
+  const [completeMsg, setCompleteMsg] = useState('');
+  const completerContratsIA = async () => {
+    setCompletingAll(true);
+    setCompleteMsg('');
+    try {
+      const r = await api('/strategies/complete-all', {
+        method: 'POST'
+      });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok || d.success === false) throw new Error(d.error || 'Complétion impossible');
+      setCompleteMsg(`${d.completedCount || 0} fiche(s) complétée(s) et prêtes pour qualification Walk-Forward.`);
+      if (onSaved) await onSaved();
+      setRafraichirProfils(n => n + 1);
+    } catch (e) {
+      setCompleteMsg(e.message || 'Complétion impossible');
+    } finally {
+      setCompletingAll(false);
+    }
+  };
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const [profilsReels, setProfilsReels] = useState(null);
@@ -2542,7 +2562,26 @@ function Strategies({
     className: 'strategy-filter' + (etatFiltre === k ? ' selected' : ''),
     'aria-pressed': etatFiltre === k,
     onClick: () => setEtatFiltre(k)
-  }, label + ' · ' + (k === 'all' ? strategies.length : strategies.filter(s => readiness(s) === k).length)))), React.createElement('p', null, 'Une fiche exécutable n’est ni un signal validé ni une preuve de rentabilité. Une fiche ou une version ne réactive pas les ordres Deriv.'), chargementProfils === 'loading' && React.createElement('p', {
+  }, label + ' · ' + (k === 'all' ? strategies.length : strategies.filter(s => readiness(s) === k).length)))), React.createElement('p', null, 'Une fiche exécutable n’est ni un signal validé ni une preuve de rentabilité. Une fiche ou une version ne réactive pas les ordres Deriv.'), React.createElement('div', {
+    style: {
+      display: 'flex',
+      gap: 8,
+      alignItems: 'center',
+      flexWrap: 'wrap',
+      marginTop: 6
+    }
+  }, React.createElement('button', {
+    type: 'button',
+    className: 'btn ghost sm',
+    disabled: completingAll,
+    onClick: completerContratsIA
+  }, completingAll ? 'Complétion IA…' : 'Compléter contrats manquants (IA)'), completeMsg && React.createElement('span', {
+    role: 'status',
+    style: {
+      fontSize: 12,
+      color: 'var(--ok)'
+    }
+  }, completeMsg)), chargementProfils === 'loading' && React.createElement('p', {
     role: 'status'
   }, 'Chargement des profils…'), chargementProfils === 'error' && React.createElement('div', {
     role: 'status'
