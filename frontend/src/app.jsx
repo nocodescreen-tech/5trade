@@ -1152,7 +1152,7 @@ function AddKnowledge({ refresh }) {
                 onClick={()=>analyserDescription(true)}>
                 {decrireBusy
                   ? <><i className="fas fa-spinner fa-spin"></i> {decrireProgress || 'Analyse en profondeur…'}</>
-                  : <><i className="fas fa-wand-magic-sparkles"></i> Analyser, enregistrer et suivre</>}
+                  : <><i className="fas fa-wand-magic-sparkles"></i> Analyser et enregistrer pour le suivi</>}
               </button>
               <button className="btn ghost" type="button" disabled={decrireBusy || decrire.trim().length < 30}
                 onClick={()=>analyserDescription(false)}>Prévisualiser sans enregistrer</button>
