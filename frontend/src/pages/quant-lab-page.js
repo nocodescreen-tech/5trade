@@ -92,6 +92,13 @@
     const blocked = (scoped?.list || []).filter(p => p.eligible !== true);
     const selected = eligible.find(p => p.id === wfStrategyId);
     useEffect(() => {
+      const ls = global.FiveTradeLiveStream;
+      if (!ls || typeof ls.subscribe !== 'function') return undefined;
+      return ls.subscribe((ev) => {
+        if (['archive.synced', 'strategy.updated'].includes(ev?.type)) setWfRefresh(n => n + 1);
+      });
+    }, []);
+    useEffect(() => {
       let current = true;
       setWfStrategyId('');
       setWfError('');

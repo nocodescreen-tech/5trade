@@ -42,6 +42,13 @@
       setFeeds(ok);setLoadErrors(errors);setLoading(false);
     },[get]);
     useEffect(()=>{void load();return()=>{loadId.current++;analysisId.current++;};},[load]);
+    useEffect(()=>{
+      const ls=global.FiveTradeLiveStream;
+      if(!ls||typeof ls.subscribe!=='function')return undefined;
+      return ls.subscribe(ev=>{
+        if(['signal.published','scanner.cycle','strategy.updated'].includes(ev?.type))void load();
+      });
+    },[load]);
     const instruments=(feeds.instruments?.instruments||[]).filter(x=>x?.actif!==false&&x.symbol&&x.provider);
     const selected=instruments.find(x=>keyFor(x)===instrument)||instruments[0];
     const allProfiles=(feeds.profiles?.profils||[]).filter(p=>p.id&&p.executabilite!=='documentation');
