@@ -196,7 +196,7 @@
 
     useEffect(() => { load(); }, [load]);
 
-    const runWalkForward = async (ev) => {
+    const runWalkForward = async (ev, regleRechercheId) => {
       ev.preventDefault();
       if (wfRunning) return;
       if (!selected) {
@@ -217,6 +217,7 @@
             tf: wfTf,
             source: wfSource,
             strategyIds: [selected.id],
+            ...(regleRechercheId?{regleRechercheId}:{}),
             ...((selected.supplyDemand||selected.srRetest)?{strategyId:selected.id}:{}),
             ...(selected.supplyDemand&&sdManual?{reglages:{
               pivot:sdNumber('pivot'),baseAtrMax:sdNumber('baseAtrMax'),rejetMecheRatio:sdNumber('rejetMecheRatio'),
@@ -429,6 +430,14 @@
             e('legend',null,'Préparation automatique Supply/Demand'),
             e('p',{className:'research-muted'},'Le système prépare une variante de recherche. Les hypothèses ci-dessous ne sont pas écrites dans ta fiche et ne s’appliquent ni aux alertes ni aux ordres.'),
             !sdManual&&e('p',null,selected.preparation?.resume),
+            selected.rechercheExecutable && !sdManual && e('div',{className:'research-result'},
+              e('strong',null,selected.rechercheExecutable.libelle),
+              e('p',null,selected.rechercheExecutable.source.citation,' · ',
+                e('a',{href:selected.rechercheExecutable.source.url,target:'_blank',rel:'noopener noreferrer'},'Voir la source')),
+              e('button',{type:'button',className:'btn ghost',disabled:wfRunning||!selected.eligible||!!scoped?.blocage,
+                onClick:ev=>runWalkForward(ev,selected.rechercheExecutable.id)},'Tester ce complément dans le Walk-Forward')),
+            !selected.rechercheExecutable&&!sdManual&&e('p',{className:'research-muted'},
+              'Aucun complément sourcé compatible. Seules les sorties intégrales au TP2 ou TP3 sont reliées au rejeu de cette famille.'),
             e('button',{type:'button',className:'btn ghost',disabled:wfRunning,onClick:()=>{setSdManual(v=>!v);setWfResult(null);setWfError('');}},
               sdManual?'Revenir à la préparation automatique':'Personnaliser (facultatif)'),
             sdManual&&e('div',{style:{display:'grid',gap:8,gridTemplateColumns:'repeat(auto-fit,minmax(160px,1fr))'}},
@@ -579,7 +588,7 @@
               const url=URL.createObjectURL(blob),a=document.createElement('a');
               a.href=url;a.download='5trade-backtest-'+wfResult.data.sha256.slice(0,12)+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
             }},'Exporter les preuves JSON')),
-          wfResult.preparation&&e('div',null,wfResult.preparation.origine==='reglages_explicites'?'Réglages personnalisés':'Préparation de recherche automatique : '+wfResult.preparation.origine),
+          wfResult.preparation&&e('div',null,wfResult.preparation.regle?'Complément testé : '+wfResult.preparation.regle.libelle+' · '+wfResult.preparation.regle.version:wfResult.preparation.origine==='reglages_explicites'?'Réglages personnalisés':'Préparation de recherche automatique : '+wfResult.preparation.origine),
           e('div',null,(wfResult.outOfSample?.n ?? 0)===0
             ? ((wfResult.folds||[]).some(f=>f.selected)?'Aucun trade clôturé sur les fenêtres de validation.':'Aucune fenêtre de validation lancée : aucun candidat retenu à l’entraînement.')
             : 'Hors échantillon : ' + wfResult.outOfSample.n + ' résultat(s) clôturé(s). ' +
