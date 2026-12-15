@@ -195,7 +195,7 @@ function diagnosticPlanification(profils) {
   const plan=Surveillance.diagnosticPlan(config.marches || [], actifs, profils, deps.market.TF_MS);
   const details=plan.details;
   for(const a of actifs){
-    if(a.actif!==false&&!details.some(m=>m.symbol===a.symbol&&m.provider===a.provider))details.push({symbol:a.symbol,provider:a.provider,cibles:0,strategies:0,raison:'instrument_non_selectionne'});
+    if(a.actif!==false&&!details.some(m=>Monitoring.activeMarket(m,[a])))details.push({symbol:a.symbol,provider:a.provider,cibles:0,strategies:0,raison:'instrument_non_selectionne'});
   }
   return {ciblesPlanifiees:plan.cibles.length,marches:details};
 }
@@ -586,11 +586,10 @@ async function verifierBrut(force = false) {
   let profils;
   try {
     profils = typeof deps.profilsSurveillance==='function' ? await deps.profilsSurveillance() : [];
-    if(!Array.isArray(profils)||(c.strategies?.length&&!profils.length))throw Error('sélection non résolue');
+    if(!Array.isArray(profils)||(!deps.strictPublication&&c.strategies?.length&&!profils.length))throw Error('sélection non résolue');
   } catch {
     return {controle:false,envoyes:0,marches:[],raison:'stratégies sélectionnées indisponibles : surveillance suspendue'};
   }
-  const patternState=typeof deps.loadPatternState==='function'?await deps.loadPatternState():undefined;
   const profilsValides=profils.filter(deps.strictPublication?Surveillance.publiable:Monitoring.executable);
   const profilsInexecutables=profils.filter(p=>!Monitoring.executable(p));
   if(deps.strictPublication){
@@ -603,6 +602,7 @@ async function verifierBrut(force = false) {
     if(!marchesAInspecter.length)return {controle:false,envoyes:0,marches:[],raison:'Aucun marché actif compatible avec les versions validées',...vueSansLot()};
   }
 
+  const patternState=typeof deps.loadPatternState==='function'?await deps.loadPatternState():undefined;
   const suivi=CycleHealth.suivre({marchesActifs,marchesSelectionnes,ciblesPlanifiees});
   const evaluationIds = [];
   for (const {profils:profilsMarche,...m} of marchesAInspecter) {
