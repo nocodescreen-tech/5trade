@@ -51,10 +51,10 @@ module.exports=function monter(app,{requireAuth,Market,actifs=Instruments.obteni
   if(running)return res.status(429).json({success:false,error:'Recherche Supply/Demand déjà en cours.'});
   running=true;
   try{
-   if(sr&&b.reglages!==undefined)throw Error('La variante S/R de recherche est figée et versionnée.');
-   const {reglages,origine}=sr?{reglages:{params:SR.PREFS,sorties:SR.PREFS.sorties},origine:SR.PREFS.id}:W.preparer(b.reglages);
+   if(sr&&(b.reglages!==undefined||b.regleRechercheId!==undefined))throw Error('La variante S/R de recherche est figée et versionnée.');
    const doc=(await listStrategies()).find(d=>d.id===strategyId&&engine.correspond(d));
    if(!doc)throw Error('La fiche enregistrée ne correspond plus au moteur de recherche sélectionné.');
+   const {reglages,origine,regle}=sr?{reglages:{params:SR.PREFS,sorties:SR.PREFS.sorties},origine:SR.PREFS.id}:W.preparer(b.reglages,doc,b.regleRechercheId);
    const fees=feeConfig();
    if(!Fees.fraisPour(symbol,1,fees).connu)throw Error('Renseigner les frais et le glissement de cet instrument avant le rejeu.');
    const n=source==='archive'?(b.bougies??2400):800;
@@ -84,7 +84,7 @@ module.exports=function monter(app,{requireAuth,Market,actifs=Instruments.obteni
    return res.status(result.ok?200:422).json({success:result.ok,...result,instrument:{symbol,provider:'deriv',timeframe:'5m'},
     data:{count:fenetre.length,requested:n,source,from:start,to:end,sha256:W.hash(fenetre)},
     evidence:{schema:1,ficheId:doc.id,ficheHash:W.hash([doc.id,doc.title,doc.content]),feeHash:W.hash(fees),train,test,maxFolds,publicationAutorisee:false},
-    preparation:{origine,reglages},
+    preparation:{origine,reglages,...(regle?{regle}:{})},
     dataMtf:Object.entries(W.units).map(([k,timeframe])=>({timeframe,count:series[k].length,from:series[k][0]?.t,to:series[k].at(-1)?.t+Research.UT[k],sha256:W.hash(series[k])})),
     limite:'Variante de recherche. Entrée à l’ouverture M5 suivante, stop prioritaire sur une bougie ambiguë, sorties partielles et frais déclarés. Aucun accès au compte de trading.'});
   }catch(e){return res.status(422).json({success:false,error:String(e.message).slice(0,220)});}
