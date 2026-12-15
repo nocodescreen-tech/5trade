@@ -57,3 +57,40 @@ test('walk-forward runs real timestamped slices without writing to the live regi
  assert(!r.qualificationRecherche.motifs.some(x=>x.includes('registre')));
  assert.equal(r.outOfSample.n,0);
 });
+
+test('automatic preparation is frozen, reproducible and never silently repairs custom input',()=>{
+ const base=W.preparer();
+ assert.deepEqual(base.reglages.sorties,[0,100,0]);
+ assert.equal(base.origine,'sd-reference-v1');
+ assert.deepEqual(W.preparer(),base);
+ assert.throws(()=>W.preparer({}),/Définir/);
+ assert.throws(()=>W.preparer(null));
+ assert.equal(W.preparer(input).origine,'reglages_explicites');
+ base.reglages.sorties[1]=0;
+ assert.equal(W.preparer().reglages.sorties[1],100);
+});
+test('automatic request needs no user parameters, uses configured fees and reads four Deriv series',async()=>{
+ const routes=new Map(), reads=[];
+ const app={get:(p,m,f)=>routes.set(p,f),post:(p,m,f)=>routes.set(p,f)};
+ const asOf=S.UT.H4*1000;
+ require('../routes/supply-demand-research')(app,{requireAuth(){},listStrategies:async()=>[doc],clock:()=>asOf,
+  feeConfig:()=>fees,actifs:()=>[{symbol:'R_50',provider:'deriv'},{symbol:'R_75',provider:'deriv'}],
+  Market:{getCandles:async(symbol,tf,n,provider)=>{
+   reads.push([symbol,tf,provider]);const step=S.UT[Object.keys(W.units).find(k=>W.units[k]===tf)];
+   return {provider,candles:Array.from({length:n},(_,i)=>mk(asOf-(n-i)*step))};
+  }}});
+ const res={status(s){this.s=s;return this;},json(d){this.body=d;return this;}};
+ const root='/api/backtest/walk-forward/supply-demand';
+ await routes.get(root+'/candidates')({query:{symbol:'frxXAUUSD',provider:'deriv',tf:'5m'}},res);
+ assert.equal(res.body.candidats[0].instrument,'R_75');
+ assert.equal(res.body.candidats[0].preparation.id,W.AUTOMATIQUE.id);
+ await routes.get(root)({body:{symbol:'R_75',provider:'deriv',tf:'5m',strategyId:doc.id,source:'live'}},res);
+ assert.equal(res.s,200,res.body.error);
+ assert.deepEqual(reads.map(x=>x[1]).sort(),['15m','1h','4h','5m']);
+ assert(reads.every(x=>x[0]==='R_75'&&x[2]==='deriv'));
+ assert.equal(res.body.preparation.origine,'sd-reference-v1');
+ assert.equal(res.body.data.count,800);
+ assert.equal(res.body.folds.length,2);
+ assert.equal(res.body.publicationAutorisee,false);
+ assert.equal(res.body.qualificationRecherche.statut,'non_etablie');
+});
