@@ -31,7 +31,8 @@ function registerArchiveSyncRoutes(app, { requireAuth, loadAllStrategies, saveSt
         try { candles = Historique.charger(provider, symbol, tf); } catch { candles = []; }
       }
       if (candles.length < 1000 && b.autoSync !== false) {
-        const meta = await Historique.telecharger({ symbol, tf, nombre: 2400 });
+        const meta = await Historique.telecharger({ symbol, tf, nombre: 2400, provider });
+        if(meta.provider!==provider) throw Error('Historique hors fournisseur');
         candles = Historique.charger(meta.provider, symbol, tf)
           .filter((c) => c && c.closed === true && Number.isFinite(c.t) && c.t + Market.TF_MS[tf] <= Date.now());
       }
@@ -71,6 +72,8 @@ function registerArchiveSyncRoutes(app, { requireAuth, loadAllStrategies, saveSt
     const b = req.body || {};
     const symbol = typeof b.symbol === 'string' ? b.symbol.trim() : '';
     const tf = typeof b.tf === 'string' ? b.tf.trim() : '15m';
+    const provider = typeof b.provider === 'string' ? b.provider.trim() : Historique.sourcePour(symbol);
+    if(!['deriv','yahoo','binance'].includes(provider)) return res.status(400).json({success:false,error:'Fournisseur invalide'});
     const nombreRaw = Number(b.nombre ?? 2400);
     const nombre = Number.isInteger(nombreRaw) ? nombreRaw : Math.round(nombreRaw);
 
@@ -85,7 +88,8 @@ function registerArchiveSyncRoutes(app, { requireAuth, loadAllStrategies, saveSt
     }
 
     try {
-      const meta = await Historique.telecharger({ symbol, tf, nombre });
+      const meta = await Historique.telecharger({ symbol, tf, nombre, provider });
+      if(meta.provider!==provider) throw Error('Historique hors fournisseur');
       const candles = Historique.charger(meta.provider, symbol, tf)
         .filter((c) => c && c.closed === true && Number.isFinite(c.t) && c.t + Market.TF_MS[tf] <= Date.now());
 
