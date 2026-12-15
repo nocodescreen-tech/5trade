@@ -1010,55 +1010,19 @@ async function verifierBrut(force = false) {
 
       // 3. Rapport gain/risque & Cohérence des niveaux : entrée, SL et objectifs dans le bon ordre
       let rr = null;
+      // Strict publication already checked the canonical levels and RR.
+      // Never add an undeclared second target to a single-target strategy.
       const lv = v.levels || {};
-      const aEntree = Number.isFinite(lv.entry);
-      const aStop = Number.isFinite(lv.stop);
-      const aTp1 = Number.isFinite(lv.target1);
-      const aTp2 = Number.isFinite(lv.target2);
-
-      if (!(aEntree && aStop && aTp1 && aTp2)) {dire({verdict:'refusé — niveaux entrée, SL, TP1 et TP2 incomplets'});continue;}
-      if (aEntree && aStop && aTp1) {
-        const distRisque = Math.abs(lv.entry - lv.stop);
-        if (distRisque <= 0) {
-          dire({ verdict: 'refusé — distance stop loss nulle' });
-          continue;
-        }
-        // Vérification de l'ordre géométrique selon le sens du signal
-        const estAchat = v.direction === 'BUY' || v.direction === 'ACHAT';
-        const estVente = v.direction === 'SELL' || v.direction === 'VENTE';
-        if (estAchat) {
-          if (lv.stop >= lv.entry) {
-            dire({ verdict: `refusé — ordre des niveaux invalide à l'achat : stop (${lv.stop}) >= entrée (${lv.entry})` });
-            continue;
-          }
-          if (lv.target1 <= lv.entry) {
-            dire({ verdict: `refusé — ordre des niveaux invalide à l'achat : TP1 (${lv.target1}) <= entrée (${lv.entry})` });
-            continue;
-          }
-          if (aTp2 && lv.target2 <= lv.target1) {
-            dire({ verdict: `refusé — ordre des niveaux invalide à l'achat : TP2 (${lv.target2}) <= TP1 (${lv.target1})` });
-            continue;
-          }
-        } else if (estVente) {
-          if (lv.stop <= lv.entry) {
-            dire({ verdict: `refusé — ordre des niveaux invalide à la vente : stop (${lv.stop}) <= entrée (${lv.entry})` });
-            continue;
-          }
-          if (lv.target1 >= lv.entry) {
-            dire({ verdict: `refusé — ordre des niveaux invalide à la vente : TP1 (${lv.target1}) >= entrée (${lv.entry})` });
-            continue;
-          }
-          if (aTp2 && lv.target2 >= lv.target1) {
-            dire({ verdict: `refusé — ordre des niveaux invalide à la vente : TP2 (${lv.target2}) >= TP1 (${lv.target1})` });
-            continue;
-          }
-        }
-        // Calcul systématique du RR après validation des niveaux
-        rr = +(Math.abs(lv.target1 - lv.entry) / distRisque).toFixed(2);
-        if (c.rrMin > 0 && rr < c.rrMin) {
-          dire({ verdict: `refusé — gain/risque ${rr.toFixed(2)} < ${c.rrMin}` });
-          continue;
-        }
+      if(deps.strictPublication){
+        if(!autorisationPublication?.ok){dire({verdict:'refusé — validation canonique manquante'});continue;}
+        v.levels={...autorisationPublication.levels};
+        rr=autorisationPublication.rr;
+      }else{
+        const valid=require('../engine/signal-lifecycle').validateLevels({
+          direction:v.direction,entry:lv.entry,stopLoss:lv.stop,tp1:lv.target1,tp2:lv.target2??null,tp3:lv.target3??null,minRR:c.rrMin
+        });
+        if(!valid.ok){dire({verdict:'refusé — '+valid.reason});continue;}
+        rr=valid.rr;
       }
 
       // La clé d'anti-doublon inclut l'ENSEMBLE des signaux confirmés : un motif
