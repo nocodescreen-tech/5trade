@@ -84,6 +84,8 @@
     const [wfResult, setWfResult] = useState(null);
     const [wfCandidates, setWfCandidates] = useState(null);
     const [wfRefresh, setWfRefresh] = useState(0);
+    const [wfSyncing, setWfSyncing] = useState(false);
+    const [wfSyncMsg, setWfSyncMsg] = useState('');
     const scope = wfSymbol.trim() ? new URLSearchParams({symbol:wfSymbol.trim(),provider:wfProvider,tf:wfTf}).toString() : '';
     const scoped = scope && wfCandidates?.scope === scope ? wfCandidates : null;
     const eligible = (scoped?.list || []).filter(p => p.eligible === true);
@@ -154,7 +156,7 @@
             tf: wfTf,
             source: wfSource,
             strategyIds: [selected.id],
-            bougies: wfSource === 'archive' ? 1000 : 800,
+            bougies: wfSource === 'archive' ? 2400 : 800,
             train: 400,
             test: 200,
             pas: wfSource === 'archive' ? 10 : 5
@@ -167,6 +169,29 @@
         setWfError(err.message || 'Erreur lors du backtest walk-forward');
       } finally {
         setWfRunning(false);
+      }
+    };
+
+    const syncArchive = async () => {
+      if (wfSyncing || !wfSymbol.trim()) return;
+      setWfSyncing(true);
+      setWfSyncMsg('');
+      setWfError('');
+      try {
+        const r = await api('/market/archive/sync', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ symbol: wfSymbol.trim(), tf: wfTf, nombre: 2400 })
+        });
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok || d.success === false) throw new Error(d.error || `Synchronisation refusée (HTTP ${r.status})`);
+        setWfSource('archive');
+        setWfSyncMsg(`Archive synchronisée : ${d.obtenues} bougies (${d.jours} j)${d.pgSynced ? ' · PostgreSQL OK' : ''}`);
+        setWfRefresh(n => n + 1);
+      } catch (err) {
+        setWfError(err.message || 'Erreur lors de la synchronisation archive');
+      } finally {
+        setWfSyncing(false);
       }
     };
 
@@ -276,8 +301,12 @@
           ),
           e('button', { type: 'submit', className: 'btn primary', disabled: wfRunning || !selected || !!scoped?.blocage },
             wfRunning ? 'Calcul walk-forward…' : 'Lancer Walk-Forward'
+          ),
+          e('button', { type: 'button', className: 'btn ghost', disabled: wfSyncing || wfRunning || !wfSymbol.trim(), onClick: syncArchive },
+            wfSyncing ? 'Synchronisation…' : 'Synchroniser l’archive (2 400)'
           )
         ),
+        wfSyncMsg && e('p', { role: 'status', className: 'research-muted', style: { marginTop: 8, color: 'var(--green)' } }, wfSyncMsg),
         !scope && e('p', {className:'research-muted'}, 'Saisissez un instrument.'),
         scope && !scoped && e('p', {role:'status',className:'research-muted'}, 'Vérification des stratégies pour ce marché…'),
         scoped?.error && e('p', {role:'alert',className:'research-error'}, scoped.error),
