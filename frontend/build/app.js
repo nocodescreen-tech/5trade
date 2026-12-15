@@ -1099,6 +1099,7 @@ function Analyzer({
   onDone
 }) {
   const [files, setFiles] = useState([]);
+  const [autoTf, setAutoTf] = useState(true);
   const [tfs, setTfs] = useState('M5, M30, H1');
   const [pair, setPair] = useState('XAUUSD');
   const [notes, setNotes] = useState('');
@@ -1126,8 +1127,8 @@ function Analyzer({
       setErr('Ajoutez au moins une capture.');
       return;
     }
-    const units = tfs.split(',').map(x => x.trim().toUpperCase()).filter(Boolean);
-    if (units.length !== files.length || units.some(x => !['M1', 'M5', 'M15', 'M30', 'H1', 'H4', 'D1'].includes(x))) {
+    const units = autoTf ? ['AUTO'] : tfs.split(',').map(x => x.trim().toUpperCase()).filter(Boolean);
+    if (!autoTf && (units.length !== files.length || units.some(x => !['M1', 'M5', 'M15', 'M30', 'H1', 'H4', 'D1'].includes(x)))) {
       setErr('Indiquez une unité de temps valide par capture.');
       return;
     }
@@ -1135,11 +1136,12 @@ function Analyzer({
     active.current = controller;
     setBusy(true);
     setErr('');
-    setPhase('Analyse envoyée au serveur');
+    setPhase('Analyse envoyée au serveur (auto-détection TF + données live)');
     const fd = new FormData();
     files.forEach(f => fd.append('charts', f));
     fd.append('pair', pair);
     fd.append('timeframes', units.join(', '));
+    fd.append('autoDetect', autoTf ? 'true' : 'false');
     fd.append('notes', notes);
     fd.append('maxStrategies', String(maxStrat));
     try {
@@ -1217,8 +1219,20 @@ function Analyzer({
     style: {
       marginTop: 0
     }
-  }, "Timeframes (ordre des images)"), /*#__PURE__*/React.createElement("input", {
+  }, "Timeframes"), /*#__PURE__*/React.createElement("select", {
     className: "fld",
+    "aria-label": "Mode de d\xE9tection timeframe",
+    value: autoTf ? 'auto' : 'manual',
+    onChange: e => setAutoTf(e.target.value === 'auto')
+  }, /*#__PURE__*/React.createElement("option", {
+    value: "auto"
+  }, "Auto-d\xE9tection (recommand\xE9)"), /*#__PURE__*/React.createElement("option", {
+    value: "manual"
+  }, "Saisie manuelle")), !autoTf && /*#__PURE__*/React.createElement("input", {
+    className: "fld",
+    style: {
+      marginTop: 6
+    },
     value: tfs,
     onChange: e => setTfs(e.target.value),
     placeholder: "M5, M30, H1"
@@ -1336,7 +1350,7 @@ function Analyzer({
       fontWeight: 700,
       color: '#8fb4ff'
     }
-  }, (tfs.split(',')[i] || `#${i + 1}`).trim()), /*#__PURE__*/React.createElement("button", {
+  }, autoTf ? `AUTO #${i + 1}` : (tfs.split(',')[i] || `#${i + 1}`).trim()), /*#__PURE__*/React.createElement("button", {
     onClick: () => setFiles(files.filter((_, j) => j !== i)),
     style: {
       position: 'absolute',
@@ -1410,11 +1424,14 @@ function Result({
   result,
   onToJournal
 }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(true);
   const {
     analysis,
     recommendations: rec
   } = result;
+  const cmp = analysis?.comparison;
+  const mkt = analysis?.marketSnapshot;
+  const fund = analysis?.fundamental;
 
   // On ne devine jamais un prix : le plan est textuel (zone/déclencheur).
   // On reporte paire, sens, stratégies et le plan en notes ; le trader saisit
@@ -1627,7 +1644,108 @@ function Result({
       color: 'var(--muted)',
       fontSize: 12.5
     }
-  }, tp.reason))))), rec.executionPlan && rec.executionPlan.length > 0 && /*#__PURE__*/React.createElement(Reveal, {
+  }, tp.reason))))), (cmp || mkt || fund) && /*#__PURE__*/React.createElement(Reveal, {
+    delay: 160
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "panel",
+    style: {
+      padding: 18,
+      marginTop: 14
+    }
+  }, /*#__PURE__*/React.createElement("div", {
+    style: {
+      display: 'flex',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      flexWrap: 'wrap',
+      gap: 8,
+      marginBottom: 10
+    }
+  }, /*#__PURE__*/React.createElement("h3", {
+    style: {
+      fontWeight: 700,
+      fontSize: 14,
+      display: 'flex',
+      alignItems: 'center',
+      gap: 9
+    }
+  }, /*#__PURE__*/React.createElement("i", {
+    className: "fas fa-scale-balanced",
+    style: {
+      color: '#60a5fa'
+    }
+  }), "Comparaison Capture \u2194 Donn\xE9es R\xE9elles \u2194 Fondamental"), /*#__PURE__*/React.createElement("span", {
+    className: "badge",
+    style: {
+      background: cmp?.alignment === 'ALIGNED' ? 'rgba(16,185,129,.16)' : cmp?.alignment === 'CONFLICT' ? 'rgba(239,68,68,.16)' : 'rgba(245,158,11,.16)',
+      color: cmp?.alignment === 'ALIGNED' ? '#34d399' : cmp?.alignment === 'CONFLICT' ? '#f87171' : '#fbbf24'
+    }
+  }, cmp?.alignment || 'UNVERIFIED', " \xB7 ", (analysis.timeframes || []).join(', '), analysis.autoDetected ? ' (Auto)' : '')), cmp?.summary && /*#__PURE__*/React.createElement("p", {
+    style: {
+      fontSize: 13,
+      color: 'var(--muted)',
+      marginBottom: 10
+    }
+  }, cmp.summary), mkt?.timeframes?.length > 0 && /*#__PURE__*/React.createElement("div", {
+    style: {
+      display: 'grid',
+      gap: 8,
+      gridTemplateColumns: 'repeat(auto-fit,minmax(210px,1fr))',
+      marginBottom: 10
+    }
+  }, mkt.timeframes.map((t, i) => /*#__PURE__*/React.createElement("div", {
+    key: i,
+    style: {
+      padding: '10px 12px',
+      borderRadius: 10,
+      background: 'rgba(15,23,42,.55)',
+      border: '1px solid var(--border)'
+    }
+  }, /*#__PURE__*/React.createElement("div", {
+    style: {
+      display: 'flex',
+      justifyContent: 'space-between',
+      fontSize: 12,
+      fontWeight: 700
+    }
+  }, /*#__PURE__*/React.createElement("span", null, t.timeframe, " (", t.provider || 'marché', ")"), /*#__PURE__*/React.createElement("span", {
+    style: {
+      color: t.bias === 'bullish' ? '#34d399' : t.bias === 'bearish' ? '#f87171' : 'var(--muted)'
+    }
+  }, t.available ? (t.bias || 'neutre').toUpperCase() : 'INDISPONIBLE')), t.available ? /*#__PURE__*/React.createElement("div", {
+    style: {
+      fontSize: 12,
+      color: 'var(--muted)',
+      marginTop: 4,
+      lineHeight: 1.5
+    }
+  }, "Prix: ", /*#__PURE__*/React.createElement("b", {
+    style: {
+      color: 'var(--txt)'
+    }
+  }, t.price), " \xB7 RSI: ", t.rsi14 ?? '—', " \xB7 ATR: ", t.atr14 ?? '—', t.patterns?.length > 0 && /*#__PURE__*/React.createElement("div", {
+    style: {
+      marginTop: 3,
+      color: '#93c5fd'
+    }
+  }, "Motifs: ", t.patterns.map(p => p.nom).join(', '))) : /*#__PURE__*/React.createElement("div", {
+    style: {
+      fontSize: 12,
+      color: 'var(--dim)',
+      marginTop: 4
+    }
+  }, t.reason)))), fund && /*#__PURE__*/React.createElement("div", {
+    style: {
+      fontSize: 12.5,
+      color: fund.calendarOk ? 'var(--muted)' : '#fca5a5'
+    }
+  }, /*#__PURE__*/React.createElement("i", {
+    className: "fas fa-newspaper",
+    style: {
+      marginRight: 6,
+      color: '#fbbf24'
+    }
+  }), "Calendrier: ", fund.calendarDetail, fund.macroBias ? ` · Macro: ${fund.macroBias}` : ''))), rec.executionPlan && rec.executionPlan.length > 0 && /*#__PURE__*/React.createElement(Reveal, {
     delay: 180
   }, /*#__PURE__*/React.createElement("div", {
     className: "panel",
@@ -1852,7 +1970,7 @@ function AddKnowledge({
     }
   };
 
-  /** Prévisualise ou enregistre explicitement un brouillon inactif. */
+  /** Prévisualise ou inscrit la stratégie au suivi. */
   const analyserDescription = async enregistrer => {
     setDecrireBusy(true);
     setDecrireProgress('En file d’analyse…');
@@ -1984,7 +2102,7 @@ function AddKnowledge({
       color: 'var(--muted)',
       marginBottom: 10
     }
-  }, "Explique ta strat\xE9gie avec tes mots ou choisis un mod\xE8le ci-dessous. Le moteur l'analyse, en extrait les r\xE8gles, les march\xE9s, l\u2019invalidation et les objectifs que tu as indiqu\xE9s. Les hypoth\xE8ses issues de la recherche restent s\xE9par\xE9es. Tu peux pr\xE9visualiser la fiche ou l\u2019enregistrer comme brouillon inactif."), /*#__PURE__*/React.createElement("div", {
+  }, "Explique ta strat\xE9gie avec tes mots ou choisis un mod\xE8le ci-dessous. Le moteur l'analyse, en extrait les r\xE8gles, les march\xE9s, l\u2019invalidation et les objectifs que tu as indiqu\xE9s. Les hypoth\xE8ses issues de la recherche restent s\xE9par\xE9es. Enregistre pour inscrire la strat\xE9gie au suivi. Si une r\xE8gle manque, elle reste \xE0 v\xE9rifier avant toute \xE9valuation. L\u2019enregistrement ne valide pas la publication des signaux."), /*#__PURE__*/React.createElement("div", {
     style: {
       display: 'flex',
       gap: 6,
@@ -2045,18 +2163,19 @@ function AddKnowledge({
     }
   }, /*#__PURE__*/React.createElement("button", {
     className: "btn",
+    type: "button",
     disabled: decrireBusy || decrire.trim().length < 30,
-    onClick: () => analyserDescription(false)
+    onClick: () => analyserDescription(true)
   }, decrireBusy ? /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("i", {
     className: "fas fa-spinner fa-spin"
   }), " ", decrireProgress || 'Analyse en profondeur…') : /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("i", {
     className: "fas fa-wand-magic-sparkles"
-  }), " Analyser sans enregistrer")), /*#__PURE__*/React.createElement("button", {
+  }), " Analyser et enregistrer pour le suivi")), /*#__PURE__*/React.createElement("button", {
     className: "btn ghost",
     type: "button",
     disabled: decrireBusy || decrire.trim().length < 30,
-    onClick: () => analyserDescription(true)
-  }, "Analyser et enregistrer le brouillon"), /*#__PURE__*/React.createElement("span", {
+    onClick: () => analyserDescription(false)
+  }, "Pr\xE9visualiser sans enregistrer"), /*#__PURE__*/React.createElement("span", {
     style: {
       fontSize: 12,
       color: 'var(--dim)'
@@ -2094,10 +2213,10 @@ function AddKnowledge({
   }, fiche.strategy.title), /*#__PURE__*/React.createElement("span", {
     className: "badge",
     style: {
-      background: 'rgba(16,185,129,.14)',
-      color: '#34d399'
+      background: 'rgba(245,158,11,.14)',
+      color: '#fbbf24'
     }
-  }, fiche.enregistree === true ? 'Brouillon enregistré · inactif' : 'Aperçu · pas dans la bibliothèque'), fiche.moteur.style && /*#__PURE__*/React.createElement("span", {
+  }, fiche.enregistree === true ? 'Stratégie enregistrée · inscrite au suivi' : 'Aperçu · pas dans la bibliothèque'), fiche.moteur.style && /*#__PURE__*/React.createElement("span", {
     className: "tag"
   }, fiche.moteur.style), (fiche.moteur.timeframes || []).map(t => /*#__PURE__*/React.createElement("span", {
     key: t,
@@ -2185,7 +2304,7 @@ function AddKnowledge({
       color: 'var(--dim)',
       marginTop: 11
     }
-  }, fiche.enregistree === true ? 'Brouillon enregistré et inactif. Aucune alerte ne peut partir de ce brouillon.' : 'Aucune fiche ajoutée à ta bibliothèque. Aucune alerte envoyée.'))), tab === 'upload' && /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("p", {
+  }, fiche.enregistree === true ? 'La fiche est dans la bibliothèque. L’évaluation sur le Radar dépend de ses règles et du marché ; les alertes exigent une version validée.' : 'Aucune fiche ajoutée à ta bibliothèque. Aucune alerte envoyée.'))), tab === 'upload' && /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("p", {
     style: {
       fontSize: 13,
       color: 'var(--muted)',
@@ -2428,7 +2547,8 @@ function AddKnowledge({
 function Strategies({
   strategies,
   onDelete,
-  onSaved
+  onSaved,
+  onAdd
 }) {
   const [q, setQ] = useState('');
   const [remote, setRemote] = useState(null); // résultats du moteur plein-texte
@@ -2457,7 +2577,7 @@ function Strategies({
       });
       const d = await r.json().catch(() => ({}));
       if (!r.ok || d.success === false) throw new Error(d.error || 'Complétion impossible');
-      setCompleteMsg(`${d.completedCount || 0} fiche(s) complétée(s) et prêtes pour qualification Walk-Forward.`);
+      setCompleteMsg(`${d.researchReviewedCount || 0} fiche(s) examinée(s), ${d.hypothesesCount || 0} avec des propositions sourcées enregistrées. ${d.remainingCount ? d.remainingCount + ' fiche(s) à réexaminer. ' : ''}Aucune stratégie qualifiée par cette recherche.`);
       if (onSaved) await onSaved();
       setRafraichirProfils(n => n + 1);
     } catch (e) {
@@ -2522,6 +2642,14 @@ function Strategies({
     const version = p?.version != null && String(p.version).trim() ? String(p.version) : null;
     const versionLabel = version ? 'Version : ' + version : p ? 'Version : non indiquée' : 'Version : non lue';
     const usage = statut === 'documentation' ? 'Référence uniquement' : p?.etatBibliotheque === 'active_a_verifier' ? 'Active dans la bibliothèque · signaux bloqués tant que la fiche n’est pas validée' : p?.actif === false || statut === 'inactive' ? 'Désactivée' : p?.actif === true ? 'Autorisée par la fiche, soumise aux règles du moteur' : 'Non confirmé';
+    const completion = s.researchPlan?.verificationContrat ? s.researchPlan?.completion : null;
+    const knownFields = {
+      marche: 'Marché',
+      unites: 'Unités',
+      entree: 'Entrée',
+      invalidation: 'Invalidation',
+      objectifs: 'Objectifs'
+    };
     return React.createElement('div', {
       className: 'strategy-readiness'
     }, React.createElement('div', {
@@ -2546,7 +2674,15 @@ function Strategies({
       className: 'strategy-meta'
     }, 'Obligatoires : ' + p.obligatoires.join(' · ')), p?.marches?.length > 0 && React.createElement('div', {
       className: 'strategy-meta'
-    }, 'Marchés : ' + p.marches.join(' · ')), statut !== 'documentation' && React.createElement('div', {
+    }, 'Marchés : ' + p.marches.join(' · ')), completion && React.createElement('details', {
+      className: 'strategy-meta'
+    }, React.createElement('summary', null, completion.hypotheses?.length ? 'Propositions sourcées enregistrées' : 'Recherche enregistrée, aucune proposition exploitable'), React.createElement('p', null, 'Propositions de recherche, ni règles exécutées ni qualification.'), ...(completion.hypotheses || []).map(h => React.createElement('div', {
+      key: h.champ
+    }, React.createElement('strong', null, (knownFields[h.champ] || h.champ) + ' : '), h.valeur, ' ', typeof h.source?.url === 'string' && /^https?:\/\//i.test(h.source.url) && React.createElement('a', {
+      href: h.source.url,
+      target: '_blank',
+      rel: 'noopener noreferrer'
+    }, h.source.titre || 'Source'))), completion.restants?.length > 0 && React.createElement('p', null, 'Reste à préciser : ' + completion.restants.map(x => knownFields[x] || x).join(', '))), statut !== 'documentation' && React.createElement('div', {
       className: 'strategy-evidence'
     }, 'Rentabilité : non démontrée'));
   };
@@ -2575,7 +2711,7 @@ function Strategies({
     className: 'btn ghost sm',
     disabled: completingAll,
     onClick: completerContratsIA
-  }, completingAll ? 'Complétion IA…' : 'Compléter contrats manquants (IA)'), completeMsg && React.createElement('span', {
+  }, completingAll ? 'Recherche en cours…' : 'Rechercher les règles manquantes (IA)'), completeMsg && React.createElement('span', {
     role: 'status',
     style: {
       fontSize: 12,
@@ -2785,7 +2921,19 @@ function Strategies({
     role: "status"
   }, searchError), /*#__PURE__*/React.createElement("div", {
     className: "pro-library-toolbar"
-  }, /*#__PURE__*/React.createElement("span", null, list.length, " r\xE9sultat(s) \xB7 ", strategies.length, " documents"), /*#__PURE__*/React.createElement("label", null, "Tri ", /*#__PURE__*/React.createElement("select", {
+  }, /*#__PURE__*/React.createElement("span", null, list.length, " r\xE9sultat(s) \xB7 ", strategies.length, " documents"), /*#__PURE__*/React.createElement("div", {
+    style: {
+      display: 'flex',
+      alignItems: 'center',
+      gap: 8
+    }
+  }, typeof onAdd === 'function' && /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    className: "btn ok sm",
+    onClick: onAdd
+  }, /*#__PURE__*/React.createElement("i", {
+    className: "fas fa-plus"
+  }), "Ajouter"), /*#__PURE__*/React.createElement("label", null, "Tri ", /*#__PURE__*/React.createElement("select", {
     className: "fld",
     value: sortMode,
     onChange: e => setSortMode(e.target.value)
@@ -2795,7 +2943,7 @@ function Strategies({
     value: "recent"
   }, "Plus r\xE9cents"), /*#__PURE__*/React.createElement("option", {
     value: "title"
-  }, "Titre A\u2013Z")))), list.length === 0 && /*#__PURE__*/React.createElement("div", {
+  }, "Titre A\u2013Z"))))), list.length === 0 && /*#__PURE__*/React.createElement("div", {
     className: "panel",
     style: {
       padding: 34,
@@ -3351,7 +3499,8 @@ function PriceChart({
   tf,
   provider,
   report,
-  calques = {}
+  calques = {},
+  aiAnnotations = null
 }) {
   const boxRef = useRef(null);
   const overlayRef = useRef(null);
@@ -3360,6 +3509,7 @@ function PriceChart({
     series: null,
     vol: null,
     lines: [],
+    aiLines: [],
     full: true
   });
   // Suit le couple symbole/unité de temps : tout changement impose un
@@ -3635,6 +3785,47 @@ function PriceChart({
       });
     });
   }, [levels, calques.niveaux, candles?.length, symbol, tf, provider, libPrete]);
+
+  // Tracés IA en direct (lignes + marqueurs sur la série TradingView)
+  useEffect(() => {
+    const {
+      series
+    } = api.current;
+    if (!series) return;
+    (api.current.aiLines || []).forEach(l => {
+      try {
+        series.removePriceLine(l);
+      } catch (e) {}
+    });
+    api.current.aiLines = [];
+    const lines = Array.isArray(aiAnnotations?.lines) ? aiAnnotations.lines : [];
+    api.current.aiLines = lines.filter(l => l && Number.isFinite(Number(l.price))).map(l => series.createPriceLine({
+      price: Number(l.price),
+      color: l.color || '#a78bfa',
+      lineWidth: 2,
+      lineStyle: l.style === 'dotted' ? window.LightweightCharts.LineStyle.Dotted : window.LightweightCharts.LineStyle.Dashed,
+      axisLabelVisible: true,
+      title: l.title || 'IA'
+    }));
+  }, [aiAnnotations, candles?.length, symbol, tf, libPrete]);
+  useEffect(() => {
+    const {
+      series
+    } = api.current;
+    if (!series) return;
+    const markers = Array.isArray(aiAnnotations?.markers) ? aiAnnotations.markers.filter(m => m && Number.isFinite(Number(m.time))).map(m => ({
+      time: Number(m.time),
+      position: m.position || 'belowBar',
+      color: m.color || '#a78bfa',
+      shape: m.shape || 'circle',
+      text: m.text || 'IA'
+    })) : [];
+    if (!signal && markers.length > 0) {
+      try {
+        series.setMarkers(markers.sort((a, b) => a.time - b.time));
+      } catch (e) {}
+    }
+  }, [aiAnnotations, signal, libPrete]);
 
   // Repère du signal sur la bougie concernée
   useEffect(() => {
@@ -8049,6 +8240,9 @@ function MultiTimeframeBar({
 function LiveMarket({
   onToJournal
 }) {
+  const [aiAnnotations, setAiAnnotations] = useState(null);
+  const [aiPrompt, setAiPrompt] = useState('');
+  const [aiBusy, setAiBusy] = useState(false);
   const [meta, setMeta] = useState({
     symbols: [],
     timeframes: ['1m', '5m', '15m', '1h']
@@ -8056,6 +8250,23 @@ function LiveMarket({
   const [symbol, setSymbol] = useState('frxXAUUSD');
   const [provider, setProvider] = useState('deriv');
   const [tf, setTf] = useState('5m');
+  useEffect(() => {
+    let active = true;
+    api(`/chart/annotations?symbol=${encodeURIComponent(symbol)}&tf=${encodeURIComponent(tf)}`).then(r => r.json().catch(() => null)).then(d => {
+      if (active && d?.success) setAiAnnotations(d.annotations || null);
+    }).catch(() => {});
+    const ls = window.FiveTradeLiveStream;
+    const unsub = ls && typeof ls.subscribe === 'function' ? ls.subscribe(ev => {
+      const p = ev?.payload?.payload || ev?.payload;
+      if (ev?.type === 'chart.annotated' && p?.symbol === symbol && p?.tf === tf) {
+        setAiAnnotations(p.annotations || null);
+      }
+    }) : null;
+    return () => {
+      active = false;
+      if (unsub) unsub();
+    };
+  }, [symbol, tf]);
   const [profondeur, setProfondeur] = useState(300);
   const [mode, setMode] = useState('auto');
   const [strategiesChoisies, setStrategiesChoisies] = useState([]);
@@ -9268,6 +9479,114 @@ function LiveMarket({
     }
   }, report ? `${report.candles} bougies · ATR(14): ${report.atr14}` : '')), /*#__PURE__*/React.createElement("div", {
     style: {
+      display: 'flex',
+      gap: 8,
+      flexWrap: 'wrap',
+      alignItems: 'center',
+      padding: '8px 14px',
+      borderBottom: '1px solid var(--border)',
+      background: 'rgba(15,23,42,.35)'
+    }
+  }, /*#__PURE__*/React.createElement("input", {
+    className: "fld",
+    style: {
+      flex: '1 1 240px',
+      margin: 0,
+      padding: '6px 10px',
+      fontSize: 12
+    },
+    value: aiPrompt,
+    onChange: e => setAiPrompt(e.target.value),
+    placeholder: "Demander \xE0 l'IA de tracer sur le graphique (ex: OB, FVG, supports, SL/TP)..."
+  }), /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    className: "btn sm primary",
+    disabled: aiBusy,
+    onClick: async () => {
+      setAiBusy(true);
+      try {
+        const r = await api('/chart/ai-annotate', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify({
+            symbol,
+            tf,
+            provider,
+            instruction: aiPrompt
+          })
+        });
+        const d = await r.json().catch(() => ({}));
+        if (r.ok && d.annotations) setAiAnnotations(d.annotations);
+      } finally {
+        setAiBusy(false);
+      }
+    }
+  }, /*#__PURE__*/React.createElement("i", {
+    className: "fas fa-wand-magic-sparkles",
+    style: {
+      marginRight: 5
+    }
+  }), aiBusy ? 'Tracé IA…' : 'IA : Identifier & Tracer'), aiAnnotations && /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    className: "btn sm ghost",
+    disabled: aiBusy,
+    onClick: async () => {
+      await api(`/chart/annotations?symbol=${encodeURIComponent(symbol)}&tf=${encodeURIComponent(tf)}`, {
+        method: 'DELETE'
+      }).catch(() => {});
+      setAiAnnotations(null);
+    }
+  }, "Effacer trac\xE9s IA"), aiAnnotations?.summary && /*#__PURE__*/React.createElement("div", {
+    style: {
+      width: '100%',
+      fontSize: 11.5,
+      color: '#c4b5fd',
+      display: 'flex',
+      flexDirection: 'column',
+      gap: 6
+    }
+  }, /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("i", {
+    className: "fas fa-robot",
+    style: {
+      marginRight: 6
+    }
+  }), aiAnnotations.summary), aiAnnotations?.mtf?.timeframes?.length > 0 && /*#__PURE__*/React.createElement("div", {
+    style: {
+      display: 'flex',
+      gap: 6,
+      flexWrap: 'wrap',
+      alignItems: 'center'
+    }
+  }, /*#__PURE__*/React.createElement("span", {
+    className: "badge",
+    style: {
+      background: aiAnnotations.mtf.alignment === 'ALIGNED' ? 'rgba(16,185,129,.16)' : aiAnnotations.mtf.alignment === 'CONFLICT' ? 'rgba(239,68,68,.16)' : 'rgba(245,158,11,.16)',
+      color: aiAnnotations.mtf.alignment === 'ALIGNED' ? 'var(--green)' : aiAnnotations.mtf.alignment === 'CONFLICT' ? '#f87171' : '#fbbf24'
+    }
+  }, "MTF: ", aiAnnotations.mtf.alignment), aiAnnotations.mtf.timeframes.map((m, idx) => /*#__PURE__*/React.createElement("span", {
+    key: idx,
+    className: "badge",
+    style: {
+      background: 'var(--panel2)',
+      color: m.bias === 'BULLISH' ? '#34d399' : m.bias === 'BEARISH' ? '#f87171' : 'var(--muted)',
+      border: '1px solid var(--border)'
+    }
+  }, m.tf.toUpperCase(), ": ", m.bias, m.rsi14 != null ? ` · RSI ${m.rsi14}` : '', m.patternsCount ? ` · ${m.patternsCount} motif(s)` : '')), aiAnnotations.fundamental && /*#__PURE__*/React.createElement("span", {
+    className: "badge",
+    style: {
+      background: aiAnnotations.fundamental.calendarOk ? 'rgba(59,130,246,.12)' : 'rgba(239,68,68,.16)',
+      color: aiAnnotations.fundamental.calendarOk ? '#93c5fd' : '#f87171'
+    }
+  }, "News: ", aiAnnotations.fundamental.calendarOk ? 'OK' : 'BLOQUÉ'), aiAnnotations.strategies?.length > 0 && /*#__PURE__*/React.createElement("span", {
+    className: "badge",
+    style: {
+      background: 'rgba(167,139,250,.14)',
+      color: '#c4b5fd'
+    }
+  }, aiAnnotations.strategies.filter(s => s.qualifieeOOS).length, "/", aiAnnotations.strategies.length, " strat. OOS")))), /*#__PURE__*/React.createElement("div", {
+    style: {
       padding: 10
     }
   }, vue === 'app' ? /*#__PURE__*/React.createElement(PriceChart, {
@@ -9275,6 +9594,7 @@ function LiveMarket({
     report: observedChartScope === chartScope ? report : null,
     levels: observedChartScope === chartScope && report ? report.levels : [],
     signal: observedChartScope === chartScope ? meilleurSetup || decision && decision.signal : null,
+    aiAnnotations: aiAnnotations,
     height: big ? etroi ? 460 : 620 : etroi ? 300 : 430,
     symbol: symbol,
     tf: tf,
@@ -16322,7 +16642,7 @@ function WorkstationNav({
   const h = React.createElement;
   const norm = s => String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
   const groups = [['MARCHÉS', ['live', 'radar', 'signals', 'macro', 'analyze', 'news']], ['RECHERCHE', ['strategies', 'patterns', 'quant', 'add', 'history', 'termes']], ['PILOTAGE', ['pilote', 'risk', 'journal', 'alerts', 'outils', 'systeme']]];
-  const filtered = items.filter(n => !query.trim() || norm(n.label).includes(norm(query.trim())));
+  const filtered = items.filter(n => (!n.hidden || query.trim()) && (!query.trim() || norm(n.label).includes(norm(query.trim()))));
   const navButton = n => h('button', {
     key: n.id,
     type: 'button',
@@ -16670,7 +16990,8 @@ function Dashboard({
   }, {
     id: 'add',
     label: 'Ajouter',
-    icon: 'fa-circle-plus'
+    icon: 'fa-circle-plus',
+    hidden: true
   }, {
     id: 'strategies',
     label: 'Stratégies',
@@ -16697,15 +17018,18 @@ function Dashboard({
   {
     id: 'news',
     label: 'News',
-    icon: 'fa-newspaper'
+    icon: 'fa-newspaper',
+    hidden: true
   }, {
     id: 'history',
     label: 'Historique',
-    icon: 'fa-clock-rotate-left'
+    icon: 'fa-clock-rotate-left',
+    hidden: true
   }, {
     id: 'termes',
     label: 'Termes',
-    icon: 'fa-graduation-cap'
+    icon: 'fa-graduation-cap',
+    hidden: true
   }, {
     id: 'alerts',
     label: 'Alertes',
@@ -16713,7 +17037,8 @@ function Dashboard({
   }, {
     id: 'outils',
     label: 'Outils',
-    icon: 'fa-toolbox'
+    icon: 'fa-toolbox',
+    hidden: true
   },
   // Le modèle et le risque sont deux entrées de premier niveau du produit :
   // ce sont les seules qui disent si un signal vaut quelque chose et de quelle
@@ -16995,7 +17320,8 @@ function Dashboard({
   }), tab === 'strategies' && /*#__PURE__*/React.createElement(Strategies, {
     strategies: strategies,
     onDelete: del,
-    onSaved: load
+    onSaved: load,
+    onAdd: () => navigateTab('add')
   }), tab === 'journal' && /*#__PURE__*/React.createElement(Journal, {
     prefill: prefill,
     onPrefillUsed: () => setPrefill(null),
@@ -17030,7 +17356,7 @@ function Dashboard({
   }), plusOuvert ? 'Fermer' : 'Plus')), plusOuvert && /*#__PURE__*/React.createElement("div", {
     className: "mobile-plus",
     id: "workspace-mobile-menu"
-  }, NAV.filter(n => NAV_SECONDAIRE.includes(n.id)).map(n => /*#__PURE__*/React.createElement("button", {
+  }, NAV.filter(n => !n.hidden && NAV_SECONDAIRE.includes(n.id)).map(n => /*#__PURE__*/React.createElement("button", {
     key: n.id,
     className: tab === n.id ? 'on' : '',
     onClick: () => navigateTab(n.id)

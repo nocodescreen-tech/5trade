@@ -1370,7 +1370,7 @@ function Strategies({ strategies, onDelete, onSaved, onAdd }) {
       const r = await api('/strategies/complete-all', { method: 'POST' });
       const d = await r.json().catch(() => ({}));
       if (!r.ok || d.success === false) throw new Error(d.error || 'Complétion impossible');
-      setCompleteMsg(`${d.completedCount || 0} fiche(s) complétée(s) et prêtes pour qualification Walk-Forward.`);
+      setCompleteMsg(`${d.researchReviewedCount||0} fiche(s) examinée(s), ${d.hypothesesCount||0} avec des propositions sourcées enregistrées. ${d.remainingCount?d.remainingCount+' fiche(s) à réexaminer. ':''}Aucune stratégie qualifiée par cette recherche.`);
       if (onSaved) await onSaved();
       setRafraichirProfils(n => n + 1);
     } catch (e) {
@@ -1422,6 +1422,8 @@ function Strategies({ strategies, onDelete, onSaved, onAdd }) {
     const versionLabel=version?'Version : '+version:p?'Version : non indiquée':'Version : non lue';
     const usage=statut==='documentation'?'Référence uniquement':p?.etatBibliotheque==='active_a_verifier'?'Active dans la bibliothèque · signaux bloqués tant que la fiche n’est pas validée':p?.actif===false || statut==='inactive'?'Désactivée':
       p?.actif===true?'Autorisée par la fiche, soumise aux règles du moteur':'Non confirmé';
+    const completion=s.researchPlan?.verificationContrat?s.researchPlan?.completion:null;
+    const knownFields={marche:'Marché',unites:'Unités',entree:'Entrée',invalidation:'Invalidation',objectifs:'Objectifs'};
     return React.createElement('div',{className:'strategy-readiness'},
       React.createElement('div',{className:'strategy-readiness-heading'},
         React.createElement('span',{className:'strategy-state','data-state':statut==='unversioned'?'incomplete':statut},labels[statut]),
@@ -1432,6 +1434,14 @@ function Strategies({ strategies, onDelete, onSaved, onAdd }) {
       p?.regles?.length>0&&React.createElement('div',{className:'strategy-meta'},'Règles : '+p.regles.join(' · ')),
       p?.obligatoires?.length>0&&React.createElement('div',{className:'strategy-meta'},'Obligatoires : '+p.obligatoires.join(' · ')),
       p?.marches?.length>0&&React.createElement('div',{className:'strategy-meta'},'Marchés : '+p.marches.join(' · ')),
+      completion&&React.createElement('details',{className:'strategy-meta'},
+        React.createElement('summary',null,completion.hypotheses?.length?'Propositions sourcées enregistrées':'Recherche enregistrée, aucune proposition exploitable'),
+        React.createElement('p',null,'Propositions de recherche, ni règles exécutées ni qualification.'),
+        ...((completion.hypotheses||[]).map(h=>React.createElement('div',{key:h.champ},
+          React.createElement('strong',null,(knownFields[h.champ]||h.champ)+' : '),h.valeur,' ',
+          typeof h.source?.url==='string'&&/^https?:\/\//i.test(h.source.url)&&
+            React.createElement('a',{href:h.source.url,target:'_blank',rel:'noopener noreferrer'},h.source.titre||'Source')))),
+        completion.restants?.length>0&&React.createElement('p',null,'Reste à préciser : '+completion.restants.map(x=>knownFields[x]||x).join(', '))),
       statut!=='documentation'&&React.createElement('div',{className:'strategy-evidence'},'Rentabilité : non démontrée'));
   };
   const readinessToolbar=()=>React.createElement('div',{className:'strategy-toolbar'},
@@ -1441,7 +1451,7 @@ function Strategies({ strategies, onDelete, onSaved, onAdd }) {
     React.createElement('p',null,'Une fiche exécutable n’est ni un signal validé ni une preuve de rentabilité. Une fiche ou une version ne réactive pas les ordres Deriv.'),
     React.createElement('div',{style:{display:'flex',gap:8,alignItems:'center',flexWrap:'wrap',marginTop:6}},
       React.createElement('button',{type:'button',className:'btn ghost sm',disabled:completingAll,onClick:completerContratsIA},
-        completingAll?'Complétion IA…':'Compléter contrats manquants (IA)'),
+        completingAll?'Recherche en cours…':'Rechercher les règles manquantes (IA)'),
       completeMsg&&React.createElement('span',{role:'status',style:{fontSize:12,color:'var(--ok)'}},completeMsg)),
     chargementProfils==='loading'&&React.createElement('p',{role:'status'},'Chargement des profils…'),
     chargementProfils==='error'&&React.createElement('div',{role:'status'},

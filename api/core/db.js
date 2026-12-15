@@ -302,6 +302,28 @@ async function listStrategies() {
     new Date(b.createdAt || b.uploadDate || 0) - new Date(a.createdAt || a.uploadDate || 0));
 }
 
+// JSON fallback is serialized for strategy writes as well as compare-and-swap.
+let strategySerial=Promise.resolve();
+function serialStrategies(run){
+ const next=strategySerial.then(run);
+ strategySerial=next.catch(()=>{});
+ return next;
+}
+async function replaceStrategyRecord(previous,next) {
+  if(!previous?.id||previous.id!==next?.id)return false;
+  if(usePg){
+    const updated=await sql`update strategies set data=${sql.json(next)}
+      where id=${previous.id} and data=${sql.json(previous)} returning id`;
+    return updated.length===1;
+  }
+  return serialStrategies(async()=>{
+    const map=await kvGet('strategies',{});
+    if(!require('node:util').isDeepStrictEqual(map[previous.id],previous))return false;
+    map[previous.id]=next;
+    await kvSet('strategies',map);
+    return true;
+  });
+}
 async function saveStrategyRecord(strategy) {
   if (usePg) {
     await sql`
@@ -309,10 +331,12 @@ async function saveStrategyRecord(strategy) {
       on conflict (id) do update set data = ${sql.json(strategy)}`;
     return strategy;
   }
-  const map = await kvGet('strategies', {});
-  map[strategy.id] = strategy;
-  await kvSet('strategies', map);
-  return strategy;
+  return serialStrategies(async()=>{
+    const map = await kvGet('strategies', {});
+    map[strategy.id] = strategy;
+    await kvSet('strategies', map);
+    return strategy;
+  });
 }
 
 async function removeStrategyRecord(id) {
@@ -320,10 +344,12 @@ async function removeStrategyRecord(id) {
     await sql`delete from strategies where id = ${id}`;
     return true;
   }
-  const map = await kvGet('strategies', {});
-  delete map[id];
-  await kvSet('strategies', map);
-  return true;
+  return serialStrategies(async()=>{
+    const map = await kvGet('strategies', {});
+    delete map[id];
+    await kvSet('strategies', map);
+    return true;
+  });
 }
 
 // ── Journal de trades ──
@@ -405,7 +431,7 @@ module.exports = {
   loadOtp, saveOtp,
   loadHistory, saveHistory,
   loadComptes, saveComptes,
-  listStrategies, saveStrategyRecord, removeStrategyRecord,
+  listStrategies, saveStrategyRecord, removeStrategyRecord, replaceStrategyRecord,
   listTrades, saveTradeRecord, removeTradeRecord,
   DATA_DIR
 };
