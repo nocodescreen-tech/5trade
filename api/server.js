@@ -1758,11 +1758,14 @@ app.post('/api/strategies/complete-all', requireAuth, async (req, res) => {
     const docs = await loadAllStrategies().catch(() => []);
     const iaFn = (process.env.NVIDIA_API_KEY || process.env.GEMINI_API_KEY) ? analyserIA : null;
     const updated = [];
+    let tentatives=0;
     for (const doc of docs) {
-      if (!doc || ['concept', 'money-management'].includes(doc.type)) continue;
+      if (!doc || (doc.type && doc.type!=='strategy') || doc.actif===false) continue;
       const missingMoteur = !doc.moteur || !Array.isArray(doc.moteur.regles) || !doc.moteur.regles.length;
       const missingMarkets = !Array.isArray(doc.marches) || !doc.marches.length;
       if (!missingMoteur && !missingMarkets && doc.exitRule) continue;
+      if(require('./strategy-engine/contract-completer').completee(doc))continue;
+      if(++tentatives>5)break;
       const out = await completeStrategyContract(doc, { analyserIA: iaFn });
       if (out.addedFields.length > 0) {
         await saveStrategy(out.strategy);
@@ -1772,7 +1775,7 @@ app.post('/api/strategies/complete-all', requireAuth, async (req, res) => {
     if (updated.length > 0) {
       try { const EventBus = require('./core/event-bus'); EventBus.publish(EventBus.EVENTS.STRATEGY_UPDATED, { count: updated.length, ids: updated.map(u => u.id) }); } catch {}
     }
-    res.json({ success: true, completedCount: updated.length, updated });
+    res.json({ success: true, completedCount: 0, researchReviewedCount: updated.length, updated });
   } catch (error) {
     res.status(500).json({ error: error.message });
   }
@@ -1786,7 +1789,7 @@ app.post('/api/strategies/:id/complete-contract', requireAuth, async (req, res) 
     if (!doc) return res.status(404).json({ success: false, error: 'Stratégie introuvable' });
     const iaFn = (process.env.NVIDIA_API_KEY || process.env.GEMINI_API_KEY) ? analyserIA : null;
     const out = await completeStrategyContract(doc, { analyserIA: iaFn });
-    await saveStrategy(out.strategy);
+    if(out.addedFields.length)await saveStrategy(out.strategy);
     try { const EventBus = require('./core/event-bus'); EventBus.publish(EventBus.EVENTS.STRATEGY_UPDATED, { id: out.strategy.id, addedFields: out.addedFields }); } catch {}
     res.json({
       success: true,
@@ -1817,6 +1820,7 @@ app.post('/api/knowledge', requireAuth, async (req, res) => {
       content,
       type: type || 'strategy',
       source: source || 'manual',
+      ...((!type||type==='strategy')?{actif:true}:{}),
       tags: extractTags(content),
       // Fonctionnement défini à la création (facultatif) : la stratégie sait
       // alors exactement comment analyser, sans dépendre du texte.
@@ -1827,7 +1831,7 @@ app.post('/api/knowledge', requireAuth, async (req, res) => {
     };
     let finalStrategy = strategy;
     let completion = null;
-    if (req.body?.autoComplete !== false && (!moteurNorm || !Array.isArray(strategy.marches) || !strategy.marches.length)) {
+    if (strategy.type==='strategy' && req.body?.autoComplete !== false && (!moteurNorm || !Array.isArray(strategy.marches) || !strategy.marches.length)) {
       try {
         const { completeStrategyContract } = require('./strategy-engine/contract-completer');
         const out = await completeStrategyContract(strategy, {
