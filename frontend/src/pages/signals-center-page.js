@@ -34,7 +34,7 @@
       const id=++loadId.current;
       setLoading(true);
       const routes={instruments:'/instruments/actifs',profiles:'/strategies/profiles',scan:'/scan',
-        journal:'/journal-signaux?limite=25',publications:'/signal-publications?limit=25',paper:'/paper-observations?limit=25',ops:'/system/operations'};
+        journal:'/journal-signaux?limite=25',publications:'/signal-publications?limit=25',paper:'/paper-observations?limit=25',ops:'/system/operations',readiness:'/alerts/diagnostic'};
       const res=await Promise.allSettled(Object.values(routes).map(get));
       if(id!==loadId.current)return;
       const ok={},errors=[];
@@ -114,7 +114,9 @@
     const confirmed=s&&['ACHAT','VENTE'].includes(decisions.decision)&&decisions.risque?.ok===true;
     const plan=s?.levels||null;
     const paths=Object.entries(result?.confluencesStrategie||{});
-    const fmtError={scan:'Dernier scan',journal:'Journal des signaux',paper:'Observations',publications:'Livraisons',instruments:'Instruments',profiles:'Stratégies',ops:'État de fonctionnement'};
+    const fmtError={scan:'Dernier scan',journal:'Journal des signaux',paper:'Observations',publications:'Livraisons',instruments:'Instruments',profiles:'Stratégies',ops:'État de fonctionnement',readiness:'Diagnostic de publication'};
+    const readiness=feeds.readiness;
+    const reasons={instrument_inactif:'Instrument désactivé',instrument_non_selectionne:'Instrument actif non sélectionné',synthetique_recherche_uniquement:'Indice synthétique · recherche uniquement',aucune_version_publiable:'Aucune version publiable',aucune_fiche_compatible:'Aucune fiche compatible',aucune_unite_execution_supportee:'Unité d’exécution non supportée'};
     return e('div',{style:{display:'grid',gridTemplateColumns:'minmax(0,1fr)',minWidth:0,gap:14}},
       e('section',{className:'panel',style:{padding:18,minWidth:0}},
         e('div',{className:'research-head'},e('div',null,e('div',{className:'research-eyebrow'},'5TRADE · MARCHÉS ET PREUVES'),
@@ -122,6 +124,16 @@
           e('button',{type:'button',className:'btn ghost sm',onClick:load,disabled:loading},loading?'Actualisation…':'Actualiser')),
         feeds.ops?.deliveryMode==='observation'&&e('p',{role:'status',className:'research-muted'},'Mode observation · aucune alerte externe'),
         ...loadErrors.map(([key,message])=>e('p',{key,role:'status',className:'research-error'},fmtError[key]+' : '+message))),
+      panel('Surveillance automatique · état de publication',
+        !readiness?e('p',{role:'status'},loading?'Vérification…':'Diagnostic indisponible. Aucun état de préparation supposé.'):
+          e('div',null,
+            e('p',null,readiness.pret===true?'Prérequis de publication satisfaits (réception non vérifiée)':'Publication bloquée ou prérequis incomplets'),
+            e('p',null,'Mode : '+value(readiness.deliveryMode)+' · Fiches publiables : '+value(readiness.strategiesPubliables)+' / '+value(readiness.fichesEnSurveillance)+' · Cibles planifiées : '+value(readiness.ciblesPlanifiees)),
+            e('p',null,'Telegram : '+(readiness.telegramConfigure===true?'configuré':'non confirmé')+' · Email : '+(readiness.emailConfigure===true?'configuré':'non confirmé')+' · Configuration ≠ réception'),
+            e('ul',null,...(readiness.manques||[]).map((m,i)=>e('li',{key:i},m))),
+            table(['Instrument','Fournisseur','Stratégies','Cibles','Motif'],(readiness.planification?.marches||[]).map(m=>[m.symbol,m.provider,m.strategies,m.cibles,m.raison?(reasons[m.raison]||m.raison):'Planifié']),readiness.planification?'Aucun instrument dans le plan.':'Plan détaillé indisponible.'),
+            e('details',null,e('summary',null,'États et blocages des fiches'),
+              table(['Fiche','Version','État','Publication'],(readiness.fiches||[]).map(p=>[p.titre||p.id,p.version,p.etatBibliotheque||p.etat,p.publiable===true?'Autorisée':p.raison||'Non autorisée']),'Aucune fiche vérifiable.')))),
       panel('Analyser un instrument actif',
         e('form',{onSubmit:analyze,style:{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(100%,165px),1fr))',gap:10}},
           e('label',null,'Instrument et fournisseur',e('select',{className:'fld','aria-label':'Instrument et fournisseur',value:selected?keyFor(selected):'',onChange:ev=>{reset();resetOb();resetResearch();setInstrument(ev.target.value);}},
