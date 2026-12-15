@@ -53,12 +53,14 @@ async function prepare({candles,profiles,symbol,tf,provider,archive=null,market,
       dataMtf.push({timeframe:unit,optional:true,unavailable:true,reason:String(e.message).slice(0,160)});
     }
   }
-  const confluenceHistorique=(base,at,ps)=>O.confluencesHistoriques(ps,{
+  return {dataMtf,series,confluenceHistorique:createConfluence({tf,provider,symbol,series,quality,signals,rolePipeline})};
+}
+function createConfluence({tf,provider,symbol,series,quality,signals,rolePipeline=signals===require('../engine/signals')}){
+  return (base,at,ps)=>O.confluencesHistoriques(ps,{
     tf,at,provider,base,series,
     ...(rolePipeline?{symbol,signals}:{}),
     qualite:(bars,unit,time)=>quality.analyserClotures(bars,{timeframe:unit,maintenant:time}).ok,
     detecter:(bars,unit,profil)=>signals.detect(bars,{symbol,timeframe:unit},{...profil,strict:true})
   });
-  return {dataMtf,confluenceHistorique};
 }
-module.exports={requiredUnits,prepare};
+module.exports={requiredUnits,prepare,createConfluence};
