@@ -52,11 +52,12 @@ test('POST /api/alerts/test explicitly marks Telegram and Email messages as [TES
   };
 
   const sentMails = [];
+  let mailResult={ok:true},telegramResult={ok:true,result:{message_id:42}};
   const telegramBodies = [];
   const fetchOrig = global.fetch;
   global.fetch = async (_url, opts) => {
     telegramBodies.push(JSON.parse(opts.body));
-    return { ok: true, status: 200, json: async () => ({ ok: true, result: { message_id: 42 } }) };
+    return { ok: true, status: 200, json: async () => telegramResult };
   };
 
   try {
@@ -70,7 +71,7 @@ test('POST /api/alerts/test explicitly marks Telegram and Email messages as [TES
         })
       },
       DB: { getAccount: async () => ({ email: 'owner@example.invalid' }) },
-      sendMail: async payload => { sentMails.push(payload); }
+      sendMail: async payload => { sentMails.push(payload);return mailResult; }
     });
 
     const handler = postRoutes.get('/api/alerts/test');
@@ -91,6 +92,9 @@ test('POST /api/alerts/test explicitly marks Telegram and Email messages as [TES
     assert.equal(tg.statusCode, 200);
     assert.equal(tg.jsonBody.testOnly, true);
     assert.equal(tg.jsonBody.signalRecorded, false);
+    assert.equal(tg.jsonBody.providerAccepted,true);
+    assert.equal(tg.jsonBody.receiptConfirmed,false);
+    assert.equal(tg.jsonBody.providerMessageId,42);
     assert.match(telegramBodies[0].text, /\[TEST\]/);
     assert.match(telegramBodies[0].text, /hors signal réel/i);
 
@@ -98,8 +102,16 @@ test('POST /api/alerts/test explicitly marks Telegram and Email messages as [TES
     assert.equal(email.statusCode, 200);
     assert.equal(email.jsonBody.testOnly, true);
     assert.equal(email.jsonBody.signalRecorded, false);
+    assert.equal(email.jsonBody.providerAccepted,true);
+    assert.equal(email.jsonBody.receiptConfirmed,false);
+    assert.equal(sentMails[0].singleAttempt,true);
     assert.match(sentMails[0].subject, /\[TEST\]/);
     assert.match(sentMails[0].subject, /hors signal réel/i);
+    mailResult=undefined;
+    assert.equal((await runCall({canal:'email'})).statusCode,502);
+    telegramResult={ok:true};
+    assert.equal((await runCall({canal:'telegram'})).statusCode,400);
+    assert.equal((await runCall({canal:'unknown'})).statusCode,400);
   } finally {
     global.fetch = fetchOrig;
   }
