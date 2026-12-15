@@ -124,7 +124,7 @@ const horodatage = valeur => typeof valeur === 'number' ? (Number.isFinite(valeu
 function enregistrer(signaux, meta = {}, options = {}) {
   const data = charger();
   const existants = new Set(data.signaux.map(s => s.cle));
-  let ajoutes = 0, ignores = 0, fusionnes = 0;
+  let ajoutes = 0, ignores = 0, fusionnes = 0, publicationsLiees=0;
   const refusesRisque = [];
 
   // État du compte AVANT la fournée. Les plafonds sont vérifiés ICI, à la prise,
@@ -174,7 +174,11 @@ function enregistrer(signaux, meta = {}, options = {}) {
       && Array.isArray(x.objectifs) && x.objectifs.length === objs.length
       && objs.every((value,i)=>value === Number(x.objectifs[i]))
       && !(ancienId(x) === s.id && versionDe(x) && version && versionDe(x) !== version));
+    const publication=(typeof s.publicationKey==='string'&&s.publicationKey.length<=400&&/^\d+$/.test(String(s.evaluationId)))?{key:s.publicationKey,evaluationId:String(s.evaluationId)}:null;
     if (memeTrade) {
+      if(publication&&!memeTrade.publications?.some(p=>p.key===publication.key)){
+        memeTrade.publications=[...(memeTrade.publications||[]),publication];publicationsLiees++;
+      }
       const detections = Array.isArray(memeTrade.detections) ? memeTrade.detections
         : [{id:ancienId(memeTrade),version:versionDe(memeTrade),nom:memeTrade.nom || null}];
       if (!detections.some(d=>d.id===s.id && d.version===version)) {
@@ -242,6 +246,7 @@ function enregistrer(signaux, meta = {}, options = {}) {
       timeframe: meta.timeframe || null,
       provider,
       strategyVersion: version,
+      ...(publication?{publications:[publication]}:{}),
       modeObservation: 'simulation_ohlc',
       ordresExecutes: false,
       source: s.source,
@@ -300,7 +305,7 @@ function enregistrer(signaux, meta = {}, options = {}) {
     ajoutes++;
   }
 
-  if (ajoutes || fusionnes) {
+  if (ajoutes || fusionnes || publicationsLiees) {
     if (data.signaux.length > MAX_ENTREES) {
       data.signaux = data.signaux.slice(-MAX_ENTREES);
     }

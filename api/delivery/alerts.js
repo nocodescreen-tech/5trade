@@ -403,7 +403,7 @@ function messageTelegram(v, m, qualite = {}) {
 }
 
 async function envoyerTelegram(c, v, m, qualite = {}) {
-  const texte = messageTelegram(v, m, qualite);
+  const texte = (qualite.refPublication?'Référence : '+qualite.refPublication+'\n\n':'')+messageTelegram(v, m, qualite);
 
   // Boutons interactifs optimisés sous le message Telegram
   const sigId = [m.symbol, v.direction, v.at || Date.now()].join(':').slice(0, 48);
@@ -1110,7 +1110,7 @@ async function verifierBrut(force = false) {
         if(!deps.journal||typeof deps.journal.enregistrer!=='function')return;
         const retenus=autorisationPublication?.ok?[{...SignalPolicy.planJournal(autorisationPublication),
           at:closes.at(-1).t,
-          strategieId:profil.id,strategieVersion:profil.version}]:
+          strategieId:profil.id,strategieVersion:profil.version,publicationKey:cle,evaluationId:String(traceEvaluation.id)}]:
           (decision?.signauxRetenus||[]).filter(x=>x.executable===true);
         if(!retenus.length)return;
         try{
@@ -1119,10 +1119,16 @@ async function verifierBrut(force = false) {
       };
       if(!deps.strictPublication)journaliser();
 
+      const refPublication=deps.strictPublication?require('node:crypto').createHash('sha256').update(cle).digest('hex').slice(0,24):null;
       const msg = compose(v, m, r.candles[r.candles.length - 1].c, { confluence: decision?.confluence, rr: rr, multi: decision ? { signaux: decision.signaux, synthese: decision.synthese, carte: decision.carte } : multi });
+      if(refPublication){msg.subject+=' · Réf. '+refPublication;msg.html+='<p>Référence de publication : '+refPublication+'</p>';}
       let emailOk = false;
       if (c.email) {
-        try { await deps.sendMail({ to: c.email, subject: msg.subject, html: msg.html }); emailOk = true; }
+        try {
+          const receipt=await deps.sendMail({to:c.email,subject:msg.subject,html:msg.html,singleAttempt:deps.strictPublication===true});
+          emailOk=deps.strictPublication?receipt?.ok===true:receipt?.ok!==false;
+          if(!emailOk)dire({verdict:'Acceptation du canal email non confirmée'});
+        }
         catch { dire({verdict:'échec du canal email'}); }
       }
       // Push navigateur : un canal en panne ne bloque jamais l'autre.
@@ -1137,7 +1143,7 @@ async function verifierBrut(force = false) {
       }
       let telegramOk = false;
       if (c.telegramToken && c.telegramChat) {
-        try { telegramOk = await envoyerTelegram(c, v, m, { confluence, rr, multi }); }
+        try { telegramOk = await envoyerTelegram(c, v, m, { confluence, rr, multi, refPublication }); }
         catch { dire({ verdict: 'échec du canal Telegram' }); }
       }
       if(deps.strictPublication){

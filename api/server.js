@@ -1220,7 +1220,7 @@ async function envoyerParApiHttp({ to, subject, html }) {
   return null;
 }
 
-async function sendMail({ to, subject, html }) {
+async function sendMail({ to, subject, html, singleAttempt = false }) {
   const from = expediteur();
   let erreurHttp = null;
 
@@ -1230,11 +1230,17 @@ async function sendMail({ to, subject, html }) {
   try {
     const r = await envoyerParApiHttp({ to, subject, html });
     if (r && r.ok) return r;
-  } catch (e) { erreurHttp = e.message; }
+  } catch (e) {
+    // A timeout after submission can mean the provider accepted the email.
+    // Never fall back to SMTP for a claimed signal: that could duplicate it.
+    if(singleAttempt)throw Error('Acceptation email non confirmée ; aucune relance automatique');
+    erreurHttp = e.message;
+  }
 
   // 2. SMTP.
   try {
     const info = await getMailer().sendMail({ from, to, subject, html });
+    if(singleAttempt&&(!Array.isArray(info?.accepted)||!info.accepted.length||!info.messageId))throw Error('Acceptation SMTP non confirmée');
     return { via: 'smtp', ok: true, id: info && info.messageId };
   } catch (e) {
     const detail = [
