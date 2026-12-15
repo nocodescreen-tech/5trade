@@ -2939,7 +2939,7 @@ async function structurerTexte(texte, deadline, tentative = 0) {
   const recherche=await rechercheStrategieEcrite.pistes(texte,webSearch,{
     delaiMs:Math.max(100,Math.min(4000,deadline-Date.now()-500))
   });
-  const notesRecherche=rechercheStrategieEcrite.textePistes(recherche);
+  let notesRecherche=rechercheStrategieEcrite.textePistes(recherche);
 
   const consigne = `Tu transformes la description d'un trader en FICHE DE STRATÉGIE exploitable par un moteur d'analyse.
 
@@ -3034,7 +3034,10 @@ Le JSON ci-dessus est un EXEMPLE de format, pas de valeurs à recopier. Le style
   });
 
   const knowledgeReview = bilanExecutabilite(fiche, moteur);
-  // The original remains authoritative; the web proposal isn't an executable override.
+  // Persist the AI-assisted edit as sourced research, never a silent runtime override.
+  const completionEcrite=require('./core/written-strategy-completion');
+  recherche.completion=await completionEcrite.completer(fiche,recherche,analyserIA,{deadline});
+  notesRecherche=[notesRecherche,completionEcrite.notes(recherche.completion)].filter(Boolean).join(' ');
   fiche.recherche=recherche;
   fiche.notesRecherche=notesRecherche;
 
