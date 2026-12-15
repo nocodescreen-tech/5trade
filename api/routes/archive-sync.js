@@ -88,8 +88,8 @@ function registerArchiveSyncRoutes(app, { requireAuth, loadAllStrategies, saveSt
     if (!Object.hasOwn(Market.TF_MS, tf)) {
       return res.status(400).json({ success: false, error: 'Unité de temps invalide : ' + tf });
     }
-    if (!Number.isFinite(nombre) || nombre < 200 || nombre > (b.multiTimeframe===true?5000:50000)) {
-      return res.status(400).json({ success: false, error: 'Nombre de bougies hors limites (200–50000, MTF 5000 max)' });
+    if (!Number.isFinite(nombre) || nombre < 200 || nombre > (b.multiTimeframe===true?10000:50000)) {
+      return res.status(400).json({ success: false, error: 'Nombre de bougies hors limites (200–50000, MTF 10000 max)' });
     }
 
     if(b.multiTimeframe===true){
@@ -109,12 +109,13 @@ function registerArchiveSyncRoutes(app, { requireAuth, loadAllStrategies, saveSt
         const prefix=require('../engine/fractal-trend-research').eligiblePrefix;
         const m5=prefix(await sync('5m',nombre+91),{step,asOf});
         const fenetre=m5.slice(60).slice(-nombre);
+        if(nombre>2400&&fenetre.length<nombre)throw Error('M5 : archive incomplète '+fenetre.length+'/'+nombre);
         if(fenetre.length<800)throw Error('M5 : historique continu insuffisant');
         const start=fenetre[0].t,end=fenetre.at(-1).t+step;
         const coverage=[{timeframe:'5m',count:m5.length,first:m5[0].t,last:m5.at(-1).t+step}];
         for(const unit of ['4h','1h','15m']){
           const s=Market.TF_MS[unit],count=Math.ceil((asOf-start)/s)+101;
-          if(count>5000)throw Error('Historique trop ancien : '+unit);
+          if(count>10000)throw Error('Historique trop ancien : '+unit);
           await sync(unit,count);
           const rows=prefix(await repo.read(symbol,unit,provider,{limite:count,jusqua:end-s}),{step:s,asOf:end});
           if(rows.filter(x=>x.t+s<=start+step).length<20||end-(rows.at(-1)?.t+s)>=s)
