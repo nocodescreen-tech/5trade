@@ -120,3 +120,12 @@ it('rejects unsupported MTF provider before fetching history', async()=>{
  const res=makeMockRes();await app.routes['/api/market/archive/sync']({body:{symbol:'R_75',tf:'5m',provider:'yahoo',multiTimeframe:true}},res);
  assert.equal(res.statusCode,422);
 });
+
+it('rejects invalid exact strategy archive parameters before provider access', async()=>{
+ const app=makeMockApp();registerArchiveSyncRoutes(app);
+ for(const body of [{strategyId:'',nombre:2400},{strategyId:'saved',nombre:799},{strategyId:'saved',nombre:10001}]){
+   const res=makeMockRes();
+   await app.routes['/api/market/archive/sync']({body:{symbol:'frxXAUUSD',tf:'5m',provider:'deriv',...body}},res);
+   assert.equal(res.statusCode,400);
+ }
+});
