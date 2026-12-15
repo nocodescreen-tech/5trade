@@ -86,6 +86,8 @@
     const [wfRefresh, setWfRefresh] = useState(0);
     const [wfSyncing, setWfSyncing] = useState(false);
     const [wfSyncMsg, setWfSyncMsg] = useState('');
+    const [qualifying, setQualifying] = useState(false);
+    const [qualResults, setQualResults] = useState(null);
     const scope = wfSymbol.trim() ? new URLSearchParams({symbol:wfSymbol.trim(),provider:wfProvider,tf:wfTf}).toString() : '';
     const scoped = scope && wfCandidates?.scope === scope ? wfCandidates : null;
     const eligible = (scoped?.list || []).filter(p => p.eligible === true);
@@ -194,11 +196,33 @@
         if (!r.ok || d.success === false) throw new Error(d.error || `Synchronisation refusée (HTTP ${r.status})`);
         setWfSource('archive');
         setWfSyncMsg(`Archive synchronisée : ${d.obtenues} bougies (${d.jours} j)${d.pgSynced ? ' · PostgreSQL OK' : ''}`);
+        if (d.qualification?.ok) setQualResults(d.qualification);
         setWfRefresh(n => n + 1);
       } catch (err) {
         setWfError(err.message || 'Erreur lors de la synchronisation archive');
       } finally {
         setWfSyncing(false);
+      }
+    };
+
+    const runAutoQualify = async () => {
+      if (qualifying || !wfSymbol.trim()) return;
+      setQualifying(true);
+      setWfError('');
+      try {
+        const r = await api('/strategies/qualify-all', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ symbol: wfSymbol.trim(), tf: wfTf, provider: wfProvider, autoSync: true })
+        });
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok || d.success === false) throw new Error(d.error || `Qualification refusée (HTTP ${r.status})`);
+        setQualResults(d);
+        setWfRefresh(n => n + 1);
+      } catch (err) {
+        setWfError(err.message || 'Erreur lors de la qualification OOS');
+      } finally {
+        setQualifying(false);
       }
     };
 
@@ -311,9 +335,31 @@
           ),
           e('button', { type: 'button', className: 'btn ghost', disabled: wfSyncing || wfRunning || !wfSymbol.trim(), onClick: syncArchive },
             wfSyncing ? 'Synchronisation…' : 'Synchroniser l’archive (2 400)'
+          ),
+          e('button', { type: 'button', className: 'btn ghost', disabled: qualifying || wfSyncing || !wfSymbol.trim(), onClick: runAutoQualify },
+            qualifying ? 'Qualification OOS…' : 'Qualification OOS Auto'
           )
         ),
         wfSyncMsg && e('p', { role: 'status', className: 'research-muted', style: { marginTop: 8, color: 'var(--green)' } }, wfSyncMsg),
+        qualResults?.results?.length > 0 && e('div', { style: { marginTop: 12, padding: 12, borderRadius: 8, background: 'var(--panel2)', border: '1px solid var(--border)' } },
+          e('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8, fontSize: 12.5 } },
+            e('strong', null, `Qualification OOS automatique · ${qualResults.results[0]?.symbol} ${qualResults.results[0]?.tf}`),
+            e('span', { style: { color: 'var(--dim)' } }, `${qualResults.results.filter(r => r.verdict === 'QUALIFIED').length} qualifiée(s) / ${qualResults.results.length}`)
+          ),
+          e('div', { style: { display: 'grid', gap: 6 } },
+            qualResults.results.map((r) => e('div', {
+              key: r.strategyId,
+              style: { display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, padding: '6px 8px', borderRadius: 6, background: 'rgba(15,23,42,.45)', fontSize: 12 }
+            },
+              e('span', null, e('strong', null, r.strategyId), ' · ',
+                e('span', { style: { color: r.verdict === 'QUALIFIED' ? 'var(--green)' : '#f87171', fontWeight: 700 } }, r.verdict)
+              ),
+              e('span', { style: { color: 'var(--muted)' } },
+                `Trades: ${r.trades} · Win: ${r.winRate != null ? (r.winRate * 100).toFixed(1) + '%' : '—'} · NetR: ${r.netR ?? '—'} · PF: ${r.profitFactor ?? '—'} · DD: ${r.drawdownR ?? '—'}R`
+              )
+            ))
+          )
+        ),
         !scope && e('p', {className:'research-muted'}, 'Saisissez un instrument.'),
         scope && !scoped && e('p', {role:'status',className:'research-muted'}, 'Vérification des stratégies pour ce marché…'),
         scoped?.error && e('p', {role:'alert',className:'research-error'}, scoped.error),
