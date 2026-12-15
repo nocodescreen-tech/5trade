@@ -135,7 +135,14 @@ function createKnowledgeQueue({db, analyze, save, now = Date.now, maxAttempts = 
         return;
       }
       try {
-        const resultats=j.sections.map(s=>s.result);
+        const resultats=j.sections.map(s=>{
+          const r=s.result, doc=r.strategy;
+          // Older jobs may contain a description compiled before active-by-default.
+          // Only normalize during saving; explicit manual choices remain authoritative.
+          return j.enregistrer && doc?.type==='strategy' && doc.source==='decrite' &&
+            doc.actif!==true && doc.activationManuelle!==true
+            ? {...r,strategy:{...doc,actif:true}} : r;
+        });
         // Do not activate a partially analyzed document. All sections must validate first.
         if (j.enregistrer) for (const r of resultats) await save(r.strategy);
         const premier=resultats[0];
