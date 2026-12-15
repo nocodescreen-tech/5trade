@@ -46,3 +46,14 @@ test('the exact Deriv EUR/USD scope never schedules a draft or an alternate feed
   {symbol:'frxEURUSD',provider:'deriv',tf:'15m',profils:[accepted]}
  ]);
 });
+
+test('planning diagnoses synthetic, inactive, incompatible and unsupported targets without creating signals',()=>{
+ const a={symbol:'frxEURUSD',provider:'deriv'},b={symbol:'frxGBPUSD',provider:'deriv'},s={symbol:'R_75',provider:'deriv'},x={symbol:'frxUSDJPY',provider:'deriv'};
+ const p={...profile('exact','15m'),marches:['symbol:frxeurusd:deriv']};
+ const plan=S.diagnosticPlan([a,b,s,x,a],[a,b,s],[p],{'15m':1});
+ assert.deepEqual(plan.cibles,S.planifier([a,b,s,x,a],[a,b,s],[p],{'15m':1}));
+ assert.deepEqual(plan.details.map(d=>[d.symbol,d.cibles,d.raison]),[
+ ['frxEURUSD',1,null],['frxGBPUSD',0,'aucune_fiche_compatible'],['R_75',0,'synthetique_recherche_uniquement'],['frxUSDJPY',0,'instrument_inactif']]);
+ assert.equal(S.diagnosticPlan([a],[a],[],{'15m':1}).details[0].raison,'aucune_version_publiable');
+ assert.equal(S.diagnosticPlan([a],[a],[p],{'1h':1}).details[0].raison,'aucune_unite_execution_supportee');
+});
