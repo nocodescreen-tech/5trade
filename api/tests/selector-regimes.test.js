@@ -63,3 +63,22 @@ test('unknown rules and missing mandatory conditions never invoke generic detect
     }
   }finally{Signals.detect=original;}
 });
+
+test('strategy plan fallback receives options without a ReferenceError',()=>{
+ const Multi=require('../engine/signaux'),Plans=require('../engine/plans');
+ const original=Signals.detect,oldPlan=Plans.construire;
+ const planOptions={testMarker:true};
+ let seen;
+ try{
+  Signals.detect=()=>({status:'confirme',strength:.9,reglesPour:['R4'],confirmations:1,direction:'BUY',atr:.001,levels:null});
+  Plans.construire=(_bars,_sens,_plan,opts)=>{seen=opts;return {entree:1.04,stop:1.03,objectifs:[1.06,1.07]};};
+  const profil={...Signals.profilDepuisStrategie(fiche),plan:{type:'test'}};
+  const result=Multi.signalStrategie(bougies,{symbol:'EURUSD',timeframe:'1h'},profil,{planOptions});
+  assert.equal(seen,planOptions);
+  assert.equal(result.status,'confirme');
+  assert.ok(result.entree>result.stop);
+  assert.ok(result.objectifs.length>0);
+  Multi.signalStrategie(bougies,{symbol:'EURUSD',timeframe:'1h'},profil);
+  assert.deepEqual(seen,{});
+ }finally{Signals.detect=original;Plans.construire=oldPlan;}
+});
