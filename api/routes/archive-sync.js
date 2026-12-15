@@ -6,10 +6,41 @@ const Market = require('../sources/market');
 const Archive = require('../data-engine/provider-candles');
 const EventBus = require('../core/event-bus');
 const { runAutoQualification } = require('../strategy-engine/auto-qualifier');
+const { runOosBacktestLoop } = require('../engine/oos-backtest-loop');
 
 function registerArchiveSyncRoutes(app, { requireAuth, loadAllStrategies, saveStrategy } = {}) {
   if (!app || typeof app.post !== 'function') throw Error('Express app requis');
   const auth = typeof requireAuth === 'function' ? requireAuth : (_req, _res, next) => next();
+
+  app.post('/api/backtest/oos-loop', auth, async (req, res) => {
+    const b = req.body || {};
+    const symbol = typeof b.symbol === 'string' ? b.symbol.trim() : 'frxXAUUSD';
+    const tf = typeof b.tf === 'string' ? b.tf.trim() : '15m';
+    const provider = typeof b.provider === 'string' ? b.provider.trim() : 'deriv';
+    if (!symbol || !Object.hasOwn(Market.TF_MS, tf)) {
+      return res.status(400).json({ success: false, error: 'Symbole et unité de temps valides requis' });
+    }
+    try {
+      let candles = [];
+      if (DB.isPg()) {
+        const repo = Archive.repository();
+        await repo.init();
+        candles = await repo.read(symbol, tf, provider, { limite: 2400 });
+      }
+      if (!candles.length) {
+        try { candles = Historique.charger(provider, symbol, tf); } catch { candles = []; }
+      }
+      if (candles.length < 1000 && b.autoSync !== false) {
+        const meta = await Historique.telecharger({ symbol, tf, nombre: 2400 });
+        candles = Historique.charger(meta.provider, symbol, tf)
+          .filter((c) => c && c.closed === true && Number.isFinite(c.t) && c.t + Market.TF_MS[tf] <= Date.now());
+      }
+      const loop = runOosBacktestLoop({ provider, symbol, tf, candles });
+      return res.status(loop.ok ? 200 : 422).json({ success: loop.ok, ...loop });
+    } catch (e) {
+      return res.status(500).json({ success: false, error: String(e?.message || e).slice(0, 200) });
+    }
+  });
 
   app.post('/api/strategies/qualify-all', auth, async (req, res) => {
     const b = req.body || {};

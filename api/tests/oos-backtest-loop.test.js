@@ -1,0 +1,52 @@
+'use strict';
+
+const { describe, it } = require('node:test');
+const assert = require('node:assert/strict');
+const { runOosBacktestLoop } = require('../engine/oos-backtest-loop');
+const { TF_MS } = require('../sources/market');
+
+function makeSeries(n = 1500) {
+  const out = [];
+  let p = 2500;
+  for (let i = 0; i < n; i++) {
+    const o = p;
+    const wave = Math.sin(i / 6) * 8 + Math.cos(i / 13) * 4;
+    const c = Math.max(100, p + wave * 0.25);
+    out.push({
+      t: 1790000000000 + i * TF_MS['15m'],
+      o,
+      h: Math.max(o, c) + 4,
+      l: Math.min(o, c) - 4,
+      c,
+      v: 100,
+      closed: true
+    });
+    p = c;
+  }
+  return out;
+}
+
+describe('Vela-style OOS Backtest Loop', () => {
+  it('rejects insufficient history and unknown instrument fees', () => {
+    const shortRes = runOosBacktestLoop({ symbol: 'frxXAUUSD', tf: '15m', candles: makeSeries(300) });
+    assert.equal(shortRes.ok, false);
+    assert.match(shortRes.reason, /Historique insuffisant/);
+
+    const unknownRes = runOosBacktestLoop({ symbol: 'UNKNOWN_XYZ', tf: '15m', candles: makeSeries(1200) });
+    assert.equal(unknownRes.ok, false);
+    assert.match(unknownRes.reason, /Frais inconnus/);
+  });
+
+  it('sweeps all strategies x exit modes and ranks leaderboard strictly OOS', () => {
+    const res = runOosBacktestLoop({ symbol: 'frxXAUUSD', tf: '15m', candles: makeSeries(1500) });
+    assert.equal(res.ok, true);
+    assert.equal(res.testedVariants, 12);
+    assert.equal(res.leaderboard.length, 12);
+    // QUALIFIED variants must always appear before NO-GO variants
+    let seenNoGo = false;
+    for (const row of res.leaderboard) {
+      if (row.verdict === 'NO-GO') seenNoGo = true;
+      if (seenNoGo) assert.equal(row.verdict, 'NO-GO');
+    }
+  });
+});
