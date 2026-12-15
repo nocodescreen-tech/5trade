@@ -64,6 +64,7 @@ test('SignalsCenterPage distinguishes service acceptance from recipient receipt 
   );
 
   const api = async p => {
+    if(p==='/alerts/diagnostic')return {ok:true,json:async()=>({success:true,pret:false,deliveryMode:'observation',strategiesPubliables:0,fichesEnSurveillance:1,ciblesPlanifiees:0,telegramConfigure:true,emailConfigure:true,manques:['aucune version de stratégie validée'],planification:{marches:[{symbol:'R_75',provider:'deriv',strategies:0,cibles:0,raison:'synthetique_recherche_uniquement'}]},fiches:[{id:'s1',titre:'Fiche de test',publiable:false,raison:'Version non validée'}]})};
     if (p.startsWith('/signal-publications')) {
       return {
         ok: true,
@@ -98,4 +99,8 @@ test('SignalsCenterPage distinguishes service acceptance from recipient receipt 
   assert.match(tree, /Acceptée par un service/);
   assert.match(tree, /pub-key-001/);
   assert.match(tree, /1\.2 s/);
+  assert.match(tree,/Publication bloquée ou prérequis incomplets/);
+  assert.match(tree,/Indice synthétique · recherche uniquement/);
+  assert.match(tree,/Version non validée/);
+  assert.match(tree,/Configuration ≠ réception/);
 });
