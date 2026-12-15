@@ -98,3 +98,18 @@ it('chronological diagnostics use disjoint OOS windows without claiming independ
   assert.ok(c.windows.every(w=>w.from>=row.oosDebut&&w.to<=row.oosFin));
  }
 });
+
+it('rolling selection freezes the winner before each disjoint validation period',()=>{
+ const opts={symbol:'frxXAUUSD',tf:'15m',candles:makeSeries(),strategyIds:['sweep-10']};
+ const a=runOosBacktestLoop(opts).rolling[0];
+ assert.equal(a.folds.length,3);assert.equal(a.publicationAutorisee,false);
+ for(const [i,f] of a.folds.entries()){
+  assert.ok(f.trainTo<=f.testFrom);
+  if(i)assert.ok(a.folds[i-1].testTo<=f.testFrom);
+  if(f.selected){const w=f.scores.find(s=>s.modeSortie===f.selected);assert.ok(w.trades>=20&&w.netR>0&&w.profitFactor>=1.2);}
+  else assert.equal(f.validation,null);
+ }
+ const changed=opts.candles.map((b,i)=>i<600?b:{...b,o:b.o*1.1,h:b.h*1.1,l:b.l*1.1,c:b.c*1.1});
+ const b=runOosBacktestLoop({...opts,candles:changed}).rolling[0];
+ assert.deepEqual(a.folds[0].scores,b.folds[0].scores);assert.equal(a.folds[0].selected,b.folds[0].selected);
+});
