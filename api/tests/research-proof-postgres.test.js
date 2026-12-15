@@ -28,8 +28,8 @@ test('research proofs survive reconnect, isolate account and preserve both modes
   assert.equal(persisted.mode,'fiche_exacte_recherche');
   assert.deepEqual(persisted.fees,exact.fees);
   assert.equal(persisted.publicationAutorisee,false);
-  assert.deepEqual(await read.list(owner+'-other',ficheId),[]);
-  assert.deepEqual(await read.list(owner,ficheId+'-other'),[]);
+  assert.equal((await read.list(owner+'-other',ficheId)).length,0);
+  assert.equal((await read.list(owner,ficheId+'-other')).length,0);
   await assert.rejects(store.saveExact(owner,{...exact,publicationAutorisee:true}));
   assert.equal((await read.list(owner,ficheId)).length,2);
  }finally{
