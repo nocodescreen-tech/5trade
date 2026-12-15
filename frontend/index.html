@@ -114,29 +114,29 @@
 
 <style>
   :root{
-    /* 5trade — tokens de design (theme sombre par defaut) */
-    --bg:#070a11; --panel:#0e1420; --panel2:#111a29; --border:#1b2433;
-    --txt:#e8eef7; --muted:#8a99ad;
+    /* 5trade — tokens de design (theme sombre institutionnel) */
+    --bg:#060911; --panel:#0c121e; --panel2:#101829; --border:#1c273b; --border2:#2b3a55;
+    --txt:#edf2f9; --muted:#93a4ba;
     /* `--dim` était à #5d6b7d : 3,46:1 sur le fond, sous le minimum AA de 4,5:1
        pour du texte normal — et il sert sur des badges de 9 à 11 px. Relevé à
        #7d8b9f (5,3:1). Trouvé par l'audit axe-core, pas à l'œil. */
     --dim:#7d8b9f;
-    --accent:#2563eb; --accent2:#3b82f6; --ok:#10b981; --warn:#f59e0b; --bad:#ef4444;
-    --radius:12px; --radius-sm:8px; --shadow:0 4px 18px -6px rgba(0,0,0,.55);
-    --shadow-lg:0 12px 36px -10px rgba(0,0,0,.65);
-    --focus-ring:0 0 0 3px rgba(37,99,235,.22);
+    --accent:#2563eb; --accent2:#3b82f6; --ok:#10b981; --green:#34d399; --warn:#f59e0b; --bad:#ef4444;
+    --radius:14px; --radius-sm:9px; --shadow:0 6px 22px -8px rgba(0,0,0,.62), inset 0 1px 0 rgba(255,255,255,.04);
+    --shadow-lg:0 16px 40px -12px rgba(0,0,0,.75), inset 0 1px 0 rgba(255,255,255,.06);
+    --focus-ring:0 0 0 3px rgba(59,130,246,.28);
     --transition:.18s cubic-bezier(.2,.8,.2,1);
   }
   /* Thème clair — bascule via [data-theme="light"] sur <html> */
   [data-theme="light"]{
-    --bg:#f8fafc; --panel:#ffffff; --panel2:#f1f5f9; --border:#e2e8f0;
-    --txt:#0f172a; --muted:#64748b;
+    --bg:#f4f7fb; --panel:#ffffff; --panel2:#eef2f7; --border:#dde4ee; --border2:#cbd5e1;
+    --txt:#0f172a; --muted:#475569;
     /* En clair, `--dim` à #94a3b8 donnait 2,56:1 sur blanc — pire que le thème
        sombre. Aligné sur `--muted` (4,76:1). */
-    --dim:#64748b;
-    --accent:#2563eb; --accent2:#3b82f6; --ok:#059669; --warn:#d97706; --bad:#dc2626;
-    --shadow:0 4px 18px -6px rgba(15,23,42,.12);
-    --shadow-lg:0 12px 36px -10px rgba(15,23,42,.18);
+    --dim:#475569;
+    --accent:#2563eb; --accent2:#3b82f6; --ok:#059669; --green:#059669; --warn:#d97706; --bad:#dc2626;
+    --shadow:0 6px 20px -8px rgba(15,23,42,.10), inset 0 1px 0 rgba(255,255,255,.8);
+    --shadow-lg:0 16px 36px -12px rgba(15,23,42,.16);
     --focus-ring:0 0 0 3px rgba(37,99,235,.28);
   }
   *{margin:0;padding:0;box-sizing:border-box}
@@ -155,37 +155,40 @@
   .panel{
     background:var(--panel); border:1px solid var(--border); border-radius:var(--radius);
     box-shadow:var(--shadow);
+    transition:border-color var(--transition), box-shadow var(--transition);
   }
+  .panel:hover{border-color:var(--border2)}
   .panel-soft{background:var(--panel2); border:1px solid var(--border); border-radius:var(--radius-sm)}
 
-  /* Boutons — un seul style, propre, sans gradient */
-  .btn{
+  /* Boutons — un seul style, propre, net */
+  .btn,.btn.primary{
     display:inline-flex;align-items:center;justify-content:center;gap:8px;
-    background:var(--accent); color:#fff; border:none;
-    padding:11px 20px; border-radius:var(--radius-sm); cursor:pointer;
-    font-weight:600; font-size:14px; font-family:inherit;
-    transition:background var(--transition), box-shadow var(--transition), transform var(--transition);
+    background:var(--accent); color:#fff; border:1px solid rgba(255,255,255,.08);
+    padding:10px 18px; border-radius:var(--radius-sm); cursor:pointer;
+    font-weight:600; font-size:13.5px; font-family:inherit; letter-spacing:.01em;
+    transition:background var(--transition), border-color var(--transition), box-shadow var(--transition), transform var(--transition);
     box-shadow:var(--shadow);
   }
-  .btn:hover:not(:disabled){background:var(--accent2); box-shadow:var(--shadow-lg); transform:translateY(-1px)}
+  .btn:hover:not(:disabled),.btn.primary:hover:not(:disabled){background:var(--accent2); box-shadow:var(--shadow-lg); transform:translateY(-1px)}
   .btn:active:not(:disabled){transform:translateY(0) scale(.99)}
   .btn:disabled{opacity:.45; cursor:not-allowed; box-shadow:none}
   .btn.ghost{background:transparent; border:1px solid var(--border); color:var(--txt); box-shadow:none}
-  .btn.ghost:hover:not(:disabled){background:rgba(37,99,235,.1); border-color:var(--accent); color:var(--accent)}
-  .btn.ok{background:var(--ok)}
+  .btn.ghost:hover:not(:disabled){background:rgba(59,130,246,.12); border-color:var(--accent2); color:var(--accent2)}
+  .btn.ok{background:var(--ok); border-color:rgba(255,255,255,.1)}
   .btn.ok:hover:not(:disabled){background:#059669}
-  .btn.danger{background:var(--bad)}
+  .btn.danger{background:var(--bad); border-color:rgba(255,255,255,.1)}
   .btn.danger:hover:not(:disabled){background:#b91c1c}
-  .btn.sm{padding:8px 14px; font-size:13px; border-radius:var(--radius-sm)}
+  .btn.sm{padding:7px 13px; font-size:12.5px; border-radius:var(--radius-sm)}
 
-  /* Champs */
-  .fld{
-    width:100%; padding:12px 14px; border:1px solid var(--border); border-radius:var(--radius-sm);
-    background:var(--bg); color:var(--txt); font-family:inherit; font-size:14px;
-    transition:border-color var(--transition), box-shadow var(--transition);
+  /* Champs unifiés (.fld + .inp des pages V2) */
+  .fld,.inp{
+    width:100%; padding:10px 13px; border:1px solid var(--border); border-radius:var(--radius-sm);
+    background:var(--bg); color:var(--txt); font-family:inherit; font-size:13.5px;
+    transition:border-color var(--transition), box-shadow var(--transition), background var(--transition);
   }
-  .fld::placeholder{color:var(--dim)}
-  .fld:focus{outline:none; border-color:var(--accent); box-shadow:var(--focus-ring)}
+  .fld:hover:not(:focus),.inp:hover:not(:focus){border-color:var(--border2)}
+  .fld::placeholder,.inp::placeholder{color:var(--dim)}
+  .fld:focus,.inp:focus{outline:none; border-color:var(--accent2); box-shadow:var(--focus-ring)}
   textarea.fld{resize:vertical; line-height:1.55}
   label.lbl{display:block; font-size:11.5px; font-weight:600; color:var(--muted);
     letter-spacing:.04em; text-transform:uppercase; margin:12px 0 6px}
@@ -567,6 +570,17 @@
     color: #38bdf8;
     box-shadow: 0 0 10px rgba(56, 189, 248, 0.2);
   }
+
+  /* Tables, scrollbars & navigation active polish */
+  table{width:100%; border-collapse:collapse}
+  th{font-size:11px; text-transform:uppercase; letter-spacing:.05em; color:var(--muted); font-weight:700; text-align:left; padding:9px 10px; border-bottom:1px solid var(--border2)}
+  td{padding:9px 10px; border-bottom:1px solid var(--border); font-size:13px}
+  tbody tr:hover{background:rgba(59,130,246,.05)}
+  .workspace-nav-link.is-active{box-shadow:inset 3px 0 0 var(--accent2)}
+  ::-webkit-scrollbar{width:8px; height:8px}
+  ::-webkit-scrollbar-track{background:transparent}
+  ::-webkit-scrollbar-thumb{background:var(--border2); border-radius:999px}
+  ::-webkit-scrollbar-thumb:hover{background:var(--dim)}
 
   @media (prefers-reduced-motion:reduce){
     *{animation-duration:.001ms!important;animation-iteration-count:1!important;transition-duration:.001ms!important}
