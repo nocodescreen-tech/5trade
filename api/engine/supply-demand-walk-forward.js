@@ -111,7 +111,7 @@ function rejouer(window,series,reglages,{symbol,fees,inspect=S.inspecter}={}){
  }
  return {trades};
 }
-async function executer({series,symbol,doc,reglages,fees,train,test,inspect,engineId}){
+async function executer({series,symbol,doc,reglages,fees,train,test,maxFolds=3,inspect,engineId}){
  const candles=series.M5;
  // Do not mix feeds, hide gaps or drop candles within a window.
  for(const [k,step] of Object.entries(S.UT)){
@@ -122,7 +122,7 @@ async function executer({series,symbol,doc,reglages,fees,train,test,inspect,engi
   if(bars.filter(b=>b.t+step<=start).length<warmup||asOf-(bars.at(-1)?.t+step)>=step)
    throw Error('Historique '+k+' incomplet au début ou à la fin.');
  }
- const result=await WF.walkForward({candles:series.fenetre,candidates:[version(doc,reglages,engineId)],train,test,maxFolds:3,
+ const result=await WF.walkForward({candles:series.fenetre,candidates:[version(doc,reglages,engineId)],train,test,maxFolds,
   run:(window,p)=>rejouer(window,series,p.reglages,{symbol,fees,inspect})});
  // A research variant never promotes or rewrites the saved strategy. Keep
  // the existing official verdict closed until an exact registry version exists.
