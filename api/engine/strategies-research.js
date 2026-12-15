@@ -118,8 +118,9 @@ function sortieDouble(trade,b,{coutPrix,step,index}){
  return null;
 }
 
-function replay(candles,id,{step,coutPrix,modeSortie=MODE_SORTIE.UNIQUE}={}){
+function replay(candles,id,{step,coutPrix,modeSortie=MODE_SORTIE.UNIQUE,stopAtr=CONFIG.stopAtr}={}){
  const preparer=methods.get(id);
+ if(!Number.isFinite(stopAtr)||stopAtr<1||stopAtr>2)throw Error('Multiplicateur ATR de recherche hors limites (1–2)');
  if(!Object.values(MODE_SORTIE).includes(modeSortie)||!preparer||!Number.isSafeInteger(step)||step<=0||!Number.isFinite(coutPrix)||coutPrix<0||coutPrix>1e6)
   throw new Error('Stratégie, unité et coût aller-retour explicite requis.');
  if(!Array.isArray(candles)||candles.length<CONFIG.chauffe+2||candles.length>MAX_REPLAY_CANDLES||
@@ -171,7 +172,7 @@ function replay(candles,id,{step,coutPrix,modeSortie=MODE_SORTIE.UNIQUE}={}){
    const side=evaluer(i);
    if(side){
     signaux++;
-    const dist=CONFIG.stopAtr*atr[i];
+    const dist=stopAtr*atr[i];
     if(Number.isFinite(dist)&&dist>0)pending={side,dist,decisionAt:b.t+step};
     else plansRefuses++;
    }
