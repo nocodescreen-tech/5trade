@@ -36,6 +36,21 @@ function blockBootstrap(trades,{iterations=2000,block=5,seed=42,riskPct=1}={}){
     caveat:'Scénarios conditionnels aux résultats historiques, pas une probabilité de perte future.'};
 }
 
+// A result for one library fiche is distinct from the built-in model bench.
+function qualificationRecherche(candidats,folds,m){
+  const c=candidats.length===1?candidats[0]:null;
+  const motifs=[];
+  if(!c||c.version==='snapshot-non-publie'||!c.etatVersion)
+    motifs.push('Version de la fiche non confirmée dans le registre');
+  if(folds.filter(x=>x.selected?.id===c?.id&&x.validation?.n>0&&!x.reason).length<2)
+    motifs.push('Moins de deux fenêtres de validation avec des résultats nets');
+  if(!Number.isFinite(m.n)||m.n<20)motifs.push('Moins de 20 résultats clôturés hors échantillon');
+  if(!Number.isFinite(m.rTotal)||m.rTotal<=0)motifs.push('Résultat net non positif');
+  if(!Number.isFinite(m.profitFactor)||m.profitFactor<1.2)motifs.push('Profit Factor inférieur à 1,2 ou non mesurable');
+  if(!Number.isFinite(m.maxDrawdownR)||m.maxDrawdownR>12)motifs.push('Drawdown supérieur à 12 R ou non mesurable');
+  return {statut:motifs.length?'non_etablie':'criteres_atteints',motifs,publicationAutorisee:false};
+}
+
 // Rolling historical selection. Candidates are frozen before the experiment.
 // No overlapping validation periods, no validation data in selection, no
 // position carried across folds. The backtester must return net closed trades.
@@ -80,9 +95,11 @@ async function walkForward({candles,candidates,run,train=600,test=400,minTrades=
     else{fold.validation=null;fold.reason='Aucun candidat admissible sur entraînement';}
     folds.push(fold);
   }
-  return {ok:true,method:'rolling_selection_disjoint_test',candidates:fingerprints,folds,outOfSample:Performance.metriques(results),
+  const outOfSample=Performance.metriques(results);
+  return {ok:true,method:'rolling_selection_disjoint_test',candidates:fingerprints,folds,outOfSample,
+    ...(fingerprints.length===1?{qualificationRecherche:qualificationRecherche(fingerprints,folds,outOfSample)}:{}),
     independentValidationProven:false,selectionAppliedToLive:false,
     bootstrap:blockBootstrap(results),caveat:'Chaque fenêtre est rejouée isolément, avec coûts déclarés et période de chauffe interne. Aucun avantage futur garanti.'};
 }
 
-module.exports={walkForward,blockBootstrap};
+module.exports={walkForward,blockBootstrap,qualificationRecherche};

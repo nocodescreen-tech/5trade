@@ -32,3 +32,15 @@ test('walk-forward refuses ambiguous historical chronology and incomplete net ev
  const duplicate=await WF.walkForward({...opts,run:async window=>({trades:Array.from({length:20},()=>({at:window[0].t,clotureAt:window[1].t,resultat:'tp1',rNet:1,fraisConnus:true}))})});
  assert(duplicate.folds.every(f=>f.selected===null&&/dupliqués/.test(f.training[0].reason)));
 });
+
+test('historical verdict requires the exact saved version and multiple usable validation windows',()=>{
+ const wf=require('../engine/walk-forward');
+ const c={id:'library-id',version:'1.0.0',etatVersion:'brouillon'};
+ const fold={selected:{id:c.id},validation:{n:12},reason:null};
+ const m={n:24,rTotal:4,profitFactor:1.4,maxDrawdownR:2};
+ assert.deepEqual(wf.qualificationRecherche([c],[fold,fold],m),
+   {statut:'criteres_atteints',motifs:[],publicationAutorisee:false});
+ assert.equal(wf.qualificationRecherche([{...c,version:'snapshot-non-publie'}],[fold,fold],m).statut,'non_etablie');
+ assert.equal(wf.qualificationRecherche([c],[fold],m).statut,'non_etablie');
+ assert.equal(wf.qualificationRecherche([c],[fold,fold],{...m,n:0,rTotal:0}).statut,'non_etablie');
+});
