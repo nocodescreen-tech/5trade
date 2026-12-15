@@ -2,6 +2,8 @@
 
 const SR = require('./strategies-research');
 const Frais = require('../core/frais');
+const Quant = require('./quantitative');
+const WF = require('./walk-forward');
 const { TF_MS } = require('../sources/market');
 const STRICT_CRITERIA = Object.freeze({minTotalCandles:1000,oosRatio:0.4,minTrades:20,minNetR:0,minProfitFactor:1.2,maxDrawdownR:12});
 
@@ -57,7 +59,18 @@ function runOosBacktestLoop({ provider = 'deriv', symbol, tf = '15m', candles, f
       if(r.gapPositions>0) reasons.push('positions interrompues par des trous historiques');
       if(r.gapEntrees>0) reasons.push('entrées interrompues par des trous historiques');
       if(r.plansRefuses>0) reasons.push('plans invalides');
+      // Reuse the measured trades, never the aggregate or invented outcomes.
+      const observations=r.trades.map(t=>({r:t.netR,at:t.entreeAt,closAt:t.sortieAt}));
+      const monteCarlo=Quant.monteCarlo(observations,{iterations:500,graine:42});
+      const bootstrap=WF.blockBootstrap(observations,{iterations:500,seed:42});
+      // Full replay under higher costs: targets and outcomes can change.
+      const stress=[1.25,1.5,2].map(factor=>{
+        const cost=coutPrix*factor;
+        const s=SR.replay(oos,r.id,{step:TF_MS[tf],coutPrix:cost,modeSortie});
+        return {factor,coutPrix:cost,trades:s.clotures,netR:s.metriques.netR,profitFactor:s.metriques.profitFactor,drawdownR:s.metriques.drawdownR,gapPositions:s.gapPositions,gapEntrees:s.gapEntrees,suspens:s.suspens};
+      });
       leaderboard.push({
+        robustness:{monteCarlo,bootstrap,stress,publicationAutorisee:false},
         ...evidence,version:s.version,diagnostics:{gapPositions:r.gapPositions,gapEntrees:r.gapEntrees,plansRefuses:r.plansRefuses,stopsAmbigus:r.stopsAmbigus,suspens:r.suspens},
         strategyId: s.id,
         modeSortie,
