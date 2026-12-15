@@ -70,7 +70,23 @@ function runOosBacktestLoop({ provider = 'deriv', symbol, tf = '15m', candles, f
         const s=SR.replay(oos,r.id,{step:TF_MS[tf],coutPrix:cost,modeSortie});
         return {factor,coutPrix:cost,trades:s.clotures,netR:s.metriques.netR,profitFactor:s.metriques.profitFactor,drawdownR:s.metriques.drawdownR,gapPositions:s.gapPositions,gapEntrees:s.gapEntrees,suspens:s.suspens};
       });
+      // Fixed-rule chronological validation, not optimization on the OOS period.
+      // Three disjoint windows; each replay starts flat with its own warm-up.
+      const windows=[];
+      const count=3, width=Math.floor(oos.length/count);
+      if(width>=SR.CONFIG.chauffe+2){
+        for(let i=0;i<count;i++){
+          const bars=oos.slice(i*width,i===count-1?oos.length:(i+1)*width);
+          const z=SR.replay(bars,r.id,{step:TF_MS[tf],coutPrix,modeSortie});
+          windows.push({from:bars[0].t,to:bars.at(-1).t+TF_MS[tf],sha256:SR.identity(bars),candles:bars.length,trades:z.clotures,netR:z.metriques.netR,profitFactor:z.metriques.profitFactor,drawdownR:z.metriques.drawdownR,interrupted:z.gapPositions+z.gapEntrees,unresolved:z.suspens,invalid:z.plansRefuses});
+        }
+      }
+      const chronological={method:'fixed_rule_disjoint_oos_windows',windows,positiveWindows:windows.filter(w=>w.netR>0).length,
+        sufficient:windows.length===count&&windows.every(w=>w.trades>=10&&w.interrupted===0&&w.invalid===0),
+        independentValidationProven:false,publicationAutorisee:false,
+        caveat:'Diagnostic de stabilité sur le même historique OOS, ni sélection entraînée ni validation indépendante.'};
       leaderboard.push({
+        chronological,
         robustness:{monteCarlo,bootstrap,stress,publicationAutorisee:false},
         ...evidence,version:s.version,diagnostics:{gapPositions:r.gapPositions,gapEntrees:r.gapEntrees,plansRefuses:r.plansRefuses,stopsAmbigus:r.stopsAmbigus,suspens:r.suspens},
         strategyId: s.id,
