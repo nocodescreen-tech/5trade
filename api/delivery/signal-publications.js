@@ -21,8 +21,9 @@ function repository(sql) {
   async finish(key,results){
    const channels={email:results.email===true,push:results.push===true,telegram:results.telegram===true};
    const state=Object.values(channels).some(Boolean)?'sent':'uncertain';
-   await sql`update signal_publications set state=${state},channels=${sql.json(channels)},finished_at=now()
-      where publication_key=${key} and state='sending'`;
+   const rows=await sql`update signal_publications set state=${state},channels=${sql.json(channels)},finished_at=now()
+      where publication_key=${key} and state='sending' returning publication_key,state`;
+   if(rows.length!==1||rows[0].publication_key!==key||rows[0].state!==state)throw Error('Accusé de publication non enregistré ou déjà finalisé');
    if (state === 'sent') {
     try {
      const EventBus = require('../core/event-bus');

@@ -119,6 +119,7 @@ test('Matrice pannes: déduplication publication et état uncertain si échec de
         row.state = state;
         row.channels = channels;
         row.finished_at = new Date();
+        return Promise.resolve([{publication_key:key,state}]);
       }
       return Promise.resolve([]);
     }
@@ -140,6 +141,9 @@ test('Matrice pannes: déduplication publication et état uncertain si échec de
   assert.equal(failedState, 'uncertain');
   const recent = await repo.recent(5);
   assert.equal(recent[0].state, 'uncertain');
+  await assert.rejects(repo.finish('dedup:xau:1',{telegram:true}),/déjà finalisé/);
+  await assert.rejects(repo.finish('unknown',{email:true}),/non enregistré/);
+  assert.equal((await repo.recent(5))[0].state,'uncertain');
 });
 
 test('Quant Lab: parité Profit Factor, Drawdown et Monte-Carlo sur les mêmes 12 trades clôturés', () => {

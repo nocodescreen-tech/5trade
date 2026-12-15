@@ -40,7 +40,7 @@ test('one durable alert claim and observable uncertainty for a failed acknowledg
  const sql=async (sqlParts,...params)=>{
   const text=sqlParts.join('?');
   if(text.includes('insert into')){if(keys.has(params[0]))return [];keys.add(params[0]);return [{}];}
-  if(text.includes('update signal_publications'))updates.push(params);
+  if(text.includes('update signal_publications')){updates.push(params);return keys.has(params[2])?[{publication_key:params[2],state:params[0]}]:[];}
   return [];
  };
  sql.json=x=>x;

@@ -64,8 +64,29 @@ test('phase 2 migration is idempotent and persistent queues keep evidence', { sk
     const envelope={symbol:'TEST_'+suffix,provider:'fixture',timeframe:'5m'};
     const claims=await Promise.all([publications.claim(key,42,envelope),publications.claim(key,42,envelope)]);
     assert.equal(claims.filter(Boolean).length,1);
-    assert.equal(await publications.finish(key,{telegram:true}),'sent');
-    assert((await publications.recent()).some(x=>x.signal.symbol===envelope.symbol&&x.state==='sent'&&x.channels.telegram===true));
+    // CI-only acceptance fixture: no network delivery or broker order.
+    const attempts=await Promise.allSettled([
+      publications.finish(key,{telegram:true,email:true}),
+      publications.finish(key,{telegram:true,email:true})
+    ]);
+    assert.equal(attempts.filter(x=>x.status==='fulfilled'&&x.value==='sent').length,1);
+    assert.equal(attempts.filter(x=>x.status==='rejected').length,1);
+    await assert.rejects(publications.finish('unknown-'+suffix,{email:true}),/non enregistré/);
+    const persisted=(await publications.recent()).find(x=>x.publication_key===key);
+    assert.equal(String(persisted.evaluation_id),'42');
+    assert.deepEqual(persisted.signal,envelope);
+    assert.equal(persisted.state,'sent');
+    assert.equal(persisted.channels.telegram,true);
+    assert.equal(persisted.channels.email,true);
+    // A fresh client must see the exact same durable receipt and refuse replay.
+    const restarted=postgres(url,{max:1,onnotice:()=>{}});
+    try{
+      const recovered=require('../delivery/signal-publications').repository(restarted);
+      assert.equal(await recovered.claim(key,43,envelope),false);
+      const row=(await recovered.recent()).find(x=>x.publication_key===key);
+      assert.equal(row.state,'sent');
+      assert.deepEqual(row.channels,persisted.channels);
+    }finally{await restarted.end({timeout:5});}
 
     const outbox = Telegram.repository(sql);
     await outbox.init();
