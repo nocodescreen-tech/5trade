@@ -4068,6 +4068,7 @@ app.post('/api/backtest/validation', requireAuth, async (req,res) => {
 const WFCandidate=require('./strategy-engine/walk-forward-candidate');
 const WFFrais=require('./core/frais');
 const SDWalkForward=require('./engine/supply-demand-walk-forward');
+const SRWalkForward=require('./engine/sr-retest-research');
 function fraisWalkForward(symbol,configuration) {
   return WFFrais.fraisPour(symbol,1,configuration).connu ? null : {
     code:'WALK_FORWARD_COSTS_REQUIRED',
@@ -4084,8 +4085,9 @@ app.get('/api/backtest/walk-forward/candidates',requireAuth,async(req,res)=>{
   try{
     const [docs,versions]=await Promise.all([loadAllStrategies(),Registry.carteVersions()]);
     const config=WFFrais.configuration();
-    const spec=docs.some(SDWalkForward.correspond) ? SDWalkForward.candidats(docs,
-      {symbol,provider,tf},require('./core/instruments-actifs').obtenirActifs(),config,WFFrais) : [];
+    const specialised=[SDWalkForward,SRWalkForward].filter(engine=>docs.some(engine.correspond));
+    const actifs=specialised.length ? require('./core/instruments-actifs').obtenirActifs() : [];
+    const spec=specialised.flatMap(engine=>engine.candidats(docs,{symbol,provider,tf},actifs,config,WFFrais));
     const specById=new Map(spec.map(d=>[d.id,d]));
     const candidats=docs.filter(d=>d?.id&&(!d.type||d.type==='strategy')).map(doc=>{
       if(specById.has(doc.id))return specById.get(doc.id);
