@@ -28,7 +28,8 @@ async function loadOrSyncCandles({ symbol, tf, provider = 'deriv', candles = nul
 
   let synced = false;
   if (series.length < STRICT_CRITERIA.minTotalCandles && autoSync) {
-    const meta = await Historique.telecharger({ symbol, tf, nombre: 2400 });
+    const meta = await Historique.telecharger({ symbol, tf, nombre: 2400, provider });
+    if(meta.provider!==provider) throw Error('Historique hors fournisseur');
     series = Historique.charger(meta.provider, symbol, tf)
       .filter((c) => c && c.closed === true && Number.isFinite(c.t) && c.t + Market.TF_MS[tf] <= Date.now());
     synced = true;
@@ -42,44 +43,9 @@ async function loadOrSyncCandles({ symbol, tf, provider = 'deriv', candles = nul
 }
 
 async function alignStrategiesMetadata(results, { loadStrategies, saveStrategy } = {}) {
-  if (typeof loadStrategies !== 'function' || typeof saveStrategy !== 'function' || !Array.isArray(results)) {
-    return [];
-  }
-  const docs = await loadStrategies().catch(() => []);
-  const byId = new Map();
-  for (const r of results) byId.set(r.strategyId, r);
-
-  const aligned = [];
-  const verifiedAt = new Date().toISOString();
-  for (const doc of docs) {
-    if (!doc) continue;
-    const matchKey = byId.has(doc.id)
-      ? doc.id
-      : (doc.moteur?.modele && byId.has(doc.moteur.modele) ? doc.moteur.modele : null);
-    if (!matchKey) continue;
-    const r = byId.get(matchKey);
-    const updated = {
-      ...doc,
-      qualifieeOOS: r.verdict === 'QUALIFIED',
-      oosQualification: {
-        verdict: r.verdict,
-        symbol: r.symbol,
-        tf: r.tf,
-        provider: r.provider,
-        trades: r.trades,
-        winRate: r.winRate,
-        netR: r.netR,
-        profitFactor: r.profitFactor,
-        drawdownR: r.drawdownR,
-        coutPrix: r.coutPrix,
-        reasons: r.reasons,
-        verifiedAt
-      }
-    };
-    await saveStrategy(updated);
-    aligned.push({ id: doc.id, matchKey, verdict: r.verdict });
-  }
-  return aligned;
+  // Integrated model results are research evidence only. Never mutate saved
+  // strategy qualifications by matching a title, ID or model alias.
+  return [];
 }
 
 async function runAutoQualification({
