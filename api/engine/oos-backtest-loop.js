@@ -5,16 +5,17 @@ const Frais = require('../core/frais');
 const { TF_MS } = require('../sources/market');
 const STRICT_CRITERIA = Object.freeze({minTotalCandles:1000,oosRatio:0.4,minTrades:20,minNetR:0,minProfitFactor:1.2,maxDrawdownR:12});
 
-function runOosBacktestLoop({ provider = 'deriv', symbol, tf = '15m', candles, feesConfig, strategyIds, modes } = {}) {
+function runOosBacktestLoop({ provider = 'deriv', symbol, tf = '15m', candles, feesConfig, strategyIds, modes, nombre = 2400 } = {}) {
   if (!symbol || !Object.hasOwn(TF_MS, tf)) {
     throw Error('Symbole et unité de temps valides requis');
   }
   if (!['deriv','yahoo','binance'].includes(provider)) throw Error('Fournisseur invalide');
   if (Array.isArray(candles) && candles.some(c=>c?.provider && c.provider!==provider)) return {ok:false,reason:'Historique hors fournisseur',leaderboard:[]};
+  if(!Number.isInteger(nombre)||nombre<1000||nombre>SR.MAX_REPLAY_CANDLES)throw Error('Nombre de bougies invalide (1000–50000)');
   const clean = (Array.isArray(candles) ? candles : [])
     .filter((c) => c && c.closed === true && Number.isFinite(c.t) && [c.o, c.h, c.l, c.c].every(Number.isFinite))
     .sort((a, b) => a.t - b.t)
-    .slice(-2400);
+    .slice(-nombre);
 
   if (clean.length < STRICT_CRITERIA.minTotalCandles) {
     return {
@@ -37,7 +38,7 @@ function runOosBacktestLoop({ provider = 'deriv', symbol, tf = '15m', candles, f
 
   if(clean.some((b,i)=>b.t+TF_MS[tf]>Date.now()||(i>0&&(b.t<=clean[i-1].t||(b.t-clean[i-1].t)%TF_MS[tf]!==0)))) return {ok:false,reason:'Historique futur, répété ou mal aligné',leaderboard:[]};
   const exitModes = modes || Object.values(SR.MODE_SORTIE);
-  const evidence={mode:'recherche_seulement',publicationAutorisee:false,empreinte:SR.identity(clean),oosEmpreinte:SR.identity(oos),oosDebut:oos[0].t,oosFin:oos.at(-1).t+TF_MS[tf]};
+  const evidence={requestedCandles:nombre,totalCandles:clean.length,coverageDays:(clean.at(-1).t+TF_MS[tf]-clean[0].t)/86400000,mode:'recherche_seulement',publicationAutorisee:false,empreinte:SR.identity(clean),oosEmpreinte:SR.identity(oos),oosDebut:oos[0].t,oosFin:oos.at(-1).t+TF_MS[tf]};
   const leaderboard = [];
 
   for (const s of SR.strategies.filter(s=>!Array.isArray(strategyIds)||!strategyIds.length||strategyIds.includes(s.id))) {
