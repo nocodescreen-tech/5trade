@@ -73,3 +73,26 @@ describe('Auto-Qualifier Pipeline', () => {
     assert.equal(events[0].payload.source, 'auto-qualifier');
   });
 });
+
+it('autoSync refreshes the archive even when it already contains sufficient data',async()=>{
+ const load=require('../strategy-engine/auto-qualifier').loadOrSyncCandles;
+ const calls=[],bars=makeSeries(1500);
+ const deps={db:{isPg:()=>true},clock:()=>bars.at(-1).t+TF_MS['15m'],
+ history:{telecharger:async()=>{calls.push('download');return {provider:'deriv'};},charger:()=>bars},
+ archive:{repository:()=>({init:async()=>{},write:async()=>{calls.push('write');return {ok:true};},read:async()=>{calls.push('read');return bars;}})}};
+ const opts={symbol:'frxXAUUSD',tf:'15m',provider:'deriv',nombre:1000};
+ assert.equal((await load({...opts,autoSync:true},deps)).source,'postgresql');
+ assert.deepEqual(calls,['download','write','read']);
+ calls.length=0;
+ assert.equal((await load(opts,deps)).synced,false);
+ assert.deepEqual(calls,['read']);
+});
+it('failed PostgreSQL writes and reads never silently fall back to a local archive',async()=>{
+ const load=require('../strategy-engine/auto-qualifier').loadOrSyncCandles;
+ const bars=makeSeries(1500),opts={symbol:'frxXAUUSD',tf:'15m',nombre:1000};
+ const deps={db:{isPg:()=>true},clock:()=>bars.at(-1).t+TF_MS['15m'],
+ history:{telecharger:async()=>({provider:'deriv'}),charger:()=>bars},
+ archive:{repository:()=>({init:async()=>{},write:async()=>({ok:false}),read:async()=>{throw Error('DB down');}})}};
+ await assert.rejects(load({...opts,autoSync:true},deps),/Écriture PostgreSQL non confirmée/);
+ await assert.rejects(load(opts,deps),/DB down/);
+});

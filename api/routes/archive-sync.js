@@ -23,23 +23,9 @@ function registerArchiveSyncRoutes(app, { requireAuth, loadAllStrategies, saveSt
       return res.status(400).json({ success: false, error: 'Symbole et unité de temps valides requis' });
     }
     try {
-      let candles = [];
-      if (DB.isPg()) {
-        const repo = Archive.repository();
-        await repo.init();
-        candles = await repo.read(symbol, tf, provider, { limite: nombre });
-      }
-      if (!candles.length) {
-        try { candles = Historique.charger(provider, symbol, tf); } catch { candles = []; }
-      }
-      if (candles.length < (nombre===2400?1000:nombre) && b.autoSync !== false) {
-        const meta = await Historique.telecharger({ symbol, tf, nombre: Math.min(50000,nombre+1), provider });
-        if(meta.provider!==provider) throw Error('Historique hors fournisseur');
-        candles = Historique.charger(meta.provider, symbol, tf)
-          .filter((c) => c && c.closed === true && Number.isFinite(c.t) && c.t + Market.TF_MS[tf] <= Date.now());
-      }
+      const {candles,synced,source}=await require('../strategy-engine/auto-qualifier').loadOrSyncCandles({symbol,tf,provider,nombre,autoSync:b.autoSync!==false});
       const loop = runOosBacktestLoop({ provider, symbol, tf, candles, nombre });
-      return res.status(loop.ok ? 200 : 422).json({ success: loop.ok, ...loop });
+      return res.status(loop.ok ? 200 : 422).json({ success: loop.ok, ...loop, synced, archiveSource:source });
     } catch (e) {
       return res.status(500).json({ success: false, error: String(e?.message || e).slice(0, 200) });
     }
