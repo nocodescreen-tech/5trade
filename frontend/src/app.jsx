@@ -1791,10 +1791,10 @@ function History({ history }) {
 
 /* Graphique TradingView Lightweight Charts : chandeliers + volume + niveaux.
    Zoom, déplacement et échelle de prix sont natifs (molette, glisser-déposer). */
-function PriceChart({ candles, levels, signal, height, symbol, tf, provider, report, calques = {} }) {
+function PriceChart({ candles, levels, signal, height, symbol, tf, provider, report, calques = {}, aiAnnotations = null }) {
   const boxRef = useRef(null);
   const overlayRef = useRef(null);
-  const api = useRef({ chart: null, series: null, vol: null, lines: [], full: true });
+  const api = useRef({ chart: null, series: null, vol: null, lines: [], aiLines: [], full: true });
   // Suit le couple symbole/unité de temps : tout changement impose un
   // rechargement COMPLET de la série. Sans cela, un simple update() sur un
   // symbole dont l'échelle de prix est très différente (BTC ≈ 83 000 →
@@ -1949,6 +1949,42 @@ function PriceChart({ candles, levels, signal, height, symbol, tf, provider, rep
         lineStyle: window.LightweightCharts.LineStyle.Dashed, axisLabelVisible: true, title: l.kind });
     });
   }, [levels, calques.niveaux, candles?.length, symbol, tf, provider, libPrete]);
+
+  // Tracés IA en direct (lignes + marqueurs sur la série TradingView)
+  useEffect(() => {
+    const { series } = api.current;
+    if (!series) return;
+    (api.current.aiLines || []).forEach(l => { try { series.removePriceLine(l); } catch (e) {} });
+    api.current.aiLines = [];
+    const lines = Array.isArray(aiAnnotations?.lines) ? aiAnnotations.lines : [];
+    api.current.aiLines = lines
+      .filter(l => l && Number.isFinite(Number(l.price)))
+      .map(l => series.createPriceLine({
+        price: Number(l.price),
+        color: l.color || '#a78bfa',
+        lineWidth: 2,
+        lineStyle: l.style === 'dotted' ? window.LightweightCharts.LineStyle.Dotted : window.LightweightCharts.LineStyle.Dashed,
+        axisLabelVisible: true,
+        title: l.title || 'IA'
+      }));
+  }, [aiAnnotations, candles?.length, symbol, tf, libPrete]);
+
+  useEffect(() => {
+    const { series } = api.current;
+    if (!series) return;
+    const markers = Array.isArray(aiAnnotations?.markers)
+      ? aiAnnotations.markers.filter(m => m && Number.isFinite(Number(m.time))).map(m => ({
+          time: Number(m.time),
+          position: m.position || 'belowBar',
+          color: m.color || '#a78bfa',
+          shape: m.shape || 'circle',
+          text: m.text || 'IA'
+        }))
+      : [];
+    if (!signal && markers.length > 0) {
+      try { series.setMarkers(markers.sort((a, b) => a.time - b.time)); } catch (e) {}
+    }
+  }, [aiAnnotations, signal, libPrete]);
 
   // Repère du signal sur la bougie concernée
   useEffect(() => {
@@ -4498,10 +4534,30 @@ function MultiTimeframeBar({ currentTf, onSelectTf, confluence }) {
 }
 
 function LiveMarket({ onToJournal }) {
+  const [aiAnnotations, setAiAnnotations] = useState(null);
+  const [aiPrompt, setAiPrompt] = useState('');
+  const [aiBusy, setAiBusy] = useState(false);
   const [meta, setMeta] = useState({ symbols: [], timeframes: ['1m', '5m', '15m', '1h'] });
   const [symbol, setSymbol] = useState('frxXAUUSD');
   const [provider, setProvider] = useState('deriv');
   const [tf, setTf] = useState('5m');
+  useEffect(() => {
+    let active = true;
+    api(`/chart/annotations?symbol=${encodeURIComponent(symbol)}&tf=${encodeURIComponent(tf)}`)
+      .then(r => r.json().catch(() => null))
+      .then(d => { if (active && d?.success) setAiAnnotations(d.annotations || null); })
+      .catch(() => {});
+    const ls = window.FiveTradeLiveStream;
+    const unsub = ls && typeof ls.subscribe === 'function'
+      ? ls.subscribe(ev => {
+          const p = ev?.payload?.payload || ev?.payload;
+          if (ev?.type === 'chart.annotated' && p?.symbol === symbol && p?.tf === tf) {
+            setAiAnnotations(p.annotations || null);
+          }
+        })
+      : null;
+    return () => { active = false; if (unsub) unsub(); };
+  }, [symbol, tf]);
   const [profondeur, setProfondeur] = useState(300);
   const [mode, setMode] = useState('auto');
   const [strategiesChoisies, setStrategiesChoisies] = useState([]);
@@ -5277,11 +5333,49 @@ function LiveMarket({ onToJournal }) {
               </span>
             </div>
 
+            {/* Barre IA Graphique (tracer, identifier et manipuler en direct) */}
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', padding: '8px 14px', borderBottom: '1px solid var(--border)', background: 'rgba(15,23,42,.35)' }}>
+              <input className="fld" style={{ flex: '1 1 240px', margin: 0, padding: '6px 10px', fontSize: 12 }}
+                value={aiPrompt} onChange={e => setAiPrompt(e.target.value)}
+                placeholder="Demander à l'IA de tracer sur le graphique (ex: OB, FVG, supports, SL/TP)..." />
+              <button type="button" className="btn sm primary" disabled={aiBusy}
+                onClick={async () => {
+                  setAiBusy(true);
+                  try {
+                    const r = await api('/chart/ai-annotate', {
+                      method: 'POST',
+                      headers: { 'Content-Type': 'application/json' },
+                      body: JSON.stringify({ symbol, tf, provider, instruction: aiPrompt })
+                    });
+                    const d = await r.json().catch(() => ({}));
+                    if (r.ok && d.annotations) setAiAnnotations(d.annotations);
+                  } finally { setAiBusy(false); }
+                }}>
+                <i className="fas fa-wand-magic-sparkles" style={{ marginRight: 5 }}></i>
+                {aiBusy ? 'Tracé IA…' : 'IA : Identifier & Tracer'}
+              </button>
+              {aiAnnotations && (
+                <button type="button" className="btn sm ghost" disabled={aiBusy}
+                  onClick={async () => {
+                    await api(`/chart/annotations?symbol=${encodeURIComponent(symbol)}&tf=${encodeURIComponent(tf)}`, { method: 'DELETE' }).catch(() => {});
+                    setAiAnnotations(null);
+                  }}>
+                  Effacer tracés IA
+                </button>
+              )}
+              {aiAnnotations?.summary && (
+                <div style={{ width: '100%', fontSize: 11.5, color: '#c4b5fd' }}>
+                  <i className="fas fa-robot" style={{ marginRight: 6 }}></i>{aiAnnotations.summary}
+                </div>
+              )}
+            </div>
+
             {/* Rendu Graphique (Canvas local avec calques ou TradingView) */}
             <div style={{ padding: 10 }}>
               {vue === 'app' ? (
                 <PriceChart candles={observedChartScope===chartScope?candles:[]} report={observedChartScope===chartScope?report:null}
                   levels={observedChartScope===chartScope&&report?report.levels:[]} signal={observedChartScope===chartScope?(meilleurSetup||(decision&&decision.signal)):null}
+                  aiAnnotations={aiAnnotations}
                   height={big ? (etroi ? 460 : 620) : (etroi ? 300 : 430)} symbol={symbol} tf={tf} provider={provider}
                   calques={{
                     structure: calqueStructure,
