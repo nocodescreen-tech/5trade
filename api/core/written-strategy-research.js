@@ -2,6 +2,8 @@
 // Search only technique names, never the user's prose, labels, links or credentials.
 const FAMILLES=[
  {id:'ema-9-21',re:/\b(?:ema\s*9\s*(?:et|\/|x|&)\s*(?:ema\s*)?21|ema\s*21\s*(?:et|\/|x|&)\s*(?:ema\s*)?9)\b/i,query:'EMA crossover close confirmation timeframe'},
+ {id:'support-resistance',re:/\bsupports?\b.{0,15}\br[ée]sistances?\b/i,query:'support resistance price levels breakout retest technical analysis'},
+ {id:'supply-demand',re:/\bsupply\s*(?:&|and|et|\/)\s*demand\b|\boffre\s*(?:&|and|et|\/)\s*demande\b/i,query:'supply demand zones technical analysis price structure'},
  {id:'structure',re:/\b(?:order block|fvg|choch|smc|ict|liquidity sweep)\b/i,query:'market structure swing highs lows futures stop validation'},
  {id:'donchian',re:/\bdonchian\b/i,query:'Donchian channels breakout price timeframe'},
  {id:'bollinger',re:/\bbollinger\b/i,query:'Bollinger bands reentry bar close'},
@@ -78,7 +80,7 @@ function filtrerApercu(resultat){
     })),ancien.famille);
     const recherche={...ancien,sources,etatRecherche:sources.length?'resultats_reperes':'aucune_source_trouvee',
       referencesMethodologiques:[{titre:'TradingView · clôture confirmée',url:EXEMPLES.ema}]};
-    const notesRecherche=textePistes(recherche);
+    const notesRecherche=[textePistes(recherche),require('./written-strategy-completion').notes(recherche.completion)].filter(Boolean).join(' ');
     const fiche={...ligne.fiche,recherche,notesRecherche};
     const strategie={...ligne.strategy,researchPlan:recherche,sourceAnalysis:fiche};
     const anciennesNotes=ligne.fiche?.notesRecherche;
