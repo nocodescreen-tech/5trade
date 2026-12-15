@@ -88,6 +88,8 @@
     const [wfSyncMsg, setWfSyncMsg] = useState('');
     const [qualifying, setQualifying] = useState(false);
     const [qualResults, setQualResults] = useState(null);
+    const [loopRunning, setLoopRunning] = useState(false);
+    const [loopResults, setLoopResults] = useState(null);
     const scope = wfSymbol.trim() ? new URLSearchParams({symbol:wfSymbol.trim(),provider:wfProvider,tf:wfTf}).toString() : '';
     const scoped = scope && wfCandidates?.scope === scope ? wfCandidates : null;
     const eligible = (scoped?.list || []).filter(p => p.eligible === true);
@@ -226,6 +228,26 @@
       }
     };
 
+    const runOosLoop = async () => {
+      if (loopRunning || !wfSymbol.trim()) return;
+      setLoopRunning(true);
+      setWfError('');
+      try {
+        const r = await api('/backtest/oos-loop', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ symbol: wfSymbol.trim(), tf: wfTf, provider: wfProvider, autoSync: true })
+        });
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok || d.success === false) throw new Error(d.error || `Backtest Loop refusé (HTTP ${r.status})`);
+        setLoopResults(d);
+      } catch (err) {
+        setWfError(err.message || 'Erreur lors du Backtest Loop OOS');
+      } finally {
+        setLoopRunning(false);
+      }
+    };
+
     const fmt = (v, suffix = '') => (v === null || v === undefined ? '— (données insuffisantes)' : `${v}${suffix}`);
     const metrics = quant?.metrics || {};
     const ledgers = quant?.ledgerCounts || {};
@@ -338,9 +360,32 @@
           ),
           e('button', { type: 'button', className: 'btn ghost', disabled: qualifying || wfSyncing || !wfSymbol.trim(), onClick: runAutoQualify },
             qualifying ? 'Qualification OOS…' : 'Qualification OOS Auto'
+          ),
+          e('button', { type: 'button', className: 'btn ghost', disabled: loopRunning || wfSyncing || !wfSymbol.trim(), onClick: runOosLoop },
+            loopRunning ? 'Backtest Loop…' : 'Backtest Loop OOS (Vela)'
           )
         ),
         wfSyncMsg && e('p', { role: 'status', className: 'research-muted', style: { marginTop: 8, color: 'var(--green)' } }, wfSyncMsg),
+        loopResults?.leaderboard?.length > 0 && e('div', { style: { marginTop: 12, padding: 12, borderRadius: 8, background: 'var(--panel2)', border: '1px solid var(--border)' } },
+          e('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8, fontSize: 12.5 } },
+            e('strong', null, `Backtest Loop OOS · ${loopResults.testedVariants} variantes testées`),
+            e('span', { style: { color: loopResults.qualifiedCount > 0 ? 'var(--green)' : 'var(--dim)' } }, `${loopResults.qualifiedCount} qualifiée(s)`)
+          ),
+          e('div', { className: 'research-table-wrap' },
+            e('table', { className: 'research-table' },
+              e('thead', null, e('tr', null, e('th', null, 'Stratégie'), e('th', null, 'Sortie'), e('th', null, 'Verdict'), e('th', null, 'Trades'), e('th', null, 'Net R'), e('th', null, 'PF'), e('th', null, 'DD'))),
+              e('tbody', null, loopResults.leaderboard.map((r, idx) => e('tr', { key: `${r.strategyId}-${r.modeSortie}-${idx}` },
+                e('td', null, e('strong', null, r.strategyId)),
+                e('td', null, r.modeSortie),
+                e('td', null, e('span', { style: { color: r.verdict === 'QUALIFIED' ? 'var(--green)' : '#f87171', fontWeight: 700 } }, r.verdict)),
+                e('td', null, r.trades),
+                e('td', null, r.netR ?? '—'),
+                e('td', null, r.profitFactor ?? '—'),
+                e('td', null, r.drawdownR != null ? r.drawdownR + 'R' : '—')
+              )))
+            )
+          )
+        ),
         qualResults?.results?.length > 0 && e('div', { style: { marginTop: 12, padding: 12, borderRadius: 8, background: 'var(--panel2)', border: '1px solid var(--border)' } },
           e('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8, fontSize: 12.5 } },
             e('strong', null, `Qualification OOS automatique · ${qualResults.results[0]?.symbol} ${qualResults.results[0]?.tf}`),
