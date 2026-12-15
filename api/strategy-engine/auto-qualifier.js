@@ -7,13 +7,14 @@ const Archive = require('../data-engine/provider-candles');
 const EventBus = require('../core/event-bus');
 const { evaluateSeriesOOS, STRICT_CRITERIA } = require('../tools/qualify-strategies-oos.cjs');
 
-async function loadOrSyncCandles({ symbol, tf, provider = 'deriv', candles = null, autoSync = false } = {}) {
+async function loadOrSyncCandles({ symbol, tf, provider = 'deriv', candles = null, autoSync = false, nombre = 2400 } = {}) {
+  if(!Number.isInteger(nombre)||nombre<1000||nombre>50000)throw Error('Nombre de bougies invalide (1000–50000)');
   let series = Array.isArray(candles) ? candles : [];
   if (!series.length && DB.isPg()) {
     try {
       const repo = Archive.repository();
       await repo.init();
-      series = await repo.read(symbol, tf, provider, { limite: 2400 });
+      series = await repo.read(symbol, tf, provider, { limite: nombre });
     } catch {
       series = [];
     }
@@ -27,8 +28,8 @@ async function loadOrSyncCandles({ symbol, tf, provider = 'deriv', candles = nul
   }
 
   let synced = false;
-  if (series.length < STRICT_CRITERIA.minTotalCandles && autoSync) {
-    const meta = await Historique.telecharger({ symbol, tf, nombre: 2400, provider });
+  if (series.length < (nombre===2400?STRICT_CRITERIA.minTotalCandles:nombre) && autoSync) {
+    const meta = await Historique.telecharger({ symbol, tf, nombre: Math.min(50000,nombre+1), provider });
     if(meta.provider!==provider) throw Error('Historique hors fournisseur');
     series = Historique.charger(meta.provider, symbol, tf)
       .filter((c) => c && c.closed === true && Number.isFinite(c.t) && c.t + Market.TF_MS[tf] <= Date.now());
@@ -55,11 +56,12 @@ async function runAutoQualification({
   candles = null,
   autoSync = false,
   strategyIds = null,
+  nombre = 2400,
   loadStrategies = null,
   saveStrategy = null
 } = {}) {
-  const { candles: loaded, synced } = await loadOrSyncCandles({ symbol, tf, provider, candles, autoSync });
-  const evaluation = evaluateSeriesOOS({ provider, symbol, tf, candles: loaded, strategyIds });
+  const { candles: loaded, synced } = await loadOrSyncCandles({ symbol, tf, provider, candles, autoSync, nombre });
+  const evaluation = evaluateSeriesOOS({ provider, symbol, tf, candles: loaded, strategyIds, nombre });
   let aligned = [];
   if (evaluation.ok) {
     aligned = await alignStrategiesMetadata(evaluation.results, { loadStrategies, saveStrategy });
