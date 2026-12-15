@@ -1348,7 +1348,7 @@ function AddKnowledge({ refresh }) {
 
 /* ══════════════ STRATÉGIES ══════════════ */
 
-function Strategies({ strategies, onDelete, onSaved }) {
+function Strategies({ strategies, onDelete, onSaved, onAdd }) {
   const [q, setQ] = useState('');
   const [remote, setRemote] = useState(null);   // résultats du moteur plein-texte
   const [searching, setSearching] = useState(false);
@@ -1554,7 +1554,7 @@ function Strategies({ strategies, onDelete, onSaved }) {
       {typeof StrategyResearchLibrary === 'function' && <StrategyResearchLibrary api={api} />}
       {readinessToolbar()}
       {searchError && <div className="workspace-notice" role="status">{searchError}</div>}
-      <div className="pro-library-toolbar"><span>{list.length} résultat(s) · {strategies.length} documents</span><label>Tri <select className="fld" value={sortMode} onChange={e=>setSortMode(e.target.value)}><option value="relevance">Pertinence</option><option value="recent">Plus récents</option><option value="title">Titre A–Z</option></select></label></div>
+      <div className="pro-library-toolbar"><span>{list.length} résultat(s) · {strategies.length} documents</span><div style={{display:'flex',alignItems:'center',gap:8}}>{typeof onAdd==='function'&&<button type="button" className="btn ok sm" onClick={onAdd}><i className="fas fa-plus"></i>Ajouter</button>}<label>Tri <select className="fld" value={sortMode} onChange={e=>setSortMode(e.target.value)}><option value="relevance">Pertinence</option><option value="recent">Plus récents</option><option value="title">Titre A–Z</option></select></label></div></div>
       {list.length === 0 && (
         <div className="panel" style={{ padding:34, textAlign:'center', color:'var(--muted)', fontSize:13.5 }}>
           <i className="fas fa-inbox" style={{ fontSize:26, color:'var(--dim)', display:'block', marginBottom:10 }}></i>
@@ -8935,7 +8935,7 @@ function WorkstationNav({ items, current, onNavigate, compact, onToggle }) {
     ['RECHERCHE',['strategies','patterns','quant','add','history','termes']],
     ['PILOTAGE',['pilote','risk','journal','alerts','outils','systeme']]
   ];
-  const filtered = items.filter(n => !query.trim() || norm(n.label).includes(norm(query.trim())));
+  const filtered = items.filter(n => (!n.hidden || query.trim()) && (!query.trim() || norm(n.label).includes(norm(query.trim()))));
   const navButton = n => h('button',{key:n.id,type:'button',title:n.label,'aria-label':n.label,className:'workspace-nav-link'+(current===n.id?' is-active':''),'aria-current':current===n.id?'page':undefined,onClick:()=>{onNavigate(n.id);setQuery('');}},h('i',{className:'fas '+n.icon,'aria-hidden':true}),h('span',null,n.label));
   return h('aside', {className:'workspace-sidebar', 'aria-label':'Navigation du terminal'},
     h('div',{className:'workspace-brand-row'},
@@ -9145,7 +9145,7 @@ function Dashboard({ user, onLogout, pendingCommand, onCommandConsumed }) {
     // endroit où l'on pilote réellement le système (CRUD complet) sans chercher
     // un bouton dans six onglets.
     { id:'pilote',     label:'Pilote IA',     icon:'fa-comments' },
-    { id:'add',        label:'Ajouter',       icon:'fa-circle-plus' },
+    { id:'add',        label:'Ajouter',       icon:'fa-circle-plus', hidden:true },
     { id:'strategies', label:'Stratégies',    icon:'fa-book' },
     { id:'patterns',   label:'Motifs',        icon:'fa-shapes' },
     { id:'quant',      label:'Quant Lab',     icon:'fa-flask' },
@@ -9153,18 +9153,18 @@ function Dashboard({ user, onLogout, pendingCommand, onCommandConsumed }) {
     { id:'journal',    label:'Journal',       icon:'fa-receipt' },
     // Les news sont une entrée de premier niveau : un système de trading qui
     // ignore le calendrier économique trade dans le vide.
-    { id:'news',       label:'News',      icon:'fa-newspaper' },
-    { id:'history',    label:'Historique',icon:'fa-clock-rotate-left' },
-    { id:'termes',     label:'Termes',    icon:'fa-graduation-cap' },
+    { id:'news',       label:'News',      icon:'fa-newspaper', hidden:true },
+    { id:'history',    label:'Historique',icon:'fa-clock-rotate-left', hidden:true },
+    { id:'termes',     label:'Termes',    icon:'fa-graduation-cap', hidden:true },
     { id:'alerts',     label:'Alertes',    icon:'fa-bell' },
-    { id:'outils',     label:'Outils',     icon:'fa-toolbox' },
+    { id:'outils',     label:'Outils',     icon:'fa-toolbox', hidden:true },
     // Le modèle et le risque sont deux entrées de premier niveau du produit :
     // ce sont les seules qui disent si un signal vaut quelque chose et de quelle
     // taille le prendre.
     { id:'systeme',    label:'Système',    icon:'fa-shield-halved' }
   ];
 
-    return (
+  return (
     <div style={{ minHeight:'100vh' }} className={`pad-mobile${workspaceCompact?" workspace-compact":""}`}>
       <a className="workspace-skip" href="#workspace-content">Aller au contenu principal</a>
 
@@ -9259,7 +9259,7 @@ function Dashboard({ user, onLogout, pendingCommand, onCommandConsumed }) {
             {tab === 'patterns' && (typeof PatternsPage === 'function' ? <PatternsPage api={api} /> : <div className="panel" style={{padding:18}}>Module Motifs non chargé — rechargez avec Ctrl+Maj+R.</div>)}
             {tab === 'pilote' && <Pilote />}
             {tab === 'add' && <AddKnowledge refresh={load} />}
-            {tab === 'strategies' && <Strategies strategies={strategies} onDelete={del} onSaved={load} />}
+            {tab === 'strategies' && <Strategies strategies={strategies} onDelete={del} onSaved={load} onAdd={() => navigateTab('add')} />}
             {tab === 'journal' && <Journal prefill={prefill} onPrefillUsed={()=>setPrefill(null)} strategies={strategies} />}
             {tab === 'history' && <History history={history} />}
             {tab === 'termes' && <Termes />}
@@ -9288,7 +9288,7 @@ function Dashboard({ user, onLogout, pendingCommand, onCommandConsumed }) {
       </nav>
       {plusOuvert && (
         <div className="mobile-plus" id="workspace-mobile-menu">
-          {NAV.filter(n => NAV_SECONDAIRE.includes(n.id)).map(n => (
+          {NAV.filter(n => !n.hidden && NAV_SECONDAIRE.includes(n.id)).map(n => (
             <button key={n.id} className={tab===n.id?'on':''}
               onClick={()=>navigateTab(n.id)}>
               <i className={`fas ${n.icon}`}></i>{n.label}
