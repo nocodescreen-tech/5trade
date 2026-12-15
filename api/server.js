@@ -2216,6 +2216,15 @@ app.post('/api/analyze', requireAuth, rateLimitAnalyse, chartUpload, async (req,
       storage: storageStatus(),
       analysisDate: new Date().toISOString()
     };
+    try {
+      const EventBus = require('./core/event-bus');
+      EventBus.publish(EventBus.EVENTS.ANALYSIS_COMPLETED, {
+        pair,
+        timeframes,
+        alignment: comparison?.alignment || 'UNVERIFIED',
+        action: plan?.action || 'HOLD'
+      });
+    } catch {}
 
     const recommendations = {
       ...plan,
@@ -4301,6 +4310,7 @@ app.post('/api/backtest/walk-forward',requireAuth,limiteBacktest,async(req,res)=
 });
 require('./routes/strategies-research')(app,{requireAuth,Market});
 require('./routes/archive-sync').registerArchiveSyncRoutes(app,{requireAuth});
+require('./routes/stream').registerStreamRoutes(app,{requireAuth});
 require('./routes/paper-ticket')(app,{requireAuth,Market});
 
 // Prototype mathématique isolé du moteur live : paramètres et coûts explicites.
