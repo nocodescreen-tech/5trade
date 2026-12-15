@@ -22,4 +22,25 @@ function inspecter(doc,{symbol,provider,tf},profileFor,version=null){
   return {ok:blocages.length===0,motif:blocages.join(' · ')||null,profil:p,blocages};
 }
 
-module.exports={inspecter};
+// Bind an admissible, previously unversioned profile to an immutable research
+// draft. Never modify an existing contract or grant publication.
+async function rattacherVersion(doc,profil,record,registry){
+  const old=registry.verifierProfil(record,doc,profil);
+  if(old.ok)return {version:old.version,etatVersion:record.etat};
+  const snapshot={version:'snapshot-non-publie',raisonVersion:old.raison||'Version non vérifiée'};
+  if(record)return snapshot;
+  try{
+    const v=Contracts.valider(registry.ficheDepuisDocument(doc,{empreinteRuntime:true}));
+    if(!v.ok)return {...snapshot,raisonVersion:v.erreurs.join(' · ')};
+    const attendu={version:v.fiche.version,etat:'brouillon',hash:registry.empreinte(v.fiche),fiche:v.fiche};
+    const verifier=registry.verifierProfil(attendu,doc,profil);
+    if(!verifier.ok)return {...snapshot,raisonVersion:verifier.raison};
+    const save=await registry.enregistrer(v.fiche,{etat:'brouillon'});
+    if(!save.ok)return {...snapshot,raisonVersion:save.etat==='conflit'?'Version existante différente': 'Enregistrement au registre indisponible'};
+    const relu=await registry.derniere(doc.id);
+    const preuve=registry.verifierProfil(relu,doc,profil);
+    if(!preuve.ok||relu?.hash!==attendu.hash)return {...snapshot,raisonVersion:preuve.raison||'Version relue différente'};
+    return {version:preuve.version,etatVersion:relu.etat};
+  }catch{return {...snapshot,raisonVersion:'Registre temporairement indisponible'};}
+}
+module.exports={inspecter,rattacherVersion};

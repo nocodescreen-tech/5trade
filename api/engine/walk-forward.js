@@ -44,7 +44,7 @@ async function walkForward({candles,candidates,run,train=600,test=400,minTrades=
   if(!Number.isInteger(train)||train<100||!Number.isInteger(test)||test<100||!Number.isInteger(minTrades)||minTrades<10)throw Error('Fenêtres invalides');
   if(candidates.length<1||candidates.length>8||new Set(candidates.map(c=>c.id)).size!==candidates.length||candidates.some(c=>!c.id||c.version==null))throw Error('1 à 8 candidats distincts et versionnés requis');
   const fixed=JSON.parse(JSON.stringify(candidates));
-  const fingerprints=fixed.map(p=>({id:p.id,version:p.version,sha256:crypto.createHash('sha256').update(JSON.stringify(p)).digest('hex')}));
+  const fingerprints=fixed.map(p=>({id:p.id,version:p.version,...(p.etatVersion?{etatVersion:p.etatVersion}:{}),...(p.raisonVersion?{raisonVersion:p.raisonVersion}:{}),sha256:crypto.createHash('sha256').update(JSON.stringify(p)).digest('hex')}));
   // An unfinished final bar may be omitted, but never silently repair the
   // chronology or bridge an unverified candle inside historical data.
   const series=candles.slice();
