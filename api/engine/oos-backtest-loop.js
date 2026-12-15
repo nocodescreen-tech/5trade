@@ -57,18 +57,23 @@ function runOosBacktestLoop({ provider = 'deriv', symbol, tf = '15m', candles, f
   }
 
   const fees = feesConfig || Frais.configuration();
-  const lastPrice = clean[clean.length - 1].c;
+  const split = Math.floor(clean.length * (1 - STRICT_CRITERIA.oosRatio));
+  const lastPrice = clean[split-1].c; // fixed cost estimate available before OOS
   const f = Frais.fraisPour(symbol, lastPrice, fees);
   if (!f.connu) {
     return { ok: false, reason: `Frais inconnus pour ${symbol}`, leaderboard: [] };
   }
 
   const coutPrix = (f.spread || 0) + (f.glissement || 0) + (f.commissionPct || 0) * 2 * lastPrice;
-  const split = Math.floor(clean.length * (1 - STRICT_CRITERIA.oosRatio));
   const oos = clean.slice(split);
 
   if(clean.some((b,i)=>b.t+TF_MS[tf]>Date.now()||(i>0&&(b.t<=clean[i-1].t||(b.t-clean[i-1].t)%TF_MS[tf]!==0)))) return {ok:false,reason:'Historique futur, répété ou mal aligné',leaderboard:[]};
   const exitModes = modes || Object.values(SR.MODE_SORTIE);
+  const quality={requestedComplete:clean.length>=nombre,missingRequested:Math.max(0,nombre-clean.length),
+    gapCount:clean.filter((b,i)=>i>0&&b.t-clean[i-1].t!==TF_MS[tf]).length,
+    oosGapCount:oos.filter((b,i)=>i>0&&b.t-oos[i-1].t!==TF_MS[tf]).length,
+    costReferenceAt:clean[split-1].t+TF_MS[tf]};
+  const continuousSynthetic=provider==='deriv'&&/^(R_\d+|1HZ\d+V|BOOM\d+|CRASH\d+|JD\d+)$/i.test(symbol);
   const evidence={requestedCandles:nombre,totalCandles:clean.length,coverageDays:(clean.at(-1).t+TF_MS[tf]-clean[0].t)/86400000,mode:'recherche_seulement',publicationAutorisee:false,empreinte:SR.identity(clean),oosEmpreinte:SR.identity(oos),oosDebut:oos[0].t,oosFin:oos.at(-1).t+TF_MS[tf]};
   const leaderboard = [];
   const rolling=[];
@@ -88,6 +93,8 @@ function runOosBacktestLoop({ provider = 'deriv', symbol, tf = '15m', candles, f
       if (m.profitFactor == null || m.profitFactor < STRICT_CRITERIA.minProfitFactor) reasons.push(`PF < ${STRICT_CRITERIA.minProfitFactor}`);
       if (m.drawdownR == null || m.drawdownR > STRICT_CRITERIA.maxDrawdownR) reasons.push(`DD_R > ${STRICT_CRITERIA.maxDrawdownR}`);
 
+      if(nombre>2400&&!quality.requestedComplete)reasons.push('Historique étendu demandé mais incomplet');
+      if(continuousSynthetic&&quality.oosGapCount>0)reasons.push('Trous historiques sur un marché synthétique continu');
       if(r.gapPositions>0) reasons.push('positions interrompues par des trous historiques');
       if(r.gapEntrees>0) reasons.push('entrées interrompues par des trous historiques');
       if(r.plansRefuses>0) reasons.push('plans invalides');
@@ -116,7 +123,17 @@ function runOosBacktestLoop({ provider = 'deriv', symbol, tf = '15m', candles, f
         sufficient:windows.length===count&&windows.every(w=>w.trades>=10&&w.interrupted===0&&w.invalid===0),
         independentValidationProven:false,publicationAutorisee:false,
         caveat:'Diagnostic de stabilité sur le même historique OOS, ni sélection entraînée ni validation indépendante.'};
+      const stressPassed=stress.filter(x=>x.trades>=20&&x.netR>0&&x.profitFactor>=1.2&&x.drawdownR!=null&&x.drawdownR<=12&&!x.gapPositions&&!x.gapEntrees).length;
+      const robustnessReasons=[];
+      if(reasons.length)robustnessReasons.push('Critères OOS non atteints');
+      if(!quality.requestedComplete)robustnessReasons.push('Profondeur historique demandée non atteinte');
+      if(!chronological.sufficient||chronological.positiveWindows!==count)robustnessReasons.push('Stabilité des trois fenêtres non démontrée');
+      if(stressPassed!==stress.length)robustnessReasons.push('Résistance aux trois majorations de coûts non démontrée');
+      if(!bootstrap.ok||!monteCarlo.ok)robustnessReasons.push('Échantillon de robustesse insuffisant');
+      if(r.suspens)robustnessReasons.push('Transactions ou entrées en suspens en fin de période');
       leaderboard.push({
+        quality,
+        robustnessAssessment:{status:robustnessReasons.length?'NOT_ESTABLISHED':'HISTORICAL_CHECKS_PASSED',reasons:robustnessReasons,stressPassed,publicationAutorisee:false},
         chronological,
         robustness:{monteCarlo,bootstrap,stress,publicationAutorisee:false},
         ...evidence,version:s.version,diagnostics:{gapPositions:r.gapPositions,gapEntrees:r.gapEntrees,plansRefuses:r.plansRefuses,stopsAmbigus:r.stopsAmbigus,suspens:r.suspens},
@@ -144,9 +161,17 @@ function runOosBacktestLoop({ provider = 'deriv', symbol, tf = '15m', candles, f
     return (b.netR ?? -999) - (a.netR ?? -999);
   });
 
+  const robustnessRanking=leaderboard.slice().sort((a,b)=>
+    Number(b.robustnessAssessment.status==='HISTORICAL_CHECKS_PASSED')-Number(a.robustnessAssessment.status==='HISTORICAL_CHECKS_PASSED')||
+    Number(b.verdict==='QUALIFIED')-Number(a.verdict==='QUALIFIED')||
+    b.chronological.positiveWindows-a.chronological.positiveWindows||
+    b.robustnessAssessment.stressPassed-a.robustnessAssessment.stressPassed||
+    (a.robustness.monteCarlo.drawdown95??Infinity)-(b.robustness.monteCarlo.drawdown95??Infinity)||
+    (b.netR??-Infinity)-(a.netR??-Infinity)
+  ).map(x=>({strategyId:x.strategyId,modeSortie:x.modeSortie,...x.robustnessAssessment}));
   return {
     ok: true,
-    ...evidence,
+    ...evidence,quality,robustnessRanking,
     criteria: STRICT_CRITERIA,
     testedVariants: leaderboard.length,
     qualifiedCount: leaderboard.filter((x) => x.verdict === 'QUALIFIED').length,
