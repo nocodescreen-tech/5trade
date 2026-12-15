@@ -44,6 +44,7 @@ function qualificationRecherche(candidats,folds,m,{varianteFigee=false}={}){
     motifs.push('Version de la fiche non confirmée dans le registre');
   if(folds.filter(x=>x.selected?.id===c?.id&&x.validation?.n>0&&!x.reason).length<2)
     motifs.push('Moins de deux fenêtres de validation avec des résultats nets');
+  if(folds.some(x=>x.selected&&x.validationIntegrity===false))motifs.push('Au moins une fenêtre sélectionnée présente un rejeu incomplet ou échantillonné');
   if(!Number.isFinite(m.n)||m.n<=0) {
     motifs.push('Aucun résultat clôturé hors échantillon : résultat net, Profit Factor et drawdown non mesurables.');
   } else {
@@ -79,6 +80,7 @@ async function walkForward({candles,candidates,run,train=600,test=400,minTrades=
     let r;try{r=await run(window.map(c=>({...c})),JSON.parse(JSON.stringify(profile)));}catch(e){return {metrics:Performance.metriques([]),trades:[],reason:'Rejeu échoué : '+String(e.message).slice(0,160)};}
     if(!r||r.ok===false||!Array.isArray(r.trades))return {metrics:Performance.metriques([]),trades:[],reason:r?.error||'Rejeu indisponible'};
     const resolved=r.trades.filter(t=>t&&['tp1','tp2','be','sl','expire'].includes(t.resultat));
+    if(r.trades.some(t=>!t||!['tp1','tp2','be','sl','expire','ouvert'].includes(t.resultat)))return {metrics:Performance.metriques([]),trades:[],integrity:false,reason:'Résultat de trade inconnu'};
     const valid=resolved.filter(t=>Number.isFinite(t.rNet)&&t.fraisConnus===true&&Number.isFinite(t.at)&&Number.isFinite(t.clotureAt)&&t.at>=window[0].t&&t.clotureAt>t.at&&t.clotureAt<=window.at(-1).t)
       .map(t=>({r:t.rNet,at:t.at,closAt:t.clotureAt}));
     if(valid.length!==resolved.length)return {metrics:Performance.metriques([]),trades:[],reason:'Rejeu incomplet : résultats clôturés sans preuve temporelle ou frais connus'};
@@ -86,22 +88,24 @@ async function walkForward({candles,candidates,run,train=600,test=400,minTrades=
     if(keys.size!==valid.length)return {metrics:Performance.metriques([]),trades:[],reason:'Rejeu incomplet : résultats potentiellement dupliqués'};
     const errors=(r.etapes||[]).filter(e=>e.erreur).length;
     if(errors)return {metrics:Performance.metriques([]),trades:[],reason:'Rejeu incomplet : '+errors+' erreur(s) moteur'};
-    return {metrics:Performance.metriques(valid),trades:valid,reason:valid.length?null:'Aucun résultat net clôturé avec frais connus'};
+    const integrity=!r.coverage||(r.coverage.pas===1&&r.coverage.skipsSampling===0&&r.coverage.unprocessed===0);
+    return {metrics:Performance.metriques(valid),trades:valid,integrity,coverage:r.coverage,reason:valid.length?null:'Aucun résultat net clôturé avec frais connus'};
   }
   for(let offset=0;offset+train+test<=series.length&&folds.length<limit;offset+=test){
     const training=series.slice(offset,offset+train);
     const validation=series.slice(offset+train,offset+train+test);
     const scores=[];
-    for(const p of fixed){const result=await assess(training,p);scores.push({id:p.id,version:p.version,...result.metrics,reason:result.reason||null});}
+    for(const p of fixed){const result=await assess(training,p);scores.push({id:p.id,version:p.version,...result.metrics,reason:result.reason||null,coverage:result.coverage});}
     scores.sort((a,b)=>(b.expectancyR??-Infinity)-(a.expectancyR??-Infinity)||String(a.id).localeCompare(String(b.id)));
     const selected=scores.find(s=>s.n>=minTrades&&s.expectancyR>0);
     const fold={trainFrom:training[0].t,trainTo:training.at(-1).t,testFrom:validation[0].t,testTo:validation.at(-1).t,training:scores,selected:selected?{id:selected.id,version:selected.version}:null};
-    if(selected){const result=await assess(validation,fixed.find(p=>p.id===selected.id));fold.validation=result.metrics;fold.reason=result.reason||null;results.push(...result.trades);}
+    if(selected){const result=await assess(validation,fixed.find(p=>p.id===selected.id));fold.validation=result.metrics;fold.reason=result.reason||null;fold.validationIntegrity=result.integrity===true;fold.coverage=result.coverage;results.push(...result.trades);}
     else{fold.validation=null;fold.reason='Aucun candidat admissible sur entraînement';}
     folds.push(fold);
   }
   const outOfSample=Performance.metriques(results);
-  return {ok:true,method:'rolling_selection_disjoint_test',candidates:fingerprints,folds,outOfSample,
+  const coverage={candles:series.length,train,test,folds:folds.length,validationCandles:folds.length*test,unusedTail:Math.max(0,series.length-train-folds.length*test),failedValidation:folds.filter(f=>f.selected&&f.validationIntegrity===false).length};
+  return {ok:true,method:'rolling_selection_disjoint_test',candidates:fingerprints,folds,outOfSample,coverage,
     ...(fingerprints.length===1?{qualificationRecherche:qualificationRecherche(fingerprints,folds,outOfSample)}:{}),
     independentValidationProven:false,selectionAppliedToLive:false,
     bootstrap:blockBootstrap(results),caveat:'Chaque fenêtre est rejouée isolément, avec coûts déclarés et période de chauffe interne. Aucun avantage futur garanti.'};
