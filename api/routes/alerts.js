@@ -58,7 +58,11 @@ module.exports = function monterAlertes(app, deps) {
     }else if(registreVerifie){
       ciblesPlanifiees=0;
     }
-    res.set('Cache-Control','no-store').json({success:true,...diagnostic,ciblesPlanifiees,modeStrategies:'toutes_validees',strategies:fiches.length,anciennesSelections:diagnostic.strategies,
+    let planification=null;
+    if(registreVerifie&&typeof Alerts.diagnosticPlanification==='function'){
+      try{planification=Alerts.diagnosticPlanification(profilsValides);}catch{/* diagnostic unavailable, never infer zero */}
+    }
+    res.set('Cache-Control','no-store').json({success:true,...diagnostic,ciblesPlanifiees,planification,modeStrategies:'toutes_validees',strategies:fiches.length,anciennesSelections:diagnostic.strategies,
       fichesEnSurveillance:fiches.length,telegramConfigure:diagnostic.telegram,strategiesPubliables,fiches,pret:manques.length===0,manques});
   });
 
