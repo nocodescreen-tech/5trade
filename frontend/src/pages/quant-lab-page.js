@@ -530,6 +530,7 @@
           e('div', { style: { color: 'var(--dim)' } }, wfResult.limite || 'Validation chronologique hors échantillon.'),
           wfResult.evidence && e('details',null,
             e('summary',null,'Preuves du rejeu versionné'),
+            wfResult.persistence && e('p',null,wfResult.persistence.persisted?'Preuve enregistrée dans PostgreSQL · '+wfResult.persistence.id:'Preuve non enregistrée : '+wfResult.persistence.reason),
             e('p',null,'Archive : '+wfResult.data.count+'/'+wfResult.data.requested+' bougies · entraînement '+wfResult.evidence.train+' · validation '+wfResult.evidence.test+' · cycles max '+wfResult.evidence.maxFolds),
             e('p',{style:{overflowWrap:'anywhere'}},'SHA-256 fiche : '+wfResult.evidence.ficheHash),
             e('p',{style:{overflowWrap:'anywhere'}},'SHA-256 frais : '+wfResult.evidence.feeHash),
