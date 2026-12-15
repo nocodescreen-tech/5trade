@@ -50,3 +50,16 @@ describe('Vela-style OOS Backtest Loop', () => {
     }
   });
 });
+
+it('single exit comparison and loop share exact evidence and metrics',()=>{
+ const opts={symbol:'frxXAUUSD',provider:'deriv',tf:'15m',candles:makeSeries()};
+ const loop=runOosBacktestLoop(opts);
+ const single=require('../tools/qualify-strategies-oos.cjs').evaluateSeriesOOS(opts);
+ assert.equal(loop.empreinte,single.empreinte);
+ assert.deepEqual(single.results,loop.leaderboard.filter(r=>r.modeSortie==='unique'));
+ assert.ok(loop.leaderboard.every(r=>r.publicationAutorisee===false));
+ const mixed=makeSeries();mixed[500].provider='yahoo';
+ assert.equal(runOosBacktestLoop({...opts,candles:mixed}).ok,false);
+ const repeated=makeSeries();repeated[501].t=repeated[500].t;
+ assert.equal(runOosBacktestLoop({...opts,candles:repeated}).ok,false);
+});

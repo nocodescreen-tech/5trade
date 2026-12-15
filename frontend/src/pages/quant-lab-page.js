@@ -221,12 +221,13 @@
         const r = await api('/market/archive/sync', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ symbol: wfSymbol.trim(), tf: wfTf, nombre: 2400 })
+          body: JSON.stringify({ symbol: wfSymbol.trim(), tf: wfTf, provider: wfProvider, nombre: 2400, multiTimeframe: !!(selected?.supplyDemand || selected?.srRetest) })
         });
         const d = await r.json().catch(() => ({}));
         if (!r.ok || d.success === false) throw new Error(d.error || `Synchronisation refusée (HTTP ${r.status})`);
         setWfSource('archive');
-        setWfSyncMsg(`Archive synchronisée : ${d.obtenues} bougies (${d.jours} j)${d.pgSynced ? ' · PostgreSQL OK' : ''}`);
+        setWfResult(null);setQualResults(null);setLoopResults(null);
+        setWfSyncMsg(`Archive synchronisée : ${d.obtenues} bougies (${d.jours} j)${d.pgSynced ? ' · PostgreSQL OK' : ''}${d.coverage ? ' · '+d.coverage.map(x=>x.timeframe+': '+x.count).join(' / ') : ''}`);
         if (d.qualification?.ok) setQualResults(d.qualification);
         setWfRefresh(n => n + 1);
       } catch (err) {
@@ -411,7 +412,7 @@
             wfRunning ? 'Calcul walk-forward…' : (selected?.srRetest||selected?.supplyDemand&&!sdManual)?'Lancer le Walk-Forward automatique':'Qualifier ma stratégie (Walk-Forward)'
           ),
           e('button', { type: 'button', className: 'btn ghost', disabled: wfSyncing || wfRunning || !wfSymbol.trim(), onClick: syncArchive },
-            wfSyncing ? 'Synchronisation…' : 'Synchroniser l’archive (2 400)'
+            wfSyncing ? 'Synchronisation…' : (selected?.supplyDemand||selected?.srRetest)?'Synchroniser M5/M15/H1/H4':'Synchroniser l’archive (2 400)'
           ),
           e('button', { type: 'button', className: 'btn ghost', disabled: qualifying || wfSyncing || !wfSymbol.trim(), onClick: runAutoQualify },
             qualifying ? 'Qualification OOS…' : 'Comparer les modèles intégrés (OOS)'

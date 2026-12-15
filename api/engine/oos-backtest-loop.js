@@ -3,12 +3,14 @@
 const SR = require('./strategies-research');
 const Frais = require('../core/frais');
 const { TF_MS } = require('../sources/market');
-const { STRICT_CRITERIA } = require('../tools/qualify-strategies-oos.cjs');
+const STRICT_CRITERIA = Object.freeze({minTotalCandles:1000,oosRatio:0.4,minTrades:20,minNetR:0,minProfitFactor:1.2,maxDrawdownR:12});
 
-function runOosBacktestLoop({ provider = 'deriv', symbol, tf = '15m', candles, feesConfig } = {}) {
+function runOosBacktestLoop({ provider = 'deriv', symbol, tf = '15m', candles, feesConfig, strategyIds, modes } = {}) {
   if (!symbol || !Object.hasOwn(TF_MS, tf)) {
     throw Error('Symbole et unité de temps valides requis');
   }
+  if (!['deriv','yahoo','binance'].includes(provider)) throw Error('Fournisseur invalide');
+  if (Array.isArray(candles) && candles.some(c=>c?.provider && c.provider!==provider)) return {ok:false,reason:'Historique hors fournisseur',leaderboard:[]};
   const clean = (Array.isArray(candles) ? candles : [])
     .filter((c) => c && c.closed === true && Number.isFinite(c.t) && [c.o, c.h, c.l, c.c].every(Number.isFinite))
     .sort((a, b) => a.t - b.t)
@@ -33,10 +35,12 @@ function runOosBacktestLoop({ provider = 'deriv', symbol, tf = '15m', candles, f
   const split = Math.floor(clean.length * (1 - STRICT_CRITERIA.oosRatio));
   const oos = clean.slice(split);
 
-  const exitModes = Object.values(SR.MODE_SORTIE);
+  if(clean.some((b,i)=>b.t+TF_MS[tf]>Date.now()||(i>0&&(b.t<=clean[i-1].t||(b.t-clean[i-1].t)%TF_MS[tf]!==0)))) return {ok:false,reason:'Historique futur, répété ou mal aligné',leaderboard:[]};
+  const exitModes = modes || Object.values(SR.MODE_SORTIE);
+  const evidence={mode:'recherche_seulement',publicationAutorisee:false,empreinte:SR.identity(clean),oosEmpreinte:SR.identity(oos),oosDebut:oos[0].t,oosFin:oos.at(-1).t+TF_MS[tf]};
   const leaderboard = [];
 
-  for (const s of SR.strategies) {
+  for (const s of SR.strategies.filter(s=>!Array.isArray(strategyIds)||!strategyIds.length||strategyIds.includes(s.id))) {
     for (const modeSortie of exitModes) {
       const r = SR.replay(oos, s.id, {
         step: TF_MS[tf],
@@ -50,7 +54,11 @@ function runOosBacktestLoop({ provider = 'deriv', symbol, tf = '15m', candles, f
       if (m.profitFactor == null || m.profitFactor < STRICT_CRITERIA.minProfitFactor) reasons.push(`PF < ${STRICT_CRITERIA.minProfitFactor}`);
       if (m.drawdownR == null || m.drawdownR > STRICT_CRITERIA.maxDrawdownR) reasons.push(`DD_R > ${STRICT_CRITERIA.maxDrawdownR}`);
 
+      if(r.gapPositions>0) reasons.push('positions interrompues par des trous historiques');
+      if(r.gapEntrees>0) reasons.push('entrées interrompues par des trous historiques');
+      if(r.plansRefuses>0) reasons.push('plans invalides');
       leaderboard.push({
+        ...evidence,version:s.version,diagnostics:{gapPositions:r.gapPositions,gapEntrees:r.gapEntrees,plansRefuses:r.plansRefuses,stopsAmbigus:r.stopsAmbigus,suspens:r.suspens},
         strategyId: s.id,
         modeSortie,
         provider,
@@ -77,6 +85,7 @@ function runOosBacktestLoop({ provider = 'deriv', symbol, tf = '15m', candles, f
 
   return {
     ok: true,
+    ...evidence,
     criteria: STRICT_CRITERIA,
     testedVariants: leaderboard.length,
     qualifiedCount: leaderboard.filter((x) => x.verdict === 'QUALIFIED').length,
@@ -84,4 +93,4 @@ function runOosBacktestLoop({ provider = 'deriv', symbol, tf = '15m', candles, f
   };
 }
 
-module.exports = { runOosBacktestLoop };
+module.exports = { runOosBacktestLoop, STRICT_CRITERIA };

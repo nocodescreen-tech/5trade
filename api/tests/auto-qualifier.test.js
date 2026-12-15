@@ -28,7 +28,7 @@ function makeSeries(n = 1500) {
 }
 
 describe('Auto-Qualifier Pipeline', () => {
-  it('aligns qualifieeOOS strictly: true only for QUALIFIED, false for NO-GO', async () => {
+  it('never transfers integrated model evidence to saved strategy records', async () => {
     const saved = [];
     const docs = [
       { id: 'bollinger-20', title: 'Bollinger 20' },
@@ -45,14 +45,8 @@ describe('Auto-Qualifier Pipeline', () => {
       saveStrategy: async (d) => saved.push(d)
     });
 
-    assert.equal(aligned.length, 2);
-    assert.equal(saved[0].id, 'bollinger-20');
-    assert.equal(saved[0].qualifieeOOS, true);
-    assert.equal(saved[0].oosQualification.netR, 11.04);
-
-    assert.equal(saved[1].id, 's-custom');
-    assert.equal(saved[1].qualifieeOOS, false);
-    assert.equal(saved[1].oosQualification.verdict, 'NO-GO');
+    assert.equal(aligned.length, 0);
+    assert.equal(saved.length, 0);
   });
 
   it('runs OOS evaluation and emits strategy.updated on EventBus', async () => {
@@ -73,8 +67,8 @@ describe('Auto-Qualifier Pipeline', () => {
 
     assert.equal(out.ok, true);
     assert.equal(out.results.length, 2);
-    assert.equal(out.alignedCount, 1);
-    assert.equal(saved.length, 1);
+    assert.equal(out.alignedCount, 0);
+    assert.equal(saved.length, 0);
     assert.equal(events.length, 1);
     assert.equal(events[0].payload.source, 'auto-qualifier');
   });

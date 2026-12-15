@@ -31,7 +31,8 @@ function registerArchiveSyncRoutes(app, { requireAuth, loadAllStrategies, saveSt
         try { candles = Historique.charger(provider, symbol, tf); } catch { candles = []; }
       }
       if (candles.length < 1000 && b.autoSync !== false) {
-        const meta = await Historique.telecharger({ symbol, tf, nombre: 2400 });
+        const meta = await Historique.telecharger({ symbol, tf, nombre: 2400, provider });
+        if(meta.provider!==provider) throw Error('Historique hors fournisseur');
         candles = Historique.charger(meta.provider, symbol, tf)
           .filter((c) => c && c.closed === true && Number.isFinite(c.t) && c.t + Market.TF_MS[tf] <= Date.now());
       }
@@ -71,6 +72,8 @@ function registerArchiveSyncRoutes(app, { requireAuth, loadAllStrategies, saveSt
     const b = req.body || {};
     const symbol = typeof b.symbol === 'string' ? b.symbol.trim() : '';
     const tf = typeof b.tf === 'string' ? b.tf.trim() : '15m';
+    const provider = typeof b.provider === 'string' ? b.provider.trim() : Historique.sourcePour(symbol);
+    if(!['deriv','yahoo','binance'].includes(provider)) return res.status(400).json({success:false,error:'Fournisseur invalide'});
     const nombreRaw = Number(b.nombre ?? 2400);
     const nombre = Number.isInteger(nombreRaw) ? nombreRaw : Math.round(nombreRaw);
 
@@ -84,8 +87,42 @@ function registerArchiveSyncRoutes(app, { requireAuth, loadAllStrategies, saveSt
       return res.status(400).json({ success: false, error: 'Nombre de bougies requis entre 200 et 5000' });
     }
 
+    if(b.multiTimeframe===true){
+      if(provider!=='deriv'||tf!=='5m'||!require('../engine/supply-demand-walk-forward').scope.test(symbol))
+        return res.status(422).json({success:false,error:'Synchronisation MTF : indice synthétique Deriv et M5 requis'});
+      if(!DB.isPg())return res.status(503).json({success:false,error:'PostgreSQL requis pour les archives MTF'});
+      try{
+        const repo=Archive.repository();await repo.init();
+        const asOf=Date.now(),step=Market.TF_MS['5m'];
+        async function sync(unit,count){
+          const meta=await Historique.telecharger({symbol,tf:unit,nombre:count,provider});
+          if(meta.provider!==provider)throw Error('Historique hors fournisseur');
+          const bars=Historique.charger(provider,symbol,unit).filter(b=>b.closed===true&&b.t+Market.TF_MS[unit]<=asOf);
+          await repo.write(symbol,unit,provider,bars);
+          return bars;
+        }
+        const prefix=require('../engine/fractal-trend-research').eligiblePrefix;
+        const m5=prefix(await sync('5m',nombre+91),{step,asOf});
+        const fenetre=m5.slice(60).slice(-nombre);
+        if(fenetre.length<800)throw Error('M5 : historique continu insuffisant');
+        const start=fenetre[0].t,end=fenetre.at(-1).t+step;
+        const coverage=[{timeframe:'5m',count:m5.length,first:m5[0].t,last:m5.at(-1).t+step}];
+        for(const unit of ['4h','1h','15m']){
+          const s=Market.TF_MS[unit],count=Math.ceil((asOf-start)/s)+101;
+          if(count>5000)throw Error('Historique trop ancien : '+unit);
+          await sync(unit,count);
+          const rows=prefix(await repo.read(symbol,unit,provider,{limite:count,jusqua:end-s}),{step:s,asOf:end});
+          if(rows.filter(x=>x.t+s<=start+step).length<20||end-(rows.at(-1)?.t+s)>=s)
+            throw Error('Couverture '+unit+' insuffisante au début ou à la fin');
+          coverage.push({timeframe:unit,count:rows.length,first:rows[0].t,last:rows.at(-1).t+s});
+        }
+        return res.json({success:true,provider,symbol,tf,obtenues:fenetre.length,jours:+((end-start)/86400000).toFixed(1),pgSynced:true,coverage});
+      }catch(e){return res.status(422).json({success:false,error:String(e.message).slice(0,220)});}
+    }
+
     try {
-      const meta = await Historique.telecharger({ symbol, tf, nombre });
+      const meta = await Historique.telecharger({ symbol, tf, nombre, provider });
+      if(meta.provider!==provider) throw Error('Historique hors fournisseur');
       const candles = Historique.charger(meta.provider, symbol, tf)
         .filter((c) => c && c.closed === true && Number.isFinite(c.t) && c.t + Market.TF_MS[tf] <= Date.now());
 
