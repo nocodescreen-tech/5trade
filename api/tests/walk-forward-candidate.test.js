@@ -57,3 +57,23 @@ test('the actual candidate GET and POST use the same rejection before accessing 
  assert.match((await run(base,{body:{...scope,strategyIds:['good']}})).error,/interrompu après éligibilité/);
  assert.equal(historyReads,1);
 });
+
+test('a test can create and bind an immutable first research draft, never a published version',async()=>{
+ const Registry=require('../strategy-engine/registry');
+ const profil=Candidate.inspecter(active,scope,Signals.profilDepuisStrategie).profil;
+ let record, writes=0;
+ const registry={...Registry,enregistrer:async(fiche,{etat})=>{
+   assert.equal(etat,'brouillon');writes++;
+   record={version:fiche.version,etat,fiche,hash:Registry.empreinte(fiche)};
+   return {ok:true};
+ },derniere:async()=>record};
+ const linked=await Candidate.rattacherVersion(active,profil,null,registry);
+ assert.deepEqual(linked,{version:'1.0.0',etatVersion:'brouillon'});
+ assert.equal(Registry.verifierProfil(record,active,profil).publication,false);
+ assert.deepEqual(await Candidate.rattacherVersion(active,profil,record,registry),linked);
+ const different={...active,moteur:{...active.moteur,seuilForce:.46}};
+ const refused=await Candidate.rattacherVersion(different,Candidate.inspecter(different,scope,Signals.profilDepuisStrategie).profil,record,registry);
+ assert.equal(refused.version,'snapshot-non-publie');
+ assert.match(refused.raisonVersion,/contrat actuel/);
+ assert.equal(writes,1);
+});

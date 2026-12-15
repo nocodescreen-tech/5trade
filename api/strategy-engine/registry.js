@@ -177,7 +177,7 @@ async function versionsValidees() {
  * Aucune valeur n'est inventée : ce qui n'est pas déclaré reste vide et sera
  * signalé par le validateur.
  */
-function ficheDepuisDocument(doc, { version = '1.0.0' } = {}) {
+function ficheDepuisDocument(doc, { version = '1.0.0', empreinteRuntime = false } = {}) {
   const m = (doc && doc.moteur) || {};
   // Complément écrit à la main (api/strategy-engine/fiches.js) : il prime sur le
   // moteur, et chaque valeur y est justifiée. Sans lui, on n'invente rien.
@@ -196,7 +196,7 @@ function ficheDepuisDocument(doc, { version = '1.0.0' } = {}) {
   const roleStages=m.roleStages??doc?.roleStages;
   // A new contract exposes explicit runtime parameters. Older contracts keep
   // their immutable hash until an operator publishes a replacement version.
-  const auditConfig=normalized.setup?.length||normalized.refinement?.length||roleStages||doc?.version;
+  const auditConfig=empreinteRuntime||normalized.setup?.length||normalized.refinement?.length||roleStages||doc?.version;
   const effective=auditConfig
     ? require('../engine/signals').normaliserMoteur({...m, regles, timeframes:erreurs.length?timeframes:normalized})
     : null;
@@ -227,7 +227,7 @@ function ficheDepuisDocument(doc, { version = '1.0.0' } = {}) {
 function verifierProfil(record, doc, profile) {
   if (!record) return {ok:false,raison:'aucune version enregistrée'};
   if (record.etat==='retiree') return {ok:false,raison:'version retirée'};
-  const declared=valider(ficheDepuisDocument(doc,{version:record.version}));
+  const declared=valider(ficheDepuisDocument(doc,{version:record.version,empreinteRuntime:Boolean(record.fiche?.parameters?.runtime)}));
   if (!declared.ok || declared.fiche.version!==record.version || empreinte(declared.fiche)!==record.hash)
     return {ok:false,raison:'le contrat actuel ne correspond pas à la version immuable'};
   const f=declared.fiche;

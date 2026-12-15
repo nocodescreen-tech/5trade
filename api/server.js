@@ -4097,7 +4097,7 @@ app.post('/api/backtest/walk-forward',requireAuth,limiteBacktest,async(req,res)=
   if(!symbol||!provider||!Market.TF_MS[tf]||!Array.isArray(ids)||ids.length<1||ids.length>4||ids.some(id=>typeof id!=='string'||!id||id.length>120)||new Set(ids).size!==ids.length||![count,train,test,pas].every(Number.isInteger)||count>(archived?2400:800)||train<200||test<150||train+test>count||pas<(archived?10:5)||pas>10)return res.status(400).json({success:false,error:'Paramètres de recherche invalides (1–4 stratégies, 800 bougies live ou 2400 archivées maximum)'});
   validationChronologiqueEnCours=true;
   try{
-    const docs=await loadAllStrategies(),profiles=[];
+    const docs=await loadAllStrategies(),profiles=[],candidatsRecherche=[];
     const O=require('./strategy-engine/orchestrateur-tf');
     for(const id of ids){
       const doc=docs.find(d=>d.id===id);
@@ -4105,9 +4105,7 @@ app.post('/api/backtest/walk-forward',requireAuth,limiteBacktest,async(req,res)=
       const version=await Registry.derniere(id);
       const candidat=WFCandidate.inspecter(doc,{symbol,provider,tf},Signals.profilDepuisStrategie,version);
       if(!candidat.ok)return res.status(422).json({success:false,error:(doc.title||id)+' : '+candidat.motif});
-      const p=candidat.profil;
-      const ver=Registry.verifierProfil(version,doc,p);
-      profiles.push({...p,id,version:ver.ok?ver.version:'snapshot-non-publie'});
+      candidatsRecherche.push({doc,id,version,profil:candidat.profil});
     }
     const fees=WFFrais.configuration();
     const blocage=fraisWalkForward(symbol,fees);
@@ -4119,6 +4117,10 @@ app.post('/api/backtest/walk-forward',requireAuth,limiteBacktest,async(req,res)=
     if(!quality.ok)return res.status(422).json({success:false,error:'Historique non fiable',quality});
     candles=O.cloturesA(candles,tf,Date.now());
     if(candles.length<train+test)return res.status(422).json({success:false,error:'Historique insuffisant pour les fenêtres demandées'});
+    for(const {doc,id,version,profil} of candidatsRecherche){
+      const trace=await WFCandidate.rattacherVersion(doc,profil,version,Registry);
+      profiles.push({...profil,id,...trace});
+    }
     const {dataMtf,confluenceHistorique}=await require('./strategy-engine/mtf-history').prepare({candles,profiles,symbol,tf,provider,archive,market:Market,quality:Qualite,signals:Signals});
     const Replay=require('./engine/rejeu-direct'),WF=require('./engine/walk-forward');
     const risk=require('./risk/risque').configuration();
