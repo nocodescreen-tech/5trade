@@ -69,3 +69,21 @@ test('a profitable replay cannot qualify if a selected validation is sampled or 
  assert.equal(ambiguous.outOfSample.n,0);
  assert.equal(ambiguous.qualificationRecherche.statut,'non_etablie');
 });
+
+test('an explicit detector error is not a normal no-trade in strict historical replay',()=>{
+ const Replay=require('../engine/rejeu-direct'),Decision=require('../engine/DecisionEngine');
+ const original=Decision.decider;
+ try{
+  Decision.decider=()=>({decision:'NO_TRADE',signaux:[{id:'strat:a',status:'erreur',raison:'fixture'}]});
+  const replay=Replay.rejouer(bars,{symbol:'EURUSD',timeframe:'1m',provider:'deriv'},{profils:[{id:'a'}],strategieStricte:true},{fenetre:60,pas:1,maxEtapes:1,initialCapital:1000,riskPct:1});
+  assert.equal(replay.trades.length,0);
+  assert.match(replay.etapes[0].erreur,/Évaluation stratégique incomplète/);
+ }finally{Decision.decider=original;}
+});
+test('sampled training cannot qualify despite complete profitable validation',async()=>{
+ const r=await WF.walkForward({candles:bars,candidates:[{id:'a',version:'1.0.0',etatVersion:'brouillon'}],train:200,test:100,minTrades:10,run:async window=>({trades:Array.from({length:20},(_,i)=>({at:window[i].t,clotureAt:window[i+1].t,resultat:i%4?'tp2':'sl',rNet:i%4?1:-1,fraisConnus:true})),coverage:{pas:window.length===200?5:1,skipsSampling:window.length===200?40:0,unprocessed:0}})});
+ assert.equal(r.outOfSample.n,40);
+ assert.equal(r.coverage.failedTraining,2);
+ assert.equal(r.coverage.failedValidation,0);
+ assert.equal(r.qualificationRecherche.statut,'non_etablie');
+});
