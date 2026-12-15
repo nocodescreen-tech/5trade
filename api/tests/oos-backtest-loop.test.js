@@ -87,3 +87,14 @@ it('robustness uses deterministic historical results and explicitly higher costs
   if(row.robustness.bootstrap.ok)assert.equal(row.robustness.bootstrap.sample,row.trades);
  }
 });
+
+it('chronological diagnostics use disjoint OOS windows without claiming independent validation',()=>{
+ const result=runOosBacktestLoop({symbol:'frxXAUUSD',tf:'15m',candles:makeSeries(),strategyIds:['sweep-10']});
+ for(const row of result.leaderboard){
+  const c=row.chronological;assert.equal(c.windows.length,3);
+  assert.equal(c.independentValidationProven,false);assert.equal(c.publicationAutorisee,false);
+  assert.equal(c.windows.reduce((n,w)=>n+w.candles,0),row.oosCandles);
+  for(let i=1;i<c.windows.length;i++)assert.ok(c.windows[i-1].to<=c.windows[i].from);
+  assert.ok(c.windows.every(w=>w.from>=row.oosDebut&&w.to<=row.oosFin));
+ }
+});
