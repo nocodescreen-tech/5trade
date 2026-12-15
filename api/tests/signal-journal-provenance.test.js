@@ -208,7 +208,9 @@ test('demonstration: approved decision, durable claim, channel acknowledgement a
    rows.set(key,{publication_key:key,evaluation_id,signal,state:'sending'});return [{}];
   }
   if(q.includes('update signal_publications')){
-   const [state,channels,key]=args;Object.assign(rows.get(key),{state,channels});return [];
+   const [state,channels,key]=args,row=rows.get(key);
+   if(!row||row.state!=='sending')return [];
+   Object.assign(row,{state,channels});return [{publication_key:key,state}];
   }
   if(q.includes('from signal_publications'))return [...rows.values()];
   return [];
