@@ -203,16 +203,18 @@ function registerChartAiRoutes(app, { requireAuth, Market, Patterns, analyserIA 
     }
   });
 
-  app.delete('/api/chart/annotations', auth, (req, res) => {
-    const symbol = String(req.query.symbol || req.body?.symbol || '').trim();
-    const tf = String(req.query.tf || req.body?.tf || '5m').trim();
-    if (!symbol) return res.status(400).json({ success: false, error: 'Symbole requis' });
-    store.delete(keyOf(symbol, tf));
-    try {
-      EventBus.publish(EventBus.EVENTS.CHART_ANNOTATED, { symbol, tf, cleared: true, annotations: null });
-    } catch {}
-    return res.json({ success: true, cleared: true });
-  });
+  if (typeof app.delete === 'function') {
+    app.delete('/api/chart/annotations', auth, (req, res) => {
+      const symbol = String(req.query.symbol || req.body?.symbol || '').trim();
+      const tf = String(req.query.tf || req.body?.tf || '5m').trim();
+      if (!symbol) return res.status(400).json({ success: false, error: 'Symbole requis' });
+      store.delete(keyOf(symbol, tf));
+      try {
+        EventBus.publish(EventBus.EVENTS.CHART_ANNOTATED, { symbol, tf, cleared: true, annotations: null });
+      } catch {}
+      return res.json({ success: true, cleared: true });
+    });
+  }
 }
 
 module.exports = { computeChartAnnotations, registerChartAiRoutes };
