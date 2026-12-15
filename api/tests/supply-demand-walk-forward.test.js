@@ -94,3 +94,54 @@ test('automatic request needs no user parameters, uses configured fees and reads
  assert.equal(res.body.publicationAutorisee,false);
  assert.equal(res.body.qualificationRecherche.statut,'non_etablie');
 });
+
+test('a confirmed sourced TP3 complement reaches the actual walk-forward, never the live registry',async()=>{
+ const h={champ:'objectifs',valeur:'Sortie intégrale au TP3 (3R).',
+  source:{url:'https://example.org/regle',citation:'Sortie intégrale au TP3 (3R).'}};
+ let stored={...doc,researchPlan:{completion:{hypotheses:[h]}}};
+ const id=stored.id, routes=new Map(), reads=[];
+ const app={get:(p,m,f)=>routes.set(p,f),post:(p,m,f)=>routes.set(p,f)};
+ const asOf=S.UT.H4*1000;
+ require('../routes/supply-demand-research')(app,{requireAuth(){},listStrategies:async()=>[stored],clock:()=>asOf,
+  feeConfig:()=>fees,actifs:()=>[{symbol:'R_75',provider:'deriv'}],Market:{getCandles:async(symbol,tf,n,provider)=>{
+   reads.push(tf);const step=S.UT[Object.keys(W.units).find(k=>W.units[k]===tf)];
+   return {provider,candles:Array.from({length:n},(_,i)=>mk(asOf-(n-i)*step))};
+  }}});
+ const res={status(s){this.s=s;return this;},json(d){this.body=d;return this;}};
+ const path='/api/backtest/walk-forward/supply-demand',target={symbol:'R_75',provider:'deriv',tf:'5m'};
+ await routes.get(path+'/candidates')({query:target},res);
+ const rule=res.body.candidats[0].rechercheExecutable;
+ assert.equal(rule.target,3);
+ const request={...target,source:'live',strategyId:id,regleRechercheId:rule.id};
+ const before=JSON.stringify(stored);
+ await routes.get(path)({body:{...request,regleRechercheId:'mauvais'}},res);
+ assert.equal(res.s,422);assert.equal(reads.length,0);
+ await routes.get(path)({body:{...request,reglages:input}},res);
+ assert.equal(res.s,422);assert.equal(reads.length,0);
+ await routes.get(path)({body:request},res);
+ assert.equal(res.s,200,res.body.error);
+ assert.deepEqual(res.body.preparation.reglages.sorties,[0,0,100]);
+ assert.equal(res.body.preparation.regle.source.url,h.source.url);
+ assert.equal(res.body.folds.length,2);
+ assert.equal(res.body.publicationAutorisee,false);
+ assert.equal(JSON.stringify(stored),before);
+ stored={...stored,content:stored.content+' édité'};
+ await routes.get(path)({body:request},res);
+ assert.equal(res.s,422);
+ assert.equal(reads.length,4);
+ const prepared=W.preparer(undefined,JSON.parse(before),rule.id);
+ const p={side:1,p:{stop:98,tp1:102,tp2:104,tp3:106},entree:100,risk:2,gross:0,reste:100,pris:new Set()};
+ assert.equal(W.avancer(p,mk(1,104.5),prepared.reglages.sorties),null);
+ assert.equal(W.avancer(p,mk(2,106.5),prepared.reglages.sorties),'tp3');
+ assert.equal(p.gross,3);
+});
+
+test('does not compile approximate text, unmatched source evidence or unsafe URLs',()=>{
+ const {exposer}=require('../strategy-engine/sourced-replay-rule');
+ const h={champ:'objectifs',valeur:'Sortie intégrale au TP3',source:{url:'https://example.org',citation:'Sortie intégrale à 3R.'}};
+ const fich=(x)=>({...doc,researchPlan:{completion:{hypotheses:[x]}}});
+ assert.equal(exposer(fich(h)).target,3);
+ assert.equal(exposer(fich({...h,valeur:'TP3, sauf en tendance faible'})),null);
+ assert.equal(exposer(fich({...h,source:{...h.source,citation:'Sortie intégrale au TP2'}})),null);
+ assert.equal(exposer(fich({...h,source:{...h.source,url:'javascript:alert(1)'}})),null);
+});

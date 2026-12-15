@@ -5,6 +5,7 @@ const {eligiblePrefix}=require('./fractal-trend-research');
 const S=require('./supply-demand-research');
 const WF=require('./walk-forward');
 const F=require('../core/frais');
+const SourcedRule=require('../strategy-engine/sourced-replay-rule');
 const units={H4:'4h',H1:'1h',M15:'15m',M5:'5m'};
 const scope=/^(R_(?:10|25|50|75|100|150|250)|1HZ(?:10|25|50|75|100|150|250)V|BOOM\d+|CRASH\d+|JD\d+)$/;
 const engine='supply-demand-h4-h1-m15-m5-replay-v1';
@@ -24,6 +25,7 @@ function candidats(docs,{symbol,provider,tf},actifs,fees,frais=F){
  const eligible=provider==='deriv'&&tf==='5m'&&actifsDeriv.some(x=>x.symbol===symbol);
  return docs.filter(correspond).map(d=>({id:d.id,titre:d.title,eligible,supplyDemand:true,
   instrument:actifsDeriv[0]?.symbol||null,preparation:{id:AUTOMATIQUE.id,resume:AUTOMATIQUE.resume},
+  rechercheExecutable:SourcedRule.exposer(d),
   motif:eligible?null:'Cette fiche se teste sur un indice synthétique Deriv actif avec un déclenchement en M5.'}));
 }
 function configurer(input={}){
@@ -43,7 +45,13 @@ const AUTOMATIQUE=Object.freeze({
   modeEntree:'cloture',sorties:Object.freeze([0,100,0])}),
  resume:'Pivot confirmé sur 2 bougies de chaque côté, base ≤ 1 ATR, mèche ≥ corps, ATR du stop en H1, déclenchement à la clôture, sortie intégrale au TP2 (2R au niveau prévu).'
 });
-function preparer(input){
+function preparer(input,doc,ruleId){
+ if(ruleId!==undefined){
+  if(input!==undefined)throw Error('Choisir le complément sourcé ou les réglages personnalisés, pas les deux.');
+  const regle=SourcedRule.exposer(doc);
+  if(!regle||regle.id!==ruleId)throw Error('Complément absent, non pris en charge ou modifié : recharge la liste des fiches.');
+  return {origine:regle.version,regle,reglages:{...configurer({...AUTOMATIQUE.reglages,sorties:regle.target===2?[0,100,0]:[0,0,100]}),regleId:regle.id}};
+ }
  if(input===undefined)return {reglages:configurer(AUTOMATIQUE.reglages),origine:AUTOMATIQUE.id};
  return {reglages:configurer(input),origine:'reglages_explicites'};
 }
@@ -70,7 +78,7 @@ function avancer(position,b,sorties){
   if(position.pris.has(j)||!sorties[j]||((side===1?b.h:b.l)-target)*side<0)continue;
   position.pris.add(j);position.gross+=sorties[j]*net(target)/100;position.reste-=sorties[j];
  }
- return position.reste===0?'tp2':null;
+ return position.reste===0?'tp'+(Math.max(...position.pris)+1):null;
 }
 function rejouer(window,series,reglages,{symbol,fees,inspect=S.inspecter}={}){
  const trades=[],utilisees=new Set();
