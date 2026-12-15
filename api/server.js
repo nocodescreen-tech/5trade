@@ -4126,7 +4126,7 @@ app.post('/api/backtest/walk-forward',requireAuth,limiteBacktest,async(req,res)=
   finally{validationChronologiqueEnCours=false;}
 });
 require('./routes/strategies-research')(app,{requireAuth,Market});
-require('./routes/archive-sync').registerArchiveSyncRoutes(app,{requireAuth,loadAllStrategies,saveStrategy});
+require('./routes/archive-sync').registerArchiveSyncRoutes(app,{requireAuth,loadAllStrategies:typeof loadAllStrategies==='function'?loadAllStrategies:undefined,saveStrategy:typeof saveStrategy==='function'?saveStrategy:undefined});
 require('./routes/stream').registerStreamRoutes(app,{requireAuth});
 require('./routes/paper-ticket')(app,{requireAuth,Market});
 
