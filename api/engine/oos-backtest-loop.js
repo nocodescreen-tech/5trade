@@ -123,6 +123,11 @@ function runOosBacktestLoop({ provider = 'deriv', symbol, tf = '15m', candles, f
         sufficient:windows.length===count&&windows.every(w=>w.trades>=10&&w.interrupted===0&&w.invalid===0),
         independentValidationProven:false,publicationAutorisee:false,
         caveat:'Diagnostic de stabilité sur le même historique OOS, ni sélection entraînée ni validation indépendante.'};
+      // One-factor sensitivity around the frozen baseline, never select a new value from OOS.
+      const sensitivity=[1.25,1.75].map(stopAtr=>{
+        const s=SR.replay(oos,r.id,{step:TF_MS[tf],coutPrix,modeSortie,stopAtr});
+        return {stopAtr,trades:s.clotures,...s.metriques,interrupted:s.gapPositions+s.gapEntrees,invalid:s.plansRefuses,unresolved:s.suspens};
+      });
       const stressPassed=stress.filter(x=>x.trades>=20&&x.netR>0&&x.profitFactor>=1.2&&x.drawdownR!=null&&x.drawdownR<=12&&!x.gapPositions&&!x.gapEntrees).length;
       const robustnessReasons=[];
       if(reasons.length)robustnessReasons.push('Critères OOS non atteints');
@@ -135,7 +140,7 @@ function runOosBacktestLoop({ provider = 'deriv', symbol, tf = '15m', candles, f
         quality,
         robustnessAssessment:{status:robustnessReasons.length?'NOT_ESTABLISHED':'HISTORICAL_CHECKS_PASSED',reasons:robustnessReasons,stressPassed,publicationAutorisee:false},
         chronological,
-        robustness:{monteCarlo,bootstrap,stress,publicationAutorisee:false},
+        robustness:{monteCarlo,bootstrap,stress,sensitivity:{baseline:SR.CONFIG.stopAtr,variants:sensitivity,selectionApplied:false},publicationAutorisee:false},
         ...evidence,version:s.version,diagnostics:{gapPositions:r.gapPositions,gapEntrees:r.gapEntrees,plansRefuses:r.plansRefuses,stopsAmbigus:r.stopsAmbigus,suspens:r.suspens},
         strategyId: s.id,
         modeSortie,
