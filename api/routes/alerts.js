@@ -48,19 +48,23 @@ module.exports = function monterAlertes(app, deps) {
       registreVerifie=true;
       if(!strategiesPubliables)manques.push('aucune version de stratégie validée pour publier automatiquement');
     }catch{manques.push('registre des stratégies non vérifiable');}
-    if(strategiesPubliables>0){
-      try{
-        const n=Alerts.ciblesPublication(profilsValides);
-        if(!Number.isSafeInteger(n)||n<0)throw Error('nombre de cibles invalide');
-        ciblesPlanifiees=n;
-        if(!n)manques.push('aucun marché actif compatible avec les versions validées');
-      }catch{manques.push('cibles de surveillance non vérifiables');}
-    }else if(registreVerifie){
-      ciblesPlanifiees=0;
-    }
     let planification=null;
-    if(registreVerifie&&typeof Alerts.diagnosticPlanification==='function'){
-      try{planification=Alerts.diagnosticPlanification(profilsValides);}catch{/* diagnostic unavailable, never infer zero */}
+    if(registreVerifie){
+      try{
+        // One snapshot is authoritative for both the count and per-market reasons.
+        if(typeof Alerts.diagnosticPlanification==='function'){
+          const plan=Alerts.diagnosticPlanification(profilsValides);
+          if(!plan||!Array.isArray(plan.marches)||!Number.isSafeInteger(plan.ciblesPlanifiees)||plan.ciblesPlanifiees<0||
+             (!strategiesPubliables&&plan.ciblesPlanifiees!==0))throw Error('plan incohérent');
+          ciblesPlanifiees=plan.ciblesPlanifiees;
+          planification=plan;
+        }else if(strategiesPubliables>0){
+          const n=Alerts.ciblesPublication(profilsValides);
+          if(!Number.isSafeInteger(n)||n<0)throw Error('nombre de cibles invalide');
+          ciblesPlanifiees=n;
+        }else ciblesPlanifiees=0;
+        if(strategiesPubliables>0&&!ciblesPlanifiees)manques.push('aucun marché actif compatible avec les versions validées');
+      }catch{manques.push('cibles de surveillance non vérifiables');}
     }
     res.set('Cache-Control','no-store').json({success:true,...diagnostic,ciblesPlanifiees,planification,modeStrategies:'toutes_validees',strategies:fiches.length,anciennesSelections:diagnostic.strategies,
       fichesEnSurveillance:fiches.length,telegramConfigure:diagnostic.telegram,strategiesPubliables,fiches,pret:manques.length===0,manques});
