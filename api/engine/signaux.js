@@ -265,7 +265,7 @@ function conditionsMotif(motif) {
  * Évalue UNE stratégie, avec SON jeu de règles et SES seuils — sans les unir aux
  * autres. C'est le correctif central : cinq stratégies = cinq évaluations.
  */
-function signalStrategie(candles, meta, profil) {
+function signalStrategie(candles, meta, profil, options={}) {
   const invalide = profil.executable === false || profil.partiel || profil.reglesEcartees?.length || profil.filtresEcartes?.length ||
     profil.timeframesRefusees?.length || !Array.isArray(profil.regles) || !profil.regles.length ||
     profil.regles.some(r=>!Object.hasOwn(Signals.TOUTES_REGLES,r)) ||
@@ -885,7 +885,7 @@ function detecterTout(candles, meta = {}, options = {}) {
   const carte = avecStructure ? carteMarche(candles, meta) : null;
 
   // 1. Un signal PAR stratégie sélectionnée — jamais fusionnées.
-  for (const profil of profils) signaux.push(signalStrategie(candles, meta, profil));
+  for (const profil of profils) signaux.push(signalStrategie(candles, meta, profil, options));
 
   // 2. Un signal PAR motif (rempli ou non : un concept qui ne se déclenche pas
   //    reste visible avec sa raison, sinon le trader croit qu'il n'existe pas).
