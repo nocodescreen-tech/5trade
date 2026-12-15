@@ -4140,8 +4140,9 @@ app.post('/api/backtest/walk-forward',requireAuth,async(req,res)=>{
   if(b.source!==undefined && !['archive','live'].includes(b.source))
     return res.status(400).json({success:false,code:'WALK_FORWARD_SOURCE_INVALID',error:'Source historique invalide : choisissez Fournisseur live ou Archive locale.'});
   const archived=b.source==='archive';
-  const ids=b.strategyIds,count=b.bougies??800,train=b.train??400,test=b.test??200,pas=b.pas??(archived?10:5);
-  if(!symbol||!provider||!Market.TF_MS[tf]||!Array.isArray(ids)||ids.length<1||ids.length>4||ids.some(id=>typeof id!=='string'||!id||id.length>120)||new Set(ids).size!==ids.length||![count,train,test,pas].every(Number.isInteger)||count>(archived?2400:800)||train<200||test<150||train+test>count||pas<(archived?10:5)||pas>10)return res.status(400).json({success:false,error:'Paramètres de recherche invalides (1–4 stratégies, 800 bougies live ou 2400 archivées maximum)'});
+  const ids=b.strategyIds,count=b.bougies??(archived?2400:800),train=b.train??(count>2400?Math.floor(count*.4):400),test=b.test??(count>2400?Math.floor(count*.15):200),pas=b.pas??1;
+  const maxFolds=count>2400?Math.floor((count-train)/test):Math.min(10,Math.floor((count-train)/test));
+  if(!symbol||!provider||!Market.TF_MS[tf]||!Array.isArray(ids)||ids.length<1||ids.length>4||ids.some(id=>typeof id!=='string'||!id||id.length>120)||new Set(ids).size!==ids.length||![count,train,test,pas].every(Number.isInteger)||count>(archived?10000:800)||train<200||test<150||train+2*test>count||pas<1||pas>10)return res.status(400).json({success:false,error:'Paramètres de recherche invalides (1–4 stratégies, 800 bougies live ou 10000 archivées maximum, deux fenêtres de validation minimum)'});
   validationChronologiqueEnCours=true;
   try{
     const docs=await loadAllStrategies(),profiles=[],candidatsRecherche=[];
@@ -4163,7 +4164,8 @@ app.post('/api/backtest/walk-forward',requireAuth,async(req,res)=>{
     const quality=Qualite.analyser(candles,{timeframe:tf,historique:archived});
     if(!quality.ok)return res.status(422).json({success:false,error:'Historique non fiable',quality});
     candles=O.cloturesA(candles,tf,Date.now());
-    if(candles.length<train+test)return res.status(422).json({success:false,error:'Historique insuffisant pour les fenêtres demandées'});
+    if(archived&&count>2400&&candles.length<count)return res.status(422).json({success:false,error:'Archive incomplète : '+candles.length+'/'+count+' bougies'});
+    if(candles.length<train+2*test)return res.status(422).json({success:false,error:'Historique insuffisant pour deux fenêtres de validation'});
     for(const {doc,id,version,profil} of candidatsRecherche){
       const trace=await WFCandidate.rattacherVersion(doc,profil,version,Registry);
       profiles.push({...profil,id,...trace});
@@ -4171,9 +4173,9 @@ app.post('/api/backtest/walk-forward',requireAuth,async(req,res)=>{
     const {dataMtf,confluenceHistorique}=await require('./strategy-engine/mtf-history').prepare({candles,profiles,symbol,tf,provider,archive,market:Market,quality:Qualite,signals:Signals});
     const Replay=require('./engine/rejeu-direct'),WF=require('./engine/walk-forward');
     const risk=require('./risk/risque').configuration();
-    const result=await WF.walkForward({candles,candidates:profiles,train,test,maxFolds:3,
+    const result=await WF.walkForward({candles,candidates:profiles,train,test,maxFolds,
       run:(window,p)=>Replay.rejouer(window,{symbol,timeframe:tf,provider},{profils:[p],strategieStricte:true,frais:fees},{fenetre:60,pas,maxEtapes:Math.ceil(window.length/pas),compatibiliteStricte:true,initialCapital:risk.capital,riskPct:risk.risquePct,confluenceHistorique,optionsDecision:{exigerAlignement:true,verifierSession:true,verifierFrais:'strict'}})});
-    return res.status(result.ok?200:422).json({success:result.ok,...result,instrument:{symbol,provider,timeframe:tf},data:{source:archived?'archive':'provider',count:candles.length,first:candles[0]?.t,last:candles.at(-1)?.t,sha256:require('node:crypto').createHash('sha256').update(JSON.stringify(candles)).digest('hex')},fees,configurationRisque:{capital:risk.capital,risquePct:risk.risquePct},dataMtf,limite:'Rejeu MTF chronologique avec 60 bougies de chauffe dans chaque fenêtre d’exécution et historique supérieur antérieur à chaque décision. Coûts actuels déclarés ; calendrier historique et parité complète avec le direct non validés. Aucun ordre ni changement live.'});
+    return res.status(result.ok?200:422).json({success:result.ok,...result,instrument:{symbol,provider,timeframe:tf},replayCoverage:{requested:count,actual:candles.length,pas,train,test,maxFolds,completeRequested:candles.length>=count,allEligibleClosesRequested:pas===1},data:{source:archived?'archive':'provider',count:candles.length,first:candles[0]?.t,last:candles.at(-1)?.t,sha256:require('node:crypto').createHash('sha256').update(JSON.stringify(candles)).digest('hex')},fees,configurationRisque:{capital:risk.capital,risquePct:risk.risquePct},dataMtf,limite:'Rejeu MTF chronologique avec 60 bougies de chauffe dans chaque fenêtre d’exécution et historique supérieur antérieur à chaque décision. Coûts actuels déclarés ; calendrier historique et parité complète avec le direct non validés. Aucun ordre ni changement live.'});
   }catch(e){return res.status(422).json({success:false,error:String(e.message).slice(0,200)});}
   finally{validationChronologiqueEnCours=false;}
 });
