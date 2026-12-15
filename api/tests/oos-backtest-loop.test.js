@@ -113,3 +113,16 @@ it('rolling selection freezes the winner before each disjoint validation period'
  const b=runOosBacktestLoop({...opts,candles:changed}).rolling[0];
  assert.deepEqual(a.folds[0].scores,b.folds[0].scores);assert.equal(a.folds[0].selected,b.folds[0].selected);
 });
+
+it('incomplete requested history cannot qualify as an extended test and ranking is diagnostic only',()=>{
+ const r=runOosBacktestLoop({symbol:'frxXAUUSD',tf:'15m',candles:makeSeries(),nombre:9000,strategyIds:['sweep-10']});
+ assert.equal(r.quality.requestedComplete,false);assert.equal(r.quality.missingRequested,7500);
+ assert.ok(r.leaderboard.every(x=>x.verdict==='NO-GO'&&x.reasons.includes('Historique étendu demandé mais incomplet')));
+ assert.ok(r.robustnessRanking.every(x=>x.publicationAutorisee===false&&x.status==='NOT_ESTABLISHED'));
+ for(const x of r.leaderboard){assert.deepEqual(x.robustness.sensitivity.variants.map(y=>y.stopAtr),[1.25,1.75]);assert.equal(x.robustness.sensitivity.selectionApplied,false);}
+});
+it('baseline cost reference precedes OOS and does not use validation prices',()=>{
+ const candles=makeSeries(),opts={symbol:'frxXAUUSD',tf:'15m',candles,strategyIds:['sweep-10']};
+ const a=runOosBacktestLoop(opts);const b=runOosBacktestLoop({...opts,candles:candles.map((x,i)=>i<900?x:{...x,o:x.o*1.2,h:x.h*1.2,l:x.l*1.2,c:x.c*1.2})});
+ assert.equal(a.quality.costReferenceAt,a.oosDebut);assert.equal(a.leaderboard[0].coutPrix,b.leaderboard[0].coutPrix);
+});
