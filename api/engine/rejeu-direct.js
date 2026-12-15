@@ -42,6 +42,7 @@ function rejouer(candles, meta, opts = {}, reglages = {}) {
   const etapes = [];
   let i = fenetre - 1;
   let n = 0;
+  let skipsPosition=0,skipsSampling=0;
 
   // Validation stricte de la stratégie demandée
   const optionsGlobales = Object.assign({}, opts, reglages.optionsDecision);
@@ -122,7 +123,7 @@ function rejouer(candles, meta, opts = {}, reglages = {}) {
       const regime=require('../market-intelligence/regime-detector').detecter(fen,{classe}).regime;
       const evaluations=profils.map(p=>({p,eligibility:Monitoring.compatible(p,{classe,symbol:meta.symbol,provider:meta.provider,timeframe:meta.timeframe,regime})}));
       optionsPas.profils=evaluations.filter(e=>e.eligibility.ok).map(e=>e.p);
-      if(!optionsPas.profils.length){etapes.push({at:tempsActuel,decision:'NO_TRADE',signaux:0,motif:evaluations.map(e=>e.eligibility.reason).join(' ; ')});i+=pas;continue;}
+      if(!optionsPas.profils.length){etapes.push({at:tempsActuel,decision:'NO_TRADE',signaux:0,motif:evaluations.map(e=>e.eligibility.reason).join(' ; ')});skipsSampling+=Math.max(0,Math.min(pas-1,serie.length-2-i));i+=pas;continue;}
     }
     if (!optionsPas.verificateurRisque && !optionsPas.sansRisqueCompte) {
       optionsPas.verificateurRisque = (contrat) => {
@@ -239,9 +240,14 @@ function rejouer(candles, meta, opts = {}, reglages = {}) {
 
       // On avance après la sortie : le direct ne cumule pas deux positions sur
       // le même marché. Sans ce saut, un même mouvement produisait 10 trades.
-      i += Math.max(pas, Number(evalue.bougiesSuivies) || pas);
+      const saut=Math.max(pas,Number(evalue.bougiesSuivies)||pas);
+      const ignorees=Math.max(0,Math.min(saut-1,serie.length-2-i));
+      skipsPosition+=Math.min(ignorees,Math.max(0,(Number(evalue.bougiesSuivies)||1)-1));
+      skipsSampling+=ignorees-Math.min(ignorees,Math.max(0,(Number(evalue.bougiesSuivies)||1)-1));
+      i += saut;
       continue;
     }
+    skipsSampling+=Math.max(0,Math.min(pas-1,serie.length-2-i));
     i += pas;
   }
 
@@ -264,7 +270,9 @@ function rejouer(candles, meta, opts = {}, reglages = {}) {
     positionsNonCloturees:positionsActives.filter(p=>p.clotureAt === null).length
   });
 
-  return { trades, etapes, stats: statsFinales, strategieExecutee };
+  const eligible=Math.max(0,serie.length-fenetre);
+  const coverage={eligible,evaluated:n,skipsPosition,skipsSampling,unprocessed:Math.max(0,eligible-n-skipsPosition-skipsSampling),pas,warmup:Math.min(serie.length,fenetre-1)};
+  return { trades, etapes, stats: statsFinales, strategieExecutee,coverage };
 }
 
 function statistiques(trades) {
