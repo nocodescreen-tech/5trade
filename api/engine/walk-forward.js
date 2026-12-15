@@ -44,7 +44,7 @@ function qualificationRecherche(candidats,folds,m,{varianteFigee=false}={}){
     motifs.push('Version de la fiche non confirmée dans le registre');
   if(folds.filter(x=>x.selected?.id===c?.id&&x.validation?.n>0&&!x.reason).length<2)
     motifs.push('Moins de deux fenêtres de validation avec des résultats nets');
-  if(folds.some(x=>x.selected&&x.validationIntegrity===false))motifs.push('Au moins une fenêtre sélectionnée présente un rejeu incomplet ou échantillonné');
+  if(folds.some(x=>x.selected&&(x.validationIntegrity===false||x.trainingIntegrity===false)))motifs.push('Au moins une fenêtre sélectionnée présente un rejeu incomplet ou échantillonné');
   if(!Number.isFinite(m.n)||m.n<=0) {
     motifs.push('Aucun résultat clôturé hors échantillon : résultat net, Profit Factor et drawdown non mesurables.');
   } else {
@@ -95,16 +95,16 @@ async function walkForward({candles,candidates,run,train=600,test=400,minTrades=
     const training=series.slice(offset,offset+train);
     const validation=series.slice(offset+train,offset+train+test);
     const scores=[];
-    for(const p of fixed){const result=await assess(training,p);scores.push({id:p.id,version:p.version,...result.metrics,reason:result.reason||null,coverage:result.coverage});}
+    for(const p of fixed){const result=await assess(training,p);scores.push({id:p.id,version:p.version,...result.metrics,reason:result.reason||null,integrity:result.integrity===true,coverage:result.coverage});}
     scores.sort((a,b)=>(b.expectancyR??-Infinity)-(a.expectancyR??-Infinity)||String(a.id).localeCompare(String(b.id)));
     const selected=scores.find(s=>s.n>=minTrades&&s.expectancyR>0);
     const fold={trainFrom:training[0].t,trainTo:training.at(-1).t,testFrom:validation[0].t,testTo:validation.at(-1).t,training:scores,selected:selected?{id:selected.id,version:selected.version}:null};
-    if(selected){const result=await assess(validation,fixed.find(p=>p.id===selected.id));fold.validation=result.metrics;fold.reason=result.reason||null;fold.validationIntegrity=result.integrity===true;fold.coverage=result.coverage;results.push(...result.trades);}
+    if(selected){fold.trainingIntegrity=selected.integrity===true;const result=await assess(validation,fixed.find(p=>p.id===selected.id));fold.validation=result.metrics;fold.reason=result.reason||null;fold.validationIntegrity=result.integrity===true;fold.coverage=result.coverage;results.push(...result.trades);}
     else{fold.validation=null;fold.reason='Aucun candidat admissible sur entraînement';}
     folds.push(fold);
   }
   const outOfSample=Performance.metriques(results);
-  const coverage={candles:series.length,train,test,folds:folds.length,validationCandles:folds.length*test,unusedTail:Math.max(0,series.length-train-folds.length*test),failedValidation:folds.filter(f=>f.selected&&f.validationIntegrity===false).length};
+  const coverage={candles:series.length,train,test,folds:folds.length,validationCandles:folds.length*test,unusedTail:Math.max(0,series.length-train-folds.length*test),failedValidation:folds.filter(f=>f.selected&&f.validationIntegrity===false).length,failedTraining:folds.filter(f=>f.selected&&f.trainingIntegrity===false).length};
   return {ok:true,method:'rolling_selection_disjoint_test',candidates:fingerprints,folds,outOfSample,coverage,
     ...(fingerprints.length===1?{qualificationRecherche:qualificationRecherche(fingerprints,folds,outOfSample)}:{}),
     independentValidationProven:false,selectionAppliedToLive:false,
