@@ -158,7 +158,61 @@ Réponds en JSON strict: { "summary": "analyse concise en 1-2 phrases", "extraLi
   }
 }
 
-function registerChartAiRoutes(app, { requireAuth, Market, Patterns, analyserIA } = {}) {
+function higherTimeframesFor(tf) {
+  const order = ['1m', '5m', '15m', '30m', '1h', '4h', '1d'];
+  const idx = order.indexOf(tf);
+  if (idx < 0) return ['15m', '1h', '4h'];
+  const picks = [];
+  for (const candidate of ['15m', '1h', '4h', '1d']) {
+    if (candidate !== tf && order.indexOf(candidate) > idx) picks.push(candidate);
+    if (picks.length >= 2) break;
+  }
+  return picks;
+}
+
+function rsi(values, period = 14) {
+  if (!Array.isArray(values) || values.length <= period) return null;
+  let gains = 0;
+  let losses = 0;
+  for (let i = values.length - period; i < values.length; i++) {
+    const diff = values[i] - values[i - 1];
+    if (diff >= 0) gains += diff;
+    else losses -= diff;
+  }
+  if (losses === 0) return 100;
+  const rs = (gains / period) / (losses / period);
+  return 100 - 100 / (1 + rs);
+}
+
+function summarizeSeries(candles, tf, { Patterns } = {}) {
+  const closed = (Array.isArray(candles) ? candles : [])
+    .filter((c) => c && c.closed !== false && Number.isFinite(c.t) && [c.o, c.h, c.l, c.c].every(Number.isFinite))
+    .sort((a, b) => a.t - b.t);
+  if (closed.length < 20) return null;
+  const recent = closed.slice(-40);
+  const closes = closed.map((c) => c.c);
+  const e20 = ema(closes, 20);
+  const e50 = ema(closes, 50);
+  const rsi14 = rsi(closes, 14);
+  const bias = e20 != null && e50 != null ? (e20 > e50 ? 'BULLISH' : e20 < e50 ? 'BEARISH' : 'NEUTRE') : 'NEUTRE';
+  const swingHigh = Math.max(...recent.map((c) => c.h));
+  const swingLow = Math.min(...recent.map((c) => c.l));
+  let patternsCount = 0;
+  if (Patterns && typeof Patterns.analyse === 'function') {
+    try { patternsCount = (Patterns.analyse(closed)?.retenus || []).length; } catch {}
+  }
+  return {
+    tf,
+    bias,
+    price: closed[closed.length - 1].c,
+    rsi14: rsi14 != null ? +rsi14.toFixed(1) : null,
+    swingHigh,
+    swingLow,
+    patternsCount
+  };
+}
+
+function registerChartAiRoutes(app, { requireAuth, Market, Patterns, analyserIA, filtreCalendrier, loadAllStrategies } = {}) {
   if (!app || typeof app.get !== 'function' || typeof app.post !== 'function') {
     throw Error('Express app requis');
   }
@@ -184,6 +238,66 @@ function registerChartAiRoutes(app, { requireAuth, Market, Patterns, analyserIA 
     try {
       const feed = await Market.getCandles(symbol, tf, 180, provider);
       const base = computeChartAnnotations(feed?.candles || [], { symbol, tf, Patterns });
+
+      // Multi-timeframe analysis & HTF projection onto active chart
+      const htfList = Array.isArray(b.timeframes) && b.timeframes.length
+        ? b.timeframes.filter((t) => t !== tf && Object.hasOwn(Market.TF_MS, t)).slice(0, 3)
+        : higherTimeframesFor(tf);
+      const mtfMatrix = [{
+        tf,
+        bias: base.bias,
+        price: base.price,
+        rsi14: summarizeSeries(feed?.candles || [], tf, { Patterns })?.rsi14 ?? null,
+        swingHigh: base.lines.find((l) => l.title === 'Résistance IA')?.price ?? null,
+        swingLow: base.lines.find((l) => l.title === 'Support IA')?.price ?? null,
+        patternsCount: base.markers.length
+      }];
+      const htfLines = [];
+      for (const htf of htfList) {
+        try {
+          const hFeed = await Market.getCandles(symbol, htf, 120, provider);
+          const s = summarizeSeries(hFeed?.candles || [], htf, { Patterns });
+          if (s) {
+            mtfMatrix.push(s);
+            htfLines.push(
+              { price: s.swingHigh, title: `${htf.toUpperCase()} Résistance IA`, color: '#ec4899', style: 'dashed' },
+              { price: s.swingLow, title: `${htf.toUpperCase()} Support IA`, color: '#14b8a6', style: 'dashed' }
+            );
+          }
+        } catch {}
+      }
+      const bullTfs = mtfMatrix.filter((m) => m.bias === 'BULLISH').length;
+      const bearTfs = mtfMatrix.filter((m) => m.bias === 'BEARISH').length;
+      const mtfAlignment = bullTfs === mtfMatrix.length || bearTfs === mtfMatrix.length
+        ? 'ALIGNED'
+        : (bullTfs > 0 && bearTfs > 0 ? 'CONFLICT' : 'PARTIAL');
+
+      // Fundamental & qualified strategies context
+      let fundamental = { calendarOk: true, detail: 'Calendrier libre' };
+      try {
+        if (typeof filtreCalendrier === 'function') {
+          const cal = await filtreCalendrier(symbol);
+          fundamental = { calendarOk: !!cal?.ok, detail: cal?.detail || (cal?.ok ? 'Calendrier libre' : 'Événement critique') };
+        }
+      } catch {}
+
+      let qualifiedStrategies = [];
+      try {
+        if (typeof loadAllStrategies === 'function') {
+          const docs = await loadAllStrategies();
+          qualifiedStrategies = (docs || [])
+            .filter((d) => d && (d.qualifieeOOS === true || d.actif !== false))
+            .slice(0, 5)
+            .map((d) => ({ id: d.id, title: d.title || d.id, qualifieeOOS: !!d.qualifieeOOS }));
+        }
+      } catch {}
+
+      base.lines = [...base.lines, ...htfLines].slice(0, 10);
+      base.mtf = { alignment: mtfAlignment, timeframes: mtfMatrix };
+      base.fundamental = fundamental;
+      base.strategies = qualifiedStrategies;
+      base.summary = `${base.summary} · MTF ${mtfAlignment} (${mtfMatrix.map((m) => `${m.tf}:${m.bias}`).join(', ')}) · News: ${fundamental.calendarOk ? 'OK' : 'BLOQUÉ'}`;
+
       const finalAnnotations = await enrichWithAI(base, { instruction, analyserIA });
       store.set(keyOf(symbol, tf), finalAnnotations);
       try {
@@ -194,6 +308,7 @@ function registerChartAiRoutes(app, { requireAuth, Market, Patterns, analyserIA 
           linesCount: finalAnnotations.lines.length,
           zonesCount: finalAnnotations.zones.length,
           markersCount: finalAnnotations.markers.length,
+          mtfAlignment,
           annotations: finalAnnotations
         });
       } catch {}
@@ -217,4 +332,4 @@ function registerChartAiRoutes(app, { requireAuth, Market, Patterns, analyserIA 
   }
 }
 
-module.exports = { computeChartAnnotations, registerChartAiRoutes };
+module.exports = { computeChartAnnotations, higherTimeframesFor, summarizeSeries, registerChartAiRoutes };
