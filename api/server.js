@@ -2538,6 +2538,7 @@ app.get('/api/market/candles', requireAuth, async (req, res) => {
 });
 
 require('./routes/ob-five-stars')(app,{requireAuth,Market});
+require('./routes/supply-demand-research')(app,{requireAuth,Market});
 
 // Analyse structurelle chiffrée (aucun modèle : que du calcul)
 app.get('/api/market/structure', requireAuth, async (req, res) => {

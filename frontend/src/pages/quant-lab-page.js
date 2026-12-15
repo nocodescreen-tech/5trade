@@ -448,6 +448,8 @@
         key:'strategy-research:'+scope,api,symbol:wfSymbol.trim(),provider:wfProvider,tf:wfTf}),
       typeof global.PaperTicketPanel==='function'&&e(global.PaperTicketPanel,{
         key:'paper-ticket:'+scope,api,symbol:wfSymbol.trim(),provider:wfProvider,tf:wfTf}),
+      typeof global.SupplyDemandResearchPanel==='function'&&e(global.SupplyDemandResearchPanel,{
+        key:'supply-demand:'+scope,api,symbol:wfSymbol.trim(),provider:wfProvider}),
       typeof global.ObFiveReplayPanel==='function'&&e(global.ObFiveReplayPanel,{
         key:JSON.stringify([wfSymbol.trim(),wfProvider]),api,symbol:wfSymbol.trim(),provider:wfProvider}),
       !loading && quant && e('section', { className: 'panel', style: { padding: 18 } },
