@@ -14,6 +14,8 @@ function registerArchiveSyncRoutes(app, { requireAuth, loadAllStrategies, saveSt
 
   app.post('/api/backtest/oos-loop', auth, async (req, res) => {
     const b = req.body || {};
+    const nombre = b.nombre ?? 2400;
+    if(!Number.isInteger(nombre)||nombre<1000||nombre>50000)return res.status(400).json({success:false,error:'Nombre de bougies invalide (1000–50000)'});
     const symbol = typeof b.symbol === 'string' ? b.symbol.trim() : 'frxXAUUSD';
     const tf = typeof b.tf === 'string' ? b.tf.trim() : '15m';
     const provider = typeof b.provider === 'string' ? b.provider.trim() : 'deriv';
@@ -25,18 +27,18 @@ function registerArchiveSyncRoutes(app, { requireAuth, loadAllStrategies, saveSt
       if (DB.isPg()) {
         const repo = Archive.repository();
         await repo.init();
-        candles = await repo.read(symbol, tf, provider, { limite: 2400 });
+        candles = await repo.read(symbol, tf, provider, { limite: nombre });
       }
       if (!candles.length) {
         try { candles = Historique.charger(provider, symbol, tf); } catch { candles = []; }
       }
-      if (candles.length < 1000 && b.autoSync !== false) {
-        const meta = await Historique.telecharger({ symbol, tf, nombre: 2400, provider });
+      if (candles.length < (nombre===2400?1000:nombre) && b.autoSync !== false) {
+        const meta = await Historique.telecharger({ symbol, tf, nombre: Math.min(50000,nombre+1), provider });
         if(meta.provider!==provider) throw Error('Historique hors fournisseur');
         candles = Historique.charger(meta.provider, symbol, tf)
           .filter((c) => c && c.closed === true && Number.isFinite(c.t) && c.t + Market.TF_MS[tf] <= Date.now());
       }
-      const loop = runOosBacktestLoop({ provider, symbol, tf, candles });
+      const loop = runOosBacktestLoop({ provider, symbol, tf, candles, nombre });
       return res.status(loop.ok ? 200 : 422).json({ success: loop.ok, ...loop });
     } catch (e) {
       return res.status(500).json({ success: false, error: String(e?.message || e).slice(0, 200) });
@@ -59,6 +61,7 @@ function registerArchiveSyncRoutes(app, { requireAuth, loadAllStrategies, saveSt
         tf,
         autoSync,
         strategyIds: b.strategyIds,
+        nombre,
         loadStrategies: loadAllStrategies,
         saveStrategy
       });
@@ -83,8 +86,8 @@ function registerArchiveSyncRoutes(app, { requireAuth, loadAllStrategies, saveSt
     if (!Object.hasOwn(Market.TF_MS, tf)) {
       return res.status(400).json({ success: false, error: 'Unité de temps invalide : ' + tf });
     }
-    if (!Number.isFinite(nombre) || nombre < 200 || nombre > 5000) {
-      return res.status(400).json({ success: false, error: 'Nombre de bougies requis entre 200 et 5000' });
+    if (!Number.isFinite(nombre) || nombre < 200 || nombre > (b.multiTimeframe===true?5000:50000)) {
+      return res.status(400).json({ success: false, error: 'Nombre de bougies hors limites (200–50000, MTF 5000 max)' });
     }
 
     if(b.multiTimeframe===true){
@@ -154,6 +157,7 @@ function registerArchiveSyncRoutes(app, { requireAuth, loadAllStrategies, saveSt
           symbol,
           tf,
           candles,
+          nombre:Math.max(1000,nombre),
           autoSync: false,
           loadStrategies: loadAllStrategies,
           saveStrategy
