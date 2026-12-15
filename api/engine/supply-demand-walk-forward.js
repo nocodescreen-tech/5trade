@@ -48,8 +48,8 @@ function preparer(input){
  return {reglages:configurer(input),origine:'reglages_explicites'};
 }
 
-function version(doc,reglages){
- return {id:doc.id,version:'recherche-'+hash([engine,doc.id,doc.title,doc.content,reglages]).slice(0,16),
+function version(doc,reglages,engineId=engine){
+ return {id:doc.id,version:'recherche-'+hash([engineId,doc.id,doc.title,doc.content,reglages]).slice(0,16),
   typeVersion:'variante_recherche',raisonVersion:'Variante expérimentale de la fiche : réglages explicites, ni registre live ni publication',
   reglages};
 }
@@ -111,7 +111,7 @@ function rejouer(window,series,reglages,{symbol,fees,inspect=S.inspecter}={}){
  }
  return {trades};
 }
-async function executer({series,symbol,doc,reglages,fees,train,test,inspect}){
+async function executer({series,symbol,doc,reglages,fees,train,test,inspect,engineId}){
  const candles=series.M5;
  // Do not mix feeds, hide gaps or drop candles within a window.
  for(const [k,step] of Object.entries(S.UT)){
@@ -122,7 +122,7 @@ async function executer({series,symbol,doc,reglages,fees,train,test,inspect}){
   if(bars.filter(b=>b.t+step<=start).length<warmup||asOf-(bars.at(-1)?.t+step)>=step)
    throw Error('Historique '+k+' incomplet au début ou à la fin.');
  }
- const result=await WF.walkForward({candles:series.fenetre,candidates:[version(doc,reglages)],train,test,maxFolds:3,
+ const result=await WF.walkForward({candles:series.fenetre,candidates:[version(doc,reglages,engineId)],train,test,maxFolds:3,
   run:(window,p)=>rejouer(window,series,p.reglages,{symbol,fees,inspect})});
  // A research variant never promotes or rewrites the saved strategy. Keep
  // the existing official verdict closed until an exact registry version exists.

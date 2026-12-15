@@ -182,7 +182,7 @@
       setWfError('');
       setWfResult(null);
       try {
-        const r = await api('/backtest/walk-forward'+(selected.supplyDemand?'/supply-demand':''), {
+        const r = await api('/backtest/walk-forward'+(selected.supplyDemand?'/supply-demand':selected.srRetest?'/sr-retest':''), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -191,7 +191,7 @@
             tf: wfTf,
             source: wfSource,
             strategyIds: [selected.id],
-            ...(selected.supplyDemand?{strategyId:selected.id}:{}),
+            ...((selected.supplyDemand||selected.srRetest)?{strategyId:selected.id}:{}),
             ...(selected.supplyDemand&&sdManual?{reglages:{
               pivot:sdNumber('pivot'),baseAtrMax:sdNumber('baseAtrMax'),rejetMecheRatio:sdNumber('rejetMecheRatio'),
               atrStopUT:sdSettings.atrStopUT,modeEntree:sdSettings.modeEntree,seuilRetestAtr:sdNumber('seuilRetestAtr'),
@@ -379,14 +379,18 @@
               value: selected?.id || '', onChange: (ev) => {
                 const id=ev.target.value, choice=fiches.find(p=>p.id===id);
                 setWfStrategyId(id); setWfError(''); setWfResult(null); setSdManual(false); setSdSettings({});
-                if(choice?.supplyDemand && choice.instrument && (!choice.eligible || scoped?.blocage)){
+                if((choice?.supplyDemand||choice?.srRetest) && choice.instrument && (!choice.eligible || scoped?.blocage)){
                   setWfProvider('deriv');setWfTf('5m');setWfSymbol(choice.instrument);setWfSource('live');
                 }
               } },
               e('option', { value: '' }, !scope?'Choisir un instrument':!scoped?'Chargement des fiches…':scoped.error?'Chargement impossible':fiches.length?'Choisir une stratégie':'Aucune stratégie enregistrée'),
-              ...fiches.map(p => e('option', { key: p.id, value: p.id }, (p.titre || p.id) + (p.eligible ? '' : p.supplyDemand&&p.instrument?' · test sur '+p.instrument+' M5':' · non admissible')))
+              ...fiches.map(p => e('option', { key: p.id, value: p.id }, (p.titre || p.id) + (p.eligible ? '' : (p.supplyDemand||p.srRetest)&&p.instrument?' · test sur '+p.instrument+' M5':' · non admissible')))
             )
           ),
+          selected?.srRetest && e('div',{className:'research-muted',style:{gridColumn:'1 / -1'}},
+            e('strong',null,'Préparation automatique S/R Retest'),
+            e('p',null,selected.preparation?.resume),
+            e('p',null,'Rebond et cassure-retest en recherche. N’altère pas la fiche et ne déclenche ni alerte ni ordre. Step Index et Range Break ne sont pas encore couverts.')),
           selected?.supplyDemand && e('fieldset',{style:{gridColumn:'1 / -1',padding:10}},
             e('legend',null,'Préparation automatique Supply/Demand'),
             e('p',{className:'research-muted'},'Le système prépare une variante de recherche. Les hypothèses ci-dessous ne sont pas écrites dans ta fiche et ne s’appliquent ni aux alertes ni aux ordres.'),
@@ -404,7 +408,7 @@
               sdField('tp1','Part au TP1 (%)'),sdField('tp2','Part au TP2 (%)'),sdField('tp3','Part au TP3 (%)')),
             sdManual&&!sdReady&&e('p',{role:'status'},'Complète les champs applicables. Les trois parts doivent totaliser 100 %, avec une part au TP2 ou TP3.')),
           e('button', { type: 'submit', className: 'btn primary', disabled: wfRunning || selected?.eligible !== true || !!scoped?.blocage || (selected?.supplyDemand && sdManual && !sdReady) },
-            wfRunning ? 'Calcul walk-forward…' : selected?.supplyDemand&&!sdManual?'Lancer le Walk-Forward automatique':'Qualifier ma stratégie (Walk-Forward)'
+            wfRunning ? 'Calcul walk-forward…' : (selected?.srRetest||selected?.supplyDemand&&!sdManual)?'Lancer le Walk-Forward automatique':'Qualifier ma stratégie (Walk-Forward)'
           ),
           e('button', { type: 'button', className: 'btn ghost', disabled: wfSyncing || wfRunning || !wfSymbol.trim(), onClick: syncArchive },
             wfSyncing ? 'Synchronisation…' : 'Synchroniser l’archive (2 400)'
@@ -462,8 +466,8 @@
           e('button',{type:'button',className:'btn ghost sm',onClick:()=>{setWfCandidates(null);setWfRefresh(n=>n+1);}},'Recharger les fiches')),
         scoped?.blocage && e('div',{role:'status',className:'research-muted'},scoped.blocage.message,' ',
           e('button',{type:'button',className:'btn ghost sm',onClick:()=>setWfRefresh(n=>n+1)},'Revérifier les coûts')),
-        scoped && !scoped.error && !eligible.length && e('p',{className:'research-muted'}, fiches.some(p=>p.supplyDemand&&p.instrument)
-          ?'Aucune fiche testable dans ce périmètre. Sélectionne la fiche Supply/Demand pour passer automatiquement sur son instrument et en M5.'
+        scoped && !scoped.error && !eligible.length && e('p',{className:'research-muted'}, fiches.some(p=>(p.supplyDemand||p.srRetest)&&p.instrument)
+          ?'Aucune fiche testable dans ce périmètre. Sélectionne une fiche proposant un test M5 pour passer automatiquement sur son instrument et en M5.'
           :'Aucune stratégie testable sur cet instrument, ce fournisseur et cette unité.'),
         selected && !selected.eligible && e('p',{role:'status',className:'research-error'},
           (selected.titre||selected.id)+' ne peut pas être testée sur ce marché : '+(selected.motif||'contrat incomplet')),

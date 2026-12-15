@@ -3,6 +3,7 @@ const Research=require('../engine/supply-demand-research');
 const Instruments=require('../core/instruments-actifs');
 const Policy=require('../engine/signal-policy');
 const W=require('../engine/supply-demand-walk-forward');
+const SR=require('../engine/sr-retest-research');
 const Fees=require('../core/frais');
 const {eligiblePrefix}=require('../engine/fractal-trend-research');
 
@@ -31,8 +32,8 @@ module.exports=function monter(app,{requireAuth,Market,actifs=Instruments.obteni
       ...Research.inspecter({series:Object.fromEntries(data),asOf,params})});
   }catch{return res.status(503).json({success:false,error:'Impossible de vérifier les quatre séries de bougies Deriv. Aucun remplacement.'});}
  });
- const covered=({symbol,provider,tf})=>provider==='deriv'&&tf==='5m'&&typeof symbol==='string'&&
-  W.scope.test(symbol)&&Policy.activeMatch({symbol,provider},actifs());
+ const covered=({symbol,provider,tf},universe=W.scope)=>provider==='deriv'&&tf==='5m'&&typeof symbol==='string'&&
+  universe.test(symbol)&&Policy.activeMatch({symbol,provider},actifs());
  // Registration doubles as a safe no-op for the existing diagnostic's test doubles.
  if(typeof app.post!=='function')return;
  app.get('/api/backtest/walk-forward/supply-demand/candidates',requireAuth,async(req,res)=>{
@@ -41,17 +42,19 @@ module.exports=function monter(app,{requireAuth,Market,actifs=Instruments.obteni
   }catch{return res.status(503).json({success:false,error:'Fiches Supply/Demand indisponibles.'});}
  });
  let running=false;
- app.post('/api/backtest/walk-forward/supply-demand',requireAuth,async(req,res)=>{
+ const run=(sr=false)=>async(req,res)=>{
+  const engine=sr?SR:W;
   const b=req.body||{};
   const {symbol,source,strategyId}=b;
-  if(!covered(b)||!['live','archive'].includes(source)||typeof strategyId!=='string'||!strategyId||strategyId.length>120)
+  if(!covered(b,engine.scope)||!['live','archive'].includes(source)||typeof strategyId!=='string'||!strategyId||strategyId.length>120)
    return res.status(422).json({success:false,error:'Fiche enregistrée, indice synthétique Deriv actif et M5 requis.'});
   if(running)return res.status(429).json({success:false,error:'Recherche Supply/Demand déjà en cours.'});
   running=true;
   try{
-   const {reglages,origine}=W.preparer(b.reglages);
-   const doc=(await listStrategies()).find(d=>d.id===strategyId&&W.correspond(d));
-   if(!doc)throw Error('La fiche enregistrée ne correspond plus au moteur Supply/Demand H4–M5.');
+   if(sr&&b.reglages!==undefined)throw Error('La variante S/R de recherche est figée et versionnée.');
+   const {reglages,origine}=sr?{reglages:{params:SR.PREFS,sorties:SR.PREFS.sorties},origine:SR.PREFS.id}:W.preparer(b.reglages);
+   const doc=(await listStrategies()).find(d=>d.id===strategyId&&engine.correspond(d));
+   if(!doc)throw Error('La fiche enregistrée ne correspond plus au moteur de recherche sélectionné.');
    const fees=feeConfig();
    if(!Fees.fraisPour(symbol,1,fees).connu)throw Error('Renseigner les frais et le glissement de cet instrument avant le rejeu.');
    const n=source==='archive'?2400:800,train=400,test=200;
@@ -73,7 +76,7 @@ module.exports=function monter(app,{requireAuth,Market,actifs=Instruments.obteni
     return [k,eligiblePrefix(await read(W.units[k],count,end-step),{step,asOf:end})];
    }));
    const series={...Object.fromEntries(higher),M5:m5,fenetre};
-   const result=await W.executer({series,symbol,doc,reglages,fees,train,test});
+   const result=await W.executer({series,symbol,doc,reglages,fees,train,test,...(sr?{inspect:SR.inspecter,engineId:SR.PREFS.id}:{})});
    return res.status(result.ok?200:422).json({success:result.ok,...result,instrument:{symbol,provider:'deriv',timeframe:'5m'},
     data:{count:fenetre.length,source,sha256:W.hash(fenetre)},
     preparation:{origine,reglages},
@@ -81,6 +84,8 @@ module.exports=function monter(app,{requireAuth,Market,actifs=Instruments.obteni
     limite:'Variante de recherche. Entrée à l’ouverture M5 suivante, stop prioritaire sur une bougie ambiguë, sorties partielles et frais déclarés. Aucun accès au compte de trading.'});
   }catch(e){return res.status(422).json({success:false,error:String(e.message).slice(0,220)});}
   finally{running=false;}
- });
+ };
+ app.post('/api/backtest/walk-forward/supply-demand',requireAuth,run());
+ app.post('/api/backtest/walk-forward/sr-retest',requireAuth,run(true));
 
 };
