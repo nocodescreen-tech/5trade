@@ -1039,6 +1039,14 @@ function decider(candles, meta, options = {}) {
     macroBlocked: options.macroBlocked === true
   });
 
+  if (options.fundamentalContext && typeof options.fundamentalContext === 'object') {
+    const { alignmentFor } = require('../market-intelligence/fundamental-context');
+    verdict.fundamentalContext = {
+      ...options.fundamentalContext,
+      alignment: alignmentFor(options.fundamentalContext.bias, verdict.biais)
+    };
+  }
+
   return verdict;
 }
 

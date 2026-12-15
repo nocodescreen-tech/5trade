@@ -125,7 +125,20 @@
           e('button',{type:'submit',className:'btn sm',disabled:busy||!selected||!selectedTf},busy?'Lecture en cours…':'Analyser maintenant')),
         error&&e('p',{role:'alert',className:'research-error'},error),
         result&&e('div',{role:'status'},e('p',null,displayTime(result.atDecision)+' · '+value(result.provider)),
-          badge(decisions?.decision||'Données insuffisantes'),e('p',null,decisions?.raison||result.note||'Décision indisponible')),
+          badge(decisions?.decision||'Données insuffisantes'),e('p',null,decisions?.raison||result.note||'Décision indisponible'),
+          result.fundamentalContext&&e('div',{style:{marginTop:8,padding:'10px 12px',borderRadius:8,background:'var(--panel2)',border:'1px solid var(--border)',fontSize:12.5}},
+            e('div',{style:{fontWeight:700,marginBottom:4}},
+              'Contexte fondamental & News ('+(result.fundamentalContext.pair||result.fundamentalContext.symbol)+') · ',
+              ({BULLISH:'Biais haussier',BEARISH:'Biais baissier',MIXED:'Signaux mixtes',NEUTRAL:'Neutre'})[result.fundamentalContext.bias]||'Neutre',
+              ' · ',
+              ({ALIGNED:'Aligné avec le setup',COUNTER:'Contre le setup',NEUTRAL:'Neutre'})[result.fundamentalContext.alignment]||'Neutre'
+            ),
+            result.fundamentalContext.macroBlocked&&e('div',{style:{color:'var(--bad)'}},result.fundamentalContext.macroReason||'Fenêtre macro bloquée'),
+            result.fundamentalContext.nextEvent&&e('div',{className:'research-muted'},'Prochaine annonce : '+result.fundamentalContext.nextEvent.title+' ('+(result.fundamentalContext.nextEvent.kinshasaTime||'horaire inconnu')+')'),
+            Array.isArray(result.fundamentalContext.reasons)&&result.fundamentalContext.reasons.length>0&&e('ul',{style:{margin:'6px 0 0 16px',padding:0}},
+              result.fundamentalContext.reasons.map((r,idx)=>e('li',{key:idx},r))
+            )
+          )),
         confirmed&&table(['Entrée','Stop','TP1','TP2','TP3','Ratio'],[[plan?.entry??s.entree,plan?.stop??s.stop,plan?.target1??s.objectifs?.[0],plan?.target2??s.objectifs?.[1],plan?.target3??s.objectifs?.[2],s.rr]],'Niveaux non vérifiés.'),
         paths.map(([id,p])=>e('details',{key:id,open:true},e('summary',null,id.replace(/^strat:/,'')+' · '+(p.aligne?'séquence confirmée':'non confirmée')),
           e('p',null,p.motif||p.raison||''),

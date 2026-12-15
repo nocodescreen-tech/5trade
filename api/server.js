@@ -199,7 +199,37 @@ app.get('/api/system/health',requireAuth,async(req,res)=>{
   }catch{res.status(503).json({success:false,error:'Stockage indisponible'});}
 });
 
-app.use(createV2Router({ requireAuth, db: DB, news: { chargerCalendrier: force => News.chargerCalendrier(force) }, apiLatencyTracker, aiModelRegistry, getJobQueue: () => backgroundJobQueue, getJobWorker: () => backgroundJobWorker }));
+let lastAutoNewsImpactAt = 0;
+let autoNewsImpactPromise = null;
+async function autoInterpretNewsForActive(force = false) {
+  if (!process.env.NVIDIA_API_KEY && !process.env.GEMINI_API_KEY) return { skipped: 'no_ai_key' };
+  const now = Date.now();
+  if (!force && now - lastAutoNewsImpactAt < 600_000) return { skipped: 'cooldown' };
+  if (autoNewsImpactPromise) return autoNewsImpactPromise;
+  autoNewsImpactPromise = (async () => {
+    try {
+      const flux = await News.chargerFlux(false);
+      const items = Array.isArray(flux?.items) ? flux.items : [];
+      if (!items.length) return { analyzed: 0 };
+      const cached = NewsImpact.parArticle();
+      const uncached = items.filter(a => a && typeof a.titre === 'string' && !cached[NewsImpact.articleKey ? NewsImpact.articleKey(a) : '']).slice(0, 6);
+      if (!uncached.length) {
+        lastAutoNewsImpactAt = Date.now();
+        return { analyzed: 0, cached: Object.keys(cached).length };
+      }
+      const res = await NewsImpact.analyserDetail(uncached, analyserIA);
+      lastAutoNewsImpactAt = Date.now();
+      return res;
+    } catch (e) {
+      return { error: e.message };
+    } finally {
+      autoNewsImpactPromise = null;
+    }
+  })();
+  return autoNewsImpactPromise;
+}
+
+app.use(createV2Router({ requireAuth, db: DB, news: { chargerCalendrier: force => News.chargerCalendrier(force) }, refreshNewsImpact: () => autoInterpretNewsForActive(true), apiLatencyTracker, aiModelRegistry, getJobQueue: () => backgroundJobQueue, getJobWorker: () => backgroundJobWorker }));
 
 // Sonde de l'IA — montée UNIQUEMENT si IA_SELFTEST=1.
 // Elle prouve, en un appel, que la chaîne NVIDIA NIM répond, et dit QUEL modèle
@@ -3501,7 +3531,31 @@ async function calculerDecisionDirecte(query) {
     }};
 }
 app.get('/api/decision', requireAuth, async (req,res)=>{
-  try {const r=await calculerDecisionDirecte(req.query);return res.status(r.status).json(r.body);}
+  try {
+    const r=await calculerDecisionDirecte(req.query);
+    if (r.status === 200 && r.body && typeof r.body === 'object') {
+      try {
+        const { evaluateFundamentalContext } = require('./market-intelligence/fundamental-context');
+        const { evaluateMacroPolicy, loadMacroEvents } = require('./market-intelligence/macro-policy');
+        const GoldMacro = require('./sources/gold-macro');
+        const sym = String(req.query.symbol || 'frxXAUUSD').trim();
+        const [events, goldMacro] = await Promise.all([
+          loadMacroEvents({ chargerCalendrier: f => News.chargerCalendrier(f) }, false).catch(() => null),
+          GoldMacro.snapshot().catch(() => null)
+        ]);
+        const macroPolicy = evaluateMacroPolicy({ events, instrument: sym.replace(/^frx/i, '').toUpperCase() });
+        const dir = r.body.decisions?.decision || r.body.decisions?.biais || null;
+        r.body.fundamentalContext = evaluateFundamentalContext({
+          symbol: sym,
+          parArticle: NewsImpact.parArticle(),
+          macroPolicy,
+          goldMacro,
+          direction: dir
+        });
+      } catch {}
+    }
+    return res.status(r.status).json(r.body);
+  }
   catch(e){return res.status(500).json({error:e.message});}
 });
 
@@ -3863,6 +3917,7 @@ app.get('/api/news/panorama', requireAuth, async (req, res) => {
     const impactMin = Number(req.query.impact) || 0;
     const force = req.query.force === '1';
     const p = await News.panorama({ marche, impactMin, force });
+    autoInterpretNewsForActive(false).catch(() => {});
     res.json({ success: true, ...p });
   } catch (e) {
     res.status(500).json({ success: false, error: e.message });

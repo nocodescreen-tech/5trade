@@ -14,6 +14,9 @@
  */
 const express = require('express');
 const { evaluateMacroPolicy, loadMacroEvents } = require('../market-intelligence/macro-policy');
+const { evaluateFundamentalContext } = require('../market-intelligence/fundamental-context');
+const NewsImpact = require('../delivery/news-impact');
+const GoldMacro = require('../sources/gold-macro');
 const { computeQuantMetrics } = require('../engine/quant-metrics');
 const { detectOvertrading, computePlanAdherence, partitionByLedger } = require('../services/journal-analytics');
 const { createCanonicalSignal } = require('../engine/signal-lifecycle');
@@ -37,7 +40,7 @@ function preferencesKey(userId) {
   return `user_preferences_${safe}`;
 }
 
-function createV2Router({ requireAuth, db, news, apiLatencyTracker, aiModelRegistry, backgroundJobQueue, getJobQueue, getJobWorker }) {
+function createV2Router({ requireAuth, db, news, refreshNewsImpact, apiLatencyTracker, aiModelRegistry, backgroundJobQueue, getJobQueue, getJobWorker }) {
   const router = express.Router();
   // La file persistante est créée APRÈS DB.init() : on la lit au moment de la requête.
   const jobQueue = () => (typeof getJobQueue === 'function' ? getJobQueue() : backgroundJobQueue) || null;
@@ -76,6 +79,22 @@ function createV2Router({ requireAuth, db, news, apiLatencyTracker, aiModelRegis
       success: true,
       policy: evaluateMacroPolicy({ events, instrument })
     });
+  });
+
+  router.get('/api/fundamental/context', requireAuth, async (req, res) => {
+    const symbol = String(req.query.symbol || 'frxXAUUSD').trim();
+    const direction = req.query.direction ? String(req.query.direction).trim() : null;
+    if (req.query.refresh === '1' && typeof refreshNewsImpact === 'function') {
+      try { await refreshNewsImpact(); } catch {}
+    }
+    let events = null;
+    try { events = await loadMacroEvents(news, false); } catch {}
+    let goldMacro = null;
+    try { goldMacro = await GoldMacro.snapshot(); } catch {}
+    const macroPolicy = evaluateMacroPolicy({ events, instrument: symbol.replace(/^frx/i, '').toUpperCase() });
+    const parArticle = NewsImpact.parArticle();
+    const context = evaluateFundamentalContext({ symbol, parArticle, macroPolicy, goldMacro, direction });
+    res.set('Cache-Control', 'no-store').json({ success: true, context });
   });
 
   router.get('/api/trades/quant-metrics', requireAuth, async (req, res) => {
