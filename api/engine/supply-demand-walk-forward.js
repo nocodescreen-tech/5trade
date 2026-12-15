@@ -1,0 +1,111 @@
+'use strict';
+
+const crypto=require('node:crypto');
+const {eligiblePrefix}=require('./fractal-trend-research');
+const S=require('./supply-demand-research');
+const WF=require('./walk-forward');
+const F=require('../core/frais');
+const units={H4:'4h',H1:'1h',M15:'15m',M5:'5m'};
+const scope=/^(R_(?:10|25|50|75|100|150|250)|1HZ(?:10|25|50|75|100|150|250)V|BOOM\d+|CRASH\d+|JD\d+)$/;
+const engine='supply-demand-h4-h1-m15-m5-replay-v1';
+const hash=x=>crypto.createHash('sha256').update(JSON.stringify(x)).digest('hex');
+
+function correspond(doc){
+ const title=String(doc?.title||'').toLowerCase().replace(/\s+/g,' ').trim();
+ const source=String(doc?.content||'');
+ return !!doc?.id&&(!doc.type||doc.type==='strategy')&&doc.actif!==false&&
+  /^supply\s*\/\s*demand deriv indices h4\s*[-–—]\s*m5$/.test(title)&&
+  [/\bh4\b/i,/\bh1\b/i,/\bm15\b/i,/\bm5\b/i,/\batr\b/i,/\b(RBR|DBR)\b/i,/\b(DBD|RBD)\b/i].every(r=>r.test(source));
+}
+function configurer(input={}){
+ const params=S.configurer(input);
+ const sorties=input.sorties;
+ if(!Array.isArray(sorties)||sorties.length!==3||sorties.some(x=>!Number.isInteger(x)||x<0||x>100)||
+   sorties.reduce((a,b)=>a+b,0)!==100)
+  throw Error('Indiquer trois pourcentages entiers de sortie, pour un total de 100 %.');
+ if(!sorties[1]&&!sorties[2])throw Error('Prévoir une sortie au deuxième ou au troisième objectif.');
+ return {params,sorties:[...sorties]};
+}
+function version(doc,reglages){
+ return {id:doc.id,version:'recherche-'+hash([engine,doc.id,doc.title,doc.content,reglages]).slice(0,16),
+  typeVersion:'variante_recherche',raisonVersion:'Variante expérimentale de la fiche : réglages explicites, ni registre live ni publication',
+  reglages};
+}
+
+// Conservative OHLC sequencing, fixed stop, percentage scale-outs. Entry is at
+// the next opening, never on the candle whose close confirmed the candidate.
+function avancer(position,b,sorties){
+ const {side,p,entree,risk}=position;
+ const stopOuverture=(b.o-p.stop)*side<=0;
+ const toucheStop=(side===1?b.l<=p.stop:b.h>=p.stop);
+ const net=px=>(px-entree)*side/risk;
+ if(stopOuverture||toucheStop){
+  position.gross+=position.reste*net(stopOuverture?b.o:p.stop)/100;
+  position.reste=0;return 'sl';
+ }
+ for(let j=0;j<3;j++){
+  const target=p['tp'+(j+1)];
+  if(position.pris.has(j)||!sorties[j]||((side===1?b.h:b.l)-target)*side<0)continue;
+  position.pris.add(j);position.gross+=sorties[j]*net(target)/100;position.reste-=sorties[j];
+ }
+ return position.reste===0?'tp2':null;
+}
+function rejouer(window,series,reglages,{symbol,fees,inspect=S.inspecter}={}){
+ const trades=[],utilisees=new Set();
+ let ouverte=null,enAttente=null;
+ function fermer(b,resultat){
+  const f=F.coutEnR(symbol,ouverte.entree,ouverte.risk,fees);
+  trades.push({at:ouverte.at,clotureAt:b.t+S.UT.M5,resultat,rNet:ouverte.gross-f.enR,fraisConnus:f.connu});
+  ouverte=null;
+ }
+ for(let i=0;i<window.length-1;i++){
+  const b=window[i];
+  if(enAttente){
+   const c=enAttente,p=c.niveaux,side=c.direction==='BUY'?1:-1,entree=b.o;
+   const risk=side*(entree-p.stop);
+   // No assumed fill if the opening jumped beyond a first target or stop.
+   if(risk>0&&(p.tp1-entree)*side>0&&(p.tp2-entree)*side>=2*risk){
+    ouverte={at:b.t,side,p,entree,risk,gross:0,reste:100,pris:new Set()};
+   }
+   enAttente=null;
+  }
+  if(ouverte){
+   const resultat=avancer(ouverte,b,reglages.sorties);
+   if(resultat)fermer(b,resultat);
+  }
+  if(i===window.length-2&&ouverte){
+   const {gross,reste,entree,risk,side}=ouverte;
+   ouverte.gross=gross+reste*(b.c-entree)*side/(risk*100);
+   fermer(b,'expire');
+  }
+  if(ouverte||i>=window.length-2)continue;
+  const asOf=b.t+S.UT.M5;
+  const lecture=inspect({series,asOf,params:reglages.params});
+  if(lecture.statut==='non_evalue')throw Error(lecture.raison);
+  const c=lecture.candidat;
+  if(!c||c.entreeAt!==asOf)continue;
+  const key=c.zone.detectee+':'+c.direction;
+  if(!utilisees.has(key)){utilisees.add(key);enAttente=c;}
+ }
+ return {trades};
+}
+async function executer({series,symbol,doc,reglages,fees,train,test,inspect}){
+ const candles=series.M5;
+ // Do not mix feeds, hide gaps or drop candles within a window.
+ for(const [k,step] of Object.entries(S.UT)){
+  const asOf=candles.at(-1)?.t+S.UT.M5;
+  const bars=eligiblePrefix(series[k],{step,asOf});
+  const warmup=k==='M5'?15:20;
+  const start=series.fenetre[0]?.t+S.UT.M5;
+  if(bars.filter(b=>b.t+step<=start).length<warmup||asOf-(bars.at(-1)?.t+step)>=step)
+   throw Error('Historique '+k+' incomplet au début ou à la fin.');
+ }
+ const result=await WF.walkForward({candles:series.fenetre,candidates:[version(doc,reglages)],train,test,maxFolds:3,
+  run:(window,p)=>rejouer(window,series,p.reglages,{symbol,fees,inspect})});
+ // A research variant never promotes or rewrites the saved strategy. Keep
+ // the existing official verdict closed until an exact registry version exists.
+ return {...result,mode:'variante_recherche',publicationAutorisee:false,
+  qualificationRecherche:result.ok?WF.qualificationRecherche(result.candidates,result.folds,result.outOfSample,{varianteFigee:true}):undefined};
+}
+
+module.exports={units,scope,correspond,configurer,version,avancer,rejouer,executer,hash};

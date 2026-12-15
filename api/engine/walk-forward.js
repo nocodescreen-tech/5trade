@@ -37,10 +37,10 @@ function blockBootstrap(trades,{iterations=2000,block=5,seed=42,riskPct=1}={}){
 }
 
 // A result for one library fiche is distinct from the built-in model bench.
-function qualificationRecherche(candidats,folds,m){
+function qualificationRecherche(candidats,folds,m,{varianteFigee=false}={}){
   const c=candidats.length===1?candidats[0]:null;
   const motifs=[];
-  if(!c||c.version==='snapshot-non-publie'||!c.etatVersion)
+  if(!c||c.version==='snapshot-non-publie'||(!c.etatVersion&&!(varianteFigee&&/^recherche-[a-f0-9]{16}$/.test(c.version)&&/^[a-f0-9]{64}$/.test(c.sha256))))
     motifs.push('Version de la fiche non confirmée dans le registre');
   if(folds.filter(x=>x.selected?.id===c?.id&&x.validation?.n>0&&!x.reason).length<2)
     motifs.push('Moins de deux fenêtres de validation avec des résultats nets');
