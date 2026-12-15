@@ -27,7 +27,7 @@ function repository(sql) {
   },
   async recent(limit=25){
    const n=Math.min(100,Math.max(1,Number.isFinite(Number(limit))?Math.floor(Number(limit)):25));
-   return sql`select evaluation_id,signal,channels,created_at,finished_at,
+   return sql`select publication_key,evaluation_id,signal,channels,created_at,finished_at,
     case when state='sending' and created_at<now()-interval '2 minutes' then 'uncertain' else state end as state
     from signal_publications order by created_at desc limit ${n}`;
   }

@@ -180,9 +180,14 @@
         e('p',null,'Issues simulées sur cotations, distinctes des trades réellement exécutés.'),
         table(['Heure','Instrument/provider','UT','Stratégie','Issue','R simulé'],(feeds.journal?.signaux||[]).map(x=>[displayTime(x.at),x.symbol+' · '+value(x.provider),x.timeframe,x.strategie||x.nom,x.resultat,x.r]),'Aucune entrée disponible.')),
       panel('Livraison des alertes',
-        table(['Heure','Instrument / fournisseur','Fiche','État','Canaux confirmés'],(feeds.publications?.publications||[]).map(x=>{
-          const s=x.signal||{};return [displayTime(s.atClose),s.symbol+' · '+value(s.provider),[s.strategieId,s.version].filter(Boolean).join(' · '),
-            {sending:'Envoi réservé',sent:'Livrée',uncertain:'Réception incertaine'}[x.state]||x.state,Object.keys(x.channels||{}).filter(k=>x.channels[k]).join(', ')];
+        e('p',{className:'research-muted'},'Acceptation par le service ≠ réception confirmée par le destinataire. Aucun accusé utilisateur n’est déduit.'),
+        table(['Clôture','Instrument / fournisseur','Fiche','Identifiant','Évaluation','État','Canaux acceptés','Délai registre'],(feeds.publications?.publications||[]).map(x=>{
+          const s=x.signal||{},fin=Date.parse(x.finished_at||''),debut=Date.parse(x.created_at||'');
+          const elapsed=Number.isFinite(fin)&&Number.isFinite(debut)&&fin>=debut?((fin-debut)/1000).toFixed(1)+' s':'Non mesuré';
+          return [displayTime(s.atClose),s.symbol+' · '+value(s.provider),[s.strategieId,s.version].filter(Boolean).join(' · '),
+            x.publication_key||'Non disponible',x.evaluation_id==null?'Non disponible':String(x.evaluation_id),
+            {sending:'Envoi réservé',sent:'Acceptée par un service',uncertain:'Acceptation non confirmée'}[x.state]||x.state,
+            Object.keys(x.channels||{}).filter(k=>x.channels[k]===true).join(', ')||'Aucun confirmé',elapsed];
         }),'Aucune livraison enregistrée.')),
       panel('Observations prospectives · paper',
         e('p',null,'Un prix touché dans les bougies ne prouve pas une exécution. Les cas ambigus restent distincts.'),
