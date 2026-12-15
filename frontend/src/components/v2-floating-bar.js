@@ -6,6 +6,13 @@
   function V2FloatingBar({ onOpenPalette, themeMode, onToggleTheme, lang = 'fr', onToggleLang }) {
     const React = global.React;
     const e = React.createElement;
+    const [streamStatus, setStreamStatus] = React.useState('offline');
+    React.useEffect(() => {
+      const ls = global.FiveTradeLiveStream;
+      if (!ls) return undefined;
+      ls.connect();
+      return ls.onStatus(setStreamStatus);
+    }, []);
     const btnStyle = {
       background: 'var(--panel)',
       color: 'var(--txt)',
@@ -18,7 +25,22 @@
     };
     return e(
       'div',
-      { style: { position: 'fixed', right: 14, bottom: 14, zIndex: 900, display: 'flex', gap: 6 } },
+      { style: { position: 'fixed', right: 14, bottom: 14, zIndex: 900, display: 'flex', gap: 6, alignItems: 'center' } },
+      e(
+        'span',
+        {
+          title: 'Flux temps réel SSE',
+          style: {
+            ...btnStyle,
+            cursor: 'default',
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: 5,
+            color: streamStatus === 'connected' ? 'var(--green)' : 'var(--dim)'
+          }
+        },
+        streamStatus === 'connected' ? '● Live' : '○ SSE'
+      ),
       e(
         'button',
         {

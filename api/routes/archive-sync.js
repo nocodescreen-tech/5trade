@@ -4,6 +4,7 @@ const DB = require('../core/db');
 const Historique = require('../sources/historique');
 const Market = require('../sources/market');
 const Archive = require('../data-engine/provider-candles');
+const EventBus = require('../core/event-bus');
 const { evaluateSeriesOOS } = require('../tools/qualify-strategies-oos.cjs');
 
 function registerArchiveSyncRoutes(app, { requireAuth } = {}) {
@@ -70,6 +71,17 @@ function registerArchiveSyncRoutes(app, { requireAuth } = {}) {
         pgSynced = !!wr.ok;
         ecrites = wr.ecrites || 0;
       }
+
+      try {
+        EventBus.publish(EventBus.EVENTS.ARCHIVE_SYNCED, {
+          provider: meta.provider,
+          symbol,
+          tf,
+          obtenues: candles.length,
+          ecrites,
+          pgSynced
+        });
+      } catch {}
 
       return res.json({
         success: true,
