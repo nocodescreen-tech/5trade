@@ -7,6 +7,35 @@ const WF = require('./walk-forward');
 const { TF_MS } = require('../sources/market');
 const STRICT_CRITERIA = Object.freeze({minTotalCandles:1000,oosRatio:0.4,minTrades:20,minNetR:0,minProfitFactor:1.2,maxDrawdownR:12});
 
+// Select independently within each model family, using only the prior training window.
+function rollingSelection(clean,{step,symbol,fees,strategy,exitModes}){
+  const test=Math.floor(clean.length/5),train=test*2;
+  const folds=[],observations=[];
+  if(test<SR.CONFIG.chauffe+2)return {method:'rolling_selection',folds,publicationAutorisee:false,independentValidationProven:false};
+  for(let offset=0;offset+train+test<=clean.length;offset+=test){
+    const a=clean.slice(offset,offset+train),b=clean.slice(offset+train,offset+train+test);
+    // Price-dependent fees are estimated at the end of training, not on future validation prices.
+    const price=a.at(-1).c,f=Frais.fraisPour(symbol,price,fees);
+    if(!f.connu)throw Error('Frais inconnus pour fenêtre chronologique');
+    const coutPrix=(f.spread||0)+(f.glissement||0)+2*(f.commissionPct||0)*price;
+    const scores=exitModes.map(modeSortie=>{
+      const r=SR.replay(a,strategy.id,{step,coutPrix,modeSortie});
+      return {modeSortie,trades:r.clotures,...r.metriques,interrupted:r.gapPositions+r.gapEntrees,invalid:r.plansRefuses};
+    }).sort((x,y)=>(y.esperanceR??-Infinity)-(x.esperanceR??-Infinity)||x.modeSortie.localeCompare(y.modeSortie));
+    const winner=scores.find(x=>x.trades>=20&&x.netR>0&&x.profitFactor>=1.2&&x.drawdownR<=12&&x.interrupted===0&&x.invalid===0);
+    const fold={trainFrom:a[0].t,trainTo:a.at(-1).t+step,testFrom:b[0].t,testTo:b.at(-1).t+step,trainHash:SR.identity(a),testHash:SR.identity(b),coutPrix,scores,selected:winner?.modeSortie??null,validation:null};
+    if(winner){
+      const r=SR.replay(b,strategy.id,{step,coutPrix,modeSortie:winner.modeSortie});
+      fold.validation={trades:r.clotures,...r.metriques,interrupted:r.gapPositions+r.gapEntrees,invalid:r.plansRefuses,unresolved:r.suspens};
+      if(!fold.validation.interrupted&&!fold.validation.invalid)observations.push(...r.trades.map(t=>({r:t.netR,at:t.entreeAt,closAt:t.sortieAt})));
+    }
+    folds.push(fold);
+  }
+  return {strategyId:strategy.id,version:strategy.version,method:'rolling_selection_disjoint_test',folds,
+    outOfSample:require('./performance').metriques(observations),publicationAutorisee:false,independentValidationProven:false,
+    caveat:'Sélection du mode de sortie sur entraînement uniquement ; fenêtres de validation disjointes, historique déjà accessible à la recherche.'};
+}
+
 function runOosBacktestLoop({ provider = 'deriv', symbol, tf = '15m', candles, feesConfig, strategyIds, modes, nombre = 2400 } = {}) {
   if (!symbol || !Object.hasOwn(TF_MS, tf)) {
     throw Error('Symbole et unité de temps valides requis');
@@ -42,8 +71,10 @@ function runOosBacktestLoop({ provider = 'deriv', symbol, tf = '15m', candles, f
   const exitModes = modes || Object.values(SR.MODE_SORTIE);
   const evidence={requestedCandles:nombre,totalCandles:clean.length,coverageDays:(clean.at(-1).t+TF_MS[tf]-clean[0].t)/86400000,mode:'recherche_seulement',publicationAutorisee:false,empreinte:SR.identity(clean),oosEmpreinte:SR.identity(oos),oosDebut:oos[0].t,oosFin:oos.at(-1).t+TF_MS[tf]};
   const leaderboard = [];
+  const rolling=[];
 
   for (const s of SR.strategies.filter(s=>!Array.isArray(strategyIds)||!strategyIds.length||strategyIds.includes(s.id))) {
+    rolling.push(rollingSelection(clean,{step:TF_MS[tf],symbol,fees,strategy:s,exitModes}));
     for (const modeSortie of exitModes) {
       const r = SR.replay(oos, s.id, {
         step: TF_MS[tf],
@@ -119,6 +150,7 @@ function runOosBacktestLoop({ provider = 'deriv', symbol, tf = '15m', candles, f
     criteria: STRICT_CRITERIA,
     testedVariants: leaderboard.length,
     qualifiedCount: leaderboard.filter((x) => x.verdict === 'QUALIFIED').length,
+    rolling,
     leaderboard
   };
 }
