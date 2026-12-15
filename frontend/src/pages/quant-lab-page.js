@@ -81,6 +81,7 @@
     const [wfStrategyId, setWfStrategyId] = useState('');
     const [wfRunning, setWfRunning] = useState(false);
     const [sdSettings, setSdSettings] = useState({});
+    const [sdManual, setSdManual] = useState(false);
     const sdNumber = k => typeof sdSettings[k]==='string' && sdSettings[k].trim()!=='' ? Number(sdSettings[k].replace(',','.')) : NaN;
     const sdBound = (k, a, b, integer=false) => {
       const n=sdNumber(k);
@@ -185,7 +186,7 @@
         setWfError('Choisissez une stratégie admissible pour ce marché et cette unité.');
         return;
       }
-      if (!selected.eligible || scoped?.blocage || (selected.supplyDemand && !sdReady)) return;
+      if (!selected.eligible || scoped?.blocage || (selected.supplyDemand && sdManual && !sdReady)) return;
       setWfRunning(true);
       setWfError('');
       setWfResult(null);
@@ -199,7 +200,8 @@
             tf: wfTf,
             source: wfSource,
             strategyIds: [selected.id],
-            ...(selected.supplyDemand?{strategyId:selected.id,reglages:{
+            ...(selected.supplyDemand?{strategyId:selected.id}:{}),
+            ...(selected.supplyDemand&&sdManual?{reglages:{
               pivot:sdNumber('pivot'),baseAtrMax:sdNumber('baseAtrMax'),rejetMecheRatio:sdNumber('rejetMecheRatio'),
               atrStopUT:sdSettings.atrStopUT,modeEntree:sdSettings.modeEntree,seuilRetestAtr:sdNumber('seuilRetestAtr'),
               delaiRetestM5:sdNumber('delaiRetestM5'),sorties:sdExits}}:{}),
@@ -385,13 +387,16 @@
             e('select', { id: 'wf-strategy', name: 'wfStrategyId', className: 'inp', disabled: wfRunning || !fiches.length,
               value: selected?.id || '', onChange: (ev) => { setWfStrategyId(ev.target.value); setWfError(''); setWfResult(null); } },
               e('option', { value: '' }, fiches.length ? 'Choisir une stratégie' : 'Aucune fiche disponible'),
-              ...fiches.map(p => e('option', { key: p.id, value: p.id }, (p.titre || p.id) + (p.eligible ? '' : ' · non admissible')))
+              ...fiches.map(p => e('option', { key: p.id, value: p.id }, (p.titre || p.id) + (p.eligible ? '' : p.supplyDemand&&p.instrument?' · test sur '+p.instrument:' · non admissible')))
             )
           ),
           selected?.supplyDemand && e('fieldset',{style:{gridColumn:'1 / -1',padding:10}},
-            e('legend',null,'Réglages de recherche ouverts dans la fiche Supply/Demand'),
-            e('p',{className:'research-muted'},'La fiche est conservée. Fixe ces réglages avant le test : ils définissent une variante historique, sans ordre ni publication.'),
-            e('div',{style:{display:'grid',gap:8,gridTemplateColumns:'repeat(auto-fit,minmax(160px,1fr))'}},
+            e('legend',null,'Préparation automatique Supply/Demand'),
+            e('p',{className:'research-muted'},'Le système prépare une variante de recherche. Les hypothèses ci-dessous ne sont pas écrites dans ta fiche et ne s’appliquent ni aux alertes ni aux ordres.'),
+            !sdManual&&e('p',null,selected.preparation?.resume),
+            e('button',{type:'button',className:'btn ghost',disabled:wfRunning,onClick:()=>{setSdManual(v=>!v);setWfResult(null);setWfError('');}},
+              sdManual?'Revenir à la préparation automatique':'Personnaliser (facultatif)'),
+            sdManual&&e('div',{style:{display:'grid',gap:8,gridTemplateColumns:'repeat(auto-fit,minmax(160px,1fr))'}},
               sdField('pivot','Bougies par côté du pivot (1–8)'),
               sdField('baseAtrMax','Taille de base (ATR, 0–2)'),
               sdField('rejetMecheRatio','Ratio mèche/corps (0–5)'),
@@ -400,9 +405,9 @@
               sdSettings.modeEntree==='retest'&&sdField('seuilRetestAtr','Tolérance du retest (0–1 ATR)'),
               sdSettings.modeEntree==='retest'&&sdField('delaiRetestM5','Délai du retest (1–12 M5)'),
               sdField('tp1','Part au TP1 (%)'),sdField('tp2','Part au TP2 (%)'),sdField('tp3','Part au TP3 (%)')),
-            !sdReady&&e('p',{role:'status'},'Complète les champs applicables. Les trois parts doivent totaliser 100 %, avec une part au TP2 ou TP3.')),
-          e('button', { type: 'submit', className: 'btn primary', disabled: wfRunning || selected?.eligible !== true || !!scoped?.blocage || (selected?.supplyDemand && !sdReady) },
-            wfRunning ? 'Calcul walk-forward…' : 'Qualifier ma stratégie (Walk-Forward)'
+            sdManual&&!sdReady&&e('p',{role:'status'},'Complète les champs applicables. Les trois parts doivent totaliser 100 %, avec une part au TP2 ou TP3.')),
+          e('button', { type: 'submit', className: 'btn primary', disabled: wfRunning || selected?.eligible !== true || !!scoped?.blocage || (selected?.supplyDemand && sdManual && !sdReady) },
+            wfRunning ? 'Calcul walk-forward…' : selected?.supplyDemand&&!sdManual?'Lancer le Walk-Forward automatique':'Qualifier ma stratégie (Walk-Forward)'
           ),
           e('button', { type: 'button', className: 'btn ghost', disabled: wfSyncing || wfRunning || !wfSymbol.trim(), onClick: syncArchive },
             wfSyncing ? 'Synchronisation…' : 'Synchroniser l’archive (2 400)'
@@ -471,6 +476,7 @@
             `Walk-Forward terminé · ${wfResult.instrument?.symbol || wfSymbol} (${wfResult.instrument?.timeframe || wfTf}) · ${wfResult.data?.count || 0} bougies`
           ),
           e('div', { style: { color: 'var(--dim)' } }, wfResult.limite || 'Validation chronologique hors échantillon.'),
+          wfResult.preparation&&e('div',null,wfResult.preparation.origine==='reglages_explicites'?'Réglages personnalisés':'Préparation de recherche automatique : '+wfResult.preparation.origine),
           e('div',null,'Hors échantillon : ' + (wfResult.outOfSample?.n ?? 0) + ' résultat(s) clôturé(s). ' +
             (Number.isFinite(wfResult.outOfSample?.expectancyR) ? 'Espérance nette : ' + wfResult.outOfSample.expectancyR.toFixed(2) + ' R.' : 'Espérance non mesurable.')),
           wfResult.qualificationRecherche && e('div',{className:'research-result'},

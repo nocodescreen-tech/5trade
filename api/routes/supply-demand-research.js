@@ -37,9 +37,15 @@ module.exports=function monter(app,{requireAuth,Market,actifs=Instruments.obteni
  if(typeof app.post!=='function')return;
  app.get('/api/backtest/walk-forward/supply-demand/candidates',requireAuth,async(req,res)=>{
   try{
+   const config=feeConfig();
+   const possibles=actifs().filter(x=>x.actif!==false&&x.provider==='deriv'&&W.scope.test(x.symbol));
+   possibles.sort((a,b)=>Number(Fees.fraisPour(b.symbol,1,config).connu)-Number(Fees.fraisPour(a.symbol,1,config).connu)
+     ||Number(b.symbol==='R_75')-Number(a.symbol==='R_75'));
+   const instrument=possibles[0]?.symbol||null, admissible=covered(req.query||{});
    const candidats=(await listStrategies()).filter(W.correspond).map(d=>({
-    id:d.id,titre:d.title,eligible:covered(req.query||{}),supplyDemand:true,
-    motif:covered(req.query||{})?null:'Choisir un indice synthétique Deriv actif et le déclenchement M5.'
+    id:d.id,titre:d.title,eligible:admissible,supplyDemand:true,instrument,
+    preparation:{id:W.AUTOMATIQUE.id,resume:W.AUTOMATIQUE.resume},
+    motif:admissible?null:'Choisir un indice synthétique Deriv actif et le déclenchement M5.'
    }));
    return res.json({success:true,candidats});
   }catch{return res.status(503).json({success:false,error:'Fiches Supply/Demand indisponibles.'});}
@@ -53,7 +59,7 @@ module.exports=function monter(app,{requireAuth,Market,actifs=Instruments.obteni
   if(running)return res.status(429).json({success:false,error:'Recherche Supply/Demand déjà en cours.'});
   running=true;
   try{
-   const reglages=W.configurer(b.reglages);
+   const {reglages,origine}=W.preparer(b.reglages);
    const doc=(await listStrategies()).find(d=>d.id===strategyId&&W.correspond(d));
    if(!doc)throw Error('La fiche enregistrée ne correspond plus au moteur Supply/Demand H4–M5.');
    const fees=feeConfig();
@@ -80,6 +86,7 @@ module.exports=function monter(app,{requireAuth,Market,actifs=Instruments.obteni
    const result=await W.executer({series,symbol,doc,reglages,fees,train,test});
    return res.status(result.ok?200:422).json({success:result.ok,...result,instrument:{symbol,provider:'deriv',timeframe:'5m'},
     data:{count:fenetre.length,source,sha256:W.hash(fenetre)},
+    preparation:{origine,reglages},
     dataMtf:Object.entries(W.units).map(([k,timeframe])=>({timeframe,count:series[k].length,sha256:W.hash(series[k])})),
     limite:'Variante de recherche. Entrée à l’ouverture M5 suivante, stop prioritaire sur une bougie ambiguë, sorties partielles et frais déclarés. Aucun accès au compte de trading.'});
   }catch(e){return res.status(422).json({success:false,error:String(e.message).slice(0,220)});}

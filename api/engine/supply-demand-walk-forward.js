@@ -26,6 +26,19 @@ function configurer(input={}){
  if(!sorties[1]&&!sorties[2])throw Error('Prévoir une sortie au deuxième ou au troisième objectif.');
  return {params,sorties:[...sorties]};
 }
+// Stable baseline for research only. Do not tune using the validation data
+// or write these choices to the saved strategy, live profile or account.
+const AUTOMATIQUE=Object.freeze({
+ id:'sd-reference-v1',
+ reglages:Object.freeze({pivot:2,baseAtrMax:1,rejetMecheRatio:1,atrStopUT:'H1',
+  modeEntree:'cloture',sorties:Object.freeze([0,100,0])}),
+ resume:'Pivot confirmé sur 2 bougies de chaque côté, base ≤ 1 ATR, mèche ≥ corps, ATR du stop en H1, déclenchement à la clôture, sortie intégrale au TP2 (2R au niveau prévu).'
+});
+function preparer(input){
+ if(input===undefined)return {reglages:configurer(AUTOMATIQUE.reglages),origine:AUTOMATIQUE.id};
+ return {reglages:configurer(input),origine:'reglages_explicites'};
+}
+
 function version(doc,reglages){
  return {id:doc.id,version:'recherche-'+hash([engine,doc.id,doc.title,doc.content,reglages]).slice(0,16),
   typeVersion:'variante_recherche',raisonVersion:'Variante expérimentale de la fiche : réglages explicites, ni registre live ni publication',
@@ -108,4 +121,4 @@ async function executer({series,symbol,doc,reglages,fees,train,test,inspect}){
   qualificationRecherche:result.ok?WF.qualificationRecherche(result.candidates,result.folds,result.outOfSample,{varianteFigee:true}):undefined};
 }
 
-module.exports={units,scope,correspond,configurer,version,avancer,rejouer,executer,hash};
+module.exports={units,scope,correspond,configurer,version,avancer,rejouer,executer,hash,AUTOMATIQUE,preparer};
