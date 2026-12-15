@@ -255,10 +255,13 @@
                   )
                 )
               )
-            : e('p', { className: 'research-muted' },
-                emptyRadarMessage(scanData, tf)
+            : e('div', { style: { padding: '14px 16px', borderRadius: 10, background: 'var(--panel2)', border: '1px solid var(--border)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 } },
+                e('p', { className: 'research-muted', style: { margin: 0 } }, emptyRadarMessage(scanData, tf)),
+                e('button', { type: 'button', className: 'btn sm', disabled: scanning, onClick: lancerScan },
+                  scanning ? 'Scan en cours…' : 'Lancer un scan maintenant'
+                )
               ),
-        !loading && scanData?.couverture?.[tf] && e('p', { className: 'research-muted' },
+        !loading && scanData?.couverture?.[tf] && e('p', { className: 'research-muted', style: { marginTop: 10 } },
           `${tf} · Cotations utilisables : ${scanData.couverture[tf].cotationsValides}/${scanData.couverture[tf].demandes} · Évaluations pour le classement : ${scanData.couverture[tf].evaluations}`
         ),
         !loading&&fiches&&fiches.total>0&&e('p',{className:'research-muted'},
@@ -271,6 +274,38 @@
             e('ul', null, scanData.erreurs.map((motif,i)=>e('li',{key:i},motif)))),
         e('p', { className: 'research-muted', style: { marginTop: 10, fontSize: 12 } },
           'Règle V2 : un score radar mesure uniquement les critères techniques détectés ; il ne constitue ni une probabilité de gain ni un ordre.'
+        )
+      ),
+      !loading && Array.isArray(scanData?.diagnosticsStrategies) && scanData.diagnosticsStrategies.length > 0 && e('section', {
+        className: 'panel', style: { padding: 18 }, 'aria-label': 'Diagnostics des stratégies surveillées'
+      },
+        e('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10, flexWrap: 'wrap', gap: 8 } },
+          e('h3', { style: { margin: 0, fontSize: 15, color: 'var(--txt)' } }, `Stratégies analysées lors du cycle (${scanData.diagnosticsStrategies.length})`),
+          e('small', { style: { color: 'var(--muted)' } }, `${scanData.profilsAdmissibles ?? 0} admissible(s) / ${scanData.profilsDemandes ?? scanData.diagnosticsStrategies.length}`)
+        ),
+        e('div', { className: 'research-table-wrap' },
+          e('table', { className: 'research-table' },
+            e('thead', null,
+              e('tr', null,
+                e('th', null, 'Stratégie'),
+                e('th', null, 'État'),
+                e('th', null, 'Détail / Motif')
+              )
+            ),
+            e('tbody', null,
+              scanData.diagnosticsStrategies.map((d, idx) => e('tr', { key: d.id || idx },
+                e('td', null, e('strong', null, d.titre || d.id || 'Stratégie')),
+                e('td', null, e('span', {
+                  className: 'badge',
+                  style: {
+                    background: d.admissible || d.statut === 'evaluee' ? 'rgba(16,185,129,.15)' : 'rgba(245,158,11,.15)',
+                    color: d.admissible || d.statut === 'evaluee' ? 'var(--green)' : '#fbbf24'
+                  }
+                }, d.statut || (d.admissible ? 'Admissible' : 'Non évaluée'))),
+                e('td', null, d.motif || d.raison || (d.admissible ? 'Surveillée sur clôtures' : '—'))
+              ))
+            )
+          )
         )
       ),
       !loading && scanData?.recherche?.mode==='observation_recherche' && e('section', {
