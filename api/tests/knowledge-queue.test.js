@@ -85,3 +85,25 @@ test('preview yields the research plan without adding strategy records',async()=
   const saveJob=await q.enqueue('alice',source,true);
   assert.notEqual(j.id,saveJob.id);
 });
+
+test('saving a described strategy defaults to active without granting publication',async()=>{
+  const {libraryState,monitoringEnabled}=require('../strategy-engine/library-state');
+  for(const activationManuelle of [undefined,true]){
+    const saved=[];
+    const q=createKnowledgeQueue({db:memory(),analyze:async text=>{
+      const r=fixture(text);
+      r.strategy={...r.strategy,type:'strategy',source:'decrite',actif:false,
+        activationManuelle,knowledgeReview:{publication:false}};
+      return r;
+    },save:async strategy=>saved.push(strategy)});
+    const j=await q.enqueue('owner','Description précise de la stratégie de vérification.',true);
+    await q.tick();await q.tick();
+    const state=await q.get('owner',j.id);
+    assert.equal(state.resultat.enregistree,true);
+    assert.equal(saved.length,1);
+    assert.equal(state.resultat.strategy.actif,saved[0].actif);
+    assert.equal(libraryState(saved[0]),activationManuelle?'desactivee':'active');
+    assert.equal(monitoringEnabled(saved[0]),!activationManuelle);
+    assert.equal(saved[0].knowledgeReview.publication,false);
+  }
+});
