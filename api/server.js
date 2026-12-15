@@ -1752,6 +1752,50 @@ app.put('/api/knowledge/:id', requireAuth, async (req, res) => {
   }
 });
 
+app.post('/api/strategies/complete-all', requireAuth, async (req, res) => {
+  try {
+    const { completeStrategyContract } = require('./strategy-engine/contract-completer');
+    const docs = await loadAllStrategies().catch(() => []);
+    const iaFn = (process.env.NVIDIA_API_KEY || process.env.GEMINI_API_KEY) ? analyserIA : null;
+    const updated = [];
+    for (const doc of docs) {
+      if (!doc || ['concept', 'money-management'].includes(doc.type)) continue;
+      const missingMoteur = !doc.moteur || !Array.isArray(doc.moteur.regles) || !doc.moteur.regles.length;
+      const missingMarkets = !Array.isArray(doc.marches) || !doc.marches.length;
+      if (!missingMoteur && !missingMarkets && doc.exitRule) continue;
+      const out = await completeStrategyContract(doc, { analyserIA: iaFn });
+      if (out.addedFields.length > 0) {
+        await saveStrategy(out.strategy);
+        updated.push({ id: doc.id, title: doc.title, mode: out.mode, addedFields: out.addedFields });
+      }
+    }
+    res.json({ success: true, completedCount: updated.length, updated });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+app.post('/api/strategies/:id/complete-contract', requireAuth, async (req, res) => {
+  try {
+    const { completeStrategyContract } = require('./strategy-engine/contract-completer');
+    const docs = await loadAllStrategies().catch(() => []);
+    const doc = docs.find(x => x.id === req.params.id);
+    if (!doc) return res.status(404).json({ success: false, error: 'Stratégie introuvable' });
+    const iaFn = (process.env.NVIDIA_API_KEY || process.env.GEMINI_API_KEY) ? analyserIA : null;
+    const out = await completeStrategyContract(doc, { analyserIA: iaFn });
+    await saveStrategy(out.strategy);
+    res.json({
+      success: true,
+      strategy: out.strategy,
+      addedFields: out.addedFields,
+      mode: out.mode,
+      profil: Signals.profilDepuisStrategie(out.strategy)
+    });
+  } catch (error) {
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
 app.post('/api/knowledge', requireAuth, async (req, res) => {
   try {
     const { title, content, type, source } = req.body;
@@ -1777,8 +1821,20 @@ app.post('/api/knowledge', requireAuth, async (req, res) => {
       quarantineReasons: quarantine.reasons,
       createdAt: new Date().toISOString()
     };
-    await saveStrategy(strategy);
-    res.json({ success: true, strategy });
+    let finalStrategy = strategy;
+    let completion = null;
+    if (req.body?.autoComplete !== false && (!moteurNorm || !Array.isArray(strategy.marches) || !strategy.marches.length)) {
+      try {
+        const { completeStrategyContract } = require('./strategy-engine/contract-completer');
+        const out = await completeStrategyContract(strategy, {
+          analyserIA: (process.env.NVIDIA_API_KEY || process.env.GEMINI_API_KEY) ? analyserIA : null
+        });
+        finalStrategy = out.strategy;
+        completion = { mode: out.mode, addedFields: out.addedFields };
+      } catch (_) {}
+    }
+    await saveStrategy(finalStrategy);
+    res.json({ success: true, strategy: finalStrategy, completion });
   } catch (error) {
     res.status(500).json({ error: error.message });
   }
