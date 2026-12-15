@@ -23,6 +23,12 @@ function repository(sql) {
    const state=Object.values(channels).some(Boolean)?'sent':'uncertain';
    await sql`update signal_publications set state=${state},channels=${sql.json(channels)},finished_at=now()
       where publication_key=${key} and state='sending'`;
+   if (state === 'sent') {
+    try {
+     const EventBus = require('../core/event-bus');
+     EventBus.publish(EventBus.EVENTS.SIGNAL_PUBLISHED, { publicationKey: key, channels, state });
+    } catch {}
+   }
    return state;
   },
   async recent(limit=25){
