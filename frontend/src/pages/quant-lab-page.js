@@ -103,8 +103,6 @@
     };
     const [wfError, setWfError] = useState('');
     const [wfResult, setWfResult] = useState(null);
-    const [proofHistory,setProofHistory]=useState(null);
-    const [proofRefresh,setProofRefresh]=useState(0);
     const [wfCandidates, setWfCandidates] = useState(null);
     const [wfRefresh, setWfRefresh] = useState(0);
     const [wfSyncing, setWfSyncing] = useState(false);
@@ -116,6 +114,8 @@
     const [qualResults, setQualResults] = useState(null);
     const [loopRunning, setLoopRunning] = useState(false);
     const [loopResults, setLoopResults] = useState(null);
+    const [proofHistory,setProofHistory]=useState(null);
+    const [proofRefresh,setProofRefresh]=useState(0);
     const scope = wfSymbol.trim() ? new URLSearchParams({symbol:wfSymbol.trim(),provider:wfProvider,tf:wfTf}).toString() : '';
     const scoped = scope && wfCandidates?.scope === scope ? wfCandidates : null;
     const fiches = scoped?.list || [];
