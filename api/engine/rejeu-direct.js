@@ -74,14 +74,14 @@ function rejouer(candles, meta, opts = {}, reglages = {}) {
   // On ne lit pas l'état du journal présent : on reconstruit le capital,
   // l'exposition cumulée et les positions ouvertes au fil de l'eau pour chaque pas historique.
   const Risque = require('../risk/risque');
-  const cfgRisque = Risque.configuration();
+  const cfgRisque = reglages.configurationRisque ?? Risque.configuration();
   const capitalDepart = Number(reglages.initialCapital ?? opts.capital ?? cfgRisque.capital);
   if (!Number.isFinite(capitalDepart) || capitalDepart <= 0) throw new Error('Capital initial invalide');
   let capitalHistorique = capitalDepart;
   const risquePct = Math.min(Number(reglages.riskPct ?? opts.risquePct ?? cfgRisque.risquePct),cfgRisque.maxRisqueTradePct);
   if (!Number.isFinite(risquePct) || risquePct <= 0) throw new Error('Risque de simulation invalide');
-  const plafondRisquePct = Number(reglages.plafondRisquePct || cfgRisque.maxRisqueTotalPct);
-  const maxPositionsSimultanees = Number(reglages.maxPositions || cfgRisque.maxSimultanes);
+  const plafondRisquePct = Number(reglages.plafondRisquePct ?? cfgRisque.maxRisqueTotalPct);
+  const maxPositionsSimultanees = Number(reglages.maxPositions ?? cfgRisque.maxSimultanes);
 
   let positionsActives = []; // { id, symbol, sens, risquePct, montantRisque, clotureAt, evalue }
   let expositionMaxPct = 0;

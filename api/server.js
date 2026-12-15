@@ -4176,12 +4176,16 @@ app.post('/api/backtest/walk-forward',requireAuth,async(req,res)=>{
       const trace=await WFCandidate.rattacherVersion(doc,profil,version,Registry);
       profiles.push({...profil,id,...trace});
     }
-    const {dataMtf,confluenceHistorique}=await require('./strategy-engine/mtf-history').prepare({candles,profiles,symbol,tf,provider,archive,market:Market,quality:Qualite,signals:Signals});
-    const Replay=require('./engine/rejeu-direct'),WF=require('./engine/walk-forward');
+    const {dataMtf,series}=await require('./strategy-engine/mtf-history').prepare({candles,profiles,symbol,tf,provider,archive,market:Market,quality:Qualite,signals:Signals});
     const risk=require('./risk/risque').configuration();
-    const result=await WF.walkForward({candles,candidates:profiles,train,test,maxFolds,
-      run:(window,p)=>Replay.rejouer(window,{symbol,timeframe:tf,provider},{profils:[p],strategieStricte:true,frais:fees},{fenetre:60,pas,maxEtapes:Math.ceil(window.length/pas),compatibiliteStricte:true,initialCapital:risk.capital,riskPct:risk.risquePct,confluenceHistorique,optionsDecision:{exigerAlignement:true,verifierSession:true,verifierFrais:'strict'}})});
-    const report={success:result.ok,...result,mode:'fiche_exacte_recherche',publicationAutorisee:false,instrument:{symbol,provider,timeframe:tf},replayCoverage:{requested:count,actual:candles.length,pas,train,test,maxFolds,completeRequested:candles.length>=count,allEligibleClosesRequested:pas===1},data:{source:archived?'archive':'provider',count:candles.length,first:candles[0]?.t,last:candles.at(-1)?.t,sha256:require('node:crypto').createHash('sha256').update(JSON.stringify(candles)).digest('hex')},fees,configurationRisque:{capital:risk.capital,risquePct:risk.risquePct},dataMtf,limite:'Rejeu MTF chronologique avec 60 bougies de chauffe dans chaque fenêtre d’exécution et historique supérieur antérieur à chaque décision. Coûts actuels déclarés ; calendrier historique et parité complète avec le direct non validés. Aucun ordre ni changement live.'};
+    const abort=new AbortController();
+    const cancel=()=>abort.abort();
+    res.once?.('close',cancel);
+    let result;
+    try{
+      result=await require('./engine/walk-forward-worker').runIsolated({candles,profiles,train,test,maxFolds,pas,symbol,tf,provider,fees,risk,series},{signal:abort.signal});
+    }finally{res.removeListener?.('close',cancel);}
+    const report={success:result.ok,...result,mode:'fiche_exacte_recherche',publicationAutorisee:false,instrument:{symbol,provider,timeframe:tf},replayCoverage:{requested:count,actual:candles.length,pas,train,test,maxFolds,completeRequested:candles.length>=count,allEligibleClosesRequested:pas===1},data:{source:archived?'archive':'provider',count:candles.length,first:candles[0]?.t,last:candles.at(-1)?.t,sha256:require('node:crypto').createHash('sha256').update(JSON.stringify(candles)).digest('hex')},fees,configurationRisque:{...risk},dataMtf,limite:'Rejeu MTF chronologique avec 60 bougies de chauffe dans chaque fenêtre d’exécution et historique supérieur antérieur à chaque décision. Coûts actuels déclarés ; calendrier historique et parité complète avec le direct non validés. Aucun ordre ni changement live.'};
     if(result.ok&&ids.length===1){
       const doc=candidatsRecherche[0].doc;
       report.evidence={ficheId:doc.id,ficheHash:require('node:crypto').createHash('sha256').update(JSON.stringify([doc.id,doc.title,doc.content])).digest('hex'),publicationAutorisee:false};
