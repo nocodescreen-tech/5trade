@@ -106,6 +106,8 @@
     const [wfCandidates, setWfCandidates] = useState(null);
     const [wfRefresh, setWfRefresh] = useState(0);
     const [wfSyncing, setWfSyncing] = useState(false);
+    const [historyLength,setHistoryLength]=useState('2400');
+    const historyCount=historyLength==='90d'?Math.max(1000,Math.ceil(90*86400000/({'5m':300000,'15m':900000,'1h':3600000,'4h':14400000}[wfTf]||900000))):Number(historyLength);
     const [wfSyncMsg, setWfSyncMsg] = useState('');
     const [qualifying, setQualifying] = useState(false);
     const [qualResults, setQualResults] = useState(null);
@@ -221,7 +223,7 @@
         const r = await api('/market/archive/sync', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ symbol: wfSymbol.trim(), tf: wfTf, provider: wfProvider, nombre: 2400, multiTimeframe: !!(selected?.supplyDemand || selected?.srRetest) })
+          body: JSON.stringify({ symbol: wfSymbol.trim(), tf: wfTf, provider: wfProvider, nombre: (selected?.supplyDemand || selected?.srRetest)?2400:historyCount, multiTimeframe: !!(selected?.supplyDemand || selected?.srRetest) })
         });
         const d = await r.json().catch(() => ({}));
         if (!r.ok || d.success === false) throw new Error(d.error || `Synchronisation refusée (HTTP ${r.status})`);
@@ -245,7 +247,7 @@
         const r = await api('/strategies/qualify-all', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ symbol: wfSymbol.trim(), tf: wfTf, provider: wfProvider, autoSync: true })
+          body: JSON.stringify({ symbol: wfSymbol.trim(), tf: wfTf, provider: wfProvider, nombre:historyCount, autoSync: true })
         });
         const d = await r.json().catch(() => ({}));
         if (!r.ok || d.success === false) throw new Error(d.error || `Qualification refusée (HTTP ${r.status})`);
@@ -266,7 +268,7 @@
         const r = await api('/backtest/oos-loop', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ symbol: wfSymbol.trim(), tf: wfTf, provider: wfProvider, autoSync: true })
+          body: JSON.stringify({ symbol: wfSymbol.trim(), tf: wfTf, provider: wfProvider, nombre:historyCount, autoSync: true })
         });
         const d = await r.json().catch(() => ({}));
         if (!r.ok || d.success === false) throw new Error(d.error || `Backtest Loop refusé (HTTP ${r.status})`);
@@ -411,8 +413,9 @@
           e('button', { type: 'submit', className: 'btn primary', disabled: wfRunning || selected?.eligible !== true || !!scoped?.blocage || (selected?.supplyDemand && sdManual && !sdReady) },
             wfRunning ? 'Calcul walk-forward…' : (selected?.srRetest||selected?.supplyDemand&&!sdManual)?'Lancer le Walk-Forward automatique':'Qualifier ma stratégie (Walk-Forward)'
           ),
+          e('label',{style:{display:'grid',gap:4}},'Historique modèles intégrés',e('select',{className:'inp',value:historyLength,disabled:wfSyncing||wfRunning||qualifying||loopRunning,onChange:ev=>{setHistoryLength(ev.target.value);setQualResults(null);setLoopResults(null);setWfSyncMsg('');}},e('option',{value:'2400'},'2 400 bougies'),e('option',{value:'90d'},'90 jours continus cibles (1 000 minimum)'),e('option',{value:'50000'},'50 000 bougies maximum'))),
           e('button', { type: 'button', className: 'btn ghost', disabled: wfSyncing || wfRunning || !wfSymbol.trim(), onClick: syncArchive },
-            wfSyncing ? 'Synchronisation…' : (selected?.supplyDemand||selected?.srRetest)?'Synchroniser M5/M15/H1/H4':'Synchroniser l’archive (2 400)'
+            wfSyncing ? 'Synchronisation…' : (selected?.supplyDemand||selected?.srRetest)?'Synchroniser M5/M15/H1/H4':'Synchroniser l’archive ('+historyCount.toLocaleString('fr-FR')+')'
           ),
           e('button', { type: 'button', className: 'btn ghost', disabled: qualifying || wfSyncing || !wfSymbol.trim(), onClick: runAutoQualify },
             qualifying ? 'Qualification OOS…' : 'Comparer les modèles intégrés (OOS)'
@@ -427,6 +430,7 @@
             e('strong', null, `Backtest Loop OOS · ${loopResults.testedVariants} variantes de modèles intégrés`),
             e('span', { style: { color: loopResults.qualifiedCount > 0 ? 'var(--green)' : 'var(--dim)' } }, `${loopResults.qualifiedCount} variante(s) aux critères historiques atteints`)
           ),
+          e('p',{className:'research-muted'},'Historique obtenu : '+(loopResults.totalCandles??'inconnu')+' / '+(loopResults.requestedCandles??'inconnu')+' bougies · '+(Number.isFinite(loopResults.coverageDays)?loopResults.coverageDays.toFixed(1)+' jours calendaires':'durée inconnue')+' · sélection exploratoire, aucune publication.'),
           e('div', { className: 'research-table-wrap' },
             e('table', { className: 'research-table' },
               e('thead', null, e('tr', null, e('th', null, 'Modèle intégré'), e('th', null, 'Sortie'), e('th', null, 'Verdict'), e('th', null, 'Trades'), e('th', null, 'Net R'), e('th', null, 'PF'), e('th', null, 'DD'))),
