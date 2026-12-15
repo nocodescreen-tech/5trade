@@ -98,3 +98,31 @@ it('chronological diagnostics use disjoint OOS windows without claiming independ
   assert.ok(c.windows.every(w=>w.from>=row.oosDebut&&w.to<=row.oosFin));
  }
 });
+
+it('rolling selection freezes the winner before each disjoint validation period',()=>{
+ const opts={symbol:'frxXAUUSD',tf:'15m',candles:makeSeries(),strategyIds:['sweep-10']};
+ const a=runOosBacktestLoop(opts).rolling[0];
+ assert.equal(a.folds.length,3);assert.equal(a.publicationAutorisee,false);
+ for(const [i,f] of a.folds.entries()){
+  assert.ok(f.trainTo<=f.testFrom);
+  if(i)assert.ok(a.folds[i-1].testTo<=f.testFrom);
+  if(f.selected){const w=f.scores.find(s=>s.modeSortie===f.selected);assert.ok(w.trades>=20&&w.netR>0&&w.profitFactor>=1.2);}
+  else assert.equal(f.validation,null);
+ }
+ const changed=opts.candles.map((b,i)=>i<600?b:{...b,o:b.o*1.1,h:b.h*1.1,l:b.l*1.1,c:b.c*1.1});
+ const b=runOosBacktestLoop({...opts,candles:changed}).rolling[0];
+ assert.deepEqual(a.folds[0].scores,b.folds[0].scores);assert.equal(a.folds[0].selected,b.folds[0].selected);
+});
+
+it('incomplete requested history cannot qualify as an extended test and ranking is diagnostic only',()=>{
+ const r=runOosBacktestLoop({symbol:'frxXAUUSD',tf:'15m',candles:makeSeries(),nombre:9000,strategyIds:['sweep-10']});
+ assert.equal(r.quality.requestedComplete,false);assert.equal(r.quality.missingRequested,7500);
+ assert.ok(r.leaderboard.every(x=>x.verdict==='NO-GO'&&x.reasons.includes('Historique étendu demandé mais incomplet')));
+ assert.ok(r.robustnessRanking.every(x=>x.publicationAutorisee===false&&x.status==='NOT_ESTABLISHED'));
+ for(const x of r.leaderboard){assert.deepEqual(x.robustness.sensitivity.variants.map(y=>y.stopAtr),[1.25,1.75]);assert.equal(x.robustness.sensitivity.selectionApplied,false);}
+});
+it('baseline cost reference precedes OOS and does not use validation prices',()=>{
+ const candles=makeSeries(),opts={symbol:'frxXAUUSD',tf:'15m',candles,strategyIds:['sweep-10']};
+ const a=runOosBacktestLoop(opts);const b=runOosBacktestLoop({...opts,candles:candles.map((x,i)=>i<900?x:{...x,o:x.o*1.2,h:x.h*1.2,l:x.l*1.2,c:x.c*1.2})});
+ assert.equal(a.quality.costReferenceAt,a.oosDebut);assert.equal(a.leaderboard[0].coutPrix,b.leaderboard[0].coutPrix);
+});
