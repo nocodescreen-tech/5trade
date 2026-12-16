@@ -55,12 +55,27 @@ async function prepare({candles,profiles,symbol,tf,provider,archive=null,market,
   }
   return {dataMtf,series,confluenceHistorique:createConfluence({tf,provider,symbol,series,quality,signals,rolePipeline})};
 }
+// Validated archives are strictly chronological. Limit each lookup to the
+// exact same last 300 closed bars consumed by the historical orchestrator.
+function closedWindow(bars,step,at,limit=300){
+  let lo=0,hi=bars.length;
+  while(lo<hi){
+    const mid=lo+Math.floor((hi-lo)/2);
+    if(bars[mid].t+step<=at)lo=mid+1;else hi=mid;
+  }
+  return bars.slice(Math.max(0,lo-limit),lo);
+}
 function createConfluence({tf,provider,symbol,series,quality,signals,rolePipeline=signals===require('../engine/signals')}){
+  const entries=Object.entries(series||{}).map(([unit,feed])=>{
+    const step=O.minutes(unit)*60000,bars=feed.candles;
+    if(!Number.isFinite(step)||step<=0||!Array.isArray(bars)||bars.some((c,i)=>!c||c.closed!==true||!Number.isFinite(c.t)||(i>0&&c.t<=bars[i-1].t)))throw error('Historique MTF non chronologique : '+unit);
+    return {unit,feed,step,bars};
+  });
   return (base,at,ps)=>O.confluencesHistoriques(ps,{
-    tf,at,provider,base,series,
+    tf,at,provider,base,series:Object.fromEntries(entries.map(({unit,feed,step,bars})=>[unit,{...feed,candles:closedWindow(bars,step,at)}])),
     ...(rolePipeline?{symbol,signals}:{}),
     qualite:(bars,unit,time)=>quality.analyserClotures(bars,{timeframe:unit,maintenant:time}).ok,
     detecter:(bars,unit,profil)=>signals.detect(bars,{symbol,timeframe:unit},{...profil,strict:true})
   });
 }
-module.exports={requiredUnits,prepare,createConfluence};
+module.exports={requiredUnits,prepare,createConfluence,closedWindow};
