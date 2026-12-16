@@ -8,7 +8,7 @@
   const base={scope,stage:'unavailable',headline:'Données non vérifiées',message:'Attendre un flux récent et identifié.',observations:[],roles:[],publication:'Non établie',nextClose:null,closedAt:null};
   if(!step||offline||!closed||!Number.isFinite(closed.t)||!valid(closed.c)||closed.t+step>now||now-(closed.t+step)>step+15000)return base;
   const closeAt=closed.t+step;
-  const tickOk=same(quote,scope)&&valid(quote.price)&&Number.isFinite(quote.receivedAt)&&now>=quote.receivedAt&&now-quote.receivedAt<=15000;
+  const tickOk=same(quote,scope)&&valid(quote.price)&&Number.isFinite(quote.receivedAt)&&now>=quote.receivedAt&&now-quote.receivedAt<=15000&&Number.isFinite(quote.at)&&quote.at<=now+1000&&now-quote.at<=15000;
   const price=tickOk?quote.price:closed.c;
   const current=candles.at(-1);
   const nextClose=current?.closed===false&&current.t===closeAt&&current.t+step>now?current.t+step:null;
