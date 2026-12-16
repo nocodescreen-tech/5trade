@@ -30,7 +30,7 @@
    if(!(ar>0)||base.h-base.l>ar)continue;
    const bull=x.c>x.o,kind=bull?'demand':'supply';
    const pivot=pivots.filter(p=>p.kind===(bull?'high':'low')&&p.confirmed<i).at(-1);
-   if(!pivot||Math.abs(x.c-(bull?base.h:base.l))<1.5*ar||(bull?!(x.c>pivot.price&&base.c<=pivot.price):!(x.c<pivot.price&&base.c>=pivot.price)))continue;
+   if(!pivot||(bull?x.c-base.h:base.l-x.c)<1.5*ar||(bull?!(x.c>pivot.price&&base.c<=pivot.price):!(x.c<pivot.price&&base.c>=pivot.price)))continue;
    if(b.slice(i+1).some(y=>y.l<=base.h&&y.h>=base.l|| (bull?y.c<base.l:y.c>base.h)))continue;
    zones.push({kind,from:sec(base),to:sec(end),low:base.l,high:base.h,label:(bull?'Demande ':'Offre ')+label+' · locale',color:bull?'#2dd4bf':'#fb7185',fill:bull?'rgba(45,212,191,.10)':'rgba(251,113,133,.10)'});
   }
