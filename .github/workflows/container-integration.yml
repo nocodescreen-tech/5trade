@@ -13,7 +13,19 @@ jobs:
       - name: Verify frontend JS syntax and HTML integrity
         run: node tools/check-frontend-syntax.cjs
       - name: Build production image
-        run: docker build --tag 5trade-rc:ci .
+        run: docker build --build-arg GIT_SHA="$GITHUB_SHA" --tag 5trade-rc:ci .
+      - name: Verify exact build provenance and Hostless resource envelope
+        run: |
+          docker run --rm --entrypoint node -e EXPECTED_SHA="$GITHUB_SHA" 5trade-rc:ci -e '
+            const assert=require("node:assert/strict");
+            const build=require("./api/core/build-info").getBuildInfo({env:{},rootDir:"/app"});
+            assert.equal(build.commitSha,process.env.EXPECTED_SHA);
+            assert.equal(build.source,"build-meta");
+            assert.ok(Number.isFinite(Date.parse(build.builtAt)));
+            console.log("Verified image commit:",build.commitSha);
+          '
+          # Same CPU/RAM ceiling as hostless.yaml; no broker, network, or production DB.
+          docker run --rm --network none --cpus=0.25 --memory=384m --memory-swap=384m --entrypoint node 5trade-rc:ci --test api/tests/walk-forward-load.test.js
       - name: Start isolated database and application
         run: |
           docker network create 5trade-ci
@@ -104,6 +116,11 @@ jobs:
           assert.equal(ops.ordersEnabled,false);
           assert.equal(ops.deliveryMode,'observation');
           assert.equal(ops.checks.find(c=>c.name==='Journal des signaux').state,'observed');
+          const health=await fetch(url+'/api/system/health',{headers});
+          assert.equal(health.status,200);
+          const healthBody=await health.json();
+          assert.equal(healthBody.build.commitSha,process.env.GITHUB_SHA);
+          assert.equal(healthBody.build.source,'build-meta');
           const profiles=await fetch(url+'/api/strategies/profiles',{headers});
           assert.equal(profiles.status,200);
           const draft=(await profiles.json()).profils.find(p=>p.id==='draft_ci');
