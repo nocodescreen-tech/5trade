@@ -23,10 +23,13 @@ function candidats(docs,{symbol,provider,tf},actifs,fees,frais=F){
  actifsDeriv.sort((a,b)=>Number(frais.fraisPour(b.symbol,1,fees).connu)-Number(frais.fraisPour(a.symbol,1,fees).connu)
   ||Number(b.symbol==='R_75')-Number(a.symbol==='R_75'));
  const eligible=provider==='deriv'&&tf==='5m'&&actifsDeriv.some(x=>x.symbol===symbol);
- return docs.filter(correspond).map(d=>({id:d.id,titre:d.title,eligible,supplyDemand:true,
+ return docs.filter(correspond).map(d=>{
+  const diagnostic=SourcedRule.diagnostiquer(d);
+  return {id:d.id,titre:d.title,eligible,supplyDemand:true,
   instrument:actifsDeriv[0]?.symbol||null,preparation:{id:AUTOMATIQUE.id,resume:AUTOMATIQUE.resume},
-  rechercheExecutable:SourcedRule.exposer(d),
-  motif:eligible?null:'Cette fiche se teste sur un indice synthétique Deriv actif avec un déclenchement en M5.'}));
+  rechercheExecutable:diagnostic.regle,rechercheDiagnostic:diagnostic.etat,
+  motif:eligible?null:'Cette fiche se teste sur un indice synthétique Deriv actif avec un déclenchement en M5.'};
+ });
 }
 function configurer(input={}){
  const params=S.configurer(input);
@@ -48,7 +51,8 @@ const AUTOMATIQUE=Object.freeze({
 function preparer(input,doc,ruleId){
  if(ruleId!==undefined){
   if(input!==undefined)throw Error('Choisir le complément sourcé ou les réglages personnalisés, pas les deux.');
-  const regle=SourcedRule.exposer(doc);
+  const {regle,etat}=SourcedRule.diagnostiquer(doc);
+  if(etat==='objectifs_contradictoires')throw Error('Les compléments sourcés se contredisent (TP2 et TP3). Aucun ne peut être testé comme règle de la fiche.');
   if(!regle||regle.id!==ruleId)throw Error('Complément absent, non pris en charge ou modifié : recharge la liste des fiches.');
   return {origine:regle.version,regle,reglages:{...configurer({...AUTOMATIQUE.reglages,sorties:regle.target===2?[0,100,0]:[0,0,100]}),regleId:regle.id}};
  }

@@ -167,7 +167,14 @@ test('a confirmed sourced TP3 complement reaches the actual walk-forward, never 
  assert.equal(res.body.folds.length,2);
  assert.equal(res.body.publicationAutorisee,false);
  assert.equal(JSON.stringify(stored),before);
- stored={...stored,content:stored.content+' édité'};
+ stored={...stored,researchPlan:{completion:{hypotheses:[h,{...h,valeur:'Sortie intégrale au TP2',
+  source:{...h.source,citation:'Sortie intégrale au TP2'}}]}}};
+ await routes.get(path+'/candidates')({query:target},res);
+ assert.equal(res.body.candidats[0].rechercheDiagnostic,'objectifs_contradictoires');
+ assert.equal(res.body.candidats[0].rechercheExecutable,null);
+ await routes.get(path)({body:request},res);
+ assert.equal(res.s,422);assert.match(res.body.error,/se contredisent/);assert.equal(reads.length,4);
+ stored={...JSON.parse(before),content:stored.content+' édité'};
  await routes.get(path)({body:request},res);
  assert.equal(res.s,422);
  assert.equal(reads.length,4);
@@ -186,4 +193,20 @@ test('does not compile approximate text, unmatched source evidence or unsafe URL
  assert.equal(exposer(fich({...h,valeur:'TP3, sauf en tendance faible'})),null);
  assert.equal(exposer(fich({...h,source:{...h.source,citation:'Sortie intégrale au TP2'}})),null);
  assert.equal(exposer(fich({...h,source:{...h.source,url:'javascript:alert(1)'}})),null);
+});
+
+test('diagnoses absent, unsupported and conflicting sourced exits without choosing an arbitrary target',()=>{
+ const {diagnostiquer}=require('../strategy-engine/sourced-replay-rule');
+ const h=(target,url)=>({champ:'objectifs',valeur:'Sortie intégrale au TP'+target,source:{url,citation:'Sortie intégrale au TP'+target}});
+ const fiche=(...hypotheses)=>({...doc,researchPlan:{completion:{hypotheses}}});
+ const two=h(2,'https://example.org/tp2'),three=h(3,'https://example.org/tp3'),same=h(2,'https://example.org/autre-tp2');
+ assert.equal(diagnostiquer(fiche()).etat,'aucun_objectif_source');
+ assert.equal(diagnostiquer(fiche(h(1,'https://example.org/tp1'))).etat,'objectif_non_compatible');
+ const valid=diagnostiquer(fiche(two)).regle;
+ for(const pair of [[two,three],[three,two]]){
+  assert.deepEqual(diagnostiquer(fiche(...pair)),{etat:'objectifs_contradictoires',regle:null});
+  assert.throws(()=>W.preparer(undefined,fiche(...pair),valid.id),/se contredisent/);
+  assert.equal(W.preparer(undefined,fiche(...pair)).origine,'sd-reference-v1');
+ }
+ assert.equal(diagnostiquer(fiche(two,same)).regle.id,diagnostiquer(fiche(same,two)).regle.id);
 });
