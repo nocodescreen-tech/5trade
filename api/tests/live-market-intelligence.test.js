@@ -8,7 +8,7 @@ const drawings={tf:'5m',closedAt:at+step,levels:[{kind:'low',price:99,label:'Sup
 const snapshot={...scope,receivedAt:now,decision:{at,decision:'ATTENTE',raison:'Confirmation M15 manquante',risque:{ok:false},trace:{confirmation:{ok:false,resume:'Attente'}}},confluencesStrategie:{'strat:a':{aligne:false,detail:[{tf:'4h',role:'contexte',support:true},{tf:'15m',role:'execution',support:false,raison:'Clôture attendue'}]}}};
 const input={scope,candles,drawings,snapshot,now};
 test('live quote only changes observation; declared MTF roles and engine reasons are preserved',()=>{
- const v=L.inspect({...input,quote:{...scope,price:99,receivedAt:now}});
+ const v=L.inspect({...input,quote:{...scope,price:99,at:now,receivedAt:now}});
  assert.equal(v.stage,'waiting');assert.equal(v.observations[0].relation,'Prix dans la zone / au niveau');
  assert.equal(v.nextClose,at+2*step);assert.equal(v.message,'Confirmation M15 manquante');
  assert.deepEqual(v.roles[0].detail.map(x=>x.tf),['4h','15m']);
@@ -20,8 +20,9 @@ test('wrong feed, stale candles, offline and unclosed candle cannot validate an 
  assert.equal(L.inspect({...input,candles:[]}).stage,'unavailable');
  assert.equal(L.inspect({...input,snapshot:{...snapshot,provider:'binance'}}).decisionFresh,false);
  assert.equal(L.inspect({...input,snapshot:{...snapshot,decision:{...snapshot.decision,at:at+step}}}).decisionFresh,false);
- assert.equal(L.inspect({...input,quote:{...scope,provider:'binance',price:99,receivedAt:now}}).priceSource,'Dernière clôture');
+ assert.equal(L.inspect({...input,quote:{...scope,provider:'binance',price:99,at:now,receivedAt:now}}).priceSource,'Dernière clôture');
  assert.equal(L.inspect({...input,drawings:{...drawings,tf:'4h'}}).observations.length,0);
+ assert.equal(L.inspect({...input,quote:{...scope,price:99,at:now-60000,receivedAt:now}}).priceSource,'Dernière clôture');
 });
 test('only explicit retained executable decision and verified risk permit confirmation wording, never publication',()=>{
  const s={...snapshot,decision:{...snapshot.decision,decision:'ACHAT',risque:{ok:true},signauxRetenus:[{executable:true}]}};
