@@ -102,7 +102,9 @@
       e('summary',{style:{cursor:'pointer',fontWeight:650}},'Cycle '+(i+1)+' · '+(f.selected?'Candidat retenu':'Aucun candidat retenu')),
       paragraph('Entraînement : '+reportDate(f.trainFrom)+' → '+reportDate(f.trainTo)),
       paragraph('Validation : '+reportDate(f.testFrom)+' → '+reportDate(f.testTo)+' · '+(f.selected?'lancée':'non lancée')),
-      ...(f.training||[]).map(training),paragraph(f.reason||(f.validation?.n!=null?f.validation.n+' trades clôturés en validation.':'Résultat de validation non documenté.'))));
+      ...(f.training||[]).map(training),
+      f.validation&&e('div',{style:card},e('h5',null,'Résultats de validation de ce cycle'),tiles([['Trades clôturés',reportNum(f.validation.n,0),'Sur cette période'],['Résultat net',f.validation.n>0?reportNum(f.validation.rTotal)+' R':'Non mesuré','Après frais'],['Profit Factor',f.validation.n>0&&f.validation.sansPerte?'Sans perte observée':f.validation.n>0?reportNum(f.validation.profitFactor):'Non mesuré','Gains / pertes'],['Drawdown',f.validation.n>0?reportNum(f.validation.maxDrawdownR)+' R':'Non mesuré','Baisse maximale']])),
+      paragraph(f.reason||(f.validation?.n!=null?f.validation.n+' trades clôturés en validation.':'Résultat de validation non documenté.'))));
     const evidenceId=r.persistence?.id||r.data?.sha256||r.candidates?.[0]?.sha256||'rapport';
     const evidence=[];
     if(r.preparation)evidence.push(paragraph('Préparation : '+(r.preparation.regle?.libelle||r.preparation.origine||'Non documentée')));
@@ -227,14 +229,16 @@
       e('button',{type:'button',className:'btn primary',disabled:busy||locked||!picked.length||!choices.some(x=>x.id===strategy),onClick:run},busy?'Qualification en cours…':'Lancer les '+picked.length+' backtests'),
       error&&e('p',{role:'alert'},error),
       rows.length>0&&e('div',{className:'research-table-wrap'},e('table',{className:'research-table'},
-        e('thead',null,e('tr',null,...['Instrument','Fournisseur','État','Trades OOS','Net R','PF','DD R','Preuve'].map(x=>e('th',{key:x},x)))),
+        e('thead',null,e('tr',null,...['Instrument','Fournisseur','État','Trades en validation','Résultat net (R)','Profit Factor','Drawdown (R)','Preuve'].map(x=>e('th',{key:x},x)))),
         e('tbody',null,...rows.map(x=>{
           const m=x.report?.outOfSample||{},q=x.report?.qualificationRecherche;
           return e('tr',{key:batchKey(x)},e('td',null,x.symbol+' · '+x.tf),e('td',null,x.provider),
             e('td',null,labels[x.status],x.reason&&e('small',null,' · '+x.reason),q&&e('small',null,q.statut==='criteres_atteints'?' · Critères historiques atteints':' · Qualification non établie')),
-            e('td',null,m.n??'—'),e('td',null,m.rTotal??'—'),e('td',null,m.profitFactor??'—'),e('td',null,m.maxDrawdownR??'—'),
+            e('td',null,m.n??'—'),e('td',null,m.n>0?reportNum(m.rTotal):'Non mesuré'),e('td',null,m.n>0&&m.sansPerte?'Sans perte observée':m.n>0?reportNum(m.profitFactor):'Non mesuré'),e('td',null,m.n>0?reportNum(m.maxDrawdownR):'Non mesuré'),
             e('td',null,x.report&&e('button',{type:'button',className:'btn ghost sm',onClick:()=>exportProof(x.report,x.report.persistence?.id||x.symbol)},'JSON'),x.report&&e('small',null,x.report.persistence?.persisted?' · Enregistrée':' · Non confirmée')));
-        }))))
+        })))),
+      rows.length>0&&e('p',{className:'research-muted'},rows.filter(x=>x.status==='done').length+' rapport(s) terminé(s) · '+rows.filter(x=>x.report?.qualificationRecherche?.statut==='criteres_atteints').length+' aux critères historiques atteints · '+rows.filter(x=>['blocked','error'].includes(x.status)).length+' bloqué(s) ou en erreur. Aucun signal autorisé.'),
+      ...rows.filter(x=>x.report).map(x=>e('details',{key:'report:'+batchKey(x),style:{marginTop:10,border:'1px solid var(--border)',borderRadius:10,padding:12}},e('summary',{style:{cursor:'pointer'}},'Lire le rapport complet · '+x.symbol+' ('+x.provider+')'),WalkForwardReport(e,x.report,{nameFor:id=>choices.find(p=>p.id===id)?.titre||id,exportProof})))
     );
   }
 
@@ -651,6 +655,7 @@
             e('strong', null, `Backtest Loop OOS · ${loopResults.testedVariants} variantes de modèles intégrés`),
             e('span', { style: { color: loopResults.qualifiedCount > 0 ? 'var(--green)' : 'var(--dim)' } }, `${loopResults.qualifiedCount} variante(s) aux critères historiques atteints`)
           ),
+          e('p',{className:'research-muted'},'Comment lire ce classement : Profit Factor = gains / pertes ; Net R = résultat après frais ; DD = plus forte baisse cumulée. Un modèle sans trade ne permet pas de mesurer sa performance. Aucune variante n’est autorisée à publier automatiquement.'),
           e('p',{className:'research-muted'},'Historique obtenu : '+(loopResults.totalCandles??'inconnu')+' / '+(loopResults.requestedCandles??'inconnu')+' bougies · '+(Number.isFinite(loopResults.coverageDays)?loopResults.coverageDays.toFixed(1)+' jours calendaires':'durée inconnue')+' · sélection exploratoire, aucune publication.'),
           e('div', { className: 'research-table-wrap' },
             e('table', { className: 'research-table' },
@@ -660,9 +665,9 @@
                 e('td', null, r.modeSortie),
                 e('td', null, e('span', { style: { color: r.verdict === 'QUALIFIED' ? 'var(--green)' : '#f87171', fontWeight: 700 } }, r.verdict==='QUALIFIED'?'Critères atteints':'Critères non atteints')),
                 e('td', null, r.trades),
-                e('td', null, r.netR ?? '—'),
-                e('td', null, r.profitFactor ?? '—'),
-                e('td', null, r.drawdownR != null ? r.drawdownR + 'R' : '—')
+                e('td', null, r.trades>0?reportNum(r.netR):'Non mesuré'),
+                e('td', null, r.trades>0?reportNum(r.profitFactor):'Non mesuré'),
+                e('td', null, r.trades>0&&Number.isFinite(r.drawdownR)?reportNum(r.drawdownR)+' R':'Non mesuré')
               )))
             )
           )
@@ -750,6 +755,7 @@
               e('strong',null,(r.instrument?.symbol||'—')+' · '+(r.instrument?.timeframe||'—')+' · '+new Date(p.created_at).toLocaleString('fr-FR')),
               e('p',null,(r.mode==='fiche_exacte_recherche'?'Fiche exacte · ':'Variante de recherche · ')+(r.candidates?.[0]?.version||'Version inconnue')+' · '+(r.data?.count??0)+' bougies · '+(r.outOfSample?.n??0)+' trades clôturés'),
               e('p',null,r.qualificationRecherche?.statut==='criteres_atteints'?'Critères historiques atteints · recherche uniquement':'Qualification historique non établie'),
+              e('details',null,e('summary',null,'Lire le rapport enregistré'),WalkForwardReport(e,r,{nameFor:id=>fiches.find(p=>p.id===id)?.titre||id,exportProof})),
               e('button',{type:'button',className:'btn ghost sm',onClick:()=>exportProof(r,p.id)},'Exporter JSON'));
           })),
         wfResult && WalkForwardReport(e,wfResult,{nameFor:id=>fiches.find(p=>p.id===id)?.titre||id,exportProof})
