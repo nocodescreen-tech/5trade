@@ -70,46 +70,67 @@ function niveaux({d,prix,zone,atrStop,zonesOpposees=[],capital=null}){
  return {entree:prix,stop,tp1,tp2,tp3,risquePrix:r,rrPrincipal:2,plafondRisquePct:.5,
   risqueMonetaireMax:Number.isFinite(capital)&&capital>0?capital*.005:null};
 }
-function inspecter({series,asOf,params,capital=null}={}){
+// eligiblePrefix has already verified contiguity and chronological order.
+function debutPour(bars,t){
+ let lo=0,hi=bars.length;
+ while(lo<hi){const mid=(lo+hi)>>>1;if(bars[mid].t<t)lo=mid+1;else hi=mid;}
+ return lo;
+}
+// Used only after the replay has validated every prefix up to its final close.
+function autoriserPrefixes(series){
+ const biais=new Map(),zones=new Map();
+ return {series,biais,zones};
+}
+function inspecter({series,asOf,params,capital=null}={},historique=null){
  const cfg=configurer(params);
  const etat={mode:'recherche',publication:false,ordres:false,candidat:null};
  let b;
- try{b=Object.fromEntries(Object.entries(UT).map(([k,step])=>[k,eligiblePrefix(series?.[k],{step,asOf})]));}
+ try{b=Object.fromEntries(Object.entries(UT).map(([k,step])=>[k,historique
+  ?historique.series[k].slice(0,debutPour(historique.series[k],asOf-step+1))
+  :eligiblePrefix(series?.[k],{step,asOf})]));}
  catch(e){return {...etat,statut:'non_evalue',raison:e.message};}
  for(const [k,step] of Object.entries(UT))if(b[k].length<15||asOf-ferme(b[k].at(-1),step)>=step)
    return {...etat,statut:'non_evalue',raison:'Série '+k+' insuffisante ou périmée'};
  const m5=b.M5.at(-1);
- const biais=describeStructure(pivots(b.H4,cfg.pivot));
+ const h4Key=b.H4.length;
+ if(historique&&!historique.biais.has(h4Key))historique.biais.set(h4Key,describeStructure(pivots(b.H4,cfg.pivot)));
+ const biais=historique?historique.biais.get(h4Key):describeStructure(pivots(b.H4,cfg.pivot));
  const d=biais==='haussiere'?'BUY':biais==='baissiere'?'SELL':null;
  const out={...etat,statut:'evalue',biais};
  if(!d)return {...out,raison:'Pas de biais H4 directionnel'};
- const zones=zonesH1(b.H1,cfg);
- const encoreValides=zones.filter(z=>!b.H1.some(c=>c.t>=z.detectee&&enDehors(c,z)));
+ const h1Key=b.H1.length;
+ const valides=()=>zonesH1(b.H1,cfg).filter(z=>!b.H1.some(c=>c.t>=z.detectee&&enDehors(c,z)));
+ if(historique&&!historique.zones.has(h1Key))historique.zones.set(h1Key,valides());
+ const encoreValides=historique?historique.zones.get(h1Key):valides();
  for(const zone of encoreValides.filter(z=>z.direction===d).reverse()){
   // Reject zones whose first observed return cannot be proven from this series.
-  const elig=b.M15.filter(u=>u.t>=zone.detectee);
-  if(!elig.length||elig[0].t!==zone.detectee)continue;
-  const premier=elig.find(u=>touche(u,zone));
+  const posM15=debutPour(b.M15,zone.detectee);
+  if(b.M15[posM15]?.t!==zone.detectee)continue;
+  let premier;
+  for(let i=posM15;i<b.M15.length;i++)if(touche(b.M15[i],zone)){premier=b.M15[i];break;}
   if(!premier||!rejet(premier,zone,cfg))continue;
   const rejetAt=ferme(premier,UT.M15);
-  const segment=b.M5.filter(u=>u.t>=rejetAt);
-  if(!segment.length||segment[0].t!==rejetAt)continue;
-  let conf=null;
-  for(const c of segment){
+  const posM5=debutPour(b.M5,rejetAt);
+  if(b.M5[posM5]?.t!==rejetAt)continue;
+  let conf=null,confIndex=-1;
+  for(let i=posM5;i<b.M5.length;i++){
+   const c=b.M5[i];
    if(enDehors(c,zone)){conf=null;break;}
-   const pre=b.M5.filter(x=>x.t<c.t).slice(-120);
+   const pre=b.M5.slice(Math.max(0,i-120),i);
    const r=cassure(pre,c,d,cfg.pivot);
-   if(r){const tendance=describeStructure(pivots(pre,cfg.pivot));
+   if(r){confIndex=i;const tendance=describeStructure(pivots(pre,cfg.pivot));
      conf={bar:c,cassure:r,type:(d==='BUY'&&tendance==='baissiere')||(d==='SELL'&&tendance==='haussiere')?'CHoCH':'BOS'};break;}
   }
   if(!conf)continue;
-  const a5=atr(b.M5.filter(x=>x.t<=conf.bar.t),14);
   if(cfg.modeEntree==='cloture'&&conf.bar.t!==m5.t)continue;
   if(cfg.modeEntree==='retest'){
-   const depuis=segment.filter(x=>x.t>conf.bar.t);
+   const nbDepuis=b.M5.length-confIndex-1;
+   if(nbDepuis===0||nbDepuis>cfg.delaiRetestM5)continue;
+   const depuis=b.M5.slice(confIndex+1);
+   const a5=atr(b.M5.slice(0,confIndex+1),14);
    const max=cfg.seuilRetestAtr*a5,ref=conf.cassure.price;
    const ret=depuis.find(x=>x.l<=ref+max&&x.h>=ref-max&&direction(x)===d&&decalage(x.c,ref,d)>0);
-   if(!ret||ret.t!==m5.t||depuis.length>cfg.delaiRetestM5||
+   if(!ret||ret.t!==m5.t||
      depuis.some(x=>enDehors(x,zone)||decalage(x.c,ref,d)<-max))continue;
   }
   const a=atr(b[cfg.atrStopUT],14);
@@ -121,4 +142,4 @@ function inspecter({series,asOf,params,capital=null}={}){
  }
  return {...out,raison:'Pas de séquence zone fraîche → rejet M15 → confirmation M5'};
 }
-module.exports={UT,configurer,cassure,zonesH1,rejet,niveaux,inspecter};
+module.exports={autoriserPrefixes,UT,configurer,cassure,zonesH1,rejet,niveaux,inspecter};

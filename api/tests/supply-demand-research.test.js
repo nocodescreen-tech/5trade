@@ -51,3 +51,34 @@ test('research route refuses a scope mismatch before any provider read',async()=
  assert.equal(res.s,400);
  assert.equal(reads,0);
 });
+
+test('Indexed Supply/Demand matches confirmed close and retest with frozen slices',()=>{
+const {UT}=S,end=UT.H4*100,t=end-UT.H1;
+const b=(t,o,h,l,c)=>({t,o,h,l,c,closed:true});
+const z={H4:Array.from({length:40},(_,i)=>{const p=110+i*.7+[0,1,3,1,0,-2,-3,-2][i%8];return b(end-(40-i)*UT.H4,p,p+1,p-1,p);}),
+H1:Array.from({length:36},(_,i)=>{const time=t+(i-35)*UT.H1;return b(time,100,101,99,100);}),
+M15:Array.from({length:160},(_,i)=>b(end-(160-i)*UT.M15,103,104,102,103)),
+M5:Array.from({length:480},(_,i)=>b(end-(480-i)*UT.M5,102,103,101.3,102))};
+z.H1[26]=b(z.H1[26].t,100,104,99,101); z.H1[32]=b(z.H1[32].t,100,102,99,101);z.H1[33]=b(z.H1[33].t,101,101.5,100.5,101.1);z.H1[34]=b(z.H1[34].t,101,109,100.9,107);z.H1[35]=b(z.H1[35].t,106,108,104,107);
+let i=z.M15.findIndex(c=>c.t===t);z.M15[i]=b(t,101,103,99,102);
+let j=z.M5.findIndex(c=>c.t===t+UT.M15);z.M5[j]=b(z.M5[j].t,102,104,101,103);
+z.M5[j+1]=b(z.M5[j+1].t,102.9,103.5,101.5,103.1);
+z.M5[j+2]=b(z.M5[j+2].t,103.1,105,103,104.5);
+const cfg={pivot:1,baseAtrMax:1,rejetMecheRatio:1,atrStopUT:'H1',modeEntree:'cloture'};
+
+ const at=t+UT.M15+3*UT.M5;
+ z.M5[j+3]=b(z.M5[j+3].t,103.8,105,103.7,104.8);
+ const ctx=S.autoriserPrefixes(z);
+ const close=S.inspecter({series:z,asOf:at,params:cfg},ctx).candidat;
+ assert.deepEqual(close.confirmation,{type:'BOS',at,niveau:104});
+ assert.equal(close.niveaux.stop,99.86264475);
+ for(const params of [cfg,{...cfg,modeEntree:'retest',seuilRetestAtr:.2,delaiRetestM5:6}]){
+  const ctx=S.autoriserPrefixes(z);
+  for(let n=-2;n<7;n++){
+   const input={series:z,asOf:at+n*UT.M5,params};
+   assert.deepEqual(S.inspecter(input,ctx),S.inspecter(input));
+  }
+ }
+ const retest=S.inspecter({series:z,asOf:at+UT.M5,params:{...cfg,modeEntree:'retest',seuilRetestAtr:.2,delaiRetestM5:6}},S.autoriserPrefixes(z)).candidat;
+ assert.equal(retest?.entreeAt,at+UT.M5);
+});

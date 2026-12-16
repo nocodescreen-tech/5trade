@@ -124,11 +124,12 @@ function rejouer(window,series,reglages,{symbol,fees,inspect=S.inspecter}={}){
  return {trades};
 }
 async function executer({series,symbol,doc,reglages,fees,train,test,maxFolds=3,inspect,engineId}){
- const candles=series.M5;
+ const candles=series.M5,seriesValidees={};
  // Do not mix feeds, hide gaps or drop candles within a window.
  for(const [k,step] of Object.entries(S.UT)){
   const asOf=candles.at(-1)?.t+S.UT.M5;
   const bars=eligiblePrefix(series[k],{step,asOf});
+  seriesValidees[k]=bars;
   const warmup=k==='M5'?15:20;
   const start=series.fenetre[0]?.t+S.UT.M5;
   if(bars.filter(b=>b.t+step<=start).length<warmup||asOf-(bars.at(-1)?.t+step)>=step)
@@ -136,10 +137,10 @@ async function executer({series,symbol,doc,reglages,fees,train,test,maxFolds=3,i
  }
  // Folds may revisit the same closure. The version has fixed settings, and
  // detector inputs depend only on the frozen series and closure timestamp.
- const byClose=new Map(),detector=inspect||S.inspecter;
+ const byClose=new Map(),historique=inspect?null:S.autoriserPrefixes(seriesValidees),detector=inspect||S.inspecter;
  const cachedInspect=(input)=>{
   if(!byClose.has(input.asOf)){
-   const v=detector(input);
+   const v=detector(input,historique);
    byClose.set(input.asOf,{statut:v.statut,raison:v.raison,candidat:v.candidat||null});
   }
   return byClose.get(input.asOf);
