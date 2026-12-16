@@ -7,7 +7,7 @@ const API_BASE = (window.location.port === '5173' || window.location.protocol ==
 
 // Version de l'interface (affichée en en-tête) : permet de voir d'un coup d'œil
 // si la page ouverte est bien la dernière, ou une version restée en cache.
-const UI_VERSION = 'r2026-12-03-pro-v2';
+const UI_VERSION = 'r2026-12-16-chart-mtf';
 const api = (path, opts = {}) =>
   fetch(`${API_BASE}${path}`, { credentials: 'include', ...opts });
 async function lireJsonApi(response, contexte = 'Requête API') {
@@ -1820,6 +1820,8 @@ function PriceChart({ candles, levels, signal, height, symbol, tf, provider, rep
   // tourne. Sans lui, un calque inactif et un graphique sans zones se
   // ressemblent (un cadre vide).
   const [zonesTracees, setZonesTracees] = useState(null);
+  const autoDraw=useMemo(()=>calques.autoDraw===false?null:window.FiveTradeAutoDraw?.analyze(candles,tf),[candles,tf,calques.autoDraw]);
+  const utLabel=window.FiveTradeAutoDraw?.labels[tf]||String(tf||'').toUpperCase();
 
   useEffect(() => {
     if (window.LightweightCharts) { setLibPrete(true); setLibMissing(false); return; }
@@ -1924,7 +1926,7 @@ function PriceChart({ candles, levels, signal, height, symbol, tf, provider, rep
     if (!series) return;
     api.current.lines.forEach(l => { try { series.removePriceLine(l); } catch (e) {} });
     api.current.lines = [];
-    if (calques.niveaux === false || !candles?.length) return;
+    if (calques.niveaux === false || !candles?.length || calques.autoDraw!==false&&autoDraw?.levels?.length) return;
     // L'axe ne supporte pas vingt-cinq étiquettes : elles se chevauchaient, se
     // superposaient au prix et rendaient le graphique illisible. On garde les
     // niveaux qui décident — les plus proches du prix — plus le support et la
@@ -1958,7 +1960,7 @@ function PriceChart({ candles, levels, signal, height, symbol, tf, provider, rep
       return series.createPriceLine({ price: l.price, color, lineWidth: 1,
         lineStyle: window.LightweightCharts.LineStyle.Dashed, axisLabelVisible: true, title: l.kind });
     });
-  }, [levels, calques.niveaux, candles?.length, symbol, tf, provider, libPrete]);
+  }, [levels, calques.niveaux, calques.autoDraw, autoDraw, candles?.length, symbol, tf, provider, libPrete]);
 
   // Tracés IA en direct (lignes + marqueurs sur la série TradingView)
   useEffect(() => {
@@ -1979,45 +1981,21 @@ function PriceChart({ candles, levels, signal, height, symbol, tf, provider, rep
       }));
   }, [aiAnnotations, candles?.length, symbol, tf, libPrete]);
 
+  // Marqueurs indépendants : conserver les motifs en même temps que le signal réel.
   useEffect(() => {
-    const { series } = api.current;
-    if (!series) return;
-    const markers = Array.isArray(aiAnnotations?.markers)
-      ? aiAnnotations.markers.filter(m => m && Number.isFinite(Number(m.time))).map(m => ({
-          time: Number(m.time),
-          position: m.position || 'belowBar',
-          color: m.color || '#a78bfa',
-          shape: m.shape || 'circle',
-          text: m.text || 'IA'
-        }))
-      : [];
-    if (!signal && markers.length > 0) {
-      try { series.setMarkers(markers.sort((a, b) => a.time - b.time)); } catch (e) {}
-    }
-  }, [aiAnnotations, signal, libPrete]);
-
-  // Repère du signal sur la bougie concernée
-  useEffect(() => {
-    const { series } = api.current;
-    if (!series) return;
+    const {series}=api.current;if(!series)return;
     const graph=window.FiveTradeChartSeries;
+    const known=new Set((candles||[]).filter(b=>b.closed===true).map(b=>Math.floor(b.t/1000)));
+    const marks=(aiAnnotations?.markers||[]).filter(m=>known.has(Number(m.time))).slice(-4).map(m=>({time:Number(m.time),position:m.position||'belowBar',shape:m.shape||'circle',color:m.color||'#a78bfa',text:m.text||'Motif'}));
     const step=({'1m':60000,'5m':300000,'15m':900000,'30m':1800000,'1h':3600000,'4h':14400000,'1d':86400000})[tf];
     const tAt=signal&&graph?.markerTime(candles,signal,step);
-    if (!Number.isFinite(tAt)) {
-      try { series.setMarkers([]); } catch (e) {}
-      return;
+    if(Number.isFinite(tAt)){
+      const buy=signal.direction==='BUY'||signal.sens==='long'||signal.direction==='long';
+      const confirmed=signal.status==='confirme'&&signal.levels;
+      marks.push({time:tAt,position:buy?'belowBar':'aboveBar',color:confirmed?(buy?'#22d38a':'#f2545b'):'#94a3b8',shape:buy?'arrowUp':'arrowDown',text:(confirmed?'SETUP ':'RÈGLES ')+(buy?'ACHAT ':'VENTE ')+utLabel});
     }
-    const buy = signal.direction === 'BUY' || signal.sens === 'long' || signal.direction === 'long';
-    try {
-      series.setMarkers([{
-        time: tAt,
-        position: buy ? 'belowBar' : 'aboveBar',
-        color: signal.status === 'confirme' && signal.levels ? (buy ? '#22d38a' : '#f2545b') : '#94a3b8',
-        shape: buy ? 'arrowUp' : 'arrowDown',
-        text: (signal.status === 'confirme' && signal.levels ? 'SETUP ' : 'RÈGLES ') + (buy ? 'ACHAT' : 'VENTE')
-      }]);
-    } catch (e) {}
-  }, [signal, candles, symbol, tf, provider, libPrete]);
+    try{series.setMarkers(marks.sort((a,b)=>a.time-b.time));}catch{}
+  },[aiAnnotations,signal,candles,symbol,tf,provider,libPrete,utLabel]);
 
   // ── Calque de zones : OB, FVG, liquidité, premium/discount, OTE ──
   // Tout est redessiné quand les données changent, quand on zoome ou qu'on
@@ -2039,37 +2017,47 @@ function PriceChart({ candles, levels, signal, height, symbol, tf, provider, rep
       const ctx = cvs.getContext('2d');
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, w, h);
-      const rep = api.current.report;
-      if (!rep) return;
-      const compte = { ob: 0, fvg: 0, liq: 0, sweep: 0, labels: 0 };
+      const rep = api.current.report||{};
+      if (!candles?.length) return;
+      const compte = { ob: 0, fvg: 0, liq: 0, sweep: 0, labels: 0, sd:0, triangle:0, sr:0 };
+      let plotW=w,plotH=h;
+      try{plotW=Math.max(0,w-chart.priceScale('right').width());plotH=Math.max(0,h-chart.timeScale().height());}catch{}
+      ctx.save();ctx.beginPath();ctx.rect(0,0,plotW,plotH);ctx.clip();
       // Budget de TEXTE : toutes les zones restent tracées, mais seules quelques
       // unes portent un libellé. Vingt-cinq étiquettes au même x se
       // chevauchaient et rendaient le graphique illisible ; les tracés, eux,
       // restent lisibles.
-      const BUDGET_LABELS = 6;
+      const BUDGET_LABELS = 9;
       const peutEtiqueter = () => compte.labels < BUDGET_LABELS;
+      const labelBoxes=[];
+      const drawLabel=(text,x,y,color)=>{
+        if(!text||!peutEtiqueter())return;
+        ctx.font='600 10px ui-sans-serif, system-ui, sans-serif';
+        const width=ctx.measureText(text).width+10;if(width>plotW)return;
+        const left=Math.max(2,Math.min(x,plotW-width-2)),top=Math.max(2,Math.min(y,plotH-16));
+        if(labelBoxes.some(q=>left<q.x+q.w&&left+width>q.x&&top<q.y+16&&top+16>q.y))return;
+        ctx.fillStyle='rgba(8,12,20,.94)';ctx.fillRect(left,top,width,16);
+        ctx.fillStyle=color;ctx.fillText(text,left+5,top+11);
+        labelBoxes.push({x:left,y:top,w:width});compte.labels++;
+      };
 
       // Conversion temps → pixel, prix → pixel. null si hors de la vue.
       const X = t => { try { const v = chart.timeScale().timeToCoordinate(t); return Number.isFinite(v) ? v : null; } catch (e) { return null; } };
       const Y = p => { try { const v = series.priceToCoordinate(p); return Number.isFinite(v) ? v : null; } catch (e) { return null; } };
       const tFin = api.current.lastTime;
-      if (!Number.isFinite(tFin)) return;
+      if (!Number.isFinite(tFin)) {ctx.restore();return;}
 
       const zone = (t0, t1, p1, p2, fond, bord, etiquette) => {
         const x0 = X(t0), x1 = X(t1), y0 = Y(p1), y1 = Y(p2);
         if (x0 === null || x1 === null || y0 === null || y1 === null) return;
-        const g = Math.min(x0, x1), d = Math.max(x0, x1);
-        const ht = Math.min(y0, y1), bs = Math.max(y0, y1);
+        const g = Math.max(0,Math.min(x0, x1)), d = Math.min(plotW,Math.max(x0, x1));
+        const ht = Math.max(0,Math.min(y0, y1)), bs = Math.min(plotH,Math.max(y0, y1));
+        if(d<g||bs<ht)return;
         if (d < 0 || g > w || bs < 0 || ht > h) return;
         const lg = Math.max(2, d - g), hh = Math.max(1.5, bs - ht);
         ctx.fillStyle = fond; ctx.fillRect(g, ht, lg, hh);
         if (bord) { ctx.strokeStyle = bord; ctx.lineWidth = 1; ctx.strokeRect(g + .5, ht + .5, lg - 1, hh - 1); }
-        if (etiquette && hh > 11 && peutEtiqueter()) {
-          ctx.font = '10px ui-sans-serif, system-ui, sans-serif';
-          ctx.fillStyle = bord || 'rgba(226,232,240,.75)';
-          ctx.fillText(etiquette, g + 4, ht + 10);
-          compte.labels++;
-        }
+        if(etiquette)drawLabel(etiquette,g+4,ht+2,bord||'#e2e8f0');
       };
 
       const bande = (p1, p2, fond, bord, etiquette) => {
@@ -2091,9 +2079,28 @@ function PriceChart({ candles, levels, signal, height, symbol, tf, provider, rep
         }
       };
 
+      // Tracés locaux, calculés exclusivement à partir des clôtures de cette unité.
+      if(autoDraw){
+        if(calques.niveaux!==false)for(const l of autoDraw.levels){
+          const x=X(l.from),y=Y(l.price);if(x===null||y===null||y<0||y>plotH)continue;
+          ctx.strokeStyle=l.color;ctx.lineWidth=1.5;ctx.setLineDash([6,4]);ctx.beginPath();ctx.moveTo(Math.max(0,x),y);ctx.lineTo(plotW,y);ctx.stroke();ctx.setLineDash([]);
+          drawLabel(l.label,Math.max(3,plotW-145),y-18,l.color);compte.sr++;
+        }
+        if(calques.zones!==false)for(const z of autoDraw.zones){zone(z.from,z.to,z.low,z.high,z.fill,z.color,z.label);compte.sd++;}
+        if(calques.structure!==false)for(const s of autoDraw.segments){
+          const x1=X(s.from),x2=X(s.to),y1=Y(s.p1),y2=Y(s.p2);if([x1,x2,y1,y2].some(x=>x===null))continue;
+          ctx.strokeStyle='#60a5fa';ctx.lineWidth=1.7;ctx.setLineDash([]);ctx.beginPath();ctx.moveTo(x1,y1);ctx.lineTo(x2,y2);ctx.stroke();
+          if(s.label){drawLabel(s.label,x1,y1-18,'#93c5fd');compte.triangle++;}
+        }
+        if(calques.sweeps!==false)for(const s of autoDraw.sweeps){
+          const x=X(s.at),x0=X(s.from),y=Y(s.price),level=Y(s.level);if([x,x0,y,level].some(v=>v===null))continue;
+          ctx.strokeStyle='#c084fc';ctx.lineWidth=1.25;ctx.setLineDash([3,3]);ctx.beginPath();ctx.moveTo(x0,level);ctx.lineTo(x,level);ctx.stroke();ctx.setLineDash([]);
+          ctx.fillStyle='#c084fc';const dir=s.kind==='high'?-1:1;ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x-5,y+dir*8);ctx.lineTo(x+5,y+dir*8);ctx.closePath();ctx.fill();drawLabel(s.label,x+7,y+dir*8-8,'#c084fc');compte.sweep++;
+        }
+      }
       // Order blocks : de leur bougie d'origine jusqu'à maintenant.
       if (calques.zones !== false) {
-        for (const ob of (rep.orderBlocks || [])) {
+        for (const ob of (rep.orderBlocks || []).slice(-3)) {
           const t0 = Math.floor((ob.t || 0) / 1000);
           if (!t0 || !Number.isFinite(ob.low) || !Number.isFinite(ob.high)) continue;
           const haussier = /bull|haus/i.test(String(ob.type || ''));
@@ -2101,10 +2108,10 @@ function PriceChart({ candles, levels, signal, height, symbol, tf, provider, rep
           zone(t0, tFin, ob.low, ob.high,
             haussier ? 'rgba(34,211,138,.10)' : 'rgba(242,84,91,.10)',
             haussier ? 'rgba(34,211,138,.42)' : 'rgba(242,84,91,.42)',
-            'OB ' + (haussier ? 'haussier' : 'baissier'));
+            'OB ' + (haussier ? 'haussier' : 'baissier')+' '+utLabel);
         }
         // Déséquilibres (FVG)
-        for (const f of (rep.fvgs || [])) {
+        for (const f of (rep.fvgs || []).slice(-3)) {
           const t0 = Math.floor((f.t || 0) / 1000);
           if (!t0 || !Number.isFinite(f.low) || !Number.isFinite(f.high)) continue;
           const haussier = /bull|haus/i.test(String(f.type || ''));
@@ -2112,7 +2119,7 @@ function PriceChart({ candles, levels, signal, height, symbol, tf, provider, rep
           zone(t0, tFin, f.low, f.high,
             haussier ? 'rgba(96,165,250,.10)' : 'rgba(251,191,36,.10)',
             haussier ? 'rgba(96,165,250,.40)' : 'rgba(251,191,36,.40)',
-            'FVG ' + (haussier ? 'haussier' : 'baissier'));
+            'FVG ' + (haussier ? 'haussier' : 'baissier')+' '+utLabel);
         }
         // Premium / discount et zone d'entrée optimale : bandes de fond.
         const pd = rep.premiumDiscount;
@@ -2128,7 +2135,7 @@ function PriceChart({ candles, levels, signal, height, symbol, tf, provider, rep
       // Liquidité : là où sont posés les stops.
       if (calques.structure !== false) {
         ctx.font = '10px ui-sans-serif, system-ui, sans-serif';
-        for (const l of (rep.liquidity || [])) {
+        for (const l of (rep.liquidity || []).filter(l=>Number.isFinite(l.price)).sort((a,b)=>Math.abs(a.price-api.current.lastClose)-Math.abs(b.price-api.current.lastClose)).slice(0,3)) {
           const y = Y(l.price);
           if (y === null || y < 0 || y > h) continue;
           ctx.strokeStyle = 'rgba(245,158,11,.55)';
@@ -2138,15 +2145,14 @@ function PriceChart({ candles, levels, signal, height, symbol, tf, provider, rep
           compte.liq++;
           if (peutEtiqueter()) {
             ctx.fillStyle = 'rgba(245,158,11,.9)';
-            ctx.fillText((l.type || 'liquidite') + (l.touches ? ' (' + l.touches + ')' : ''), 6, y - 3);
-            compte.labels++;
+            drawLabel((l.type || 'Liquidité')+' '+utLabel,6,y-18,'#fbbf24');
           }
         }
       }
 
       // Balayages : l'extrême atteint est entouré.
-      if (calques.sweeps !== false) {
-        for (const s of (rep.sweeps || [])) {
+      if (calques.sweeps !== false && !autoDraw) {
+        for (const s of (rep.sweeps || []).slice(-3)) {
           const x = X(Math.floor((s.at || 0) / 1000));
           const y = Y(s.extreme || s.level);
           if (x === null || y === null) continue;
@@ -2270,7 +2276,8 @@ function PriceChart({ candles, levels, signal, height, symbol, tf, provider, rep
 
       // On ne declenche un rendu que si le compte change : redessiner au zoom ne
       // doit pas provoquer une cascade de rendus React.
-      const cle = `${compte.ob}-${compte.fvg}-${compte.liq}-${compte.sweep}`;
+      ctx.restore();
+      const cle = `${compte.ob}-${compte.fvg}-${compte.liq}-${compte.sweep}-${compte.sd}-${compte.triangle}-${compte.sr}`;
       if (api.current.cleZones !== cle) {
         api.current.cleZones = cle;
         setZonesTracees(compte);
@@ -2281,18 +2288,17 @@ function PriceChart({ candles, levels, signal, height, symbol, tf, provider, rep
     dessiner();
     // Redessin à chaque déplacement, zoom ou redimensionnement : sans ces
     // abonnements les zones resteraient collées à leur position d'origine.
-    let sub = null;
-    try { sub = chart.timeScale().subscribeVisibleLogicalRangeChange(dessiner); } catch (e) {}
+    try { chart.timeScale().subscribeVisibleLogicalRangeChange(dessiner); } catch (e) {}
     const ro = new ResizeObserver(dessiner);
     ro.observe(cvs);
     const t1 = setTimeout(dessiner, 120);
     const t2 = setTimeout(dessiner, 700);
     return () => {
       clearTimeout(t1); clearTimeout(t2); ro.disconnect();
-      try { if (sub) chart.timeScale().unsubscribeVisibleLogicalRangeChange(sub); } catch (e) {}
+      try { chart.timeScale().unsubscribeVisibleLogicalRangeChange(dessiner); } catch (e) {}
       api.current.dessiner = null;
     };
-  }, [candles, report, levels, signal, calques.zones, calques.structure, calques.sweeps, calques.niveaux, calques.orderflow]);
+  }, [candles, report, levels, signal, symbol,tf,provider,libPrete,autoDraw,utLabel,calques.zones, calques.structure, calques.sweeps, calques.niveaux, calques.orderflow]);
 
   const reset = () => { try { api.current.chart.timeScale().fitContent(); } catch (e) {} };
 
@@ -2314,7 +2320,7 @@ function PriceChart({ candles, levels, signal, height, symbol, tf, provider, rep
           fontSize:11, color:'#94a3b8', background:'rgba(8,12,20,.78)',
           padding:'3px 9px', borderRadius:6, border:'1px solid rgba(148,163,184,.2)' }}>
           <i className="fas fa-layer-group" style={{ marginRight:6, color:'#60a5fa' }}></i>
-          zones tracées : {zonesTracees.ob} OB · {zonesTracees.fvg} FVG ·
+          zones tracées : {utLabel} · {zonesTracees.sr} S/R · {zonesTracees.sd} Offre/Demande · {zonesTracees.ob} OB · {zonesTracees.fvg} FVG ·
           {' '}{zonesTracees.liq} liquidité · {zonesTracees.sweep} balayage(s)
         </div>
       )}
@@ -4543,7 +4549,92 @@ function MultiTimeframeBar({ currentTf, onSelectTf, confluence }) {
   );
 }
 
+function LiveIntelligencePanel({symbol,tf,provider,candles,tick,snapshot,offline}){
+  const [now,setNow]=useState(Date.now);
+  const [events,setEvents]=useState([]);
+  const scope=useMemo(()=>({symbol,provider,timeframe:tf}),[symbol,provider,tf]);
+  const api=window.FiveTradeLiveIntelligence;
+  const drawings=useMemo(()=>window.FiveTradeAutoDraw?.analyze(candles,tf),[candles,tf]);
+  useEffect(()=>{const id=setInterval(()=>setNow(Date.now()),1000);return()=>clearInterval(id);},[]);
+  const clock=Math.max(now,tick?.receivedAt||0,snapshot?.receivedAt||0);
+  const view=api?.inspect({scope,candles,drawings,quote:tick?{symbol:tick.symbol,provider:tick.provider,timeframe:tf,price:tick.prix,at:tick.t,receivedAt:tick.receivedAt}:null,snapshot,offline,now:clock});
+  const eventKey=view?JSON.stringify([view.stage,view.headline,view.message,view.engine,view.roles.map(x=>[x.id,x.aligned,x.motif])]):'';
+  useEffect(()=>{if(view&&api)setEvents(old=>api.transition(old,view,clock));},[eventKey]);
+  if(!view)return null;
+  const fmt=v=>Number.isFinite(v)?v.toLocaleString('fr-FR',{maximumFractionDigits:6}):'—';
+  const timer=view.nextClose?Math.max(0,Math.ceil((view.nextClose-clock)/1000)):null;
+  const roles={contexte:'Contexte',setup:'Zone',confirmation:'Confirmation',execution:'Déclenchement',refinement:'Affinement facultatif',surveillance:'Surveillance'};
+  const stages={detection:'Détection',validation:'Validation',confirmation:'Confirmation',execution:'Exécution technique'};
+  return <section className="panel" aria-label="Live Market Intelligence" style={{padding:15,display:'grid',gap:12}}>
+    <header style={{display:'flex',justifyContent:'space-between',gap:10,flexWrap:'wrap',alignItems:'center'}}>
+      <div><div className="pro-kicker">5TRADE COPILOT</div><h3 style={{margin:'4px 0',fontSize:16}}>Analyse en direct</h3><small>{symbol} · {provider} · {window.FiveTradeAutoDraw?.labels[tf]||tf}</small></div>
+      <span className="badge">{view.stage==='unavailable'?'Flux non vérifié':view.decisionFresh?'Décision actualisée':'Observation locale'}</span>
+    </header>
+    <div aria-live="polite" style={{border:'1px solid var(--border)',borderRadius:10,padding:12}}>
+      <b style={{fontSize:16}}>{view.headline}</b><p style={{fontSize:13,lineHeight:1.55,margin:'8px 0'}}>{view.message}</p>
+      {Number.isFinite(view.price)&&<small>Prix : {fmt(view.price)} · {view.priceSource}</small>}
+      {view.closedAt&&<p style={{fontSize:11,color:'var(--dim)'}}>Dernière clôture vérifiée : {new Date(view.closedAt).toLocaleString('fr-FR')}</p>}
+      {timer!==null&&<p style={{fontSize:12}}>Clôture de la bougie en cours dans {Math.floor(timer/60)} min {String(timer%60).padStart(2,'0')} s. Une clôture seule ne suffit pas à valider une entrée.</p>}
+      <small style={{color:'var(--dim)'}}>Publication : non établie par ce panneau. Aucun ordre déclenché.</small>
+    </div>
+    {view.observations.length>0&&<div><h4 style={{margin:'0 0 8px'}}>Repères du graphique</h4>{view.observations.map(z=><div key={z.id} style={{display:'flex',justifyContent:'space-between',gap:8,flexWrap:'wrap',borderBottom:'1px solid var(--border)',padding:'8px 0',fontSize:12}}><div><b>{z.label}</b><div>{fmt(z.low)}{z.low!==z.high?' – '+fmt(z.high):''}</div></div><div style={{textAlign:'right'}}>{z.relation}<div style={{color:'var(--dim)'}}>Distance : {fmt(z.distance)}</div></div></div>)}</div>}
+    {view.structural&&<div style={{border:'1px solid var(--border)',borderRadius:10,padding:10}}>
+      <h4 style={{margin:'0 0 8px'}}>Structure du moteur · {window.FiveTradeAutoDraw?.labels[tf]||tf}</h4>
+      <p style={{fontSize:12}}>Tendance : {view.structural.trend==='bullish'?'Haussière':view.structural.trend==='bearish'?'Baissière':view.structural.trend==='range'?'Latérale':'Non établie'} · Position : {view.structural.position||'Non documentée'}</p>
+      {view.structural.event&&<p style={{fontSize:12}}>Dernière structure rapportée : {view.structural.event.type} à {fmt(view.structural.event.level)}. Ce n’est pas nécessairement une nouvelle cassure.</p>}
+      {view.structural.sweeps!==null&&<p style={{fontSize:12}}>{view.structural.sweeps} balayage(s) dans le rapport courant.</p>}
+      {view.structural.zones.map((z,i)=><div key={i} style={{padding:'6px 0',borderTop:'1px solid var(--border)',fontSize:12}}><b>{z.label} · {window.FiveTradeAutoDraw?.labels[tf]||tf}</b> · {fmt(z.low)} – {fmt(z.high)}<div>{z.insideAtClose?'Prix dans la zone à la clôture':'Prix hors zone à la clôture'} · Validité stratégique à vérifier</div></div>)}
+    </div>}
+    {view.roles.length>0&&<div><h4 style={{margin:'0 0 8px'}}>Conditions par stratégie</h4>{view.roles.map(r=><details key={r.id} style={{padding:'8px 0',borderBottom:'1px solid var(--border)'}}><summary>{snapshot?.selection?.candidates?.find(p=>p.id===r.id.replace(/^strat:/,''))?.titre||r.id} · {r.aligned?'Alignement confirmé':'Alignement non confirmé'}</summary>{r.motif&&<p style={{fontSize:12}}>{r.motif}</p>}{r.detail.map((d,i)=><div key={i} style={{display:'grid',gap:3,padding:'6px 0',fontSize:12}}><b>{window.FiveTradeAutoDraw?.labels[d.tf]||d.tf} · {roles[d.role]||d.role}</b><span>{d.support?'Preuve concordante':d.neutral?'Contexte neutre autorisé':'Condition non confirmée'}{d.reason?' · '+d.reason:''}</span></div>)}</details>)}</div>}
+    {view.checks?.length>0&&<details><summary>Contrôles du moteur</summary>{view.checks.map(x=><p key={x.stage} style={{fontSize:12}}>{stages[x.stage]} : {x.ok?'Contrôle satisfait':'Non satisfait'}{x.text?' · '+x.text:''}</p>)}<p style={{fontSize:12}}>Risque : {view.risk}</p></details>}
+    <details><summary>Chronologie de cette session ({events.length})</summary>{events.map(x=><div key={x.at+':'+x.key} style={{borderBottom:'1px solid var(--border)',padding:'8px 0',fontSize:12}}><small>{new Date(x.at).toLocaleTimeString('fr-FR')}</small><br/><b>{x.headline}</b><p style={{margin:'4px 0'}}>{x.message}</p></div>)}</details>
+    <small style={{color:'var(--dim)'}}>Les repères locaux ne sont pas des signaux qualifiés. La chronologie est limitée à cette session et n’est pas un journal d’ordres.</small>
+  </section>;
+}
+
+function StrategyAlignmentPanel({snapshot,symbol,tf,provider}){
+  const data=snapshot?.symbol===symbol&&snapshot?.timeframe===tf&&snapshot?.provider===provider?snapshot:null;
+  const rows=Object.entries(data?.confluencesStrategie||{});
+  const roles={contexte:'Contexte',setup:'Zone / préparation',confirmation:'Confirmation',execution:'Entrée',refinement:'Affinement facultatif',surveillance:'Surveillance'};
+  const direction=d=>d==='BUY'||d==='BULLISH'?'Haussier':d==='SELL'||d==='BEARISH'?'Baissier':d==='MIXED'?'Mixte':'Neutre / absent';
+  const unit=x=>({ '1m':'M1','5m':'M5','15m':'M15','30m':'M30','1h':'H1','4h':'H4','1d':'D1'})[x]||String(x||'').toUpperCase();
+  const macro=data?.fundamentalContext;
+  const candidateName=id=>data?.selection?.candidates?.find(x=>x.id===id)?.titre||(data?.strategieAppliquee?.id===id?data.strategieAppliquee.titre:null)||id;
+  return <section className="panel" style={{padding:14,display:'grid',gap:10}} aria-label="Alignement par stratégie">
+    <h3 style={{margin:0,fontSize:15}}>Alignement multi-timeframe par stratégie</h3>
+    <div style={{fontSize:12,color:'var(--dim)'}}>{symbol} · {provider} · graphique {unit(tf)}. Les rôles viennent de la fiche et du moteur, pas d'un vote global entre unités. Les tracés locaux ne valent pas confirmation d'entrée.</div>
+    {!data?<p style={{fontSize:12}}>Verdict du moteur indisponible pour ce marché.</p>:!rows.length?<p style={{fontSize:12}}>Aucun parcours de stratégie évalué. Vérifier les fiches admissibles et leur unité d'exécution.</p>:null}
+    {data?.profilesRefuses?.length>0&&<details><summary>Fiches non admissibles ({data.profilesRefuses.length})</summary>{data.profilesRefuses.map((p,i)=><p key={p.id||i} style={{fontSize:12,overflowWrap:'anywhere'}}>{candidateName(p.id)} : {p.motif}</p>)}</details>}
+    {rows.map(([key,v])=><details key={key} open={rows.length===1} style={{border:'1px solid var(--border)',borderRadius:10,padding:10}}>
+      <summary style={{cursor:'pointer',overflowWrap:'anywhere'}}><b>{candidateName(key.replace(/^strat:/,''))}</b> · <span style={{color:v.aligne===true?'var(--green)':'var(--muted)'}}>{v.aligne===true?'Alignement technique confirmé':v.conflit?'Conflit d’unités':'Alignement non confirmé'}</span></summary>
+      {v.motif&&<p style={{fontSize:12}}>{v.motif}</p>}
+      <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(100%,140px),1fr))',gap:8,marginTop:8}}>
+      {(v.detail||[]).map((d,i)=><div key={i} style={{border:'1px solid var(--border)',borderRadius:8,padding:9,minWidth:0}}>
+        <small style={{color:'var(--dim)'}}>{roles[d.role]||d.role||'Unité'}</small>
+        <b style={{display:'block',fontSize:17,margin:'4px 0'}}>{unit(d.tf)}</b>
+        <span style={{fontSize:12}}>{direction(d.direction)} · {d.contexteNeutre?'Contexte neutre autorisé':d.support===true?'Preuve concordante':d.status==='confirme'?'Confirmation observée':'Non confirmé'}</span>
+        {(d.raison||d.erreur)&&<p style={{fontSize:11,color:'var(--dim)',overflowWrap:'anywhere'}}>{d.raison||d.erreur}</p>}
+        {Number.isFinite(d.candleCloseAt)&&<small style={{color:'var(--dim)'}}>Clôture {new Date(d.candleCloseAt).toLocaleString('fr-FR')}</small>}
+      </div>)}
+      </div>
+      {macro?.pair&&<p style={{fontSize:12,color:'var(--dim)'}}>Lecture fondamentale par rapport au parcours : {macro.macroBlocked?'Restriction calendrier':!['BUY','SELL'].includes(v.direction)||!['BULLISH','BEARISH'].includes(macro.bias)?'Concordance non établie':(v.direction==='BUY')===(macro.bias==='BULLISH')?'Biais indicatif concordant':'Biais indicatif opposé'}. Le contexte macro n'autorise pas une entrée.</p>}
+      <p style={{fontSize:11,color:'var(--dim)'}}>Alignement technique distinct du calendrier, des frais, du risque et de la qualification. Aucun ordre autorisé par cet affichage.</p>
+    </details>)}
+    <div style={{border:'1px solid var(--border)',borderRadius:10,padding:12}}>
+      <b>Contexte fondamental & calendrier</b>
+      {!macro?<p style={{fontSize:12}}>Contexte fondamental non disponible. Ne pas interpréter comme favorable.</p>:!macro.pair?<p style={{fontSize:12}}>Biais macro par paire non applicable à cet instrument. Les indices synthétiques ne reçoivent pas un biais Forex inventé.</p>:<>
+        <p style={{fontSize:12}}>Biais : {direction(macro.bias)} · {macro.newsCount??'—'} article(s) associé(s) · {macro.fredAvailable?'Indicateurs macro disponibles':'Indicateurs macro indisponibles'}</p>
+        <p style={{fontSize:12}}>{macro.macroBlocked?'Restriction calendrier signalée':macro.macroReason||'Aucune restriction documentée dans ce contexte indicatif'}</p>
+        {macro.nextEvent&&<p style={{fontSize:12}}>Événement : {macro.nextEvent.title} · {macro.nextEvent.kinshasaTime||'Horaire non documenté'}</p>}
+        {(macro.reasons||[]).map((reason,i)=><p key={i} style={{fontSize:11,color:'var(--dim)'}}>{reason}</p>)}
+      </>}
+      <small style={{color:'var(--dim)'}}>Contexte indicatif : ne remplace jamais les contrôles du moteur.</small>
+    </div>
+  </section>;
+}
+
 function LiveMarket({ onToJournal }) {
+  const [decisionSnapshot,setDecisionSnapshot]=useState(null);
   const [aiAnnotations, setAiAnnotations] = useState(null);
   const [aiPrompt, setAiPrompt] = useState('');
   const [aiBusy, setAiBusy] = useState(false);
@@ -4553,7 +4644,8 @@ function LiveMarket({ onToJournal }) {
   const [tf, setTf] = useState('5m');
   useEffect(() => {
     let active = true;
-    api(`/chart/annotations?symbol=${encodeURIComponent(symbol)}&tf=${encodeURIComponent(tf)}`)
+    setAiAnnotations(null);
+    api(`/chart/annotations?symbol=${encodeURIComponent(symbol)}&tf=${encodeURIComponent(tf)}&provider=${encodeURIComponent(provider)}`)
       .then(r => r.json().catch(() => null))
       .then(d => { if (active && d?.success) setAiAnnotations(d.annotations || null); })
       .catch(() => {});
@@ -4561,13 +4653,13 @@ function LiveMarket({ onToJournal }) {
     const unsub = ls && typeof ls.subscribe === 'function'
       ? ls.subscribe(ev => {
           const p = ev?.payload?.payload || ev?.payload;
-          if (ev?.type === 'chart.annotated' && p?.symbol === symbol && p?.tf === tf) {
+          if (ev?.type === 'chart.annotated' && p?.symbol === symbol && p?.tf === tf && p?.provider===provider) {
             setAiAnnotations(p.annotations || null);
           }
         })
       : null;
     return () => { active = false; if (unsub) unsub(); };
-  }, [symbol, tf]);
+  }, [symbol, tf,provider]);
   const [profondeur, setProfondeur] = useState(300);
   const [mode, setMode] = useState('auto');
   const [strategiesChoisies, setStrategiesChoisies] = useState([]);
@@ -4629,6 +4721,7 @@ function LiveMarket({ onToJournal }) {
   const changerTf = setTf;
 
   // Calques visuels SMC interactifs sur le graphique
+  const [calqueAutoDraw,setCalqueAutoDraw]=useState(true);
   const [calqueStructure, setCalqueStructure] = useState(true);
   const [calqueSweeps, setCalqueSweeps] = useState(true);
   const [calqueZones, setCalqueZones] = useState(true);
@@ -4800,7 +4893,7 @@ function LiveMarket({ onToJournal }) {
     const chargerDecision = once('decision',async () => {
       try {
         const d = await (await api(`/decision?${paramsCommuns()}`,{signal:controller.signal})).json();
-        if (vivant && d.success && d.decision) { setDecision(d.decision); }
+        if (vivant && d.success && d.decision && d.symbol===symbol && d.timeframe===tf && d.provider===provider) { setDecision(d.decision);setDecisionSnapshot({...d,receivedAt:Date.now(),requestKey:paramsCommuns()}); }
       } catch (e) { /* repli : le flux SSE garde le dernier verdict */ }
     });
     const chargerVerdict = once('verdict',async () => {
@@ -4827,7 +4920,7 @@ function LiveMarket({ onToJournal }) {
         if (vivant && d.success) setJournal(Array.isArray(d.signaux) ? d.signaux : []);
       } catch (e) { /* journal absent : section vide */ }
     });
-    setDecision(null); setConfluence(null); setVerdict(null);
+    setDecision(null); setDecisionSnapshot(null); setConfluence(null); setVerdict(null);
     chargerDecision(); chargerVerdict(); chargerConfluence(); chargerStatuts(); chargerJournal();
     const iDec = setInterval(() => { if (vivant) chargerDecision(); }, 15000);
     const iVer = setInterval(() => { if (vivant) chargerVerdict(); }, 15000);
@@ -4884,7 +4977,8 @@ function LiveMarket({ onToJournal }) {
     es.addEventListener('tick', ev => {
       try {
         const t = JSON.parse(ev.data);
-        setTick({ ...t, prec: tickPrec.current });
+        if(t.symbole!==symbol||t.source!==provider||!Number.isFinite(t.t)||!Number.isFinite(t.prix)||t.prix<=0)return;
+        setTick({ ...t, prec: tickPrec.current, symbol:t.symbole,provider:t.source,receivedAt:Date.now() });
         tickPrec.current = t.prix;
         recus++;
       } catch (e) { /* tick illisible */ }
@@ -5324,9 +5418,11 @@ function LiveMarket({ onToJournal }) {
                 onClick={()=>setCalqueEma(x=>!x)} title="Moyennes calculées sur les clôtures, jamais sur la bougie ouverte">
                 <i className="fas fa-wave-square"></i> EMA 9 / 21
               </button>
+              <button type="button" className={`layer-btn ${calqueAutoDraw?'active':''}`} aria-pressed={calqueAutoDraw} onClick={()=>setCalqueAutoDraw(x=>!x)} title="Tracés locaux sur les bougies clôturées de l’unité affichée, sans signal automatique">Tracés auto · {window.FiveTradeAutoDraw?.labels[tf]||tf}</button>
               {calqueEma&&<span style={{fontSize:11}}><span style={{color:'#fbbf24'}}>EMA 9</span> · <span style={{color:'#38bdf8'}}>EMA 21</span> · clôtures</span>}
             </div>
 
+            <div style={{display:'flex',flexWrap:'wrap',gap:10,padding:'7px 14px',fontSize:11,color:'var(--dim)'}}><span style={{color:'#2dd4bf'}}>Support / demande</span><span style={{color:'#fb7185'}}>Résistance / offre</span><span style={{color:'#c084fc'}}>▲ Liquidité prise</span><span style={{color:'#60a5fa'}}>Triangle possible</span><span>Tracés locaux ≠ signaux qualifiés</span></div>
             {/* En-tête métadonnées cotation & ATR */}
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline',
               flexWrap: 'wrap', gap: 8, padding: '10px 14px 6px', borderBottom: '1px solid var(--border)' }}>
@@ -5367,7 +5463,7 @@ function LiveMarket({ onToJournal }) {
               {aiAnnotations && (
                 <button type="button" className="btn sm ghost" disabled={aiBusy}
                   onClick={async () => {
-                    await api(`/chart/annotations?symbol=${encodeURIComponent(symbol)}&tf=${encodeURIComponent(tf)}`, { method: 'DELETE' }).catch(() => {});
+                    await api(`/chart/annotations?symbol=${encodeURIComponent(symbol)}&tf=${encodeURIComponent(tf)}&provider=${encodeURIComponent(provider)}`, { method: 'DELETE' }).catch(() => {});
                     setAiAnnotations(null);
                   }}>
                   Effacer tracés IA
@@ -5415,9 +5511,10 @@ function LiveMarket({ onToJournal }) {
               {vue === 'app' ? (
                 <PriceChart candles={observedChartScope===chartScope?candles:[]} report={observedChartScope===chartScope?report:null}
                   levels={observedChartScope===chartScope&&report?report.levels:[]} signal={observedChartScope===chartScope?(meilleurSetup||(decision&&decision.signal)):null}
-                  aiAnnotations={aiAnnotations}
+                  aiAnnotations={aiAnnotations?.symbol===symbol&&aiAnnotations?.tf===tf&&aiAnnotations?.provider===provider?aiAnnotations:null}
                   height={big ? (etroi ? 460 : 620) : (etroi ? 300 : 430)} symbol={symbol} tf={tf} provider={provider}
                   calques={{
+                    autoDraw:calqueAutoDraw,
                     structure: calqueStructure,
                     sweeps: calqueSweeps,
                     zones: calqueZones,
@@ -5440,6 +5537,11 @@ function LiveMarket({ onToJournal }) {
           <PositionsGestion />
 
           {/* Alignement MTF multi-temporel */}
+          <LiveIntelligencePanel key={chartScope+':'+paramsCommuns()} symbol={symbol} tf={tf} provider={provider}
+            candles={observedChartScope===chartScope?candles:[]} tick={tick}
+            snapshot={decisionSnapshot?.requestKey===paramsCommuns()?decisionSnapshot:null}
+            offline={offline||observedChartScope!==chartScope} />
+          <StrategyAlignmentPanel snapshot={decisionSnapshot?.requestKey===paramsCommuns()?decisionSnapshot:null} symbol={symbol} tf={tf} provider={provider} />
           <MultiTimeframeMatrix confluence={confluence} />
 
           {/* 01 — Cartographie de structure de marché */}
