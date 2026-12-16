@@ -435,7 +435,11 @@
               e('button',{type:'button',className:'btn ghost',disabled:wfRunning||!selected.eligible||!!scoped?.blocage,
                 onClick:ev=>runWalkForward(ev,selected.rechercheExecutable.id)},'Tester ce complément dans le Walk-Forward')),
             !selected.rechercheExecutable&&!sdManual&&e('p',{className:'research-muted'},
-              'Aucun complément sourcé compatible. Seules les sorties intégrales au TP2 ou TP3 sont reliées au rejeu de cette famille.'),
+              selected.rechercheDiagnostic==='objectifs_contradictoires'
+                ?'Deux compléments sourcés se contredisent : l’un indique une sortie intégrale au TP2, l’autre au TP3. Aucun n’est appliqué. Le rejeu standard reste disponible.'
+                :selected.rechercheDiagnostic==='aucun_objectif_source'
+                  ?'Aucune proposition d’objectif sourcée n’est enregistrée pour cette fiche. Le rejeu standard reste disponible.'
+                  :'Aucun complément sourcé compatible. Seules les sorties intégrales au TP2 ou TP3, confirmées par la citation, sont reliées au rejeu de cette famille.'),
             e('button',{type:'button',className:'btn ghost',disabled:wfRunning,onClick:()=>{setSdManual(v=>!v);setWfResult(null);setWfError('');}},
               sdManual?'Revenir à la préparation automatique':'Personnaliser (facultatif)'),
             sdManual&&e('div',{style:{display:'grid',gap:8,gridTemplateColumns:'repeat(auto-fit,minmax(160px,1fr))'}},
