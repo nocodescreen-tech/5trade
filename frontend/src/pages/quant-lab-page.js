@@ -723,8 +723,19 @@
               c.raisonVersion&&' · '+c.raisonVersion,
               c.sha256&&e('span',{title:c.sha256},' · Empreinte '+c.sha256.slice(0,12)));
           })),
-          (wfResult.folds||[]).length>0 && e('ul',null,...wfResult.folds.map((f,i)=>e('li',{key:i},
-            'Fenêtre ' + (i+1) + ' : ' + (f.reason || (f.validation?.n ?? 0) + ' résultat(s) hors échantillon.'))))
+          (wfResult.folds||[]).length>0 && e('section',{className:'research-panel'},
+            e('h4',null,'Pourquoi le moteur retient ou refuse chaque entraînement'),
+            e('p',{className:'research-muted'},'Fenêtres de validation exécutées : '+(wfResult.folds||[]).filter(f=>f.selected).length+'/'+wfResult.folds.length+' · Chaque entraînement doit atteindre le nombre minimal de trades et une espérance nette positive.'),
+            ...wfResult.folds.map((f,i)=>e('details',{key:i,open:!f.selected},
+              e('summary',null,'Fenêtre '+(i+1)+' : '+(f.selected?'Candidat retenu':'Aucun candidat retenu')),
+              ...(f.training||[]).map(t=>e('div',{key:t.id,className:'research-result'},
+                e('strong',null,(eligible.find(p=>p.id===t.id)?.titre||t.id)+' · '+(t.n??0)+' trades clôturés'),
+                e('p',null,'Net R : '+(t.n?t.rTotal??'—':'—')+' · PF : '+(t.profitFactor??'—')+' · Espérance : '+(t.expectancyR??'—')+' R · DD : '+(t.n?t.maxDrawdownR??'—':'—')+' R'),
+                e('p',null,(t.selectionReasons?.length?t.selectionReasons:[t.reason].filter(Boolean)).join(' · ')||'Voir les métriques de sélection'),
+                t.diagnostic&&e('div',null,
+                  e('p',null,'Clôtures analysées : '+t.diagnostic.evaluated+' · Candidats : '+t.diagnostic.candidates+' · Entrées exécutées en rejeu : '+t.diagnostic.entries+' · Refus à l’ouverture suivante : '+t.diagnostic.rejectedAtOpen+' · Doublons : '+t.diagnostic.duplicates),
+                  ...Object.entries(t.diagnostic.byReason||{}).sort((a,b)=>b[1]-a[1]).map(([reason,n])=>e('p',{key:reason},reason+' : '+n+' clôtures')))),
+              e('p',null,f.reason||(f.validation?.n??0)+' résultat(s) hors échantillon.'))))
         )
       ),
       typeof global.StrategyResearchPanel==='function'&&e(global.StrategyResearchPanel,{
