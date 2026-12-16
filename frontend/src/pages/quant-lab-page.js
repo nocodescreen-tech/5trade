@@ -61,6 +61,118 @@
         ));
   }
 
+
+  const batchKey=x=>JSON.stringify([x.provider,x.symbol]);
+  const batchLimit=8;
+  function batchCatalogue(symbols){
+    const unique=new Map();
+    for(const x of Array.isArray(symbols)?symbols:[]){
+      if(x&&typeof x.symbol==='string'&&x.symbol.trim()&&['deriv','binance','yahoo'].includes(x.provider))
+        unique.set(batchKey(x),{symbol:x.symbol,provider:x.provider,label:x.label||x.name||x.symbol});
+    }
+    return [...unique.values()];
+  }
+  async function batchRequest(api,path,body){
+    const r=await api(path,body===undefined?{cache:'no-store'}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+    const d=await r.json().catch(()=>({}));
+    if(!r.ok||d.success===false)throw Error(d.error||('HTTP '+r.status));
+    return d;
+  }
+  async function runInstrumentBatch(api,{instruments,strategyId,tf,source,count,sync},update=()=>{}){
+    if(!Array.isArray(instruments)||!instruments.length||instruments.length>batchLimit||batchCatalogue(instruments).length!==instruments.length||!strategyId)
+      throw Error('Sélection invalide : 1 à '+batchLimit+' instruments distincts et une fiche requis.');
+    const rows=[];
+    for(const item of instruments){
+      const scope={symbol:item.symbol,provider:item.provider,tf};
+      const row={...scope,status:'running'};
+      update([...rows,row]);
+      try{
+        const d=await batchRequest(api,'/backtest/walk-forward/candidates?'+new URLSearchParams(scope));
+        const p=d.candidats?.find(x=>x.id===strategyId);
+        if(!p?.eligible||d.blocage){
+          Object.assign(row,{status:'blocked',reason:d.blocage?.message||p?.motif||'Fiche non admissible sur cet instrument'});
+        }else{
+          const specialized=p.supplyDemand||p.srRetest;
+          if(source==='archive'&&sync)await batchRequest(api,'/market/archive/sync',{...scope,nombre:count,multiTimeframe:!!specialized,...(!specialized?{strategyId}:{})});
+          const report=await batchRequest(api,'/backtest/walk-forward'+(p.supplyDemand?'/supply-demand':p.srRetest?'/sr-retest':''),{
+            ...scope,source,bougies:source==='archive'?count:800,pas:1,strategyIds:[strategyId],...(specialized?{strategyId}:{})
+          });
+          if(report.instrument?.symbol!==scope.symbol||report.instrument?.provider!==scope.provider||report.instrument?.timeframe!==scope.tf)
+            throw Error('Identité du résultat différente de la sélection');
+          Object.assign(row,{status:'done',report});
+        }
+      }catch(err){Object.assign(row,{status:'error',reason:err.message||'Calcul indisponible'});}
+      rows.push({...row});update([...rows]);
+    }
+    return rows;
+  }
+  function InstrumentBatchPanel({api,exportProof,onBusy,locked}){
+    const {useState,useEffect}=global.React,e=global.React.createElement;
+    const [catalog,setCatalog]=useState([]),[keys,setKeys]=useState([]),[filter,setFilter]=useState(''),
+      [provider,setProvider]=useState('all'),[tf,setTf]=useState('5m'),[source,setSource]=useState('archive'),
+      [count,setCount]=useState('2400'),[sync,setSync]=useState(true),[strategy,setStrategy]=useState(''),
+      [choices,setChoices]=useState([]),[rows,setRows]=useState([]),[busy,setBusy]=useState(false),[error,setError]=useState(''),
+      [loaded,setLoaded]=useState(false);
+    useEffect(()=>{
+      let current=true;
+      batchRequest(api,'/market/symbols').then(d=>{if(current){setCatalog(batchCatalogue(d.symbols));setLoaded(true);}},err=>{if(current){setError(err.message);setLoaded(true);}});
+      return ()=>{current=false;};
+    },[api]);
+    const picked=catalog.filter(x=>keys.includes(batchKey(x)));
+    const first=picked[0],scope=first?new URLSearchParams({symbol:first.symbol,provider:first.provider,tf}).toString():'';
+    useEffect(()=>{
+      let current=true;
+      setChoices([]);
+      if(scope)batchRequest(api,'/backtest/walk-forward/candidates?'+scope).then(d=>{
+        if(current)setChoices(Array.isArray(d.candidats)?d.candidats:[]);
+      },err=>{if(current)setError(err.message);});
+      return ()=>{current=false;};
+    },[api,scope]);
+    const visible=catalog.filter(x=>(provider==='all'||x.provider===provider)&&[x.symbol,x.label,x.provider].join(' ').toLowerCase().includes(filter.toLowerCase()));
+    const run=async()=>{
+      if(busy||locked||!picked.length||!choices.some(x=>x.id===strategy))return;
+      setBusy(true);onBusy?.(true);setError('');setRows([]);
+      try{await runInstrumentBatch(api,{instruments:picked,strategyId:strategy,tf,source,count:Number(count),sync},setRows);}
+      catch(err){setError(err.message);}
+      finally{setBusy(false);onBusy?.(false);}
+    };
+    const select=(value,onChange,options)=>e('select',{className:'inp',disabled:busy,value,onChange:ev=>onChange(ev.target.value)},...options.map(([v,label])=>e('option',{key:v,value:v},label)));
+    const labels={running:'Calcul en cours',blocked:'Non admissible',error:'Erreur',done:'Recherche terminée'};
+    return e('section',{className:'panel',style:{padding:18},'aria-label':'Qualification multi-instruments'},
+      e('h3',null,'Qualification multi-instruments'),
+      e('p',{className:'research-muted'},'Choisis jusqu’à '+batchLimit+' instruments du catalogue. Même fiche et unité de déclenchement, frais et résultat vérifiés séparément. Recherche uniquement.'),
+      e('div',{style:{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(150px,1fr))',gap:8}},
+        e('label',null,'Rechercher un instrument',e('input',{className:'inp',disabled:busy,value:filter,placeholder:'XAUUSD, R_75…',onChange:ev=>setFilter(ev.target.value)})),
+        e('label',null,'Fournisseur',select(provider,setProvider,[['all','Tous'],['deriv','Deriv'],['binance','Binance'],['yahoo','Yahoo']])),
+        e('label',null,'Timeframe',select(tf,setTf,['1m','5m','15m','30m','1h','4h','1d'].map(x=>[x,x]))),
+        e('label',null,'Source',select(source,setSource,[['archive','Archive locale'],['live','Fournisseur live']]))
+      ),
+      e('p',null,keys.length+'/'+batchLimit+' sélectionnés'),
+      e('div',{style:{display:'flex',gap:8,flexWrap:'wrap'}},
+        e('button',{type:'button',className:'btn ghost',disabled:busy||keys.length>=batchLimit||!visible.length,onClick:()=>setKeys(old=>[...new Set([...old,...visible.map(batchKey)])].slice(0,batchLimit))},'Sélectionner les résultats (max. '+batchLimit+')'),
+        e('button',{type:'button',className:'btn ghost',disabled:busy||!keys.length,onClick:()=>setKeys([])},'Tout désélectionner')),
+      e('div',{style:{maxHeight:220,overflowY:'auto',display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(180px,1fr))',gap:8,margin:'12px 0'}},
+        ...visible.map(x=>e('label',{key:batchKey(x),style:{display:'flex',gap:8,alignItems:'center'}},e('input',{type:'checkbox',checked:keys.includes(batchKey(x)),disabled:busy||(!keys.includes(batchKey(x))&&keys.length>=batchLimit),onChange:ev=>setKeys(old=>ev.target.checked?[...new Set([...old,batchKey(x)])].slice(0,batchLimit):old.filter(k=>k!==batchKey(x)))}),x.label+' · '+x.symbol+' ('+x.provider+')'))),
+      !visible.length&&e('p',{role:'status'},loaded?'Aucun instrument correspondant.':'Chargement du catalogue…'),
+      picked.length>0&&e('p',{className:'research-muted'},'Sélection : '+picked.map(x=>x.symbol+' ('+x.provider+')').join(' · ')),
+      e('div',{style:{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(150px,1fr))',gap:8}},
+        e('label',null,'Ma stratégie enregistrée',select(strategy,setStrategy,[['','Choisir une fiche'],...choices.map(x=>[x.id,x.titre||x.id])])),
+        source==='archive'&&e('label',null,'Profondeur par instrument',select(count,setCount,[['2400','2 400 bougies'],['5000','5 000 bougies'],['10000','10 000 bougies']])),
+        source==='archive'&&e('label',null,e('input',{type:'checkbox',disabled:busy,checked:sync,onChange:ev=>setSync(ev.target.checked)}),' Synchroniser avant le test')),
+      e('button',{type:'button',className:'btn primary',disabled:busy||locked||!picked.length||!choices.some(x=>x.id===strategy),onClick:run},busy?'Qualification en cours…':'Lancer les '+picked.length+' backtests'),
+      error&&e('p',{role:'alert'},error),
+      rows.length>0&&e('div',{className:'research-table-wrap'},e('table',{className:'research-table'},
+        e('thead',null,e('tr',null,...['Instrument','Fournisseur','État','Trades OOS','Net R','PF','DD R','Preuve'].map(x=>e('th',{key:x},x)))),
+        e('tbody',null,...rows.map(x=>{
+          const m=x.report?.outOfSample||{},q=x.report?.qualificationRecherche;
+          return e('tr',{key:batchKey(x)},e('td',null,x.symbol+' · '+x.tf),e('td',null,x.provider),
+            e('td',null,labels[x.status],x.reason&&e('small',null,' · '+x.reason),q&&e('small',null,q.statut==='criteres_atteints'?' · Critères historiques atteints':' · Qualification non établie')),
+            e('td',null,m.n??'—'),e('td',null,m.rTotal??'—'),e('td',null,m.profitFactor??'—'),e('td',null,m.maxDrawdownR??'—'),
+            e('td',null,x.report&&e('button',{type:'button',className:'btn ghost sm',onClick:()=>exportProof(x.report,x.report.persistence?.id||x.symbol)},'JSON'),x.report&&e('small',null,x.report.persistence?.persisted?' · Enregistrée':' · Non confirmée')));
+        }))))
+    );
+  }
+
   function QuantLabPage({ api }) {
     const React = global.React;
     const { useState, useEffect, useCallback } = React;
@@ -116,6 +228,7 @@
     const [loopResults, setLoopResults] = useState(null);
     const [proofHistory,setProofHistory]=useState(null);
     const [proofRefresh,setProofRefresh]=useState(0);
+    const [batchBusy,setBatchBusy]=useState(false);
     const scope = wfSymbol.trim() ? new URLSearchParams({symbol:wfSymbol.trim(),provider:wfProvider,tf:wfTf}).toString() : '';
     const scoped = scope && wfCandidates?.scope === scope ? wfCandidates : null;
     const fiches = scoped?.list || [];
@@ -198,7 +311,7 @@
 
     const runWalkForward = async (ev, regleRechercheId) => {
       ev.preventDefault();
-      if (wfRunning) return;
+      if (wfRunning||batchBusy) return;
       if (!selected) {
         setWfError('Choisissez une stratégie admissible pour ce marché et cette unité.');
         return;
@@ -239,7 +352,7 @@
     };
 
     const syncArchive = async () => {
-      if (wfSyncing || !wfSymbol.trim()) return;
+      if (wfSyncing || batchBusy || !wfSymbol.trim()) return;
       setWfSyncing(true);
       setWfSyncMsg('');
       setWfError('');
@@ -264,7 +377,7 @@
     };
 
     const runAutoQualify = async () => {
-      if (qualifying || !wfSymbol.trim()) return;
+      if (qualifying || batchBusy || !wfSymbol.trim()) return;
       setQualifying(true);
       setWfError('');
       try {
@@ -285,7 +398,7 @@
     };
 
     const runOosLoop = async () => {
-      if (loopRunning || !wfSymbol.trim()) return;
+      if (loopRunning || batchBusy || !wfSymbol.trim()) return;
       setLoopRunning(true);
       setWfError('');
       try {
@@ -369,6 +482,7 @@
         )
       ),
       !loading && SimulatedPerformance(e, simulation, simulationError),
+      e(InstrumentBatchPanel,{api,exportProof,onBusy:v=>{setBatchBusy(v);if(!v)setProofRefresh(n=>n+1);},locked:wfRunning||wfSyncing||qualifying||loopRunning}),
       e('section', { className: 'panel', style: { padding: 18 } },
         e('h3', { style: { marginTop: 0, fontSize: 15, color: 'var(--txt)' } }, 'Qualification d’une stratégie enregistrée'),
         e('p', { className: 'research-muted', style: { marginTop: 0, marginBottom: 12, fontSize: 12 } },
@@ -452,17 +566,17 @@
               sdSettings.modeEntree==='retest'&&sdField('delaiRetestM5','Délai du retest (1–12 M5)'),
               sdField('tp1','Part au TP1 (%)'),sdField('tp2','Part au TP2 (%)'),sdField('tp3','Part au TP3 (%)')),
             sdManual&&!sdReady&&e('p',{role:'status'},'Complète les champs applicables. Les trois parts doivent totaliser 100 %, avec une part au TP2 ou TP3.')),
-          e('button', { type: 'submit', className: 'btn primary', disabled: wfRunning || selected?.eligible !== true || !!scoped?.blocage || (selected?.supplyDemand && sdManual && !sdReady) },
+          e('button', { type: 'submit', className: 'btn primary', disabled: batchBusy || wfRunning || selected?.eligible !== true || !!scoped?.blocage || (selected?.supplyDemand && sdManual && !sdReady) },
             wfRunning ? 'Calcul walk-forward…' : (selected?.srRetest||selected?.supplyDemand&&!sdManual)?'Lancer le Walk-Forward automatique':'Qualifier ma stratégie (Walk-Forward)'
           ),
           e('label',{style:{display:'grid',gap:4}},'Historique modèles intégrés',e('select',{className:'inp',value:historyLength,disabled:wfSyncing||wfRunning||qualifying||loopRunning,onChange:ev=>{setHistoryLength(ev.target.value);setQualResults(null);setLoopResults(null);setWfSyncMsg('');}},e('option',{value:'2400'},'2 400 bougies'),e('option',{value:'90d'},'90 jours continus cibles (1 000 minimum)'),e('option',{value:'50000'},'50 000 bougies maximum'))),
-          e('button', { type: 'button', className: 'btn ghost', disabled: wfSyncing || wfRunning || !wfSymbol.trim(), onClick: syncArchive },
+          e('button', { type: 'button', className: 'btn ghost', disabled: batchBusy || wfSyncing || wfRunning || !wfSymbol.trim(), onClick: syncArchive },
             wfSyncing ? 'Synchronisation…' : (selected?.supplyDemand||selected?.srRetest)?'Synchroniser M5/M15/H1/H4 ('+Number(mtfLength).toLocaleString('fr-FR')+')':(selected?'Synchroniser les unités de la fiche (':'Synchroniser l’archive (')+(selected?Number(mtfLength):historyCount).toLocaleString('fr-FR')+')'
           ),
-          e('button', { type: 'button', className: 'btn ghost', disabled: qualifying || wfSyncing || !wfSymbol.trim(), onClick: runAutoQualify },
+          e('button', { type: 'button', className: 'btn ghost', disabled: batchBusy || qualifying || wfSyncing || !wfSymbol.trim(), onClick: runAutoQualify },
             qualifying ? 'Qualification OOS…' : 'Comparer les modèles intégrés (OOS)'
           ),
-          e('button', { type: 'button', className: 'btn ghost', disabled: loopRunning || wfSyncing || !wfSymbol.trim(), onClick: runOosLoop },
+          e('button', { type: 'button', className: 'btn ghost', disabled: batchBusy || loopRunning || wfSyncing || !wfSymbol.trim(), onClick: runOosLoop },
             loopRunning ? 'Backtest Loop…' : 'Backtest Loop OOS (Vela)'
           )
         ),
