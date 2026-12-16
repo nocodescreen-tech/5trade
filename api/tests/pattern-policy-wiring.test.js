@@ -117,3 +117,38 @@ test('a custom diagnostic runs only a valid bounded spec, never free text or a d
  assert.deepEqual(signal.objectifs,[]);
  assert.equal(signal.autorisationExecution,false);
 });
+
+test('Motifs resolves the default legacy XAUUSD label on the real configured Deriv provider',async()=>{
+ const market=require('../sources/market');
+ const fixtures=series();
+ const requests=[];
+ const app=express();
+ app.use(createAnalyticsRouter({
+  requireAuth:(_req,_res,next)=>next(),
+  db:{kvLire:async()=>null},
+  market:{getCandles:async(symbol,tf,count,hint)=>{
+   requests.push({symbol,tf,count,hint});
+   const provider=hint||market.providerFor(symbol);
+   market.verifierSymbole(market.providerById(provider),symbol);
+   return {provider,source:'rest',candles:fixtures};
+  }},
+  detecterPatterns:Recognition.detecterPatterns
+ }));
+ const srv=await new Promise(resolve=>{const s=app.listen(0,'127.0.0.1',()=>resolve(s));});
+ const root='http://127.0.0.1:'+srv.address().port+'/api/patterns';
+ try {
+  for(const [query,symbol,provider] of [
+   ['?symbol=XAUUSD&tf=15m','frxXAUUSD','deriv'],
+   ['?symbol=xauusd&tf=15m&provider=deriv','frxXAUUSD','deriv'],
+   ['?symbol=XAUUSD&tf=15m&provider=twelvedata','XAU/USD','twelvedata']
+  ]){
+   const res=await fetch(root+query), body=await res.json();
+   assert.equal(res.status,200,JSON.stringify(body));
+   assert.equal(body.symbol,symbol);
+   assert.equal(body.provider,provider);
+   assert.equal(body.dataStatus,'observé');
+   assert.equal(body.autorisationExecution,false);
+  }
+  assert.equal(requests[2].hint,'twelvedata');
+ }finally{await new Promise(resolve=>srv.close(resolve));}
+});

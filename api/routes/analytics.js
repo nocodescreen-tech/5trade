@@ -121,9 +121,14 @@ function createAnalyticsRouter({
 
   router.get('/api/patterns', requireAuth, async (req, res) => {
     try {
-      const symbol=String(req.query.symbol||'XAUUSD').trim();
+      const inputSymbol=String(req.query.symbol||'XAUUSD').trim();
       const tf=String(req.query.tf||'1h').trim();
       const requestedProvider=String(req.query.provider||'').trim()||undefined;
+      // The Motifs page's legacy XAUUSD label is not a market API symbol.
+      // A requested provider is never silently replaced.
+      const isGoldAlias=inputSymbol.toUpperCase()==='XAUUSD';
+      const symbol=isGoldAlias && (!requestedProvider||requestedProvider==='deriv')?'frxXAUUSD'
+        :isGoldAlias && requestedProvider==='twelvedata'?'XAU/USD':inputSymbol;
       if(!symbol || !Object.hasOwn(TF_MS,tf)) return res.status(400).json({success:false,error:'Instrument ou unité de temps invalide'});
       const patternState=await PatternPolicy.loadPatternState(db);
       if(!patternState.available) return res.status(503).json({success:false,error:'Configuration de détection indisponible'});
