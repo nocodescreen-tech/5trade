@@ -734,6 +734,7 @@
                 e('p',null,(t.selectionReasons?.length?t.selectionReasons:[t.reason].filter(Boolean)).join(' · ')||'Voir les métriques de sélection'),
                 t.diagnostic&&e('div',null,
                   e('p',null,'Clôtures analysées : '+t.diagnostic.evaluated+' · Candidats : '+t.diagnostic.candidates+' · Entrées exécutées en rejeu : '+t.diagnostic.entries+' · Refus à l’ouverture suivante : '+t.diagnostic.rejectedAtOpen+' · Doublons : '+t.diagnostic.duplicates),
+                  t.diagnostic.openRejections&&e('p',null,'Refus à l’ouverture : stop franchi / risque invalide '+t.diagnostic.openRejections.invalidRisk+' · TP1 dépassé '+t.diagnostic.openRejections.pastFirstTarget+' · ratio inférieur à 2R '+t.diagnostic.openRejections.below2R),
                   ...Object.entries(t.diagnostic.byReason||{}).sort((a,b)=>b[1]-a[1]).map(([reason,n])=>e('p',{key:reason},reason+' : '+n+' clôtures'))))),
               e('p',null,f.reason||(f.validation?.n??0)+' résultat(s) hors échantillon.'))))
         )
