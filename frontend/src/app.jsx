@@ -7,7 +7,7 @@ const API_BASE = (window.location.port === '5173' || window.location.protocol ==
 
 // Version de l'interface (affichée en en-tête) : permet de voir d'un coup d'œil
 // si la page ouverte est bien la dernière, ou une version restée en cache.
-const UI_VERSION = 'r2026-12-03-pro-v2';
+const UI_VERSION = 'r2026-12-16-chart-mtf';
 const api = (path, opts = {}) =>
   fetch(`${API_BASE}${path}`, { credentials: 'include', ...opts });
 async function lireJsonApi(response, contexte = 'Requête API') {
@@ -4573,7 +4573,48 @@ function MultiTimeframeBar({ currentTf, onSelectTf, confluence }) {
   );
 }
 
+function StrategyAlignmentPanel({snapshot,symbol,tf,provider}){
+  const data=snapshot?.symbol===symbol&&snapshot?.timeframe===tf&&snapshot?.provider===provider?snapshot:null;
+  const rows=Object.entries(data?.confluencesStrategie||{});
+  const roles={contexte:'Contexte',setup:'Zone / préparation',confirmation:'Confirmation',execution:'Entrée',refinement:'Affinement facultatif',surveillance:'Surveillance'};
+  const direction=d=>d==='BUY'||d==='BULLISH'?'Haussier':d==='SELL'||d==='BEARISH'?'Baissier':d==='MIXED'?'Mixte':'Neutre / absent';
+  const unit=x=>({ '1m':'M1','5m':'M5','15m':'M15','30m':'M30','1h':'H1','4h':'H4','1d':'D1'})[x]||String(x||'').toUpperCase();
+  const macro=data?.fundamentalContext;
+  const candidateName=id=>data?.selection?.candidates?.find(x=>x.id===id)?.titre||(data?.strategieAppliquee?.id===id?data.strategieAppliquee.titre:null)||id;
+  return <section className="panel" style={{padding:14,display:'grid',gap:10}} aria-label="Alignement par stratégie">
+    <h3 style={{margin:0,fontSize:15}}>Alignement multi-timeframe par stratégie</h3>
+    <div style={{fontSize:12,color:'var(--dim)'}}>{symbol} · {provider} · graphique {unit(tf)}. Les rôles viennent de la fiche et du moteur, pas d'un vote global entre unités. Les tracés locaux ne valent pas confirmation d'entrée.</div>
+    {!data?<p style={{fontSize:12}}>Verdict du moteur indisponible pour ce marché.</p>:!rows.length?<p style={{fontSize:12}}>Aucun parcours de stratégie évalué. Vérifier les fiches admissibles et leur unité d'exécution.</p>:null}
+    {data?.profilesRefuses?.length>0&&<details><summary>Fiches non admissibles ({data.profilesRefuses.length})</summary>{data.profilesRefuses.map((p,i)=><p key={p.id||i} style={{fontSize:12,overflowWrap:'anywhere'}}>{candidateName(p.id)} : {p.motif}</p>)}</details>}
+    {rows.map(([key,v])=><details key={key} open={rows.length===1} style={{border:'1px solid var(--border)',borderRadius:10,padding:10}}>
+      <summary style={{cursor:'pointer',overflowWrap:'anywhere'}}><b>{candidateName(key.replace(/^strat:/,''))}</b> · <span style={{color:v.aligne===true?'var(--green)':'var(--muted)'}}>{v.aligne===true?'Alignement technique confirmé':v.conflit?'Conflit d’unités':'Alignement non confirmé'}</span></summary>
+      {v.motif&&<p style={{fontSize:12}}>{v.motif}</p>}
+      <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(100%,140px),1fr))',gap:8,marginTop:8}}>
+      {(v.detail||[]).map((d,i)=><div key={i} style={{border:'1px solid var(--border)',borderRadius:8,padding:9,minWidth:0}}>
+        <small style={{color:'var(--dim)'}}>{roles[d.role]||d.role||'Unité'}</small>
+        <b style={{display:'block',fontSize:17,margin:'4px 0'}}>{unit(d.tf)}</b>
+        <span style={{fontSize:12}}>{direction(d.direction)} · {d.contexteNeutre?'Contexte neutre autorisé':d.support===true?'Preuve concordante':d.status==='confirme'?'Confirmation observée':'Non confirmé'}</span>
+        {(d.raison||d.erreur)&&<p style={{fontSize:11,color:'var(--dim)',overflowWrap:'anywhere'}}>{d.raison||d.erreur}</p>}
+        {Number.isFinite(d.candleCloseAt)&&<small style={{color:'var(--dim)'}}>Clôture {new Date(d.candleCloseAt).toLocaleString('fr-FR')}</small>}
+      </div>)}
+      </div>
+      <p style={{fontSize:11,color:'var(--dim)'}}>Alignement technique distinct du calendrier, des frais, du risque et de la qualification. Aucun ordre autorisé par cet affichage.</p>
+    </details>)}
+    <div style={{border:'1px solid var(--border)',borderRadius:10,padding:12}}>
+      <b>Contexte fondamental & calendrier</b>
+      {!macro?<p style={{fontSize:12}}>Contexte fondamental non disponible. Ne pas interpréter comme favorable.</p>:!macro.pair?<p style={{fontSize:12}}>Biais macro par paire non applicable à cet instrument. Les indices synthétiques ne reçoivent pas un biais Forex inventé.</p>:<>
+        <p style={{fontSize:12}}>Biais : {direction(macro.bias)} · {macro.newsCount??'—'} article(s) associé(s) · {macro.fredAvailable?'Indicateurs macro disponibles':'Indicateurs macro indisponibles'}</p>
+        <p style={{fontSize:12}}>{macro.macroBlocked?'Restriction calendrier signalée':macro.macroReason||'Aucune restriction documentée dans ce contexte indicatif'}</p>
+        {macro.nextEvent&&<p style={{fontSize:12}}>Événement : {macro.nextEvent.title} · {macro.nextEvent.kinshasaTime||'Horaire non documenté'}</p>}
+        {(macro.reasons||[]).map((reason,i)=><p key={i} style={{fontSize:11,color:'var(--dim)'}}>{reason}</p>)}
+      </>}
+      <small style={{color:'var(--dim)'}}>Contexte indicatif : ne remplace jamais les contrôles du moteur.</small>
+    </div>
+  </section>;
+}
+
 function LiveMarket({ onToJournal }) {
+  const [decisionSnapshot,setDecisionSnapshot]=useState(null);
   const [aiAnnotations, setAiAnnotations] = useState(null);
   const [aiPrompt, setAiPrompt] = useState('');
   const [aiBusy, setAiBusy] = useState(false);
@@ -4583,7 +4624,8 @@ function LiveMarket({ onToJournal }) {
   const [tf, setTf] = useState('5m');
   useEffect(() => {
     let active = true;
-    api(`/chart/annotations?symbol=${encodeURIComponent(symbol)}&tf=${encodeURIComponent(tf)}`)
+    setAiAnnotations(null);
+    api(`/chart/annotations?symbol=${encodeURIComponent(symbol)}&tf=${encodeURIComponent(tf)}&provider=${encodeURIComponent(provider)}`)
       .then(r => r.json().catch(() => null))
       .then(d => { if (active && d?.success) setAiAnnotations(d.annotations || null); })
       .catch(() => {});
@@ -4591,13 +4633,13 @@ function LiveMarket({ onToJournal }) {
     const unsub = ls && typeof ls.subscribe === 'function'
       ? ls.subscribe(ev => {
           const p = ev?.payload?.payload || ev?.payload;
-          if (ev?.type === 'chart.annotated' && p?.symbol === symbol && p?.tf === tf) {
+          if (ev?.type === 'chart.annotated' && p?.symbol === symbol && p?.tf === tf && p?.provider===provider) {
             setAiAnnotations(p.annotations || null);
           }
         })
       : null;
     return () => { active = false; if (unsub) unsub(); };
-  }, [symbol, tf]);
+  }, [symbol, tf,provider]);
   const [profondeur, setProfondeur] = useState(300);
   const [mode, setMode] = useState('auto');
   const [strategiesChoisies, setStrategiesChoisies] = useState([]);
@@ -4831,7 +4873,7 @@ function LiveMarket({ onToJournal }) {
     const chargerDecision = once('decision',async () => {
       try {
         const d = await (await api(`/decision?${paramsCommuns()}`,{signal:controller.signal})).json();
-        if (vivant && d.success && d.decision) { setDecision(d.decision); }
+        if (vivant && d.success && d.decision && d.symbol===symbol && d.timeframe===tf && d.provider===provider) { setDecision(d.decision);setDecisionSnapshot(d); }
       } catch (e) { /* repli : le flux SSE garde le dernier verdict */ }
     });
     const chargerVerdict = once('verdict',async () => {
@@ -4858,7 +4900,7 @@ function LiveMarket({ onToJournal }) {
         if (vivant && d.success) setJournal(Array.isArray(d.signaux) ? d.signaux : []);
       } catch (e) { /* journal absent : section vide */ }
     });
-    setDecision(null); setConfluence(null); setVerdict(null);
+    setDecision(null); setDecisionSnapshot(null); setConfluence(null); setVerdict(null);
     chargerDecision(); chargerVerdict(); chargerConfluence(); chargerStatuts(); chargerJournal();
     const iDec = setInterval(() => { if (vivant) chargerDecision(); }, 15000);
     const iVer = setInterval(() => { if (vivant) chargerVerdict(); }, 15000);
@@ -5400,7 +5442,7 @@ function LiveMarket({ onToJournal }) {
               {aiAnnotations && (
                 <button type="button" className="btn sm ghost" disabled={aiBusy}
                   onClick={async () => {
-                    await api(`/chart/annotations?symbol=${encodeURIComponent(symbol)}&tf=${encodeURIComponent(tf)}`, { method: 'DELETE' }).catch(() => {});
+                    await api(`/chart/annotations?symbol=${encodeURIComponent(symbol)}&tf=${encodeURIComponent(tf)}&provider=${encodeURIComponent(provider)}`, { method: 'DELETE' }).catch(() => {});
                     setAiAnnotations(null);
                   }}>
                   Effacer tracés IA
@@ -5448,7 +5490,7 @@ function LiveMarket({ onToJournal }) {
               {vue === 'app' ? (
                 <PriceChart candles={observedChartScope===chartScope?candles:[]} report={observedChartScope===chartScope?report:null}
                   levels={observedChartScope===chartScope&&report?report.levels:[]} signal={observedChartScope===chartScope?(meilleurSetup||(decision&&decision.signal)):null}
-                  aiAnnotations={aiAnnotations}
+                  aiAnnotations={aiAnnotations?.symbol===symbol&&aiAnnotations?.tf===tf&&aiAnnotations?.provider===provider?aiAnnotations:null}
                   height={big ? (etroi ? 460 : 620) : (etroi ? 300 : 430)} symbol={symbol} tf={tf} provider={provider}
                   calques={{
                     autoDraw:calqueAutoDraw,
@@ -5474,6 +5516,7 @@ function LiveMarket({ onToJournal }) {
           <PositionsGestion />
 
           {/* Alignement MTF multi-temporel */}
+          <StrategyAlignmentPanel snapshot={decisionSnapshot} symbol={symbol} tf={tf} provider={provider} />
           <MultiTimeframeMatrix confluence={confluence} />
 
           {/* 01 — Cartographie de structure de marché */}
