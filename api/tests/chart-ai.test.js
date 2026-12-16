@@ -77,6 +77,10 @@ describe('Live AI TradingView Chart Annotations', () => {
     );
     assert.equal(getBody.annotations.symbol, 'frxXAUUSD');
 
+    let otherBody=null;
+    routes.get['/api/chart/annotations']({query:{symbol:'frxXAUUSD',tf:'5m',provider:'binance'}},{status(){return this;},json(d){otherBody=d;return this;}});
+    assert.equal(otherBody.annotations,null);
+    assert.ok(postBody.annotations.lines.some(l=>l.title==='Support IA M5'));
     let delBody = null;
     routes.delete['/api/chart/annotations'](
       { query: { symbol: 'frxXAUUSD', tf: '5m' } },
