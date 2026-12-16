@@ -1820,6 +1820,8 @@ function PriceChart({ candles, levels, signal, height, symbol, tf, provider, rep
   // tourne. Sans lui, un calque inactif et un graphique sans zones se
   // ressemblent (un cadre vide).
   const [zonesTracees, setZonesTracees] = useState(null);
+  const autoDraw=useMemo(()=>calques.autoDraw===false?null:window.FiveTradeAutoDraw?.analyze(candles,tf),[candles,tf,calques.autoDraw]);
+  const utLabel=window.FiveTradeAutoDraw?.labels[tf]||String(tf||'').toUpperCase();
 
   useEffect(() => {
     if (window.LightweightCharts) { setLibPrete(true); setLibMissing(false); return; }
@@ -1924,7 +1926,7 @@ function PriceChart({ candles, levels, signal, height, symbol, tf, provider, rep
     if (!series) return;
     api.current.lines.forEach(l => { try { series.removePriceLine(l); } catch (e) {} });
     api.current.lines = [];
-    if (calques.niveaux === false || !candles?.length) return;
+    if (calques.niveaux === false || !candles?.length || calques.autoDraw!==false&&autoDraw?.levels?.length) return;
     // L'axe ne supporte pas vingt-cinq étiquettes : elles se chevauchaient, se
     // superposaient au prix et rendaient le graphique illisible. On garde les
     // niveaux qui décident — les plus proches du prix — plus le support et la
@@ -1958,7 +1960,7 @@ function PriceChart({ candles, levels, signal, height, symbol, tf, provider, rep
       return series.createPriceLine({ price: l.price, color, lineWidth: 1,
         lineStyle: window.LightweightCharts.LineStyle.Dashed, axisLabelVisible: true, title: l.kind });
     });
-  }, [levels, calques.niveaux, candles?.length, symbol, tf, provider, libPrete]);
+  }, [levels, calques.niveaux, calques.autoDraw, autoDraw, candles?.length, symbol, tf, provider, libPrete]);
 
   // Tracés IA en direct (lignes + marqueurs sur la série TradingView)
   useEffect(() => {
@@ -2039,37 +2041,47 @@ function PriceChart({ candles, levels, signal, height, symbol, tf, provider, rep
       const ctx = cvs.getContext('2d');
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, w, h);
-      const rep = api.current.report;
-      if (!rep) return;
-      const compte = { ob: 0, fvg: 0, liq: 0, sweep: 0, labels: 0 };
+      const rep = api.current.report||{};
+      if (!candles?.length) return;
+      const compte = { ob: 0, fvg: 0, liq: 0, sweep: 0, labels: 0, sd:0, triangle:0, sr:0 };
+      let plotW=w,plotH=h;
+      try{plotW=Math.max(0,w-chart.priceScale('right').width());plotH=Math.max(0,h-chart.timeScale().height());}catch{}
+      ctx.save();ctx.beginPath();ctx.rect(0,0,plotW,plotH);ctx.clip();
       // Budget de TEXTE : toutes les zones restent tracées, mais seules quelques
       // unes portent un libellé. Vingt-cinq étiquettes au même x se
       // chevauchaient et rendaient le graphique illisible ; les tracés, eux,
       // restent lisibles.
-      const BUDGET_LABELS = 6;
+      const BUDGET_LABELS = 9;
       const peutEtiqueter = () => compte.labels < BUDGET_LABELS;
+      const labelBoxes=[];
+      const drawLabel=(text,x,y,color)=>{
+        if(!text||!peutEtiqueter())return;
+        ctx.font='600 10px ui-sans-serif, system-ui, sans-serif';
+        const width=ctx.measureText(text).width+10;if(width>plotW)return;
+        const left=Math.max(2,Math.min(x,plotW-width-2)),top=Math.max(2,Math.min(y,plotH-16));
+        if(labelBoxes.some(q=>left<q.x+q.w&&left+width>q.x&&top<q.y+16&&top+16>q.y))return;
+        ctx.fillStyle='rgba(8,12,20,.94)';ctx.fillRect(left,top,width,16);
+        ctx.fillStyle=color;ctx.fillText(text,left+5,top+11);
+        labelBoxes.push({x:left,y:top,w:width});compte.labels++;
+      };
 
       // Conversion temps → pixel, prix → pixel. null si hors de la vue.
       const X = t => { try { const v = chart.timeScale().timeToCoordinate(t); return Number.isFinite(v) ? v : null; } catch (e) { return null; } };
       const Y = p => { try { const v = series.priceToCoordinate(p); return Number.isFinite(v) ? v : null; } catch (e) { return null; } };
       const tFin = api.current.lastTime;
-      if (!Number.isFinite(tFin)) return;
+      if (!Number.isFinite(tFin)) {ctx.restore();return;}
 
       const zone = (t0, t1, p1, p2, fond, bord, etiquette) => {
         const x0 = X(t0), x1 = X(t1), y0 = Y(p1), y1 = Y(p2);
         if (x0 === null || x1 === null || y0 === null || y1 === null) return;
-        const g = Math.min(x0, x1), d = Math.max(x0, x1);
-        const ht = Math.min(y0, y1), bs = Math.max(y0, y1);
+        const g = Math.max(0,Math.min(x0, x1)), d = Math.min(plotW,Math.max(x0, x1));
+        const ht = Math.max(0,Math.min(y0, y1)), bs = Math.min(plotH,Math.max(y0, y1));
+        if(d<g||bs<ht)return;
         if (d < 0 || g > w || bs < 0 || ht > h) return;
         const lg = Math.max(2, d - g), hh = Math.max(1.5, bs - ht);
         ctx.fillStyle = fond; ctx.fillRect(g, ht, lg, hh);
         if (bord) { ctx.strokeStyle = bord; ctx.lineWidth = 1; ctx.strokeRect(g + .5, ht + .5, lg - 1, hh - 1); }
-        if (etiquette && hh > 11 && peutEtiqueter()) {
-          ctx.font = '10px ui-sans-serif, system-ui, sans-serif';
-          ctx.fillStyle = bord || 'rgba(226,232,240,.75)';
-          ctx.fillText(etiquette, g + 4, ht + 10);
-          compte.labels++;
-        }
+        if(etiquette)drawLabel(etiquette,g+4,ht+2,bord||'#e2e8f0');
       };
 
       const bande = (p1, p2, fond, bord, etiquette) => {
@@ -2091,9 +2103,28 @@ function PriceChart({ candles, levels, signal, height, symbol, tf, provider, rep
         }
       };
 
+      // Tracés locaux, calculés exclusivement à partir des clôtures de cette unité.
+      if(autoDraw){
+        if(calques.niveaux!==false)for(const l of autoDraw.levels){
+          const x=X(l.from),y=Y(l.price);if(x===null||y===null||y<0||y>plotH)continue;
+          ctx.strokeStyle=l.color;ctx.lineWidth=1.5;ctx.setLineDash([6,4]);ctx.beginPath();ctx.moveTo(Math.max(0,x),y);ctx.lineTo(plotW,y);ctx.stroke();ctx.setLineDash([]);
+          drawLabel(l.label,Math.max(3,plotW-145),y-18,l.color);compte.sr++;
+        }
+        if(calques.zones!==false)for(const z of autoDraw.zones){zone(z.from,z.to,z.low,z.high,z.fill,z.color,z.label);compte.sd++;}
+        if(calques.structure!==false)for(const s of autoDraw.segments){
+          const x1=X(s.from),x2=X(s.to),y1=Y(s.p1),y2=Y(s.p2);if([x1,x2,y1,y2].some(x=>x===null))continue;
+          ctx.strokeStyle='#60a5fa';ctx.lineWidth=1.7;ctx.setLineDash([]);ctx.beginPath();ctx.moveTo(x1,y1);ctx.lineTo(x2,y2);ctx.stroke();
+          if(s.label){drawLabel(s.label,x1,y1-18,'#93c5fd');compte.triangle++;}
+        }
+        if(calques.sweeps!==false)for(const s of autoDraw.sweeps){
+          const x=X(s.at),x0=X(s.from),y=Y(s.price),level=Y(s.level);if([x,x0,y,level].some(v=>v===null))continue;
+          ctx.strokeStyle='#c084fc';ctx.lineWidth=1.25;ctx.setLineDash([3,3]);ctx.beginPath();ctx.moveTo(x0,level);ctx.lineTo(x,level);ctx.stroke();ctx.setLineDash([]);
+          ctx.fillStyle='#c084fc';const dir=s.kind==='high'?-1:1;ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x-5,y+dir*8);ctx.lineTo(x+5,y+dir*8);ctx.closePath();ctx.fill();drawLabel(s.label,x+7,y+dir*8-8,'#c084fc');compte.sweep++;
+        }
+      }
       // Order blocks : de leur bougie d'origine jusqu'à maintenant.
       if (calques.zones !== false) {
-        for (const ob of (rep.orderBlocks || [])) {
+        for (const ob of (rep.orderBlocks || []).slice(-3)) {
           const t0 = Math.floor((ob.t || 0) / 1000);
           if (!t0 || !Number.isFinite(ob.low) || !Number.isFinite(ob.high)) continue;
           const haussier = /bull|haus/i.test(String(ob.type || ''));
@@ -2101,10 +2132,10 @@ function PriceChart({ candles, levels, signal, height, symbol, tf, provider, rep
           zone(t0, tFin, ob.low, ob.high,
             haussier ? 'rgba(34,211,138,.10)' : 'rgba(242,84,91,.10)',
             haussier ? 'rgba(34,211,138,.42)' : 'rgba(242,84,91,.42)',
-            'OB ' + (haussier ? 'haussier' : 'baissier'));
+            'OB ' + (haussier ? 'haussier' : 'baissier')+' '+utLabel);
         }
         // Déséquilibres (FVG)
-        for (const f of (rep.fvgs || [])) {
+        for (const f of (rep.fvgs || []).slice(-3)) {
           const t0 = Math.floor((f.t || 0) / 1000);
           if (!t0 || !Number.isFinite(f.low) || !Number.isFinite(f.high)) continue;
           const haussier = /bull|haus/i.test(String(f.type || ''));
@@ -2112,7 +2143,7 @@ function PriceChart({ candles, levels, signal, height, symbol, tf, provider, rep
           zone(t0, tFin, f.low, f.high,
             haussier ? 'rgba(96,165,250,.10)' : 'rgba(251,191,36,.10)',
             haussier ? 'rgba(96,165,250,.40)' : 'rgba(251,191,36,.40)',
-            'FVG ' + (haussier ? 'haussier' : 'baissier'));
+            'FVG ' + (haussier ? 'haussier' : 'baissier')+' '+utLabel);
         }
         // Premium / discount et zone d'entrée optimale : bandes de fond.
         const pd = rep.premiumDiscount;
@@ -2128,7 +2159,7 @@ function PriceChart({ candles, levels, signal, height, symbol, tf, provider, rep
       // Liquidité : là où sont posés les stops.
       if (calques.structure !== false) {
         ctx.font = '10px ui-sans-serif, system-ui, sans-serif';
-        for (const l of (rep.liquidity || [])) {
+        for (const l of (rep.liquidity || []).filter(l=>Number.isFinite(l.price)).sort((a,b)=>Math.abs(a.price-api.current.lastClose)-Math.abs(b.price-api.current.lastClose)).slice(0,3)) {
           const y = Y(l.price);
           if (y === null || y < 0 || y > h) continue;
           ctx.strokeStyle = 'rgba(245,158,11,.55)';
@@ -2138,15 +2169,14 @@ function PriceChart({ candles, levels, signal, height, symbol, tf, provider, rep
           compte.liq++;
           if (peutEtiqueter()) {
             ctx.fillStyle = 'rgba(245,158,11,.9)';
-            ctx.fillText((l.type || 'liquidite') + (l.touches ? ' (' + l.touches + ')' : ''), 6, y - 3);
-            compte.labels++;
+            drawLabel((l.type || 'Liquidité')+' '+utLabel,6,y-18,'#fbbf24');
           }
         }
       }
 
       // Balayages : l'extrême atteint est entouré.
-      if (calques.sweeps !== false) {
-        for (const s of (rep.sweeps || [])) {
+      if (calques.sweeps !== false && !autoDraw) {
+        for (const s of (rep.sweeps || []).slice(-3)) {
           const x = X(Math.floor((s.at || 0) / 1000));
           const y = Y(s.extreme || s.level);
           if (x === null || y === null) continue;
@@ -2270,7 +2300,8 @@ function PriceChart({ candles, levels, signal, height, symbol, tf, provider, rep
 
       // On ne declenche un rendu que si le compte change : redessiner au zoom ne
       // doit pas provoquer une cascade de rendus React.
-      const cle = `${compte.ob}-${compte.fvg}-${compte.liq}-${compte.sweep}`;
+      ctx.restore();
+      const cle = `${compte.ob}-${compte.fvg}-${compte.liq}-${compte.sweep}-${compte.sd}-${compte.triangle}-${compte.sr}`;
       if (api.current.cleZones !== cle) {
         api.current.cleZones = cle;
         setZonesTracees(compte);
@@ -2281,18 +2312,17 @@ function PriceChart({ candles, levels, signal, height, symbol, tf, provider, rep
     dessiner();
     // Redessin à chaque déplacement, zoom ou redimensionnement : sans ces
     // abonnements les zones resteraient collées à leur position d'origine.
-    let sub = null;
-    try { sub = chart.timeScale().subscribeVisibleLogicalRangeChange(dessiner); } catch (e) {}
+    try { chart.timeScale().subscribeVisibleLogicalRangeChange(dessiner); } catch (e) {}
     const ro = new ResizeObserver(dessiner);
     ro.observe(cvs);
     const t1 = setTimeout(dessiner, 120);
     const t2 = setTimeout(dessiner, 700);
     return () => {
       clearTimeout(t1); clearTimeout(t2); ro.disconnect();
-      try { if (sub) chart.timeScale().unsubscribeVisibleLogicalRangeChange(sub); } catch (e) {}
+      try { chart.timeScale().unsubscribeVisibleLogicalRangeChange(dessiner); } catch (e) {}
       api.current.dessiner = null;
     };
-  }, [candles, report, levels, signal, calques.zones, calques.structure, calques.sweeps, calques.niveaux, calques.orderflow]);
+  }, [candles, report, levels, signal, symbol,tf,provider,libPrete,autoDraw,utLabel,calques.zones, calques.structure, calques.sweeps, calques.niveaux, calques.orderflow]);
 
   const reset = () => { try { api.current.chart.timeScale().fitContent(); } catch (e) {} };
 
@@ -2314,7 +2344,7 @@ function PriceChart({ candles, levels, signal, height, symbol, tf, provider, rep
           fontSize:11, color:'#94a3b8', background:'rgba(8,12,20,.78)',
           padding:'3px 9px', borderRadius:6, border:'1px solid rgba(148,163,184,.2)' }}>
           <i className="fas fa-layer-group" style={{ marginRight:6, color:'#60a5fa' }}></i>
-          zones tracées : {zonesTracees.ob} OB · {zonesTracees.fvg} FVG ·
+          {utLabel} · {zonesTracees.sr} S/R · {zonesTracees.sd} Offre/Demande · {zonesTracees.ob} OB · {zonesTracees.fvg} FVG ·
           {' '}{zonesTracees.liq} liquidité · {zonesTracees.sweep} balayage(s)
         </div>
       )}
@@ -4629,6 +4659,7 @@ function LiveMarket({ onToJournal }) {
   const changerTf = setTf;
 
   // Calques visuels SMC interactifs sur le graphique
+  const [calqueAutoDraw,setCalqueAutoDraw]=useState(true);
   const [calqueStructure, setCalqueStructure] = useState(true);
   const [calqueSweeps, setCalqueSweeps] = useState(true);
   const [calqueZones, setCalqueZones] = useState(true);
@@ -5324,9 +5355,11 @@ function LiveMarket({ onToJournal }) {
                 onClick={()=>setCalqueEma(x=>!x)} title="Moyennes calculées sur les clôtures, jamais sur la bougie ouverte">
                 <i className="fas fa-wave-square"></i> EMA 9 / 21
               </button>
+              <button type="button" className={`layer-btn ${calqueAutoDraw?'active':''}`} aria-pressed={calqueAutoDraw} onClick={()=>setCalqueAutoDraw(x=>!x)} title="Tracés locaux sur les bougies clôturées de l’unité affichée, sans signal automatique">Tracés auto · {window.FiveTradeAutoDraw?.labels[tf]||tf}</button>
               {calqueEma&&<span style={{fontSize:11}}><span style={{color:'#fbbf24'}}>EMA 9</span> · <span style={{color:'#38bdf8'}}>EMA 21</span> · clôtures</span>}
             </div>
 
+            <div style={{display:'flex',flexWrap:'wrap',gap:10,padding:'7px 14px',fontSize:11,color:'var(--dim)'}}><span style={{color:'#2dd4bf'}}>Support / demande</span><span style={{color:'#fb7185'}}>Résistance / offre</span><span style={{color:'#c084fc'}}>▲ Liquidité prise</span><span style={{color:'#60a5fa'}}>Triangle possible</span><span>Tracés locaux ≠ signaux qualifiés</span></div>
             {/* En-tête métadonnées cotation & ATR */}
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline',
               flexWrap: 'wrap', gap: 8, padding: '10px 14px 6px', borderBottom: '1px solid var(--border)' }}>
@@ -5418,6 +5451,7 @@ function LiveMarket({ onToJournal }) {
                   aiAnnotations={aiAnnotations}
                   height={big ? (etroi ? 460 : 620) : (etroi ? 300 : 430)} symbol={symbol} tf={tf} provider={provider}
                   calques={{
+                    autoDraw:calqueAutoDraw,
                     structure: calqueStructure,
                     sweeps: calqueSweeps,
                     zones: calqueZones,
