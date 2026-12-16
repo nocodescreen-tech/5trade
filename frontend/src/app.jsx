@@ -4557,7 +4557,7 @@ function LiveIntelligencePanel({symbol,tf,provider,candles,tick,snapshot,offline
   const drawings=useMemo(()=>window.FiveTradeAutoDraw?.analyze(candles,tf),[candles,tf]);
   useEffect(()=>{const id=setInterval(()=>setNow(Date.now()),1000);return()=>clearInterval(id);},[]);
   const clock=Math.max(now,tick?.receivedAt||0,snapshot?.receivedAt||0);
-  const view=api?.inspect({scope,candles,drawings,quote:tick?{symbol:tick.symbol,provider:tick.provider,timeframe:tf,price:tick.prix,receivedAt:tick.receivedAt}:null,snapshot,offline,now:clock});
+  const view=api?.inspect({scope,candles,drawings,quote:tick?{symbol:tick.symbol,provider:tick.provider,timeframe:tf,price:tick.prix,at:tick.t,receivedAt:tick.receivedAt}:null,snapshot,offline,now:clock});
   const eventKey=view?JSON.stringify([view.stage,view.headline,view.message,view.engine,view.roles.map(x=>[x.id,x.aligned,x.motif])]):'';
   useEffect(()=>{if(view&&api)setEvents(old=>api.transition(old,view,clock));},[eventKey]);
   if(!view)return null;
@@ -4977,7 +4977,8 @@ function LiveMarket({ onToJournal }) {
     es.addEventListener('tick', ev => {
       try {
         const t = JSON.parse(ev.data);
-        setTick({ ...t, prec: tickPrec.current, symbol,provider,receivedAt:Date.now() });
+        if(t.symbole!==symbol||t.source!==provider||!Number.isFinite(t.t)||!Number.isFinite(t.prix)||t.prix<=0)return;
+        setTick({ ...t, prec: tickPrec.current, symbol:t.symbole,provider:t.source,receivedAt:Date.now() });
         tickPrec.current = t.prix;
         recus++;
       } catch (e) { /* tick illisible */ }
