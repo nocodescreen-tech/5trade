@@ -85,7 +85,7 @@ function readBuildMeta(rootDir) {
   }
 }
 
-function getBuildInfo({ env = process.env, rootDir = path.resolve(__dirname, '../..') } = {}) {
+function getBuildInfo({ env = process.env, rootDir = path.resolve(__dirname, '../..'), includeBuildMeta = true } = {}) {
   for (const key of SHA_ENV_KEYS) {
     const sha = cleanSha(env?.[key]);
     if (sha) {
@@ -93,7 +93,7 @@ function getBuildInfo({ env = process.env, rootDir = path.resolve(__dirname, '..
     }
   }
 
-  const meta = readBuildMeta(rootDir);
+  const meta = includeBuildMeta ? readBuildMeta(rootDir) : null;
   if (meta) {
     return {
       commitSha: meta.commitSha,

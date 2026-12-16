@@ -96,3 +96,21 @@ test('GET /api/system/metrics exposes build info only when authenticated', async
     server.close();
   }
 });
+
+test('Railpack stamp survives checkout removal and never reuses stale or short metadata',()=>{
+ const {stampBuild}=require('../tools/stamp-build');
+ const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'5trade-build-stamp-'));
+ const stamp='c'.repeat(40),other='d'.repeat(40);
+ try{
+  const git=path.join(tmp,'.git');
+  fs.mkdirSync(git);
+  fs.writeFileSync(path.join(git,'HEAD'),stamp+'\n');
+  const metadata=stampBuild({env:{GIT_SHA:other},rootDir:tmp,now:()=>new Date('2026-12-16T00:00:00Z')});
+  assert.equal(metadata.commitSha,stamp);
+  fs.rmSync(git,{recursive:true});
+  assert.equal(getBuildInfo({env:{},rootDir:tmp}).commitSha,stamp);
+  assert.equal(stampBuild({env:{GIT_SHA:other.slice(0,7)},rootDir:tmp}),null);
+  assert.equal(getBuildInfo({env:{},rootDir:tmp}).source,'unknown');
+  assert.equal(stampBuild({env:{HOSTLESS_GIT_COMMIT:other},rootDir:tmp}).commitSha,other);
+ }finally{fs.rmSync(tmp,{recursive:true,force:true});}
+});
