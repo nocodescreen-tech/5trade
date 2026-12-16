@@ -24,14 +24,22 @@
   const d=snapshot?.decision;
   // DecisionEngine.at is the opening timestamp of its source candle.
   const decisionFresh=same(snapshot,scope)&&d?.at===closed.t&&Number.isFinite(snapshot.receivedAt)&&now-snapshot.receivedAt<=30000&&now>=snapshot.receivedAt;
+  const carte=decisionFresh&&d.carte?.symbol===scope.symbol&&d.carte?.timeframe===scope.timeframe?d.carte:null;
+  const structural=carte?{
+   trend:carte.tendance||null,
+   event:carte.evenement&&valid(carte.evenement.niveau)?{type:carte.evenement.type,level:carte.evenement.niveau,direction:carte.evenement.sens}:null,
+   position:carte.position?.zone||null,
+   sweeps:Array.isArray(carte.balayages)?carte.balayages.length:null,
+   zones:(Array.isArray(carte.zones)?carte.zones:[]).filter(z=>valid(z.low)&&valid(z.high)&&z.high>=z.low).slice(0,6).map(z=>({label:z.type,low:z.low,high:z.high,insideAtClose:z.dansLaZone===true,source:z.origine}))
+  }:null;
   const roles=decisionFresh?Object.entries(snapshot.confluencesStrategie||{}).map(([id,v])=>({id,aligned:v.aligne===true,motif:v.motif||v.conflit||null,detail:(v.detail||[]).map(x=>({tf:x.tf,role:x.role,support:x.support===true,neutral:x.contexteNeutre===true,reason:x.raison||x.erreur||null,closeAt:x.candleCloseAt}))})): [];
-  const state={...base,stage:near?'watch':'search',headline:near?near.label+' · '+near.relation:'Recherche de configurations',message:near?'Repère local observé. Attendre les conditions de la fiche : un contact ne confirme pas une entrée.':'Aucune zone locale proche détectée. Le moteur continue ses évaluations.',price,priceSource:tickOk?'Tick reçu':'Dernière clôture',closedAt:closeAt,nextClose,observations,roles,decisionFresh};
+  const state={...base,stage:near?'watch':'search',headline:near?near.label+' · '+near.relation:'Recherche de configurations',message:near?'Repère local observé. Attendre les conditions de la fiche : un contact ne confirme pas une entrée.':'Aucune zone locale proche détectée. Le moteur continue ses évaluations.',price,priceSource:tickOk?'Tick reçu':'Dernière clôture',closedAt:closeAt,nextClose,observations,roles,decisionFresh,structural};
   if(!decisionFresh)return {...state,engine:'Décision récente non disponible'};
   const engine=d.decision||'Non documentée';
   const risk=d.risque;
   const retained=Array.isArray(d.signauxRetenus)?d.signauxRetenus:[];
   const confirmed=['ACHAT','VENTE'].includes(engine)&&retained.some(x=>x.executable===true)&&risk?.ok===true;
-  return {...state,stage:confirmed?'engine_confirmed':engine==='ATTENTE'?'waiting':state.stage,headline:confirmed?'Configuration confirmée par le moteur':engine==='ATTENTE'?'Confirmation ou contrôle attendu':state.headline,message:confirmed?'Le moteur a confirmé une configuration sur la clôture de référence. Vérifier séparément le statut de publication.':d.raison||state.message,engine,checks:Object.entries(d.trace||{}).filter(([k,v])=>['detection','validation','confirmation','execution'].includes(k)&&v).map(([k,v])=>({stage:k,ok:v.ok===true,text:v.resume||null})),risk:risk?.ok===true?'Contrôle accepté':risk?.ok===false?'Contrôle refusé ou non effectué':'Non vérifié'};
+  return {...state,stage:confirmed?'engine_confirmed':engine==='ATTENTE'?'waiting':state.stage,headline:confirmed?'Configuration confirmée par le moteur':engine==='ATTENTE'?'Confirmation ou contrôle attendu':state.headline,message:confirmed?'Le moteur a confirmé une configuration sur la clôture de référence. Vérifier séparément le statut de publication.':d.raison||state.message,engine,checks:Object.entries(d.trace||{}).filter(([k,v])=>['detection','validation','confirmation','execution'].includes(k)&&v).map(([k,v])=>({stage:k,ok:v.ok===true,text:v.resume||null})),risk:(risk?.scope==='portefeuille_simule'?'Portefeuille simulé · ':'')+(risk?.ok===true?'Contrôle accepté':risk?.ok===false?'Contrôle refusé ou non effectué':'Non vérifié')};
  }
  function transition(events,view,now){
   const key=JSON.stringify([view.scope,view.stage,view.headline,view.engine,view.message,view.roles.map(x=>[x.id,x.aligned,x.motif])]);
