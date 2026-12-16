@@ -87,3 +87,18 @@ test('sampled training cannot qualify despite complete profitable validation',as
  assert.equal(r.coverage.failedValidation,0);
  assert.equal(r.qualificationRecherche.statut,'non_etablie');
 });
+
+test('training rejection explains insufficient sample and negative expectancy; skipped OOS is not executed',async()=>{
+ const r=await WF.walkForward({candles:bars,candidates:[{id:'a',version:'1'},{id:'b',version:'1'}],train:200,test:100,run:async(w,p)=>({
+  trades:Array.from({length:p.id==='a'?3:20},(_,i)=>({at:w[i].t,clotureAt:w[i+1].t,resultat:p.id==='a'?'tp1':'sl',rNet:p.id==='a'?1:-1,fraisConnus:true})),
+  diagnostic:{evaluated:180,candidates:3,entries:3}
+ })});
+ assert.equal(r.coverage.validationCandlesExecuted,0);
+ assert.equal(r.coverage.validationWindowsExecuted,0);
+ for(const f of r.folds){
+  assert.equal(f.selected,null);
+  assert.ok(f.training.find(s=>s.id==='a').selectionReasons.some(x=>x.includes('3 / 20')));
+  assert.ok(f.training.find(s=>s.id==='b').selectionReasons.some(x=>x.includes('Espérance')));
+  assert.equal(f.training[0].diagnostic.evaluated,180);
+ }
+});

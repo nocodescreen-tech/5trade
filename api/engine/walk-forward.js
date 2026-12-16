@@ -89,13 +89,21 @@ async function walkForward({candles,candidates,run,train=600,test=400,minTrades=
     const errors=(r.etapes||[]).filter(e=>e.erreur).length;
     if(errors)return {metrics:Performance.metriques([]),trades:[],reason:'Rejeu incomplet : '+errors+' erreur(s) moteur'};
     const integrity=!r.coverage||(r.coverage.pas===1&&r.coverage.skipsSampling===0&&r.coverage.unprocessed===0);
-    return {metrics:Performance.metriques(valid),trades:valid,integrity,coverage:r.coverage,reason:valid.length?null:'Aucun résultat net clôturé avec frais connus'};
+    return {metrics:Performance.metriques(valid),trades:valid,integrity,coverage:r.coverage,diagnostic:r.diagnostic,reason:valid.length?null:'Aucun résultat net clôturé avec frais connus'};
   }
   for(let offset=0;offset+train+test<=series.length&&folds.length<limit;offset+=test){
     const training=series.slice(offset,offset+train);
     const validation=series.slice(offset+train,offset+train+test);
     const scores=[];
-    for(const p of fixed){const result=await assess(training,p);scores.push({id:p.id,version:p.version,...result.metrics,reason:result.reason||null,integrity:result.integrity===true,coverage:result.coverage});}
+    for(const p of fixed){
+      const result=await assess(training,p),m=result.metrics;
+      const selectionReasons=[];
+      if(result.reason)selectionReasons.push(result.reason);
+      if(m.n<minTrades)selectionReasons.push(m.n+' / '+minTrades+' trades clôturés requis en entraînement');
+      if(m.n>0&&!(m.expectancyR>0))selectionReasons.push('Espérance nette non positive ou non mesurable');
+      if(result.integrity!==true)selectionReasons.push('Intégrité du rejeu non démontrée');
+      scores.push({id:p.id,version:p.version,...m,reason:result.reason||null,integrity:result.integrity===true,coverage:result.coverage,diagnostic:result.diagnostic,selectionReasons});
+    }
     scores.sort((a,b)=>(b.expectancyR??-Infinity)-(a.expectancyR??-Infinity)||String(a.id).localeCompare(String(b.id)));
     const selected=scores.find(s=>s.n>=minTrades&&s.expectancyR>0);
     const fold={trainFrom:training[0].t,trainTo:training.at(-1).t,testFrom:validation[0].t,testTo:validation.at(-1).t,training:scores,selected:selected?{id:selected.id,version:selected.version}:null};
@@ -104,8 +112,8 @@ async function walkForward({candles,candidates,run,train=600,test=400,minTrades=
     folds.push(fold);
   }
   const outOfSample=Performance.metriques(results);
-  const coverage={candles:series.length,train,test,folds:folds.length,validationCandles:folds.length*test,unusedTail:Math.max(0,series.length-train-folds.length*test),failedValidation:folds.filter(f=>f.selected&&f.validationIntegrity===false).length,failedTraining:folds.filter(f=>f.selected&&f.trainingIntegrity===false).length};
-  return {ok:true,method:'rolling_selection_disjoint_test',candidates:fingerprints,folds,outOfSample,coverage,
+  const coverage={candles:series.length,train,test,folds:folds.length,validationCandles:folds.length*test,validationCandlesExecuted:folds.filter(f=>f.selected).length*test,validationWindowsExecuted:folds.filter(f=>f.selected).length,unusedTail:Math.max(0,series.length-train-folds.length*test),failedValidation:folds.filter(f=>f.selected&&f.validationIntegrity===false).length,failedTraining:folds.filter(f=>f.selected&&f.trainingIntegrity===false).length};
+  return {ok:true,method:'rolling_selection_disjoint_test',trainingCriteria:{minTrades,positiveExpectancy:true},candidates:fingerprints,folds,outOfSample,coverage,
     ...(fingerprints.length===1?{qualificationRecherche:qualificationRecherche(fingerprints,folds,outOfSample)}:{}),
     independentValidationProven:false,selectionAppliedToLive:false,
     bootstrap:blockBootstrap(results),caveat:'Chaque fenêtre est rejouée isolément, avec coûts déclarés et période de chauffe interne. Aucun avantage futur garanti.'};

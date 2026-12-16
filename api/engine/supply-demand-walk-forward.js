@@ -86,6 +86,7 @@ function avancer(position,b,sorties){
 }
 function rejouer(window,series,reglages,{symbol,fees,inspect=S.inspecter}={}){
  const trades=[],utilisees=new Set();
+ const diagnostic={evaluated:0,candidates:0,duplicates:0,entries:0,rejectedAtOpen:0,blockedByPosition:0,byReason:{}};
  let ouverte=null,enAttente=null;
  function fermer(b,resultat){
   const f=F.coutEnR(symbol,ouverte.entree,ouverte.risk,fees);
@@ -99,8 +100,8 @@ function rejouer(window,series,reglages,{symbol,fees,inspect=S.inspecter}={}){
    const risk=side*(entree-p.stop);
    // No assumed fill if the opening jumped beyond a first target or stop.
    if(risk>0&&(p.tp1-entree)*side>0&&(p.tp2-entree)*side>=2*risk){
-    ouverte={at:b.t,side,p,entree,risk,gross:0,reste:100,pris:new Set()};
-   }
+    ouverte={at:b.t,side,p,entree,risk,gross:0,reste:100,pris:new Set()};diagnostic.entries++;
+   }else diagnostic.rejectedAtOpen++;
    enAttente=null;
   }
   if(ouverte){
@@ -112,16 +113,22 @@ function rejouer(window,series,reglages,{symbol,fees,inspect=S.inspecter}={}){
    ouverte.gross=gross+reste*(b.c-entree)*side/(risk*100);
    fermer(b,'expire');
   }
-  if(ouverte||i>=window.length-2)continue;
+  if(ouverte){diagnostic.blockedByPosition++;continue;}
+  if(i>=window.length-2)continue;
   const asOf=b.t+S.UT.M5;
   const lecture=inspect({series,asOf,params:reglages.params});
   if(lecture.statut==='non_evalue')throw Error(lecture.raison);
+  diagnostic.evaluated++;
   const c=lecture.candidat;
-  if(!c||c.entreeAt!==asOf)continue;
+  if(!c||c.entreeAt!==asOf){
+   const reason=['Pas de biais H4 directionnel','Pas de séquence zone fraîche → rejet M15 → confirmation M5','Stop ou potentiel de 2R non mesurable'].includes(lecture.raison)?lecture.raison:'Autre absence de candidat confirmé';
+   diagnostic.byReason[reason]=(diagnostic.byReason[reason]||0)+1;continue;
+  }
+  diagnostic.candidates++;
   const key=c.zone.detectee+':'+c.direction;
-  if(!utilisees.has(key)){utilisees.add(key);enAttente=c;}
+  if(!utilisees.has(key)){utilisees.add(key);enAttente=c;}else diagnostic.duplicates++;
  }
- return {trades};
+ return {trades,diagnostic};
 }
 async function executer({series,symbol,doc,reglages,fees,train,test,maxFolds=3,inspect,engineId}){
  const candles=series.M5,seriesValidees={};
