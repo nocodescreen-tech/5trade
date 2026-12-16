@@ -106,3 +106,5 @@ data/alerts.json
 *.pfx
 *.dump
 *.sql.gz
+
+/build-meta.json
