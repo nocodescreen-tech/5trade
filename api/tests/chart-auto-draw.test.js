@@ -25,3 +25,14 @@ test('insufficient or non-chronological bars never produce drawings',()=>{
   const r=analyze(b,'5m');assert.ok(r.reason);assert.equal(r.levels.length,0);assert.equal(r.zones.length,0);
  }
 });
+
+test('triangle uses three confirmed converging highs and lows, with observed timestamps only',()=>{
+ const b=Array.from({length:44},(_,i)=>mk(i,100,101,99,100));
+ for(const [i,h] of [[20,110],[28,108],[36,106]])b[i].h=h;
+ for(const [i,l] of [[23,90],[31,92],[39,94]])b[i].l=l;
+ const r=analyze(b,'5m');assert.equal(r.segments.length,2);
+ assert.equal(r.segments[0].label,'Triangle possible M5');
+ assert.ok(r.segments[0].p1>r.segments[0].p2&&r.segments[1].p1<r.segments[1].p2);
+ assert.ok(r.segments.every(s=>b.some(x=>x.t/1000===s.from)&&b.some(x=>x.t/1000===s.to)));
+ assert.equal(analyze(b.slice(0,40),'5m').segments.length,0);
+});
