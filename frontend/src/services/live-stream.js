@@ -74,7 +74,10 @@
         'archive.synced',
         'strategy.updated',
         'analysis.completed',
-        'chart.annotated'
+        'chart.annotated',
+        'setup.approaching',
+        'setup.zone_reached',
+        'setup.invalidated'
       ];
       for (const type of eventTypes) {
         es.addEventListener(type, (ev) => {

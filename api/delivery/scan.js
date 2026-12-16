@@ -398,6 +398,17 @@ async function scanComplet({ market, signals, tf = '15m', intervalleMin = INTERV
       dureeMs: etat.dernier.dureeMs
     });
   } catch {}
+  try {
+    const { getSharedSetupTracker } = require('../engine/setup-tracker');
+    const tracker = getSharedSetupTracker();
+    const active = await tracker.listWatches({ activeOnly: true });
+    for (const w of active) {
+      const match = signaux.find((s) => (s.symbole || s.symbol) === w.symbol && s.provider === w.provider && Number.isFinite(s.prix ?? s.entry));
+      if (match) {
+        await tracker.evaluateTick({ symbol: w.symbol, provider: w.provider, price: Number(match.prix ?? match.entry), tickAt: fin });
+      }
+    }
+  } catch {}
   return etat.dernier;
 }
 
