@@ -4,7 +4,14 @@ const MTF=require('../strategy-engine/mtf-history');
 const Replay=require('./rejeu-direct');
 const WF=require('./walk-forward');
 
-async function calculate({candles,profiles,train,test,maxFolds,pas,symbol,tf,provider,fees,risk,series}){
+async function calculate(input){
+ const {kind,candles,profiles,train,test,maxFolds,pas,symbol,tf,provider,fees,risk,series}=input;
+ if(kind==='supply-demand'||kind==='sr-retest'){
+  const SR=require('./sr-retest-research');
+  const W=require('./supply-demand-walk-forward');
+  return W.executer({...input,...(kind==='sr-retest'?{inspect:SR.inspecter,engineId:SR.PREFS.id}:{})});
+ }
+ if(kind!==undefined)throw Error('Type de rejeu inconnu');
  const confluenceHistorique=MTF.createConfluence({tf,provider,symbol,series,quality:require('../data-engine/quality'),signals:require('./signals')});
  return WF.walkForward({candles,candidates:profiles,train,test,maxFolds,
   run:(window,p)=>Replay.rejouer(window,{symbol,timeframe:tf,provider},{profils:[p],strategieStricte:true,frais:fees},

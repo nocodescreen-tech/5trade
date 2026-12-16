@@ -134,8 +134,18 @@ async function executer({series,symbol,doc,reglages,fees,train,test,maxFolds=3,i
   if(bars.filter(b=>b.t+step<=start).length<warmup||asOf-(bars.at(-1)?.t+step)>=step)
    throw Error('Historique '+k+' incomplet au début ou à la fin.');
  }
+ // Folds may revisit the same closure. The version has fixed settings, and
+ // detector inputs depend only on the frozen series and closure timestamp.
+ const byClose=new Map(),detector=inspect||S.inspecter;
+ const cachedInspect=(input)=>{
+  if(!byClose.has(input.asOf)){
+   const v=detector(input);
+   byClose.set(input.asOf,{statut:v.statut,raison:v.raison,candidat:v.candidat||null});
+  }
+  return byClose.get(input.asOf);
+ };
  const result=await WF.walkForward({candles:series.fenetre,candidates:[version(doc,reglages,engineId)],train,test,maxFolds,
-  run:(window,p)=>rejouer(window,series,p.reglages,{symbol,fees,inspect})});
+  run:(window,p)=>rejouer(window,series,p.reglages,{symbol,fees,inspect:cachedInspect})});
  // A research variant never promotes or rewrites the saved strategy. Keep
  // the existing official verdict closed until an exact registry version exists.
  return {...result,mode:'variante_recherche',publicationAutorisee:false,
