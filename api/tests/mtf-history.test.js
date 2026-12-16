@@ -28,3 +28,17 @@ test('wrong provider, duplicate bars, insufficient warmup and invalid execution 
  assert.throws(()=>H.requiredUnits([p],'1h'),/incompatible/);
  assert.throws(()=>H.requiredUnits([{...p,timeframes:['5m','unknown']}],'5m'),/incompatible/);
 });
+
+test('10,000-bar archive lookup matches full scan at every close, including boundaries',()=>{
+ const O=require('../strategy-engine/orchestrateur-tf');
+ const series=Array.from({length:10000},(_,i)=>({t:1700000000000+i*60000,closed:true}));
+ for(let i=0;i<=series.length;i++){
+  const at=series[0].t+i*60000;
+  const bounded=H.closedWindow(series,60000,at);
+  const expected=O.cloturesA(series,'1m',at).slice(-300);
+  assert.equal(bounded.length,expected.length);
+  assert.equal(bounded[0]?.t,expected[0]?.t);
+  assert.equal(bounded.at(-1)?.t,expected.at(-1)?.t);
+  assert.ok(bounded.every((b,j)=>b===expected[j]));
+ }
+});
