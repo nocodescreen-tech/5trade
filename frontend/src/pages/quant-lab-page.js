@@ -62,6 +62,71 @@
   }
 
 
+
+  // Presentation only: qualification is determined by the server, not the UI.
+  const reportNum=(v,d=2)=>Number.isFinite(v)?v.toLocaleString('fr-FR',{maximumFractionDigits:d}):'Non mesuré';
+  const reportDate=v=>Number.isFinite(v)?new Date(v).toISOString().slice(0,16).replace('T',' ')+' UTC':'Date inconnue';
+  function WalkForwardReport(e,r,{nameFor=id=>id,exportProof}={}){
+    const folds=r.folds||[],m=r.outOfSample||{},c=r.coverage||{},n=folds.filter(f=>f.selected).length;
+    const qualified=r.qualificationRecherche?.statut==='criteres_atteints',has=m.n>0,total=r.data?.count??c.candles,tail=c.unusedTail;
+    const minimum=r.trainingCriteria?.minTrades,actual=c.validationCandlesExecuted??(Number.isFinite(c.test)?n*c.test:undefined);
+    const card={border:'1px solid var(--border)',borderRadius:12,padding:14,minWidth:0,background:'var(--panel2)'};
+    const grid={display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(100%,155px),1fr))',gap:10};
+    const muted={color:'var(--dim)',fontSize:12,lineHeight:1.55};
+    const paragraph=(s,key)=>e('p',{key,style:muted},s);
+    const metric=(label,value,hint)=>e('div',{key:label,style:{...card,padding:12}},paragraph(label),e('strong',{style:{display:'block',fontSize:21,overflowWrap:'anywhere'}},value),paragraph(hint));
+    const section=(title,...children)=>e('section',{style:card},e('h4',{style:{margin:'0 0 12px',fontSize:15}},title),...children);
+    const tiles=items=>e('div',{style:grid},...items.map(x=>metric(...x)));
+    const title=qualified?'Critères historiques atteints':!folds.length?'Validation non documentée':!n?'Entraînement insuffisant':!has?'Validation sans trade clôturé':'Critères historiques non atteints';
+    const explanation=qualified?'Les critères du test historique sont atteints. Ce résultat ne déclenche aucun signal.':!folds.length?'Le rapport ne contient pas les fenêtres nécessaires pour expliquer la sélection.':!n?'Aucun candidat retenu à l’entraînement. La stratégie n’a pas été évaluée sur les périodes de validation.':!has?'Des validations ont été lancées, mais aucun trade net clôturé ne permet de mesurer la rentabilité.':'Des trades ont été évalués hors entraînement, mais certains critères ne sont pas satisfaits.';
+    const next=qualified?'Vérifier la version exacte et effectuer une validation indépendante avant toute autorisation de publication.':!n?'Consulter les motifs par cycle. Vérifier les règles et les frais. Tester un historique plus large ou d’autres instruments compatibles sans assouplir les critères pour obtenir un résultat.':!has?'Consulter les motifs de validation et contrôler les règles d’entrée.':'Lire les critères non atteints. Toute modification des règles constitue une nouvelle variante à tester séparément.';
+    const steps=[['Historique',Number.isFinite(total)?reportNum(total,0)+' bougies':'Non documenté','Données obtenues'],['Entraînement',n+'/'+folds.length+' retenues','Sélection sur le passé'],['Validation',n?n+' fenêtre(s) lancée(s)':'Non lancée','Test sur une période distincte'],['Publication','Non autorisée','Recherche uniquement']];
+    const financial=[['Trades clôturés',reportNum(m.n,0),'Opérations terminées en validation'],['Résultat net',has?reportNum(m.rTotal)+' R':'Non mesuré','Gain ou perte après frais'],['Profit Factor',has&&m.sansPerte===true?'Sans perte observée':has?reportNum(m.profitFactor):'Non mesuré','Gains divisés par pertes'],['Drawdown maximal',has?reportNum(m.maxDrawdownR)+' R':'Non mesuré','Plus forte baisse depuis un sommet'],['Taux de réussite',has&&Number.isFinite(m.winRate)?reportNum(m.winRate)+' %':'Non mesuré','Part des trades gagnants parmi gains et pertes'],['Espérance par trade',has?reportNum(m.expectancyR)+' R':'Non mesuré','Résultat net moyen par opération']];
+    const coverage=[['Bougies obtenues',reportNum(total,0),'Demandées : '+reportNum(r.data?.requested??r.replayCoverage?.requested,0)],['Validation planifiée',reportNum(c.validationCandles,0),'Bougies réservées aux tests'],['Validation lancée',reportNum(actual,0),'Fenêtres lancées, pas preuve de rejeu intégral'],['Fin non planifiée',reportNum(tail,0),'Bougies hors du plan de fenêtres']];
+    const bar=Number.isFinite(total)&&total>0&&Number.isFinite(tail)&&tail>=0&&tail<=total?e('div',{style:{marginTop:12}},e('div',{role:'img','aria-label':reportNum(total-tail,0)+' bougies planifiées, '+reportNum(tail,0)+' non planifiées',style:{height:10,borderRadius:8,background:'var(--border)',overflow:'hidden'}},e('div',{style:{height:'100%',width:100*(total-tail)/total+'%',background:'var(--ok)'}})),paragraph(reportNum((total-tail)*100/total,1)+' % dans le plan de fenêtres. Cela ne signifie pas que toutes ces bougies ont été évaluées.')):null;
+    const training=t=>{
+      const d=t.diagnostic,measured=t.n>0;
+      const rows=d?[['Clôtures évaluées',d.evaluated],['Configurations détectées',d.candidates],['Entrées acceptées',d.entries],['Entrées refusées',d.rejectedAtOpen],['Doublons écartés',d.duplicates]]:[];
+      const diagnostics=rows.map(([label,v])=>e('div',{key:label,style:{display:'flex',justifyContent:'space-between',gap:8,padding:'6px 0',borderBottom:'1px solid var(--border)'}},e('span',null,label),e('strong',null,reportNum(v,0))));
+      if(d?.openRejections){
+        diagnostics.push(e('h5',{key:'opening'},'Pourquoi les entrées ont été refusées'));
+        for(const [label,v] of [['Stop franchi ou risque invalide',d.openRejections.invalidRisk],['Premier objectif déjà dépassé',d.openRejections.pastFirstTarget],['Gain potentiel inférieur à deux fois le risque',d.openRejections.below2R]])diagnostics.push(paragraph(label+' : '+reportNum(v,0),label));
+      }
+      for(const [reason,v] of Object.entries(d?.byReason||{}).sort((a,b)=>b[1]-a[1]))diagnostics.push(paragraph(reason+' : '+reportNum(v,0)+' clôtures',reason));
+      const reasons=t.selectionReasons?.length?t.selectionReasons:[t.reason].filter(Boolean);
+      return e('div',{key:t.id,style:{...card,margin:'8px 0'}},e('strong',{style:{overflowWrap:'anywhere'}},nameFor(t.id)),
+        tiles([['Trades clôturés',reportNum(t.n,0),Number.isFinite(minimum)?'Minimum : '+minimum:'Minimum non documenté'],['Résultat net',measured?reportNum(t.rTotal)+' R':'Non mesuré','Après frais'],['Espérance',measured?reportNum(t.expectancyR)+' R':'Non mesuré','Positive requise'],['Profit Factor',measured&&t.sansPerte?'Sans perte observée':measured?reportNum(t.profitFactor):'Non mesuré','Gains / pertes'],['Drawdown',measured?reportNum(t.maxDrawdownR)+' R':'Non mesuré','Baisse maximale']]),
+        ...reasons.map((x,i)=>e('p',{key:i},x)),d&&e('div',null,e('h5',null,'Parcours des configurations'),...diagnostics));
+    };
+    const cycleCards=folds.map((f,i)=>e('details',{key:i,style:{borderTop:'1px solid var(--border)',padding:'12px 0'}},
+      e('summary',{style:{cursor:'pointer',fontWeight:650}},'Cycle '+(i+1)+' · '+(f.selected?'Candidat retenu':'Aucun candidat retenu')),
+      paragraph('Entraînement : '+reportDate(f.trainFrom)+' → '+reportDate(f.trainTo)),
+      paragraph('Validation : '+reportDate(f.testFrom)+' → '+reportDate(f.testTo)+' · '+(f.selected?'lancée':'non lancée')),
+      ...(f.training||[]).map(training),paragraph(f.reason||(f.validation?.n!=null?f.validation.n+' trades clôturés en validation.':'Résultat de validation non documenté.'))));
+    const evidenceId=r.persistence?.id||r.data?.sha256||r.candidates?.[0]?.sha256||'rapport';
+    const evidence=[];
+    if(r.preparation)evidence.push(paragraph('Préparation : '+(r.preparation.regle?.libelle||r.preparation.origine||'Non documentée')));
+    for(const p of r.candidates||[])evidence.push(e('p',{key:p.id,style:{overflowWrap:'anywhere'}},nameFor(p.id)+' · '+(p.version==='snapshot-non-publie'?'Copie figée non publiée (recherche uniquement)':p.version||'Version inconnue')+' · '+(p.raisonVersion||'')+' · Empreinte '+(p.sha256||'—')));
+    if(r.persistence)evidence.push(e('p',{style:{overflowWrap:'anywhere'}},r.persistence.persisted?'Preuve enregistrée dans PostgreSQL · '+r.persistence.id:'Preuve non enregistrée : '+(r.persistence.reason||'raison inconnue')));
+    for(const [label,v] of [['SHA-256 fiche',r.evidence?.ficheHash],['SHA-256 frais',r.evidence?.feeHash],['SHA-256 données',r.data?.sha256]])if(v)evidence.push(e('p',{key:label,style:{overflowWrap:'anywhere'}},label+' : '+v));
+    for(const x of r.dataMtf||[])evidence.push(e('p',{key:x.timeframe,style:{overflowWrap:'anywhere'}},x.timeframe+' · '+x.count+' bougies · SHA-256 '+x.sha256));
+    const exportButton=label=>exportProof&&e('button',{type:'button',className:'btn ghost sm',onClick:()=>exportProof(r,evidenceId)},label);
+    const reasons=r.qualificationRecherche?.motifs||[];
+    return e('article',{'aria-label':'Rapport de backtest',style:{display:'grid',gap:14,marginTop:14,minWidth:0}},
+      e('header',{style:{...card,borderLeft:'4px solid '+(qualified?'var(--ok)':'var(--dim)'),padding:16}},
+        paragraph('Résultat du backtest · '+(r.mode==='variante_recherche'?'Variante expérimentale':r.mode==='fiche_exacte_recherche'?'Fiche exacte':'Recherche')),
+        e('h3',{style:{fontSize:20,margin:'8px 0'}},title),
+        r.candidates?.[0]&&e('strong',{style:{overflowWrap:'anywhere'}},nameFor(r.candidates[0].id)),
+        paragraph([r.instrument?.symbol,r.instrument?.provider,r.instrument?.timeframe].filter(Boolean).join(' / ')||'Périmètre non documenté'),
+        e('p',{style:{lineHeight:1.6}},explanation),paragraph('Aucun signal ni ordre autorisé par ce test. '+(r.persistence?.persisted===true?'Preuve enregistrée.':r.persistence?'Enregistrement non confirmé.':'Persistance non documentée.')),exportButton('Exporter les preuves JSON')),
+      section('01 · Les étapes du test',tiles(steps),paragraph('Les fenêtres d’entraînement peuvent se chevaucher. Les validations sont distinctes.')),
+      section('02 · Performances hors entraînement',tiles(financial),!has&&paragraph('Aucun trade clôturé : la rentabilité est non mesurable, et non égale à zéro.'),paragraph('1 R = le risque initial d’une opération, pas le solde du compte.')),
+      section('03 · Couverture des données',tiles(coverage),bar,paragraph('Entraînement : '+reportNum(c.train??r.evidence?.train,0)+' bougies par fenêtre · Validation : '+reportNum(c.test??r.evidence?.test,0)+' · '+folds.length+' cycle(s) planifié(s).')),
+      section('04 · Pourquoi la stratégie est retenue ou refusée',Number.isFinite(minimum)&&paragraph('Sélection : au moins '+minimum+' trades clôturés en entraînement et une espérance nette positive.'),reasons.length>0&&e('ul',null,...reasons.map((x,i)=>e('li',{key:i},x))),...cycleCards),
+      section('05 · Prochaine étape',e('p',{style:{lineHeight:1.6}},next),paragraph(r.limite||'Recherche historique uniquement. Aucun gain futur garanti.')),
+      e('details',{style:card},e('summary',{style:{cursor:'pointer',fontWeight:650}},'Détails techniques et preuves du rejeu versionné'),...evidence,exportButton('Exporter JSON complet')));
+  }
+
   const batchKey=x=>JSON.stringify([x.provider,x.symbol]);
   const batchLimit=8;
   function batchCatalogue(symbols){
@@ -687,57 +752,7 @@
               e('p',null,r.qualificationRecherche?.statut==='criteres_atteints'?'Critères historiques atteints · recherche uniquement':'Qualification historique non établie'),
               e('button',{type:'button',className:'btn ghost sm',onClick:()=>exportProof(r,p.id)},'Exporter JSON'));
           })),
-        wfResult && e('div', { style: { marginTop: 12, padding: 12, borderRadius: 8, background: 'var(--panel2)', border: '1px solid var(--border)', fontSize: 12 } },
-          e('div', { style: { fontWeight: 700, marginBottom: 6, color: 'var(--ok)' } },
-            `Walk-Forward terminé · ${wfResult.instrument?.symbol || wfSymbol} (${wfResult.instrument?.timeframe || wfTf}) · ${wfResult.data?.count || 0} bougies`
-          ),
-          e('div', { style: { color: 'var(--dim)' } }, wfResult.limite || 'Validation chronologique hors échantillon.'),
-          wfResult.replayCoverage && e('p',null,'Rejeu : '+wfResult.replayCoverage.actual+'/'+wfResult.replayCoverage.requested+' bougies · pas '+wfResult.replayCoverage.pas+' · '+(wfResult.coverage?.validationCandles??0)+' bougies en fenêtres OOS · '+(wfResult.coverage?.unusedTail??0)+' en fin non testée'),
-          wfResult.evidence && e('details',null,
-            e('summary',null,'Preuves du rejeu versionné'),
-            wfResult.persistence && e('p',null,wfResult.persistence.persisted?'Preuve enregistrée dans PostgreSQL · '+wfResult.persistence.id:'Preuve non enregistrée : '+wfResult.persistence.reason),
-            e('p',null,'Historique : '+wfResult.data.count+'/'+(wfResult.data.requested??wfResult.replayCoverage?.requested??wfResult.data.count)+' bougies · entraînement '+(wfResult.evidence.train??wfResult.replayCoverage?.train??'—')+' · validation '+(wfResult.evidence.test??wfResult.replayCoverage?.test??'—')+' · cycles max '+(wfResult.evidence.maxFolds??wfResult.replayCoverage?.maxFolds??'—')),
-            e('p',{style:{overflowWrap:'anywhere'}},'SHA-256 fiche : '+wfResult.evidence.ficheHash),
-            wfResult.evidence.feeHash&&e('p',{style:{overflowWrap:'anywhere'}},'SHA-256 frais : '+wfResult.evidence.feeHash),
-            ...(wfResult.dataMtf||[]).map(x=>e('p',{key:x.timeframe,style:{overflowWrap:'anywhere'}},x.timeframe+' · '+x.count+' bougies · SHA-256 '+x.sha256)),
-            e('button',{type:'button',className:'btn',onClick:()=>{
-              const blob=new Blob([JSON.stringify(wfResult,null,2)],{type:'application/json'});
-              const url=URL.createObjectURL(blob),a=document.createElement('a');
-              a.href=url;a.download='5trade-backtest-'+wfResult.data.sha256.slice(0,12)+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
-            }},'Exporter les preuves JSON')),
-          wfResult.preparation&&e('div',null,wfResult.preparation.regle?'Complément testé : '+wfResult.preparation.regle.libelle+' · '+wfResult.preparation.regle.version:wfResult.preparation.origine==='reglages_explicites'?'Réglages personnalisés':'Préparation de recherche automatique : '+wfResult.preparation.origine),
-          e('div',null,(wfResult.outOfSample?.n ?? 0)===0
-            ? ((wfResult.folds||[]).some(f=>f.selected)?'Aucun trade clôturé sur les fenêtres de validation.':'Aucune fenêtre de validation lancée : aucun candidat retenu à l’entraînement.')
-            : 'Hors échantillon : ' + wfResult.outOfSample.n + ' résultat(s) clôturé(s). ' +
-              (Number.isFinite(wfResult.outOfSample.expectancyR) ? 'Espérance nette : ' + wfResult.outOfSample.expectancyR.toFixed(2) + ' R.' : 'Espérance non mesurable.')),
-          wfResult.qualificationRecherche && e('div',{className:'research-result'},
-            e('strong',null,wfResult.qualificationRecherche.statut==='criteres_atteints'
-              ?(wfResult.mode==='variante_recherche'?'Critères atteints pour la variante · recherche uniquement':'Critères historiques atteints · recherche uniquement'):'Qualification historique non établie'),
-            ...(wfResult.qualificationRecherche.motifs||[]).map(m=>e('p',{key:m},m))),
-          Array.isArray(wfResult.candidates) && wfResult.candidates.length>0 && e('ul',{'aria-label':'Fiches réellement testées'},...wfResult.candidates.map(c=>{
-            const name=eligible.find(p=>p.id===c.id)?.titre || c.id;
-            const version=c.typeVersion==='variante_recherche'||wfResult.mode==='variante_recherche'?'Variante de recherche : '+c.version:c.version==='snapshot-non-publie'?'Copie figée non publiée (recherche uniquement)':
-              c.version!=null?'Version enregistrée : '+c.version:'Version non fournie par ce résultat ; relancez le Walk-Forward';
-            return e('li',{key:c.id},e('strong',null,name),' : '+version,
-              c.etatVersion==='brouillon'&&' · Recherche, publication non autorisée',
-              c.raisonVersion&&' · '+c.raisonVersion,
-              c.sha256&&e('span',{title:c.sha256},' · Empreinte '+c.sha256.slice(0,12)));
-          })),
-          (wfResult.folds||[]).length>0 && e('section',{className:'research-panel'},
-            e('h4',null,'Pourquoi le moteur retient ou refuse chaque entraînement'),
-            e('p',{className:'research-muted'},'Fenêtres de validation exécutées : '+(wfResult.folds||[]).filter(f=>f.selected).length+'/'+wfResult.folds.length+' · Chaque entraînement doit atteindre le nombre minimal de trades et une espérance nette positive.'),
-            ...wfResult.folds.map((f,i)=>e('details',{key:i,open:!f.selected},
-              e('summary',null,'Fenêtre '+(i+1)+' : '+(f.selected?'Candidat retenu':'Aucun candidat retenu')),
-              ...(f.training||[]).map(t=>e('div',{key:t.id,className:'research-result'},
-                e('strong',null,(eligible.find(p=>p.id===t.id)?.titre||t.id)+' · '+(t.n??0)+' trades clôturés'),
-                e('p',null,'Net R : '+(t.n?t.rTotal??'—':'—')+' · PF : '+(t.profitFactor??'—')+' · Espérance : '+(t.expectancyR??'—')+' R · DD : '+(t.n?t.maxDrawdownR??'—':'—')+' R'),
-                e('p',null,(t.selectionReasons?.length?t.selectionReasons:[t.reason].filter(Boolean)).join(' · ')||'Voir les métriques de sélection'),
-                t.diagnostic&&e('div',null,
-                  e('p',null,'Clôtures analysées : '+t.diagnostic.evaluated+' · Candidats : '+t.diagnostic.candidates+' · Entrées exécutées en rejeu : '+t.diagnostic.entries+' · Refus à l’ouverture suivante : '+t.diagnostic.rejectedAtOpen+' · Doublons : '+t.diagnostic.duplicates),
-                  t.diagnostic.openRejections&&e('p',null,'Refus à l’ouverture : stop franchi / risque invalide '+t.diagnostic.openRejections.invalidRisk+' · TP1 dépassé '+t.diagnostic.openRejections.pastFirstTarget+' · ratio inférieur à 2R '+t.diagnostic.openRejections.below2R),
-                  ...Object.entries(t.diagnostic.byReason||{}).sort((a,b)=>b[1]-a[1]).map(([reason,n])=>e('p',{key:reason},reason+' : '+n+' clôtures'))))),
-              e('p',null,f.reason||(f.validation?.n??0)+' résultat(s) hors échantillon.'))))
-        )
+        wfResult && WalkForwardReport(e,wfResult,{nameFor:id=>fiches.find(p=>p.id===id)?.titre||id,exportProof})
       ),
       typeof global.StrategyResearchPanel==='function'&&e(global.StrategyResearchPanel,{
         key:'strategy-research:'+scope,api,symbol:wfSymbol.trim(),provider:wfProvider,tf:wfTf}),
