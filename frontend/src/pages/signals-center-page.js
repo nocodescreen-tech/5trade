@@ -34,7 +34,7 @@
       const id=++loadId.current;
       setLoading(true);
       const routes={instruments:'/instruments/actifs',profiles:'/strategies/profiles',scan:'/scan',
-        journal:'/journal-signaux?limite=25',publications:'/signal-publications?limit=25',paper:'/paper-observations?limit=25',ops:'/system/operations',readiness:'/alerts/diagnostic'};
+        journal:'/journal-signaux?limite=25',publications:'/signal-publications?limit=25',paper:'/paper-observations?limit=25',ops:'/system/operations',readiness:'/alerts/diagnostic',watches:'/setups/watches'};
       const res=await Promise.allSettled(Object.values(routes).map(get));
       if(id!==loadId.current)return;
       const ok={},errors=[];
@@ -46,7 +46,7 @@
       const ls=global.FiveTradeLiveStream;
       if(!ls||typeof ls.subscribe!=='function')return undefined;
       return ls.subscribe(ev=>{
-        if(['signal.published','scanner.cycle','strategy.updated'].includes(ev?.type))void load();
+        if(['signal.published','scanner.cycle','strategy.updated','setup.approaching','setup.zone_reached','setup.invalidated'].includes(ev?.type))void load();
       });
     },[load]);
     const instruments=(feeds.instruments?.instruments||[]).filter(x=>x?.actif!==false&&x.symbol&&x.provider);
@@ -204,6 +204,17 @@
           p.manquants?.length>0?e('ul',null,...p.manquants.map(v=>e('li',{key:v},v))):e('p',null,p.motif||'Aucun motif détaillé disponible.'),
           p.nonImplementees?.length>0&&e('div',null,e('p',null,'À traduire en règles vérifiables :'),
             e('ul',null,...p.nonImplementees.map((v,i)=>e('li',{key:i},v))))))),
+      panel('Surveillance persistante des setups (côté serveur)',
+        e('p',{className:'research-muted'},'Suivi persistant des zones d’approche et d’entrée sur le serveur, même navigateur fermé (distinct des signaux publiés).'),
+        table(['Instrument / UT','Sens','Zone','Invalidation','État','Dernier prix','MAJ'],(feeds.watches?.watches||[]).map(w=>[
+          `${w.symbol} · ${w.provider} · ${w.tf}`,
+          w.direction,
+          `${w.zoneLow} – ${w.zoneHigh}`,
+          w.invalidation==null?'—':String(w.invalidation),
+          w.state,
+          w.lastPrice==null?'—':String(w.lastPrice),
+          displayTime(w.updatedAt)
+        ]),'Aucun setup sous surveillance persistante.')),
       panel('Dernier scan · repérage sans ordre',
         e('p',null,scan?.at?displayTime(scan.at)+' · UT : '+((scan.tfs||[]).join(', ')||scan.tf||'non indiquée'):'Aucun cycle terminé disponible.'),
         table(['Instrument/provider','UT','État','Fiche','Raison'],(scan?.resultats||[]).slice(0,25).map(x=>[x.symbole+' · '+value(x.provider),x.tf,x.decision||x.status,x.strategie,x.raison]),'Aucune opportunité dans ce cycle.'),

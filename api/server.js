@@ -4200,6 +4200,7 @@ require('./routes/strategies-research')(app,{requireAuth,Market});
 require('./routes/archive-sync').registerArchiveSyncRoutes(app,{requireAuth,loadAllStrategies:typeof loadAllStrategies==='function'?loadAllStrategies:undefined,saveStrategy:typeof saveStrategy==='function'?saveStrategy:undefined});
 require('./routes/chart-ai').registerChartAiRoutes(app,{requireAuth,Market,Patterns:require('./engine/patterns'),analyserIA:(typeof analyserIA==='function'&&(process.env.NVIDIA_API_KEY||process.env.GEMINI_API_KEY))?analyserIA:null,filtreCalendrier:typeof filtreCalendrier==='function'?filtreCalendrier:undefined,loadAllStrategies:typeof loadAllStrategies==='function'?loadAllStrategies:undefined});
 require('./routes/stream').registerStreamRoutes(app,{requireAuth});
+require('./routes/setup-tracker').registerSetupTrackerRoutes(app,{requireAuth});
 require('./routes/paper-ticket')(app,{requireAuth,Market});
 
 // Prototype mathématique isolé du moteur live : paramètres et coûts explicites.

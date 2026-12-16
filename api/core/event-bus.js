@@ -10,7 +10,10 @@ const EVENTS = Object.freeze({
   ARCHIVE_SYNCED: 'archive.synced',
   STRATEGY_UPDATED: 'strategy.updated',
   ANALYSIS_COMPLETED: 'analysis.completed',
-  CHART_ANNOTATED: 'chart.annotated'
+  CHART_ANNOTATED: 'chart.annotated',
+  SETUP_APPROACHING: 'setup.approaching',
+  SETUP_ZONE_REACHED: 'setup.zone_reached',
+  SETUP_INVALIDATED: 'setup.invalidated'
 });
 
 const MAX_HISTORY = 50;
