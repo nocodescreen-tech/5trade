@@ -97,21 +97,30 @@ function inspecter({series,asOf,params,capital=null}={},historique=null){
  const biais=historique?historique.biais.get(h4Key):describeStructure(pivots(b.H4,cfg.pivot));
  const d=biais==='haussiere'?'BUY':biais==='baissiere'?'SELL':null;
  const out={...etat,statut:'evalue',biais};
- if(!d)return {...out,raison:'Pas de biais H4 directionnel'};
+ if(!d)return {...out,stage:'h4_bias',raison:'Pas de biais H4 directionnel'};
  const h1Key=b.H1.length;
  const valides=()=>zonesH1(b.H1,cfg).filter(z=>!b.H1.some(c=>c.t>=z.detectee&&enDehors(c,z)));
  if(historique&&!historique.zones.has(h1Key))historique.zones.set(h1Key,valides());
  const encoreValides=historique?historique.zones.get(h1Key):valides();
+ const stages=['h1_zone','m15_history','m15_touch','m15_rejection','m5_history','m5_confirmation','m5_trigger'];
+ let stageIndex=0;
+ const reached=n=>{stageIndex=Math.max(stageIndex,n);};
  for(const zone of encoreValides.filter(z=>z.direction===d).reverse()){
+  reached(1);
   // Reject zones whose first observed return cannot be proven from this series.
   const posM15=debutPour(b.M15,zone.detectee);
   if(b.M15[posM15]?.t!==zone.detectee)continue;
+  reached(2);
   let premier;
   for(let i=posM15;i<b.M15.length;i++)if(touche(b.M15[i],zone)){premier=b.M15[i];break;}
-  if(!premier||!rejet(premier,zone,cfg))continue;
+  if(!premier)continue;
+  reached(3);
+  if(!rejet(premier,zone,cfg))continue;
+  reached(4);
   const rejetAt=ferme(premier,UT.M15);
   const posM5=debutPour(b.M5,rejetAt);
   if(b.M5[posM5]?.t!==rejetAt)continue;
+  reached(5);
   let conf=null,confIndex=-1;
   for(let i=posM5;i<b.M5.length;i++){
    const c=b.M5[i];
@@ -122,6 +131,7 @@ function inspecter({series,asOf,params,capital=null}={},historique=null){
      conf={bar:c,cassure:r,type:(d==='BUY'&&tendance==='baissiere')||(d==='SELL'&&tendance==='haussiere')?'CHoCH':'BOS'};break;}
   }
   if(!conf)continue;
+  reached(6);
   if(cfg.modeEntree==='cloture'&&conf.bar.t!==m5.t)continue;
   if(cfg.modeEntree==='retest'){
    const nbDepuis=b.M5.length-confIndex-1;
@@ -135,11 +145,11 @@ function inspecter({series,asOf,params,capital=null}={},historique=null){
   }
   const a=atr(b[cfg.atrStopUT],14);
   const plan=niveaux({d,prix:m5.c,zone,atrStop:a,zonesOpposees:encoreValides.filter(z=>z.direction===inverse(d)),capital});
-  if(!plan)return {...out,raison:'Stop ou potentiel de 2R non mesurable'};
-  return {...out,raison:'Candidat historique uniquement',candidat:{direction:d,zone,rejetAt,confirmation:{type:conf.type,at:ferme(conf.bar,UT.M5),niveau:conf.cassure.price},
+  if(!plan)return {...out,stage:'risk_plan',raison:'Stop ou potentiel de 2R non mesurable'};
+  return {...out,stage:'ready',raison:'Candidat historique uniquement',candidat:{direction:d,zone,rejetAt,confirmation:{type:conf.type,at:ferme(conf.bar,UT.M5),niveau:conf.cassure.price},
     entreeAt:ferme(m5,UT.M5),modeEntree:cfg.modeEntree,niveaux:plan,
     confluencesFacultatives:{alignementH4:true}}};
  }
- return {...out,raison:'Pas de séquence zone fraîche → rejet M15 → confirmation M5'};
+ return {...out,stage:stages[stageIndex],raison:'Pas de séquence zone fraîche → rejet M15 → confirmation M5'};
 }
 module.exports={autoriserPrefixes,UT,configurer,cassure,zonesH1,rejet,niveaux,inspecter};

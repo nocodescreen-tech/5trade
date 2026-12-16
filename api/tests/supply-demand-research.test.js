@@ -35,6 +35,7 @@ test('future and unclosed candles cannot produce a candidate, retest parameters 
  const b=S.inspecter({series:{...series,M5:[...series.M5,{t:asOf,closed:false, c:900}]},asOf,params:cfg});
  assert.deepEqual(a,b);
  assert.equal(a.candidat,null);
+ assert.equal(a.stage,'h4_bias');
  assert.equal(a.publication,false);
  const invalid=[...series.M5];invalid.at(-1).closed=false;
  assert.equal(S.inspecter({series:{...series,M5:invalid},asOf,params:cfg}).statut,'non_evalue');
@@ -69,7 +70,9 @@ const cfg={pivot:1,baseAtrMax:1,rejetMecheRatio:1,atrStopUT:'H1',modeEntree:'clo
  const at=t+UT.M15+3*UT.M5;
  z.M5[j+3]=b(z.M5[j+3].t,103.8,105,103.7,104.8);
  const ctx=S.autoriserPrefixes(z);
- const close=S.inspecter({series:z,asOf:at,params:cfg},ctx).candidat;
+ const report=S.inspecter({series:z,asOf:at,params:cfg},ctx);
+ assert.equal(report.stage,'ready');
+ const close=report.candidat;
  assert.deepEqual(close.confirmation,{type:'BOS',at,niveau:104});
  assert.equal(close.niveaux.stop,99.86264475);
  for(const params of [cfg,{...cfg,modeEntree:'retest',seuilRetestAtr:.2,delaiRetestM5:6}]){

@@ -84,6 +84,7 @@ function avancer(position,b,sorties){
  }
  return position.reste===0?'tp'+(Math.max(...position.pris)+1):null;
 }
+const STAGE_LABELS={h4_bias:'H4 : tendance directionnelle absente',h1_zone:'H1 : aucune zone valide alignée sur le biais',m15_history:'M15 : premier retour à la zone non vérifiable',m15_touch:'M15 : aucun retour dans la zone',m15_rejection:'M15 : premier retour sans rejet conforme',m5_history:'M5 : début de la confirmation non vérifiable',m5_confirmation:'M5 : aucune cassure de structure confirmée',m5_trigger:'M5 : déclenchement absent ou déjà passé',risk_plan:'Stop ou potentiel de 2R non mesurable'};
 function rejouer(window,series,reglages,{symbol,fees,inspect=S.inspecter}={}){
  const trades=[],utilisees=new Set();
  const diagnostic={evaluated:0,candidates:0,duplicates:0,entries:0,rejectedAtOpen:0,blockedByPosition:0,byReason:{},openRejections:{invalidRisk:0,pastFirstTarget:0,below2R:0}};
@@ -125,7 +126,7 @@ function rejouer(window,series,reglages,{symbol,fees,inspect=S.inspecter}={}){
   diagnostic.evaluated++;
   const c=lecture.candidat;
   if(!c||c.entreeAt!==asOf){
-   const reason=['Pas de biais H4 directionnel','Pas de séquence zone fraîche → rejet M15 → confirmation M5','Stop ou potentiel de 2R non mesurable','Aucune zone H1 à deux réactions confirmées','Aucune séquence complète : zone H1 → rebond ou cassure-retest M15 → confirmation M5','Confirmation M5 obtenue mais stop ou potentiel de 2R non mesurable'].includes(lecture.raison)?lecture.raison:'Autre absence de candidat confirmé';
+   const reason=(Object.hasOwn(STAGE_LABELS,lecture.stage)?STAGE_LABELS[lecture.stage]:null)||(['Pas de biais H4 directionnel','Pas de séquence zone fraîche → rejet M15 → confirmation M5','Stop ou potentiel de 2R non mesurable','Aucune zone H1 à deux réactions confirmées','Aucune séquence complète : zone H1 → rebond ou cassure-retest M15 → confirmation M5','Confirmation M5 obtenue mais stop ou potentiel de 2R non mesurable'].includes(lecture.raison)?lecture.raison:'Autre absence de candidat confirmé');
    diagnostic.byReason[reason]=(diagnostic.byReason[reason]||0)+1;continue;
   }
   diagnostic.candidates++;
@@ -152,7 +153,7 @@ async function executer({series,symbol,doc,reglages,fees,train,test,maxFolds=3,i
  const cachedInspect=(input)=>{
   if(!byClose.has(input.asOf)){
    const v=detector(input,historique);
-   byClose.set(input.asOf,{statut:v.statut,raison:v.raison,candidat:v.candidat||null});
+   byClose.set(input.asOf,{statut:v.statut,raison:v.raison,stage:v.stage,candidat:v.candidat||null});
   }
   return byClose.get(input.asOf);
  };

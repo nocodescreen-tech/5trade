@@ -270,3 +270,15 @@ test('2400 archive uses all ten complete planned folds with unchanged 400/200 wi
  assert.equal(res.body.coverage.validationWindowsExecuted,0);
  assert.equal(res.body.publicationAutorisee,false);
 });
+
+test('replay attributes the observed furthest Supply/Demand stage without manufacturing entries',()=>{
+ const step=S.UT.M5,window=Array.from({length:8},(_,i)=>mk(i*step));
+ const stages=['h1_zone','m15_history','m15_touch','m15_rejection','m5_confirmation','m5_trigger'];
+ const r=W.rejouer(window,{},W.configurer(input),{symbol:'R_75',fees,inspect:({asOf})=>({statut:'evalue',raison:'Pas de séquence zone fraîche → rejet M15 → confirmation M5',stage:stages[asOf/step-1]})});
+ assert.equal(r.trades.length,0);
+ assert.equal(r.diagnostic.evaluated,6);
+ assert.equal(r.diagnostic.byReason['H1 : aucune zone valide alignée sur le biais'],1);
+ assert.equal(r.diagnostic.byReason['M15 : premier retour sans rejet conforme'],1);
+ assert.equal(r.diagnostic.byReason['M5 : aucune cassure de structure confirmée'],1);
+ assert.equal(Object.values(r.diagnostic.byReason).reduce((a,b)=>a+b,0),6);
+});
