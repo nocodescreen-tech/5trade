@@ -4,8 +4,8 @@ const EventBus = require('../core/event-bus');
 
 const store = new Map();
 
-function keyOf(symbol, tf) {
-  return `${String(symbol || '').trim().toUpperCase()}::${String(tf || '5m').trim()}`;
+function keyOf(symbol, tf, provider) {
+  return JSON.stringify([String(symbol||'').trim().toUpperCase(),String(tf||'5m').trim(),String(provider||'').trim().toLowerCase()]);
 }
 
 function ema(values, period) {
@@ -158,6 +158,7 @@ Réponds en JSON strict: { "summary": "analyse concise en 1-2 phrases", "extraLi
   }
 }
 
+const unitLabel=tf=>({'1m':'M1','5m':'M5','15m':'M15','30m':'M30','1h':'H1','4h':'H4','1d':'D1'})[tf]||String(tf).toUpperCase();
 function higherTimeframesFor(tf) {
   const order = ['1m', '5m', '15m', '30m', '1h', '4h', '1d'];
   const idx = order.indexOf(tf);
@@ -222,7 +223,8 @@ function registerChartAiRoutes(app, { requireAuth, Market, Patterns, analyserIA,
     const symbol = String(req.query.symbol || '').trim();
     const tf = String(req.query.tf || '5m').trim();
     if (!symbol) return res.status(400).json({ success: false, error: 'Symbole requis' });
-    const data = store.get(keyOf(symbol, tf)) || null;
+    const provider=String(req.query.provider||'').trim();
+    const data = store.get(keyOf(symbol, tf, provider)) || null;
     return res.json({ success: true, annotations: data });
   });
 
@@ -237,7 +239,13 @@ function registerChartAiRoutes(app, { requireAuth, Market, Patterns, analyserIA,
     }
     try {
       const feed = await Market.getCandles(symbol, tf, 180, provider);
-      const base = computeChartAnnotations(feed?.candles || [], { symbol, tf, Patterns });
+      if(!feed||feed.offline||feed.source==='cache'||(provider&&feed.provider!==provider))throw Error('Flux exact indisponible pour les annotations.');
+      const base = computeChartAnnotations(feed.candles || [], { symbol, tf, Patterns });
+      base.provider=provider||feed.provider||null;
+      const label=unitLabel(tf);
+      base.lines=base.lines.map(l=>({...l,title:l.title+' '+label,tf}));
+      base.zones=base.zones.map(z=>({...z,label:z.label+' '+label,tf}));
+      base.markers=base.markers.map(m=>({...m,text:m.text+' '+label,tf}));
 
       // Multi-timeframe analysis & HTF projection onto active chart
       const htfList = Array.isArray(b.timeframes) && b.timeframes.length
@@ -248,27 +256,28 @@ function registerChartAiRoutes(app, { requireAuth, Market, Patterns, analyserIA,
         bias: base.bias,
         price: base.price,
         rsi14: summarizeSeries(feed?.candles || [], tf, { Patterns })?.rsi14 ?? null,
-        swingHigh: base.lines.find((l) => l.title === 'Résistance IA')?.price ?? null,
-        swingLow: base.lines.find((l) => l.title === 'Support IA')?.price ?? null,
+        swingHigh: base.lines.find((l) => l.title.startsWith('Résistance IA'))?.price ?? null,
+        swingLow: base.lines.find((l) => l.title.startsWith('Support IA'))?.price ?? null,
         patternsCount: base.markers.length
       }];
       const htfLines = [];
       for (const htf of htfList) {
         try {
           const hFeed = await Market.getCandles(symbol, htf, 120, provider);
-          const s = summarizeSeries(hFeed?.candles || [], htf, { Patterns });
+          if(!hFeed||hFeed.offline||hFeed.source==='cache'||(base.provider&&hFeed.provider!==base.provider))continue;
+          const s = summarizeSeries(hFeed.candles || [], htf, { Patterns });
           if (s) {
             mtfMatrix.push(s);
             htfLines.push(
-              { price: s.swingHigh, title: `${htf.toUpperCase()} Résistance IA`, color: '#ec4899', style: 'dashed' },
-              { price: s.swingLow, title: `${htf.toUpperCase()} Support IA`, color: '#14b8a6', style: 'dashed' }
+              { price: s.swingHigh, title: `Résistance ${unitLabel(htf)} · projection`, color: '#ec4899', style: 'dashed',tf:htf },
+              { price: s.swingLow, title: `Support ${unitLabel(htf)} · projection`, color: '#14b8a6', style: 'dashed',tf:htf }
             );
           }
         } catch {}
       }
       const bullTfs = mtfMatrix.filter((m) => m.bias === 'BULLISH').length;
       const bearTfs = mtfMatrix.filter((m) => m.bias === 'BEARISH').length;
-      const mtfAlignment = bullTfs === mtfMatrix.length || bearTfs === mtfMatrix.length
+      const mtfAlignment = mtfMatrix.length===htfList.length+1&&mtfMatrix.length>1&&(bullTfs === mtfMatrix.length || bearTfs === mtfMatrix.length)
         ? 'ALIGNED'
         : (bullTfs > 0 && bearTfs > 0 ? 'CONFLICT' : 'PARTIAL');
 
@@ -299,11 +308,11 @@ function registerChartAiRoutes(app, { requireAuth, Market, Patterns, analyserIA,
       base.summary = `${base.summary} · MTF ${mtfAlignment} (${mtfMatrix.map((m) => `${m.tf}:${m.bias}`).join(', ')}) · News: ${fundamental.calendarOk ? 'OK' : 'BLOQUÉ'}`;
 
       const finalAnnotations = await enrichWithAI(base, { instruction, analyserIA });
-      store.set(keyOf(symbol, tf), finalAnnotations);
+      store.set(keyOf(symbol, tf, provider||feed.provider), finalAnnotations);
       try {
         EventBus.publish(EventBus.EVENTS.CHART_ANNOTATED, {
           symbol,
-          tf,
+          tf,provider:base.provider,
           summary: finalAnnotations.summary,
           linesCount: finalAnnotations.lines.length,
           zonesCount: finalAnnotations.zones.length,
@@ -323,9 +332,10 @@ function registerChartAiRoutes(app, { requireAuth, Market, Patterns, analyserIA,
       const symbol = String(req.query.symbol || req.body?.symbol || '').trim();
       const tf = String(req.query.tf || req.body?.tf || '5m').trim();
       if (!symbol) return res.status(400).json({ success: false, error: 'Symbole requis' });
-      store.delete(keyOf(symbol, tf));
+      const provider=String(req.query.provider||req.body?.provider||'').trim();
+      store.delete(keyOf(symbol, tf, provider));
       try {
-        EventBus.publish(EventBus.EVENTS.CHART_ANNOTATED, { symbol, tf, cleared: true, annotations: null });
+        EventBus.publish(EventBus.EVENTS.CHART_ANNOTATED, { symbol, tf, provider, cleared: true, annotations: null });
       } catch {}
       return res.json({ success: true, cleared: true });
     });
