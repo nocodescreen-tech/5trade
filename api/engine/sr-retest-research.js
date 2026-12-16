@@ -90,6 +90,7 @@ function inspecter({series,asOf}={}){
  const out={...etat,statut:'evalue',biais};
  const zones=zonesH1(b.H1,p),a=atr(b.H1.slice(-p.h1Lookback),14);
  if(!zones.length)return {...out,raison:'Aucune zone H1 à deux réactions confirmées'};
+ let confirmationWithoutPlan=false;
  for(const d of ['BUY','SELL'])for(const z of zones.slice().reverse()){
    const setups=declenchements(b.M15,z,d,p);
    for(const setup of setups.reverse()){
@@ -99,12 +100,12 @@ function inspecter({series,asOf}={}){
      const conf=seg.find(c=>cassure(b.M5.filter(x=>x.t<c.t).slice(-120),c,d,p.pivot));
      if(conf!==m5)continue;
      const plan=niveaux(z,d,m5.c,a,zones);
-     if(!plan)continue;
+     if(!plan){confirmationWithoutPlan=true;continue;}
      return {...out,raison:'Candidat historique uniquement',candidat:{direction:d,zone:{...z,detectee:setup.at},
        configuration:setup.type,confirmationM15:setup.at,entreeAt:end(m5,'M5'),niveaux:plan}};
    }
  }
- return {...out,raison:'Aucune séquence complète : zone H1 → rebond ou cassure-retest M15 → confirmation M5'};
+ return {...out,raison:confirmationWithoutPlan?'Confirmation M5 obtenue mais stop ou potentiel de 2R non mesurable':'Aucune séquence complète : zone H1 → rebond ou cassure-retest M15 → confirmation M5'};
 }
 function candidats(docs,{symbol,provider,tf},actifs,fees,frais){
  const available=actifs.filter(a=>a.actif!==false&&a.provider==='deriv'&&scope.test(a.symbol));

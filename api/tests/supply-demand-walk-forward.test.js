@@ -243,3 +243,30 @@ test('research diagnostic measures failed detector stages without creating trade
  assert.equal(r.diagnostic.byReason['Pas de biais H4 directionnel'],1);
  assert.equal(r.diagnostic.byReason['Pas de séquence zone fraîche → rejet M15 → confirmation M5'],5);
 });
+
+test('adverse next open below 2R remains refused and reason is counted',()=>{
+ const step=S.UT.M5,window=[mk(0),{...mk(step,103,101),o:102,c:102},mk(2*step),mk(3*step)];
+ const r=W.rejouer(window,{},W.configurer(input),{symbol:'R_75',fees,inspect:({asOf})=>({statut:'evalue',raison:'Aucune zone H1 à deux réactions confirmées',candidat:asOf===step?{entreeAt:asOf,direction:'BUY',zone:{detectee:0},niveaux:{stop:90,tp1:110,tp2:120,tp3:130}}:null})});
+ assert.equal(r.trades.length,0);
+ assert.equal(r.diagnostic.rejectedAtOpen,1);
+ assert.equal(r.diagnostic.openRejections.below2R,1);
+ assert.equal(r.diagnostic.byReason['Aucune zone H1 à deux réactions confirmées'],1);
+});
+test('2400 archive uses all ten complete planned folds with unchanged 400/200 windows',async()=>{
+ const routes=new Map(),asOf=S.UT.H4*1000;
+ require('../routes/supply-demand-research')({get:(p,m,f)=>routes.set(p,f),post:(p,m,f)=>routes.set(p,f)},{
+  requireAuth(){},listStrategies:async()=>[doc],clock:()=>asOf,feeConfig:()=>fees,
+  actifs:()=>[{symbol:'R_75',provider:'deriv'}],
+  loadArchive:()=>({init:async()=>{},read:async(symbol,tf,provider,{limite})=>{
+   const step=S.UT[Object.keys(W.units).find(k=>W.units[k]===tf)];
+   return Array.from({length:limite},(_,i)=>mk(asOf-(limite-i)*step));
+  }})
+ });
+ const res={status(s){this.s=s;return this;},json(d){this.body=d;return this;}};
+ await routes.get('/api/backtest/walk-forward/supply-demand')({body:{symbol:'R_75',provider:'deriv',tf:'5m',strategyId:doc.id,source:'archive',bougies:2400}},res);
+ assert.equal(res.s,200,res.body.error);
+ assert.equal(res.body.folds.length,10);
+ assert.equal(res.body.coverage.unusedTail,0);
+ assert.equal(res.body.coverage.validationWindowsExecuted,0);
+ assert.equal(res.body.publicationAutorisee,false);
+});

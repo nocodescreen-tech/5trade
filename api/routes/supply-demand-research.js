@@ -73,7 +73,7 @@ module.exports=function monter(app,{requireAuth,Market,actifs=Instruments.obteni
    const n=source==='archive'?(b.bougies??2400):800;
    if(!Number.isInteger(n)||n<800||n>10000)throw Error('Historique MTF : 800 à 10000 bougies archivées.');
    const train=n<=2400?400:Math.floor(n*.4),test=n<=2400?200:Math.floor(n*.15);
-   const maxFolds=n<=2400?3:Math.floor((n-train)/test);
+   const maxFolds=Math.min(20,Math.floor((n-train)/test));
    const archive=source==='archive'?loadArchive():null;
    if(archive)await archive.init();
    const asOf=clock();

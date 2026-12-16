@@ -86,7 +86,7 @@ function avancer(position,b,sorties){
 }
 function rejouer(window,series,reglages,{symbol,fees,inspect=S.inspecter}={}){
  const trades=[],utilisees=new Set();
- const diagnostic={evaluated:0,candidates:0,duplicates:0,entries:0,rejectedAtOpen:0,blockedByPosition:0,byReason:{}};
+ const diagnostic={evaluated:0,candidates:0,duplicates:0,entries:0,rejectedAtOpen:0,blockedByPosition:0,byReason:{},openRejections:{invalidRisk:0,pastFirstTarget:0,below2R:0}};
  let ouverte=null,enAttente=null;
  function fermer(b,resultat){
   const f=F.coutEnR(symbol,ouverte.entree,ouverte.risk,fees);
@@ -101,7 +101,11 @@ function rejouer(window,series,reglages,{symbol,fees,inspect=S.inspecter}={}){
    // No assumed fill if the opening jumped beyond a first target or stop.
    if(risk>0&&(p.tp1-entree)*side>0&&(p.tp2-entree)*side>=2*risk){
     ouverte={at:b.t,side,p,entree,risk,gross:0,reste:100,pris:new Set()};diagnostic.entries++;
-   }else diagnostic.rejectedAtOpen++;
+   }else {
+    diagnostic.rejectedAtOpen++;
+    const key=!(risk>0)?'invalidRisk':!((p.tp1-entree)*side>0)?'pastFirstTarget':'below2R';
+    diagnostic.openRejections[key]++;
+   }
    enAttente=null;
   }
   if(ouverte){
@@ -121,7 +125,7 @@ function rejouer(window,series,reglages,{symbol,fees,inspect=S.inspecter}={}){
   diagnostic.evaluated++;
   const c=lecture.candidat;
   if(!c||c.entreeAt!==asOf){
-   const reason=['Pas de biais H4 directionnel','Pas de séquence zone fraîche → rejet M15 → confirmation M5','Stop ou potentiel de 2R non mesurable'].includes(lecture.raison)?lecture.raison:'Autre absence de candidat confirmé';
+   const reason=['Pas de biais H4 directionnel','Pas de séquence zone fraîche → rejet M15 → confirmation M5','Stop ou potentiel de 2R non mesurable','Aucune zone H1 à deux réactions confirmées','Aucune séquence complète : zone H1 → rebond ou cassure-retest M15 → confirmation M5','Confirmation M5 obtenue mais stop ou potentiel de 2R non mesurable'].includes(lecture.raison)?lecture.raison:'Autre absence de candidat confirmé';
    diagnostic.byReason[reason]=(diagnostic.byReason[reason]||0)+1;continue;
   }
   diagnostic.candidates++;
