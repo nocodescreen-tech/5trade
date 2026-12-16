@@ -35,3 +35,11 @@ test('session timeline does not duplicate unchanged state and stays bounded',()=
  let b=a;for(let i=0;i<25;i++)b=L.transition(b,{...v,headline:String(i)},now+i+2);
  assert.equal(b.length,20);
 });
+
+test('engine zones and structural events require matching symbol, timeframe and source candle',()=>{
+ const carte={symbol:'R_75',timeframe:'5m',tendance:'bullish',evenement:{type:'BOS',niveau:105,sens:'long'},zones:[{type:'OB bullish',low:98,high:101,dansLaZone:true}],balayages:[{}]};
+ const s={...snapshot,decision:{...snapshot.decision,carte}};
+ assert.equal(L.inspect({...input,snapshot:s}).structural.zones[0].insideAtClose,true);
+ assert.equal(L.inspect({...input,snapshot:{...s,decision:{...s.decision,carte:{...carte,timeframe:'4h'}}}}).structural,null);
+ assert.equal(L.inspect({...input,now:now+31000,snapshot:s}).structural,null);
+});
