@@ -210,3 +210,25 @@ test('diagnoses absent, unsupported and conflicting sourced exits without choosi
  }
  assert.equal(diagnostiquer(fiche(two,same)).regle.id,diagnostiquer(fiche(same,two)).regle.id);
 });
+
+test('specialized 10k archive runs off the request event loop with fully frozen research inputs',{timeout:120000},async()=>{
+ const {runIsolated}=require('../engine/walk-forward-worker');
+ const end=600*S.UT.H4,series=Object.fromEntries(Object.entries(S.UT).map(([k,step])=>{
+  const count=Math.ceil(10000*S.UT.M5/step)+110;
+  return [k,Array.from({length:count},(_,i)=>{
+   const t=end-(count-i)*step,p=100+i*.01+Math.sin(i/8);
+   return {t,o:p,c:p,h:p+.1,l:p-.1,closed:true};
+  })];
+ }));
+ series.fenetre=series.M5.slice(-10000);
+ const input={kind:'supply-demand',series,symbol:'R_75',doc,reglages:W.preparer(undefined).reglages,fees,train:4000,test:1500,maxFolds:4};
+ let beats=0;const timer=setInterval(()=>beats++,20);
+ try{
+  const result=await runIsolated(input);
+  assert.equal(result.ok,true);
+  assert.equal(result.folds.length,4);
+  assert.equal(result.publicationAutorisee,false);
+  assert.equal(result.selectionAppliedToLive,false);
+  assert.ok(beats>=5,'request event loop remains responsive');
+ }finally{clearInterval(timer);}
+});
