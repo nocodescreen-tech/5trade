@@ -232,3 +232,14 @@ test('specialized 10k archive runs off the request event loop with fully frozen 
   assert.ok(beats>=5,'request event loop remains responsive');
  }finally{clearInterval(timer);}
 });
+
+test('research diagnostic measures failed detector stages without creating trades',()=>{
+ const step=S.UT.M5,window=Array.from({length:8},(_,i)=>mk(i*step));
+ const r=W.rejouer(window,{},W.configurer(input),{symbol:'R_75',fees,inspect:({asOf})=>({statut:'evalue',raison:asOf===step?'Pas de biais H4 directionnel':'Pas de séquence zone fraîche → rejet M15 → confirmation M5'})});
+ assert.equal(r.trades.length,0);
+ assert.equal(r.diagnostic.evaluated,6);
+ assert.equal(r.diagnostic.candidates,0);
+ assert.equal(r.diagnostic.entries,0);
+ assert.equal(r.diagnostic.byReason['Pas de biais H4 directionnel'],1);
+ assert.equal(r.diagnostic.byReason['Pas de séquence zone fraîche → rejet M15 → confirmation M5'],5);
+});
