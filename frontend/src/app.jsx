@@ -1981,45 +1981,21 @@ function PriceChart({ candles, levels, signal, height, symbol, tf, provider, rep
       }));
   }, [aiAnnotations, candles?.length, symbol, tf, libPrete]);
 
+  // Marqueurs indépendants : conserver les motifs en même temps que le signal réel.
   useEffect(() => {
-    const { series } = api.current;
-    if (!series) return;
-    const markers = Array.isArray(aiAnnotations?.markers)
-      ? aiAnnotations.markers.filter(m => m && Number.isFinite(Number(m.time))).map(m => ({
-          time: Number(m.time),
-          position: m.position || 'belowBar',
-          color: m.color || '#a78bfa',
-          shape: m.shape || 'circle',
-          text: m.text || 'IA'
-        }))
-      : [];
-    if (!signal && markers.length > 0) {
-      try { series.setMarkers(markers.sort((a, b) => a.time - b.time)); } catch (e) {}
-    }
-  }, [aiAnnotations, signal, libPrete]);
-
-  // Repère du signal sur la bougie concernée
-  useEffect(() => {
-    const { series } = api.current;
-    if (!series) return;
+    const {series}=api.current;if(!series)return;
     const graph=window.FiveTradeChartSeries;
+    const known=new Set((candles||[]).filter(b=>b.closed===true).map(b=>Math.floor(b.t/1000)));
+    const marks=(aiAnnotations?.markers||[]).filter(m=>known.has(Number(m.time))).slice(-4).map(m=>({time:Number(m.time),position:m.position||'belowBar',shape:m.shape||'circle',color:m.color||'#a78bfa',text:m.text||'Motif'}));
     const step=({'1m':60000,'5m':300000,'15m':900000,'30m':1800000,'1h':3600000,'4h':14400000,'1d':86400000})[tf];
     const tAt=signal&&graph?.markerTime(candles,signal,step);
-    if (!Number.isFinite(tAt)) {
-      try { series.setMarkers([]); } catch (e) {}
-      return;
+    if(Number.isFinite(tAt)){
+      const buy=signal.direction==='BUY'||signal.sens==='long'||signal.direction==='long';
+      const confirmed=signal.status==='confirme'&&signal.levels;
+      marks.push({time:tAt,position:buy?'belowBar':'aboveBar',color:confirmed?(buy?'#22d38a':'#f2545b'):'#94a3b8',shape:buy?'arrowUp':'arrowDown',text:(confirmed?'SETUP ':'RÈGLES ')+(buy?'ACHAT ':'VENTE ')+utLabel});
     }
-    const buy = signal.direction === 'BUY' || signal.sens === 'long' || signal.direction === 'long';
-    try {
-      series.setMarkers([{
-        time: tAt,
-        position: buy ? 'belowBar' : 'aboveBar',
-        color: signal.status === 'confirme' && signal.levels ? (buy ? '#22d38a' : '#f2545b') : '#94a3b8',
-        shape: buy ? 'arrowUp' : 'arrowDown',
-        text: (signal.status === 'confirme' && signal.levels ? 'SETUP ' : 'RÈGLES ') + (buy ? 'ACHAT' : 'VENTE')
-      }]);
-    } catch (e) {}
-  }, [signal, candles, symbol, tf, provider, libPrete]);
+    try{series.setMarkers(marks.sort((a,b)=>a.time-b.time));}catch{}
+  },[aiAnnotations,signal,candles,symbol,tf,provider,libPrete,utLabel]);
 
   // ── Calque de zones : OB, FVG, liquidité, premium/discount, OTE ──
   // Tout est redessiné quand les données changent, quand on zoome ou qu'on
@@ -4598,6 +4574,7 @@ function StrategyAlignmentPanel({snapshot,symbol,tf,provider}){
         {Number.isFinite(d.candleCloseAt)&&<small style={{color:'var(--dim)'}}>Clôture {new Date(d.candleCloseAt).toLocaleString('fr-FR')}</small>}
       </div>)}
       </div>
+      {macro?.pair&&<p style={{fontSize:12,color:'var(--dim)'}}>Lecture fondamentale par rapport au parcours : {macro.macroBlocked?'Restriction calendrier':!['BUY','SELL'].includes(v.direction)||!['BULLISH','BEARISH'].includes(macro.bias)?'Concordance non établie':(v.direction==='BUY')===(macro.bias==='BULLISH')?'Biais indicatif concordant':'Biais indicatif opposé'}. Le contexte macro n'autorise pas une entrée.</p>}
       <p style={{fontSize:11,color:'var(--dim)'}}>Alignement technique distinct du calendrier, des frais, du risque et de la qualification. Aucun ordre autorisé par cet affichage.</p>
     </details>)}
     <div style={{border:'1px solid var(--border)',borderRadius:10,padding:12}}>
