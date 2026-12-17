@@ -45,14 +45,14 @@ function rejet(prev,b,z,d,p=PREFS){
  const engulf=!dansSens(prev,d)&&prev.c!==prev.o&&lo<=Math.min(prev.o,prev.c)&&hi>=Math.max(prev.o,prev.c);
  return engulf||wick>=(hi-lo)*p.rejectionWickRatio;
 }
-function declenchements(m15,z,d,p=PREFS){
+function declenchements(m15,z,d,p=PREFS,tf='M15'){
  const out=[];
  for(let i=Math.max(1,m15.length-3);i<m15.length;i++){
    const b=m15[i],prev=m15[i-1];
    if(b.t<z.verifiedAt)continue;
    const deBase=(d==='BUY')===(z.type==='support');
    if(deBase){
-     if(rejet(prev,b,z,d,p))out.push({type:'rebond',at:end(b,'M15')});
+     if(rejet(prev,b,z,d,p))out.push({type:'rebond',at:end(b,tf)});
      continue;
    }
    if(!franchit(b,z,d)||!touche(b,z)||dehors(b,z,d))continue;
@@ -61,7 +61,7 @@ function declenchements(m15,z,d,p=PREFS){
      if(!franchit(c,z,d))break; // closing back inside erases prior flip.
      if(!franchit(m15[j-1],z,d)){
        // First retest after a closed break; no repeat following an earlier touch.
-       if(!m15.slice(j+1,i).some(x=>touche(x,z)))out.push({type:'cassure_retest',at:end(b,'M15'),breakAt:end(c,'M15')});
+       if(!m15.slice(j+1,i).some(x=>touche(x,z)))out.push({type:'cassure_retest',at:end(b,tf),breakAt:end(c,tf)});
        break;
      }
    }
@@ -116,4 +116,51 @@ function candidats(docs,{symbol,provider,tf},actifs,fees,frais){
   instrument:available[0]?.symbol||null,preparation:{id:PREFS.id,resume:PREFS.resume},
   motif:eligible?null:'Variante S/R testable sur les Volatility Deriv actifs en M5. Step Index et Range Break ne sont pas encore couverts.'}));
 }
-module.exports={candidats,PREFS,scope,correspond,zonesH1,rejet,declenchements,niveaux,inspecter};
+function inspecterVariante({series,asOf,profile={contextTf:'H4',zoneTf:'H1',confirmTf:'M15',execTf:'M5'}}={}){
+ const normTf=(t)=>{const s=String(t||'').trim().toUpperCase();return s==='4H'?'H4':s==='1H'?'H1':s==='15M'?'M15':s==='5M'?'M5':s==='1D'?'D1':s;};
+ const contextTf=normTf(profile.contextTf||'H4');
+ const zoneTf=normTf(profile.zoneTf||contextTf);
+ const confirmTf=normTf(profile.confirmTf||profile.execTf||'M15');
+ const execTf=normTf(profile.execTf||confirmTf);
+ const requiredKeys=[...new Set([contextTf,zoneTf,confirmTf,execTf])];
+ const stepMap={...UT,D1:864e5,M30:18e5,M1:6e4};
+ const b={},etat={mode:'recherche',publication:false,ordres:false,candidat:null,profile:{contextTf,zoneTf,confirmTf,execTf}};
+ try{
+   for(const k of requiredKeys){
+     const step=stepMap[k];
+     if(!step)throw Error('Unité non supportée : '+k);
+     b[k]=eligiblePrefix(series?.[k],{step,asOf});
+     if(b[k].length<20||asOf-end(b[k].at(-1),k)>=step)throw Error('Série '+k+' insuffisante ou périmée');
+   }
+ }catch(e){return {...etat,statut:'non_evalue',raison:e.message};}
+ const p=PREFS,execLast=b[execTf].at(-1),biais=describeStructure(swings(b[contextTf].slice(-120),p.pivot));
+ const out={...etat,statut:'evalue',biais};
+ const zones=zonesH1(b[zoneTf],p),a=atr(b[zoneTf].slice(-p.h1Lookback),14);
+ if(!zones.length)return {...out,raison:`Aucune zone ${zoneTf} à deux réactions confirmées`};
+ let confirmationWithoutPlan=false;
+ for(const d of ['BUY','SELL'])for(const z of zones.slice().reverse()){
+   const setups=declenchements(b[confirmTf],z,d,p,confirmTf);
+   for(const setup of setups.reverse()){
+     const seg=b[execTf].filter(c=>c.t>=setup.at||(execTf===confirmTf&&end(c,execTf)===setup.at));
+     if(!seg.length)continue;
+     if(execTf!==confirmTf&&(seg[0].t!==setup.at||seg.length>p.m5Delay||seg.some(c=>dehors(c,z,d))))continue;
+     const conf=execTf===confirmTf?seg[seg.length-1]:seg.find(c=>cassure(b[execTf].filter(x=>x.t<c.t).slice(-120),c,d,p.pivot));
+     if(conf!==execLast)continue;
+     const plan=niveaux(z,d,execLast.c,a,zones);
+     if(!plan){confirmationWithoutPlan=true;continue;}
+     return {...out,raison:'Candidat historique uniquement',candidat:{direction:d,zone:{...z,detectee:setup.at},
+       configuration:setup.type,confirmationAt:setup.at,entreeAt:end(execLast,execTf),niveaux:plan}};
+   }
+ }
+ return {...out,raison:confirmationWithoutPlan?`Confirmation ${execTf} obtenue mais stop ou potentiel de 2R non mesurable`:`Aucune séquence complète : zone ${zoneTf} → rebond ou cassure-retest ${confirmTf} → confirmation ${execTf}`};
+}
+function candidatsPourProfil(docs,{symbol,provider,tf,profile},actifs,fees,frais){
+ const execTf=String(profile?.execTf||tf||'5m').toLowerCase().replace(/^m(\d+)$/,'$1m').replace(/^h(\d+)$/,'$1h');
+ const available=actifs.filter(a=>a.actif!==false&&(!provider||a.provider===provider));
+ const eligible=Boolean(symbol)&&available.some(a=>a.symbol===symbol)&&(!tf||String(tf).toLowerCase()===execTf);
+ const matchSr=d=>correspond(d)||/s\s*\/\s*r|support.*r[eé]sistance/i.test(String(d?.title||''));
+ return (docs||[]).filter(matchSr).map(d=>({id:d.id,titre:d.title,eligible,srRetest:true,
+   instrument:available[0]?.symbol||null,execTf,profile:profile||null,
+   motif:eligible?null:`Variante S/R paramétrable pour ${execTf} sur un instrument actif.`}));
+}
+module.exports={candidats,candidatsPourProfil,PREFS,scope,correspond,zonesH1,rejet,declenchements,niveaux,inspecter,inspecterVariante};
