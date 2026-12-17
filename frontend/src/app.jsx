@@ -4646,6 +4646,7 @@ function LiveMarket({ onToJournal }) {
   const [liveEvents, setLiveEvents] = useState([]);
   const [mtfProfile, setMtfProfile] = useState('INTRADAY');
   const [marketIntel, setMarketIntel] = useState(null);
+  const [intelRefreshKey, setIntelRefreshKey] = useState(0);
   useEffect(() => {
     let active = true;
     api(`/market/intelligence?symbol=${encodeURIComponent(symbol)}&provider=${encodeURIComponent(provider)}&profile=${encodeURIComponent(mtfProfile)}`)
@@ -4653,7 +4654,7 @@ function LiveMarket({ onToJournal }) {
       .then(d => { if (active && d?.success) setMarketIntel(d.intelligence || null); })
       .catch(() => {});
     return () => { active = false; };
-  }, [symbol, provider, mtfProfile]);
+  }, [symbol, provider, mtfProfile, intelRefreshKey]);
   useEffect(() => {
     let active = true;
     setAiAnnotations(null);
@@ -4687,6 +4688,8 @@ function LiveMarket({ onToJournal }) {
               .catch(() => {});
           } else if (ev?.type === 'signal.published' && (!p?.symbol || p.symbol === symbol)) {
             setLiveEvents(prev => [{ at: Date.now(), type: 'SIGNAL', label: `Signal publié · ${p?.direction || ''} ${p?.tf || tf}`, tone: 'ok' }, ...prev].slice(0, 8));
+          } else if (ev?.type === 'scanner.cycle') {
+            setIntelRefreshKey(n => n + 1);
           }
         })
       : null;
@@ -4988,8 +4991,14 @@ function LiveMarket({ onToJournal }) {
         setCandles(prev => {
           if (!prev.length) return [c];
           const last = prev[prev.length - 1];
-          if (last.t === c.t) return [...prev.slice(0, -1), c];
-          if (c.t > last.t) return [...prev, c].slice(-profondeur);
+          if (last.t === c.t) {
+            if (c.closed === true && last.closed !== true) setIntelRefreshKey(n => n + 1);
+            return [...prev.slice(0, -1), c];
+          }
+          if (c.t > last.t) {
+            setIntelRefreshKey(n => n + 1);
+            return [...prev, c].slice(-profondeur);
+          }
           return prev;
         });
         setTicks(n => n + 1);

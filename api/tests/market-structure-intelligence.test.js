@@ -11,6 +11,7 @@ const {
   analyzeChartPatterns,
   classifyPriceAction,
   evaluateReversal,
+  buildReasoningChain,
   analyzeMarketStructureIntelligence
 } = require('../engine/market-structure-intelligence');
 const { registerMarketIntelligenceRoutes } = require('../routes/market-intelligence');
@@ -144,5 +145,60 @@ describe('5Trade Market Structure Intelligence Engine', () => {
     }));
     const chartPats = analyzeChartPatterns(dtCandles, 1.5);
     assert.ok(chartPats.some((p) => p.kind === 'DOUBLE_SOMMET'));
+  });
+
+  it('regression: never includes any non-closed candle in closedCandles', () => {
+    const candles = makeBullishCandles(10, 100);
+    const tLast = candles[candles.length - 1].t;
+    candles[4] = { ...candles[4], closed: false };
+    candles.push({ t: tLast + 900_000, o: 105, h: 106, l: 104, c: 105.5, closed: false });
+    const res = analyzeCandles(candles, '15m', tLast + 1_000_000);
+    assert.equal(res.closedCandles.length, 9);
+    assert.ok(res.closedCandles.every((c) => c.closed !== false));
+  });
+
+  it('regression: never declares RETEST without a prior broken structural level', () => {
+    const t0 = 1_700_000_000_000;
+    const flat = Array.from({ length: 8 }, (_, i) => ({
+      t: t0 + i * 900_000,
+      o: 100,
+      h: 101,
+      l: 99,
+      c: 100.1,
+      closed: true
+    }));
+    const pa = classifyPriceAction(
+      flat,
+      { externalBias: 'BULLISH', internalBias: 'BULLISH', bosCount: 0, events: [], protectedHigh: 110, protectedLow: 95 },
+      { sweeps: [] },
+      1.0
+    );
+    assert.notEqual(pa.breakoutState, 'RETEST');
+  });
+
+  it('regression: never returns REVERSAL_CONFIRMED when any of the 7 reversal steps is unsatisfied', () => {
+    const rev = evaluateReversal({
+      structure: { dominantTrend: 'BULLISH', trendWeakening: false, mssDetected: true, chochCount: 1, falseReversal: false },
+      candlestick: { awaitingClose: false, latestClosed: { rejection: 'NONE' } },
+      liquidity: { objects: [], sweeps: [], zone: 'NEUTRAL' },
+      priceAction: { regime: 'RETOURNEMENT' }
+    });
+    assert.notEqual(rev.status, 'REVERSAL_CONFIRMED');
+    assert.ok(rev.currentStep < 7);
+  });
+
+  it('regression: never declares MTF alignment Complet when only 2 of 4 timeframes are directional', () => {
+    const chain = buildReasoningChain({
+      roles: [
+        { tf: '4H', bias: 'BULLISH' },
+        { tf: '1H', bias: 'BULLISH' },
+        { tf: '15M', bias: 'NEUTRAL' },
+        { tf: '5M', bias: 'NEUTRAL' }
+      ],
+      exec: {},
+      profileSpec: MTF_PROFILES.INTRADAY,
+      symbol: 'frxXAUUSD'
+    });
+    assert.equal(chain.statusPills.alignementMtf, 'Partiel');
   });
 });
