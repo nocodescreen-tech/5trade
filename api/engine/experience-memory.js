@@ -22,6 +22,7 @@ function createExperienceMemory({ sql = null, filePath = null } = {}) {
     if (sql) {
       await sql`create table if not exists setup_experiences (
         id text primary key,
+        dedup_key text unique,
         setup_id text,
         symbol text not null,
         provider text not null,
@@ -34,6 +35,7 @@ function createExperienceMemory({ sql = null, filePath = null } = {}) {
         meta jsonb not null default '{}'::jsonb,
         created_at timestamptz not null default now()
       )`;
+      await sql`alter table setup_experiences add column if not exists dedup_key text unique`;
     }
     initialized = true;
   }
@@ -85,9 +87,15 @@ function createExperienceMemory({ sql = null, filePath = null } = {}) {
     if (!symbol || !provider || !tf || !Object.values(OUTCOMES).includes(outcome)) {
       throw Error('Symbole, fournisseur, timeframe et outcome valides requis');
     }
-    const id = 'exp_' + crypto.randomBytes(6).toString('hex');
+    const lesson = input.lesson ? String(input.lesson).slice(0, 500) : '';
+    const tickPart = input.meta && input.meta.tickAt != null ? String(input.meta.tickAt) : '';
+    const dedupKey = input.dedupKey
+      ? String(input.dedupKey)
+      : crypto.createHash('sha1').update(`${input.setupId || ''}|${symbol}|${provider}|${tf}|${outcome}|${tickPart}|${lesson}`).digest('hex');
+    const id = 'exp_' + dedupKey.slice(0, 12);
     const entry = {
       id,
+      dedupKey,
       setupId: input.setupId ? String(input.setupId) : null,
       symbol,
       provider,
@@ -96,7 +104,7 @@ function createExperienceMemory({ sql = null, filePath = null } = {}) {
       regime: input.regime ? String(input.regime).toUpperCase() : 'UNKNOWN',
       volatilityAtr: Number.isFinite(Number(input.volatilityAtr)) ? Number(input.volatilityAtr) : null,
       outcome,
-      lesson: input.lesson ? String(input.lesson).slice(0, 500) : '',
+      lesson,
       meta: { ...(input.meta && typeof input.meta === 'object' ? input.meta : {}), requiresOosValidation: true },
       createdAt: new Date().toISOString()
     };
@@ -104,38 +112,73 @@ function createExperienceMemory({ sql = null, filePath = null } = {}) {
     if (sql) {
       const rows = await sql`
         insert into setup_experiences (
-          id, setup_id, symbol, provider, tf, strategy_id, regime, volatility_atr, outcome, lesson, meta, created_at
+          id, dedup_key, setup_id, symbol, provider, tf, strategy_id, regime, volatility_atr, outcome, lesson, meta, created_at
         ) values (
-          ${entry.id}, ${entry.setupId}, ${entry.symbol}, ${entry.provider}, ${entry.tf}, ${entry.strategyId},
+          ${entry.id}, ${entry.dedupKey}, ${entry.setupId}, ${entry.symbol}, ${entry.provider}, ${entry.tf}, ${entry.strategyId},
           ${entry.regime}, ${entry.volatilityAtr}, ${entry.outcome}, ${entry.lesson}, ${sql.json(entry.meta)}, now()
-        ) returning *`;
-      return mapRow(rows[0]);
+        )
+        on conflict (dedup_key) do nothing
+        returning *`;
+      if (rows.length) return mapRow(rows[0]);
+      const existing = await sql`select * from setup_experiences where dedup_key = ${entry.dedupKey} limit 1`;
+      return existing.length ? mapRow(existing[0]) : entry;
     }
 
     const rows = loadFile();
+    const dup = rows.find((r) => (r.dedupKey || r.dedup_key) === dedupKey || r.id === id);
+    if (dup) return mapRow(dup);
     rows.unshift(entry);
-    saveFile(rows.slice(0, 500));
+    saveFile(rows.slice(0, 5000));
     return entry;
   }
 
-  async function listExperiences({ symbol = '', strategyId = '', limit = 50 } = {}) {
+  async function listExperiences({ symbol = '', strategyId = '', limit = 50, offset = 0 } = {}) {
     await init();
-    let rows;
+    const safeLimit = Math.max(1, Math.min(500, Number(limit) || 50));
+    const safeOffset = Math.max(0, Number(offset) || 0);
     if (sql) {
-      const dbRows = await sql`select * from setup_experiences order by created_at desc limit 200`;
-      rows = dbRows.map(mapRow);
-    } else {
-      rows = loadFile().map(mapRow);
+      const dbRows = await sql`
+        select * from setup_experiences
+        where (${symbol} = '' or symbol = ${symbol})
+          and (${strategyId} = '' or strategy_id = ${strategyId})
+        order by created_at desc
+        limit ${safeLimit} offset ${safeOffset}`;
+      return dbRows.map(mapRow);
     }
+    let rows = loadFile().map(mapRow);
     if (symbol) rows = rows.filter((r) => r.symbol === symbol);
     if (strategyId) rows = rows.filter((r) => r.strategyId === strategyId);
-    return rows.slice(0, Math.max(1, Math.min(200, Number(limit) || 50)));
+    return rows.slice(safeOffset, safeOffset + safeLimit);
   }
 
   async function summarizeExperiences({ symbol = '', strategyId = '' } = {}) {
-    const rows = await listExperiences({ symbol, strategyId, limit: 200 });
+    await init();
     const byOutcome = {};
     const byRegime = {};
+    if (sql) {
+      const outcomeRows = await sql`
+        select outcome, count(*)::int as cnt from setup_experiences
+        where (${symbol} = '' or symbol = ${symbol})
+          and (${strategyId} = '' or strategy_id = ${strategyId})
+        group by outcome`;
+      const regimeRows = await sql`
+        select coalesce(regime, 'UNKNOWN') as regime, count(*)::int as cnt from setup_experiences
+        where (${symbol} = '' or symbol = ${symbol})
+          and (${strategyId} = '' or strategy_id = ${strategyId})
+        group by coalesce(regime, 'UNKNOWN')`;
+      let total = 0;
+      for (const r of outcomeRows) {
+        byOutcome[r.outcome] = Number(r.cnt);
+        total += Number(r.cnt);
+      }
+      for (const r of regimeRows) {
+        byRegime[r.regime] = Number(r.cnt);
+      }
+      return { total, byOutcome, byRegime, requiresOosValidation: true };
+    }
+    let rows = loadFile().map(mapRow);
+    if (symbol) rows = rows.filter((r) => r.symbol === symbol);
+    if (strategyId) rows = rows.filter((r) => r.strategyId === strategyId);
     for (const r of rows) {
       byOutcome[r.outcome] = (byOutcome[r.outcome] || 0) + 1;
       byRegime[r.regime] = (byRegime[r.regime] || 0) + 1;

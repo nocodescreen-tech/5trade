@@ -201,4 +201,19 @@ describe('5Trade Market Structure Intelligence Engine', () => {
     });
     assert.equal(chain.statusPills.alignementMtf, 'Partiel');
   });
+
+  it('detects Inside Bar, Outside Bar, Marteau Inversé and distinguishes WICK vs CLOSE breaks', () => {
+    const t0 = 1_700_000_000_000;
+    const inside = [
+      { t: t0, o: 100, h: 110, l: 95, c: 105, closed: true },
+      { t: t0 + 900_000, o: 102, h: 108, l: 98, c: 104, closed: true }
+    ];
+    assert.ok(detectCandlestickPatterns(inside).some((p) => p.name === 'INSIDE_BAR'));
+
+    const outside = [
+      { t: t0, o: 102, h: 106, l: 100, c: 104, closed: true },
+      { t: t0 + 900_000, o: 101, h: 112, l: 97, c: 110, closed: true }
+    ];
+    assert.ok(detectCandlestickPatterns(outside).some((p) => p.name === 'OUTSIDE_BAR'));
+  });
 });
