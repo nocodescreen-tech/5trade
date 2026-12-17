@@ -38,3 +38,9 @@ for(const [id,parent] of [['news','macro'],['history','analyze'],['termes','patt
   states=[];body=render();assert.equal(list(body,x=>typeof x.type==='function'&&x.type.name==='WorkstationNav')[0].props.current,parent);
   console.log('Dashboard grouped route '+id+' verified');
 }}catch(e){console.log(e.stack.slice(0,1800));process.exit(1);}
+active=vm.runInContext('Alertes',ctx);states=[];render();states[1]={marches:[],strategies:[],derniers:[],actif:false};let alertBody=render();
+const alertNav=()=>list(alertBody,x=>typeof x.type==='function'&&x.type.name==='WorkspaceTabs')[0];
+assert.ok(alertNav());for(const [id,title] of alertNav().props.items){alertNav().props.onChange(id);alertBody=render();assert.equal(alertNav().props.value,id);console.log('Alertes '+title+' state verified');}
+active=props=>vm.runInContext('Journal',ctx)({...props,strategies:[]});states=[];render();states[4]=false;const journalBody=render();
+assert.ok(list(journalBody,x=>x.type==='details'&&x.props.className==='panel workspace-journal-create').length===1);console.log('Journal collapsible entry fixture verified');
+for(const name of ['AddKnowledge','Pilote','Systeme']){active=vm.runInContext(name,ctx);states=[];assert.ok(render());console.log(name+': initial render verified');}

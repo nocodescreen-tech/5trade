@@ -16,7 +16,7 @@ const API_BASE = window.location.port === '5173' || window.location.protocol ===
 
 // Version de l'interface (affichée en en-tête) : permet de voir d'un coup d'œil
 // si la page ouverte est bien la dernière, ou une version restée en cache.
-const UI_VERSION = 'r2026-12-17-design-book-2';
+const UI_VERSION = 'r2026-12-17-design-book-3';
 const api = (path, opts = {}) => fetch(`${API_BASE}${path}`, {
   credentials: 'include',
   ...opts
@@ -2140,22 +2140,15 @@ function AddKnowledge({
     style: {
       color: 'var(--accent2)'
     }
-  }), "Ajouter \xE0 la base de connaissance"), /*#__PURE__*/React.createElement("div", {
-    className: "nav",
-    style: {
-      marginBottom: 20
-    }
-  }, METHODS.map(m => /*#__PURE__*/React.createElement("button", {
-    key: m.id,
-    type: "button",
-    className: `nav-item ${tab === m.id ? 'on' : ''}`,
-    onClick: () => {
-      setTab(m.id);
+  }), "Ajouter \xE0 la base de connaissance"), /*#__PURE__*/React.createElement(WorkspaceTabs, {
+    label: "Mode d\u2019ajout",
+    value: tab,
+    onChange: id => {
+      setTab(id);
       setRes(null);
-    }
-  }, /*#__PURE__*/React.createElement("i", {
-    className: `fas ${m.icon}`
-  }), m.label))), tab === 'decrire' && /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("p", {
+    },
+    items: METHODS.map(m => [m.id, m.label, m.icon])
+  }), tab === 'decrire' && /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("p", {
     style: {
       fontSize: 13,
       color: 'var(--muted)',
@@ -12726,18 +12719,14 @@ function Journal({
 }) {
   const [trades, setTrades] = useState([]);
   const [vueJournal, setVueJournal] = useState('registre');
+  const [newTradeOpen, setNewTradeOpen] = useState(false);
   const ongletsJournal = [['registre', 'Journal manuel'], ['signaux', 'Signaux du moteur'], ['backtest', 'Backtests']];
-  const navigationJournal = () => React.createElement('section', {
-    className: 'journal-navigation'
-  }, React.createElement('h2', null, 'Journal & recherche'), React.createElement('p', null, 'Les saisies manuelles, le suivi automatique et les simulations historiques sont des registres distincts. Aucun ordre courtier n’est exécuté ici.'), React.createElement('div', {
-    className: 'strategy-filter-row'
-  }, ...ongletsJournal.map(([k, label]) => React.createElement('button', {
-    key: k,
-    type: 'button',
-    className: 'strategy-filter' + (vueJournal === k ? ' selected' : ''),
-    'aria-pressed': vueJournal === k,
-    onClick: () => setVueJournal(k)
-  }, label))));
+  const navigationJournal = () => /*#__PURE__*/React.createElement(WorkspaceTabs, {
+    label: "Registres du journal",
+    value: vueJournal,
+    onChange: setVueJournal,
+    items: ongletsJournal
+  });
   const vueRecherche = () => React.createElement(React.Fragment, null, navigationJournal(), vueJournal === 'signaux' ? React.createElement(React.Fragment, null, React.createElement(StatutDirectPanel), React.createElement(JournalSignauxPanel)) : React.createElement(React.Fragment, null, React.createElement(ResearchWorkbench), React.createElement(BacktestPanel)));
   const [stats, setStats] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -12815,6 +12804,7 @@ function Journal({
   useEffect(() => {
     if (!prefill) return;
     setVueJournal('registre');
+    setNewTradeOpen(true);
     setForm(f => ({
       ...f,
       pair: prefill.pair || f.pair,
@@ -13156,18 +13146,18 @@ function Journal({
     style: {
       marginRight: 8
     }
-  }), err), /*#__PURE__*/React.createElement("div", {
-    className: "panel",
+  }), err), /*#__PURE__*/React.createElement("details", {
+    className: "panel workspace-journal-create",
     style: {
       padding: 20,
       marginBottom: 16
-    }
-  }, /*#__PURE__*/React.createElement("h3", {
-    style: {
-      margin: '0 0 4px',
-      fontSize: 15
-    }
-  }, "Nouveau trade"), /*#__PURE__*/React.createElement("p", {
+    },
+    open: newTradeOpen,
+    onToggle: e => setNewTradeOpen(e.currentTarget.open)
+  }, /*#__PURE__*/React.createElement("summary", null, /*#__PURE__*/React.createElement("i", {
+    className: "fas fa-plus",
+    "aria-hidden": "true"
+  }), " Nouveau trade"), /*#__PURE__*/React.createElement("p", {
     style: {
       margin: '0 0 14px',
       color: 'var(--muted)',
@@ -14123,6 +14113,7 @@ function PanneauScan() {
   }, "Ignor\xE9s : ", etat.erreurs.slice(0, 6).join(' · ')));
 }
 function Alertes() {
+  const [section, setSection] = useState('watch');
   const [cfg, setCfg] = useState(null);
   // Stratégies de la base : la surveillance peut les appliquer, au lieu de
   // tourner en mode auto (toutes les règles) et d'ignorer la sélection.
@@ -14511,12 +14502,21 @@ function Alertes() {
     return s ? s.tv || s.label : `${prov}:${sym}`;
   };
   return /*#__PURE__*/React.createElement("div", {
-    style: {
-      display: 'grid',
-      gap: 16
-    }
-  }, /*#__PURE__*/React.createElement("section", {
-    className: "panel",
+    className: "workspace-page alerts-workspace"
+  }, /*#__PURE__*/React.createElement(WorkspaceTabs, {
+    label: "Sections des alertes",
+    value: section,
+    onChange: setSection,
+    items: [['watch', 'Surveillance', 'fa-satellite-dish'], ['email', 'Email', 'fa-envelope'], ['telegram', 'Telegram', 'fa-paper-plane'], ['push', 'Notifications push', 'fa-bell'], ['history', 'Historique', 'fa-clock-rotate-left']]
+  }), msg && /*#__PURE__*/React.createElement("div", {
+    className: "panel workspace-feedback",
+    role: "status"
+  }, msg), err && /*#__PURE__*/React.createElement("div", {
+    className: "panel workspace-feedback workspace-feedback-error",
+    role: "alert"
+  }, err), /*#__PURE__*/React.createElement("section", {
+    className: "panel workspace-section",
+    hidden: section !== 'telegram',
     "aria-label": "Diagnostic alertes Telegram",
     style: {
       padding: 16
@@ -14546,7 +14546,172 @@ function Alertes() {
     key: motif
   }, motif))), Number.isInteger(alerteDiagnostic.strategiesPubliables) && /*#__PURE__*/React.createElement("p", null, alerteDiagnostic.strategiesPubliables, " version(s) publiable(s) \xB7 ", alerteDiagnostic.modeStrategies === 'toutes_validees' ? 'toutes les stratégies validées' : 'sélection manuelle'), alerteDiagnostic.fiches?.length > 0 && /*#__PURE__*/React.createElement("details", null, /*#__PURE__*/React.createElement("summary", null, "\xC9tat par strat\xE9gie"), /*#__PURE__*/React.createElement("ul", null, alerteDiagnostic.fiches.map((p, i) => /*#__PURE__*/React.createElement("li", {
     key: p.id || i
-  }, p.titre || 'Fiche indisponible', p.version ? ' v' + p.version : '', " : ", p.publiable ? 'publiable' : p.raison)))))), /*#__PURE__*/React.createElement(Reveal, null, /*#__PURE__*/React.createElement("div", {
+  }, p.titre || 'Fiche indisponible', p.version ? ' v' + p.version : '', " : ", p.publiable ? 'publiable' : p.raison)))))), /*#__PURE__*/React.createElement("section", {
+    className: "panel workspace-section",
+    hidden: section !== 'watch',
+    style: {
+      padding: 18
+    }
+  }, /*#__PURE__*/React.createElement("h3", {
+    style: {
+      fontSize: 16,
+      margin: '0 0 12px'
+    }
+  }, "Param\xE8tres de surveillance"), /*#__PURE__*/React.createElement("div", {
+    style: {
+      display: 'grid',
+      gap: 12,
+      gridTemplateColumns: 'repeat(auto-fit,minmax(240px,1fr))'
+    }
+  }, /*#__PURE__*/React.createElement("label", {
+    style: {
+      display: 'grid',
+      gap: 5
+    }
+  }, /*#__PURE__*/React.createElement("span", {
+    style: {
+      fontSize: 12,
+      color: 'var(--muted)'
+    }
+  }, "Surveillance"), /*#__PURE__*/React.createElement("select", {
+    className: "fld",
+    "aria-label": "\xC9tat de l'alerte",
+    style: {
+      margin: 0
+    },
+    value: cfg.actif ? 'on' : 'off',
+    onChange: e => sauver({
+      actif: e.target.value === 'on'
+    })
+  }, /*#__PURE__*/React.createElement("option", {
+    value: "off"
+  }, "d\xE9sactiv\xE9e"), /*#__PURE__*/React.createElement("option", {
+    value: "on"
+  }, "active"))), /*#__PURE__*/React.createElement("label", {
+    style: {
+      display: 'grid',
+      gap: 5
+    }
+  }, /*#__PURE__*/React.createElement("span", {
+    style: {
+      fontSize: 12,
+      color: 'var(--muted)'
+    }
+  }, "Force minimale : ", Math.round((cfg.forceMin || 0) * 100), " %"), /*#__PURE__*/React.createElement("input", {
+    type: "range",
+    min: "0",
+    max: "100",
+    step: "5",
+    value: Math.round((cfg.forceMin || 0) * 100),
+    onChange: e => setCfg({
+      ...cfg,
+      forceMin: Number(e.target.value) / 100
+    }),
+    onPointerUp: () => sauver({
+      forceMin: cfg.forceMin
+    }),
+    onKeyUp: e => {
+      if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(e.key)) sauver({
+        forceMin: cfg.forceMin
+      });
+    }
+  })), /*#__PURE__*/React.createElement("label", {
+    style: {
+      display: 'grid',
+      gap: 5
+    }
+  }, /*#__PURE__*/React.createElement("span", {
+    style: {
+      fontSize: 12,
+      color: 'var(--muted)'
+    }
+  }, "Intervalle de contr\xF4le (s)"), /*#__PURE__*/React.createElement("input", {
+    className: "fld",
+    style: {
+      margin: 0
+    },
+    type: "number",
+    min: "15",
+    max: "3600",
+    value: cfg.intervalleSec || 60,
+    onChange: e => setCfg({
+      ...cfg,
+      intervalleSec: Number(e.target.value)
+    }),
+    onBlur: () => sauver({
+      intervalleSec: cfg.intervalleSec
+    })
+  })), /*#__PURE__*/React.createElement("label", {
+    style: {
+      display: 'grid',
+      gap: 5
+    }
+  }, /*#__PURE__*/React.createElement("span", {
+    style: {
+      fontSize: 12,
+      color: 'var(--muted)'
+    }
+  }, "Silence entre deux rappels (min)"), /*#__PURE__*/React.createElement("input", {
+    className: "fld",
+    style: {
+      margin: 0
+    },
+    type: "number",
+    min: "0",
+    max: "1440",
+    value: cfg.cooldownMin === undefined ? 30 : cfg.cooldownMin,
+    onChange: e => setCfg({
+      ...cfg,
+      cooldownMin: Number(e.target.value)
+    }),
+    onBlur: () => sauver({
+      cooldownMin: cfg.cooldownMin
+    })
+  }), /*#__PURE__*/React.createElement("span", {
+    style: {
+      fontSize: 11,
+      color: 'var(--dim)'
+    }
+  }, "0 = aucun rappel. Un m\xEAme signal ne repart pas avant ce d\xE9lai."))), /*#__PURE__*/React.createElement("div", {
+    style: {
+      marginTop: 12
+    }
+  }, /*#__PURE__*/React.createElement("button", {
+    className: "btn ghost",
+    onClick: controler,
+    disabled: busy
+  }, /*#__PURE__*/React.createElement("i", {
+    className: "fas fa-magnifying-glass-chart"
+  }), "V\xE9rifier maintenant")), compte && compte.marches && /*#__PURE__*/React.createElement("div", {
+    style: {
+      marginTop: 14,
+      fontSize: 12.5,
+      display: 'grid',
+      gap: 5
+    }
+  }, /*#__PURE__*/React.createElement("div", {
+    style: {
+      color: 'var(--muted)'
+    }
+  }, "Dernier contr\xF4le :"), compte.marches.map((m, i) => /*#__PURE__*/React.createElement("div", {
+    key: i,
+    style: {
+      display: 'flex',
+      justifyContent: 'space-between',
+      gap: 10
+    }
+  }, /*#__PURE__*/React.createElement("span", {
+    style: {
+      color: 'var(--muted)'
+    }
+  }, libelle(m.symbol, m.provider), " ", m.tf), /*#__PURE__*/React.createElement("span", {
+    style: {
+      color: /ALERTE/.test(m.verdict) ? '#6ee7b7' : 'var(--dim)'
+    }
+  }, m.verdict))))), /*#__PURE__*/React.createElement("div", {
+    className: "workspace-pane",
+    hidden: section !== 'watch'
+  }, /*#__PURE__*/React.createElement(Reveal, null, /*#__PURE__*/React.createElement("div", {
     className: "panel",
     style: {
       padding: 20
@@ -14665,7 +14830,10 @@ function Alertes() {
         color: 'var(--dim)'
       }
     }, p.timeframes.join('/')));
-  })))), /*#__PURE__*/React.createElement(Reveal, null, /*#__PURE__*/React.createElement("div", {
+  }))))), /*#__PURE__*/React.createElement("div", {
+    className: "workspace-pane",
+    hidden: section !== 'email'
+  }, /*#__PURE__*/React.createElement(Reveal, null, /*#__PURE__*/React.createElement("div", {
     className: "panel",
     style: {
       padding: 20
@@ -14688,55 +14856,9 @@ function Alertes() {
       fontSize: 12.5,
       color: 'var(--muted)'
     }
-  }, "Un signal confirm\xE9 n'existe que si l'onglet est ouvert. Ici, l'app surveille les march\xE9s choisis et t'envoie un email au premier signal confirm\xE9 \u2014 une seule fois par signal."), msg && /*#__PURE__*/React.createElement("div", {
-    style: {
-      marginBottom: 12,
-      padding: '9px 12px',
-      borderRadius: 8,
-      fontSize: 12.5,
-      background: 'rgba(16,185,129,.1)',
-      color: '#6ee7b7'
-    }
-  }, msg), err && /*#__PURE__*/React.createElement("div", {
-    style: {
-      marginBottom: 12,
-      padding: '9px 12px',
-      borderRadius: 8,
-      fontSize: 12.5,
-      background: 'rgba(239,68,68,.1)',
-      color: '#fca5a5'
-    }
-  }, err), /*#__PURE__*/React.createElement("div", {
-    style: {
-      display: 'grid',
-      gap: 12,
-      gridTemplateColumns: 'repeat(auto-fit,minmax(240px,1fr))'
-    }
+  }, "Configure la destination email et les param\xE8tres de surveillance. Un envoi de test ne confirme pas la r\xE9ception d\u2019un signal r\xE9el."), /*#__PURE__*/React.createElement("div", {
+    className: "workspace-alert-email"
   }, /*#__PURE__*/React.createElement("label", {
-    style: {
-      display: 'grid',
-      gap: 5
-    }
-  }, /*#__PURE__*/React.createElement("span", {
-    style: {
-      fontSize: 12,
-      color: 'var(--muted)'
-    }
-  }, "Surveillance"), /*#__PURE__*/React.createElement("select", {
-    className: "fld",
-    "aria-label": "\xC9tat de l'alerte",
-    style: {
-      margin: 0
-    },
-    value: cfg.actif ? 'on' : 'off',
-    onChange: e => sauver({
-      actif: e.target.value === 'on'
-    })
-  }, /*#__PURE__*/React.createElement("option", {
-    value: "off"
-  }, "d\xE9sactiv\xE9e"), /*#__PURE__*/React.createElement("option", {
-    value: "on"
-  }, "active"))), /*#__PURE__*/React.createElement("label", {
     style: {
       display: 'grid',
       gap: 5
@@ -14760,87 +14882,7 @@ function Alertes() {
     onBlur: () => sauver({
       email: cfg.email
     })
-  })), /*#__PURE__*/React.createElement("label", {
-    style: {
-      display: 'grid',
-      gap: 5
-    }
-  }, /*#__PURE__*/React.createElement("span", {
-    style: {
-      fontSize: 12,
-      color: 'var(--muted)'
-    }
-  }, "Force minimale : ", Math.round((cfg.forceMin || 0) * 100), " %"), /*#__PURE__*/React.createElement("input", {
-    type: "range",
-    min: "0",
-    max: "100",
-    step: "5",
-    value: Math.round((cfg.forceMin || 0) * 100),
-    onChange: e => setCfg({
-      ...cfg,
-      forceMin: Number(e.target.value) / 100
-    }),
-    onMouseUp: () => sauver({
-      forceMin: cfg.forceMin
-    })
-  })), /*#__PURE__*/React.createElement("label", {
-    style: {
-      display: 'grid',
-      gap: 5
-    }
-  }, /*#__PURE__*/React.createElement("span", {
-    style: {
-      fontSize: 12,
-      color: 'var(--muted)'
-    }
-  }, "Intervalle de contr\xF4le (s)"), /*#__PURE__*/React.createElement("input", {
-    className: "fld",
-    style: {
-      margin: 0
-    },
-    type: "number",
-    min: "15",
-    max: "3600",
-    value: cfg.intervalleSec || 60,
-    onChange: e => setCfg({
-      ...cfg,
-      intervalleSec: Number(e.target.value)
-    }),
-    onBlur: () => sauver({
-      intervalleSec: cfg.intervalleSec
-    })
-  })), /*#__PURE__*/React.createElement("label", {
-    style: {
-      display: 'grid',
-      gap: 5
-    }
-  }, /*#__PURE__*/React.createElement("span", {
-    style: {
-      fontSize: 12,
-      color: 'var(--muted)'
-    }
-  }, "Silence entre deux rappels (min)"), /*#__PURE__*/React.createElement("input", {
-    className: "fld",
-    style: {
-      margin: 0
-    },
-    type: "number",
-    min: "0",
-    max: "1440",
-    value: cfg.cooldownMin === undefined ? 30 : cfg.cooldownMin,
-    onChange: e => setCfg({
-      ...cfg,
-      cooldownMin: Number(e.target.value)
-    }),
-    onBlur: () => sauver({
-      cooldownMin: cfg.cooldownMin
-    })
-  }), /*#__PURE__*/React.createElement("span", {
-    style: {
-      fontSize: 11,
-      color: 'var(--dim)'
-    }
-  }, "0 = aucun rappel. Un m\xEAme signal ne repart pas avant ce d\xE9lai."))), /*#__PURE__*/React.createElement("div", {
+  }))), /*#__PURE__*/React.createElement("div", {
     style: {
       display: 'flex',
       gap: 10,
@@ -14853,39 +14895,10 @@ function Alertes() {
     disabled: busy
   }, /*#__PURE__*/React.createElement("i", {
     className: "fas fa-paper-plane"
-  }), "Envoyer un email de test"), /*#__PURE__*/React.createElement("button", {
-    className: "btn ghost",
-    onClick: controler,
-    disabled: busy
-  }, /*#__PURE__*/React.createElement("i", {
-    className: "fas fa-magnifying-glass-chart"
-  }), "V\xE9rifier maintenant")), compte && compte.marches && /*#__PURE__*/React.createElement("div", {
-    style: {
-      marginTop: 14,
-      fontSize: 12.5,
-      display: 'grid',
-      gap: 5
-    }
-  }, /*#__PURE__*/React.createElement("div", {
-    style: {
-      color: 'var(--muted)'
-    }
-  }, "Dernier contr\xF4le :"), compte.marches.map((m, i) => /*#__PURE__*/React.createElement("div", {
-    key: i,
-    style: {
-      display: 'flex',
-      justifyContent: 'space-between',
-      gap: 10
-    }
-  }, /*#__PURE__*/React.createElement("span", {
-    style: {
-      color: 'var(--muted)'
-    }
-  }, libelle(m.symbol, m.provider), " ", m.tf), /*#__PURE__*/React.createElement("span", {
-    style: {
-      color: /ALERTE/.test(m.verdict) ? '#6ee7b7' : 'var(--dim)'
-    }
-  }, m.verdict)))))), /*#__PURE__*/React.createElement(Reveal, null, /*#__PURE__*/React.createElement("div", {
+  }), "Envoyer un email de test"))))), /*#__PURE__*/React.createElement("div", {
+    className: "workspace-pane",
+    hidden: section !== 'telegram'
+  }, /*#__PURE__*/React.createElement(Reveal, null, /*#__PURE__*/React.createElement("div", {
     className: "panel",
     style: {
       padding: 20
@@ -14908,9 +14921,11 @@ function Alertes() {
       fontSize: 12.5,
       color: 'var(--muted)'
     }
-  }, "Le signal confirm\xE9 arrive sur ton t\xE9l\xE9phone, tout de suite. Les deux canaux (email et Telegram) fonctionnent ensemble : ce n'est pas l'un ou l'autre."), /*#__PURE__*/React.createElement("ol", {
+  }, "Configure le bot et la conversation de r\xE9ception. Teste le canal ind\xE9pendamment de la publication des signaux."), /*#__PURE__*/React.createElement("details", {
+    className: "workspace-help"
+  }, /*#__PURE__*/React.createElement("summary", null, "Configurer un bot Telegram"), /*#__PURE__*/React.createElement("ol", {
     style: {
-      margin: '0 0 16px',
+      margin: '8px 0 16px',
       paddingLeft: 20,
       fontSize: 12.5,
       color: 'var(--muted)',
@@ -14933,7 +14948,7 @@ function Alertes() {
     style: {
       color: '#e2e8f0'
     }
-  }, "salut"), ", puis clique sur \xAB Trouver ma conversation \xBB")), /*#__PURE__*/React.createElement("div", {
+  }, "salut"), ", puis clique sur \xAB Trouver ma conversation \xBB"))), /*#__PURE__*/React.createElement("div", {
     style: {
       display: 'grid',
       gap: 12,
@@ -15069,7 +15084,10 @@ function Alertes() {
       fontSize: 12,
       color: cfg && cfg.telegramToken && cfg.telegramChat ? '#6ee7b7' : 'var(--dim)'
     }
-  }, cfg && cfg.telegramToken && cfg.telegramChat ? 'Telegram est configuré' : 'à configurer')))), /*#__PURE__*/React.createElement(Reveal, null, /*#__PURE__*/React.createElement("div", {
+  }, cfg && cfg.telegramToken && cfg.telegramChat ? 'Telegram est configuré' : 'à configurer'))))), /*#__PURE__*/React.createElement("div", {
+    className: "workspace-pane",
+    hidden: section !== 'push'
+  }, /*#__PURE__*/React.createElement(Reveal, null, /*#__PURE__*/React.createElement("div", {
     className: "panel",
     style: {
       padding: 20
@@ -15130,7 +15148,10 @@ function Alertes() {
       background: 'rgba(251,191,36,.1)',
       color: '#fcd34d'
     }
-  }, pushInfo))), /*#__PURE__*/React.createElement("div", {
+  }, pushInfo)))), /*#__PURE__*/React.createElement("div", {
+    className: "workspace-pane",
+    hidden: section !== 'watch'
+  }, /*#__PURE__*/React.createElement("div", {
     className: "panel",
     style: {
       padding: 20
@@ -15259,8 +15280,9 @@ function Alertes() {
       color: 'var(--dim)',
       fontSize: 12.5
     }
-  }, "Aucun march\xE9 surveill\xE9."))), /*#__PURE__*/React.createElement(PanneauScan, null), /*#__PURE__*/React.createElement("div", {
-    className: "panel",
+  }, "Aucun march\xE9 surveill\xE9."))), /*#__PURE__*/React.createElement(PanneauScan, null)), /*#__PURE__*/React.createElement("div", {
+    className: "panel workspace-section",
+    hidden: section !== 'history',
     style: {
       padding: 20
     }
@@ -17549,11 +17571,7 @@ function Pilote() {
   }, /*#__PURE__*/React.createElement("span", null, /*#__PURE__*/React.createElement("i", {
     className: "fas fa-comments",
     "aria-hidden": "true"
-  })), /*#__PURE__*/React.createElement("h2", null, "Votre espace de pilotage"), /*#__PURE__*/React.createElement("p", null, "Consultez les strat\xE9gies, l'\xE9tat du syst\xE8me et les sc\xE9narios. Les actions sensibles n\xE9cessitent une confirmation."), /*#__PURE__*/React.createElement("div", null, PILOTE_RACCOURCIS.slice(0, 4).map(r => /*#__PURE__*/React.createElement("button", {
-    className: "btn ghost sm",
-    key: r.l,
-    onClick: () => envoyer(r.t)
-  }, r.l)))), messages.map((m, i) => {
+  })), /*#__PURE__*/React.createElement("h2", null, "Votre espace de pilotage"), /*#__PURE__*/React.createElement("p", null, "Consultez les strat\xE9gies, l'\xE9tat du syst\xE8me et les sc\xE9narios. Les actions sensibles n\xE9cessitent une confirmation.")), messages.map((m, i) => {
     const moi = m.role === 'user';
     const confirmation = !moi && confirmationActive && i === messages.length - 1 && !!m.action;
     return /*#__PURE__*/React.createElement("div", {
@@ -17687,13 +17705,11 @@ function Pilote() {
       background: 'var(--panel)',
       padding: '10px 18px 14px'
     }
-  }, /*#__PURE__*/React.createElement("div", {
-    style: {
-      display: 'flex',
-      gap: 8,
-      flexWrap: 'wrap',
-      marginBottom: 10
-    }
+  }, /*#__PURE__*/React.createElement("details", {
+    className: "workspace-help",
+    open: !messages.length || undefined
+  }, /*#__PURE__*/React.createElement("summary", null, "Commandes rapides"), /*#__PURE__*/React.createElement("div", {
+    className: "workspace-command-list"
   }, PILOTE_RACCOURCIS.map((r, i) => /*#__PURE__*/React.createElement("button", {
     key: i,
     className: "btn ghost sm",
@@ -17703,7 +17719,7 @@ function Pilote() {
     },
     onClick: () => envoyer(r.t),
     disabled: busy
-  }, r.l))), erreur && /*#__PURE__*/React.createElement("div", {
+  }, r.l)))), erreur && /*#__PURE__*/React.createElement("div", {
     style: {
       fontSize: 12,
       color: 'var(--bad)',

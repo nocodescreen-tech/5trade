@@ -7,7 +7,7 @@ const API_BASE = (window.location.port === '5173' || window.location.protocol ==
 
 // Version de l'interface (affichée en en-tête) : permet de voir d'un coup d'œil
 // si la page ouverte est bien la dernière, ou une version restée en cache.
-const UI_VERSION = 'r2026-12-17-design-book-2';
+const UI_VERSION = 'r2026-12-17-design-book-3';
 const api = (path, opts = {}) =>
   fetch(`${API_BASE}${path}`, { credentials: 'include', ...opts });
 async function lireJsonApi(response, contexte = 'Requête API') {
@@ -1112,16 +1112,7 @@ function AddKnowledge({ refresh }) {
             <i className="fas fa-brain" style={{ color:'var(--accent2)' }}></i>Ajouter à la base de connaissance
           </h2>
 
-          <div className="nav" style={{ marginBottom:20 }}>
-            {METHODS.map(m => (
-              <button key={m.id} type="button"
-                className={`nav-item ${tab===m.id?'on':''}`}
-                onClick={()=>{setTab(m.id);setRes(null)}}>
-                <i className={`fas ${m.icon}`}></i>{m.label}
-              </button>
-            ))}
-          </div>
-
+          <WorkspaceTabs label="Mode d’ajout" value={tab} onChange={id=>{setTab(id);setRes(null)}} items={METHODS.map(m=>[m.id,m.label,m.icon])}/>
           {tab==='decrire' && (<>
             <p style={{ fontSize:13, color:'var(--muted)', marginBottom:10 }}>
               Explique ta stratégie avec tes mots ou choisis un modèle ci-dessous. Le moteur l'analyse, en extrait les
@@ -6861,11 +6852,9 @@ function NewsPage() {
 function Journal({ prefill, onPrefillUsed, strategies = [] }) {
   const [trades, setTrades] = useState([]);
   const [vueJournal,setVueJournal]=useState('registre');
+  const [newTradeOpen,setNewTradeOpen]=useState(false);
   const ongletsJournal=[['registre','Journal manuel'],['signaux','Signaux du moteur'],['backtest','Backtests']];
-  const navigationJournal=()=>React.createElement('section',{className:'journal-navigation'},
-    React.createElement('h2',null,'Journal & recherche'),
-    React.createElement('p',null,'Les saisies manuelles, le suivi automatique et les simulations historiques sont des registres distincts. Aucun ordre courtier n’est exécuté ici.'),
-    React.createElement('div',{className:'strategy-filter-row'},...ongletsJournal.map(([k,label])=>React.createElement('button',{key:k,type:'button',className:'strategy-filter'+(vueJournal===k?' selected':''),'aria-pressed':vueJournal===k,onClick:()=>setVueJournal(k)},label))));
+  const navigationJournal=()=> <WorkspaceTabs label="Registres du journal" value={vueJournal} onChange={setVueJournal} items={ongletsJournal}/>;
   const vueRecherche=()=>React.createElement(React.Fragment,null,navigationJournal(),vueJournal==='signaux'?
     React.createElement(React.Fragment,null,React.createElement(StatutDirectPanel),React.createElement(JournalSignauxPanel)):
     React.createElement(React.Fragment,null,React.createElement(ResearchWorkbench),React.createElement(BacktestPanel)));
@@ -6903,7 +6892,7 @@ function Journal({ prefill, onPrefillUsed, strategies = [] }) {
   // Report d'un plan vers le journal (bouton « Enregistrer ce trade » / « ce signal »)
   useEffect(() => {
     if (!prefill) return;
-    setVueJournal('registre');
+    setVueJournal('registre');setNewTradeOpen(true);
     setForm(f => ({
       ...f,
       pair: prefill.pair || f.pair,
@@ -7063,8 +7052,8 @@ function Journal({ prefill, onPrefillUsed, strategies = [] }) {
         </div>
       )}
 
-      <div className="panel" style={{ padding:20, marginBottom:16 }}>
-        <h3 style={{ margin:'0 0 4px', fontSize:15 }}>Nouveau trade</h3>
+      <details className="panel workspace-journal-create" style={{ padding:20, marginBottom:16 }} open={newTradeOpen} onToggle={e=>setNewTradeOpen(e.currentTarget.open)}>
+        <summary><i className="fas fa-plus" aria-hidden="true"/> Nouveau trade</summary>
         <p style={{ margin:'0 0 14px', color:'var(--muted)', fontSize:12.5 }}>
           Saisie manuelle ou simulation locale. Aucun ordre n’est envoyé au courtier.
         </p>
@@ -7142,7 +7131,7 @@ function Journal({ prefill, onPrefillUsed, strategies = [] }) {
             {rr !== null && <> · Ratio prévu : <b style={{color:'#fff'}}>{rr.toFixed(2)}R</b></>}
           </p>;
         })()}
-      </div>
+      </details>
 
       {open.length > 0 && (
         <div className="panel" style={{ padding:20, marginBottom:16 }}>
@@ -7522,6 +7511,7 @@ function PanneauScan() {
 }
 
 function Alertes() {
+  const [section,setSection]=useState('watch');
   const [cfg, setCfg] = useState(null);
   // Stratégies de la base : la surveillance peut les appliquer, au lieu de
   // tourner en mode auto (toutes les règles) et d'ignorer la sélection.
@@ -7792,8 +7782,12 @@ function Alertes() {
   };
 
   return (
-    <div style={{ display:'grid', gap:16 }}>
-      <section className="panel" aria-label="Diagnostic alertes Telegram" style={{padding:16}}>
+    <div className="workspace-page alerts-workspace">
+      <WorkspaceTabs label="Sections des alertes" value={section} onChange={setSection}
+        items={ [['watch','Surveillance','fa-satellite-dish'],['email','Email','fa-envelope'],['telegram','Telegram','fa-paper-plane'],['push','Notifications push','fa-bell'],['history','Historique','fa-clock-rotate-left']] }/>
+      {msg && <div className="panel workspace-feedback" role="status">{msg}</div>}
+      {err && <div className="panel workspace-feedback workspace-feedback-error" role="alert">{err}</div>}
+      <section className="panel workspace-section" hidden={section!=='telegram'} aria-label="Diagnostic alertes Telegram" style={{padding:16}}>
         <h2 style={{fontSize:17,margin:'0 0 7px'}}>Diagnostic alertes Telegram</h2>
         <p style={{color:'var(--muted)'}}>Vérifie la configuration enregistrée, sans envoyer de message. Cela ne prouve pas la livraison.</p>
         <button type="button" className="btn ghost sm" disabled={alerteDiagnosticLoading} onClick={verifierSansEnvoi}>
@@ -7816,6 +7810,65 @@ function Alertes() {
       {/* Quelles stratégies la SURVEILLANCE applique. Sans ce panneau, le moteur
           de fond recevait la config mais rien à l'écran ne pouvait la remplir :
           la surveillance restait en mode auto et ignorait les stratégies. */}
+      <section className="panel workspace-section" hidden={section!=='watch'} style={{padding:18}}>
+          <h3 style={{fontSize:16,margin:'0 0 12px'}}>Paramètres de surveillance</h3>
+          <div style={{ display:'grid', gap:12, gridTemplateColumns:'repeat(auto-fit,minmax(240px,1fr))' }}>
+            <label style={{ display:'grid', gap:5 }}>
+              <span style={{ fontSize:12, color:'var(--muted)' }}>Surveillance</span>
+              <select className="fld" aria-label="État de l'alerte" style={{ margin:0 }} value={cfg.actif ? 'on' : 'off'}
+                onChange={e => sauver({ actif: e.target.value === 'on' })}>
+                <option value="off">désactivée</option>
+                <option value="on">active</option>
+              </select>
+            </label>
+            <label style={{ display:'grid', gap:5 }}>
+              <span style={{ fontSize:12, color:'var(--muted)' }}>
+                Force minimale : {Math.round((cfg.forceMin || 0) * 100)} %
+              </span>
+              <input type="range" min="0" max="100" step="5" value={Math.round((cfg.forceMin || 0) * 100)}
+                onChange={e => setCfg({ ...cfg, forceMin: Number(e.target.value) / 100 })}
+                onPointerUp={() => sauver({ forceMin: cfg.forceMin })}
+                onKeyUp={e => {if(['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home','End'].includes(e.key))sauver({ forceMin: cfg.forceMin });}} />
+            </label>
+            <label style={{ display:'grid', gap:5 }}>
+              <span style={{ fontSize:12, color:'var(--muted)' }}>Intervalle de contrôle (s)</span>
+              <input className="fld" style={{ margin:0 }} type="number" min="15" max="3600"
+                value={cfg.intervalleSec || 60}
+                onChange={e => setCfg({ ...cfg, intervalleSec: Number(e.target.value) })}
+                onBlur={() => sauver({ intervalleSec: cfg.intervalleSec })} />
+            </label>
+            <label style={{ display:'grid', gap:5 }}>
+              <span style={{ fontSize:12, color:'var(--muted)' }}>
+                Silence entre deux rappels (min)
+              </span>
+              <input className="fld" style={{ margin:0 }} type="number" min="0" max="1440"
+                value={cfg.cooldownMin === undefined ? 30 : cfg.cooldownMin}
+                onChange={e => setCfg({ ...cfg, cooldownMin: Number(e.target.value) })}
+                onBlur={() => sauver({ cooldownMin: cfg.cooldownMin })} />
+              <span style={{ fontSize:11, color:'var(--dim)' }}>
+                0 = aucun rappel. Un même signal ne repart pas avant ce délai.
+              </span>
+            </label>
+          </div>
+
+          <div style={{marginTop:12}}>
+            <button className="btn ghost" onClick={controler} disabled={busy}>
+              <i className="fas fa-magnifying-glass-chart"></i>Vérifier maintenant
+            </button>
+          </div>
+          {compte && compte.marches && (
+            <div style={{ marginTop:14, fontSize:12.5, display:'grid', gap:5 }}>
+              <div style={{ color:'var(--muted)' }}>Dernier contrôle :</div>
+              {compte.marches.map((m, i) => (
+                <div key={i} style={{ display:'flex', justifyContent:'space-between', gap:10 }}>
+                  <span style={{ color:'var(--muted)' }}>{libelle(m.symbol, m.provider)} {m.tf}</span>
+                  <span style={{ color: /ALERTE/.test(m.verdict) ? '#6ee7b7' : 'var(--dim)' }}>{m.verdict}</span>
+                </div>
+              ))}
+            </div>
+          )}
+      </section>
+      <div className="workspace-pane" hidden={section!=='watch'}>
       <Reveal>
         <div className="panel" style={{ padding:20 }}>
           <h2 style={{ fontSize:17, fontWeight:800, margin:'0 0 6px' }}>
@@ -7891,32 +7944,20 @@ function Alertes() {
           )}
         </div>
       </Reveal>
+      </div>
 
+      <div className="workspace-pane" hidden={section!=='email'}>
       <Reveal>
         <div className="panel" style={{ padding:20 }}>
           <h2 style={{ fontSize:17, fontWeight:800, margin:'0 0 6px' }}>
             <i className="fas fa-bell" style={{ color:'#fbbf24', marginRight:9 }}></i>Alertes par email
           </h2>
           <p style={{ margin:'0 0 16px', fontSize:12.5, color:'var(--muted)' }}>
-            Un signal confirmé n'existe que si l'onglet est ouvert. Ici, l'app surveille
-            les marchés choisis et t'envoie un email au premier signal confirmé — une seule
-            fois par signal.
+            Configure la destination email et les paramètres de surveillance. Un envoi de test ne confirme pas la réception d’un signal réel.
           </p>
 
-          {msg && <div style={{ marginBottom:12, padding:'9px 12px', borderRadius:8, fontSize:12.5,
-            background:'rgba(16,185,129,.1)', color:'#6ee7b7' }}>{msg}</div>}
-          {err && <div style={{ marginBottom:12, padding:'9px 12px', borderRadius:8, fontSize:12.5,
-            background:'rgba(239,68,68,.1)', color:'#fca5a5' }}>{err}</div>}
 
-          <div style={{ display:'grid', gap:12, gridTemplateColumns:'repeat(auto-fit,minmax(240px,1fr))' }}>
-            <label style={{ display:'grid', gap:5 }}>
-              <span style={{ fontSize:12, color:'var(--muted)' }}>Surveillance</span>
-              <select className="fld" aria-label="État de l'alerte" style={{ margin:0 }} value={cfg.actif ? 'on' : 'off'}
-                onChange={e => sauver({ actif: e.target.value === 'on' })}>
-                <option value="off">désactivée</option>
-                <option value="on">active</option>
-              </select>
-            </label>
+          <div className="workspace-alert-email">
             <label style={{ display:'grid', gap:5 }}>
               <span style={{ fontSize:12, color:'var(--muted)' }}>Adresse de réception</span>
               <input className="fld" style={{ margin:0 }} value={cfg.email || ''}
@@ -7924,77 +7965,39 @@ function Alertes() {
                 onChange={e => setCfg({ ...cfg, email: e.target.value })}
                 onBlur={() => sauver({ email: cfg.email })} />
             </label>
-            <label style={{ display:'grid', gap:5 }}>
-              <span style={{ fontSize:12, color:'var(--muted)' }}>
-                Force minimale : {Math.round((cfg.forceMin || 0) * 100)} %
-              </span>
-              <input type="range" min="0" max="100" step="5" value={Math.round((cfg.forceMin || 0) * 100)}
-                onChange={e => setCfg({ ...cfg, forceMin: Number(e.target.value) / 100 })}
-                onMouseUp={() => sauver({ forceMin: cfg.forceMin })} />
-            </label>
-            <label style={{ display:'grid', gap:5 }}>
-              <span style={{ fontSize:12, color:'var(--muted)' }}>Intervalle de contrôle (s)</span>
-              <input className="fld" style={{ margin:0 }} type="number" min="15" max="3600"
-                value={cfg.intervalleSec || 60}
-                onChange={e => setCfg({ ...cfg, intervalleSec: Number(e.target.value) })}
-                onBlur={() => sauver({ intervalleSec: cfg.intervalleSec })} />
-            </label>
-            <label style={{ display:'grid', gap:5 }}>
-              <span style={{ fontSize:12, color:'var(--muted)' }}>
-                Silence entre deux rappels (min)
-              </span>
-              <input className="fld" style={{ margin:0 }} type="number" min="0" max="1440"
-                value={cfg.cooldownMin === undefined ? 30 : cfg.cooldownMin}
-                onChange={e => setCfg({ ...cfg, cooldownMin: Number(e.target.value) })}
-                onBlur={() => sauver({ cooldownMin: cfg.cooldownMin })} />
-              <span style={{ fontSize:11, color:'var(--dim)' }}>
-                0 = aucun rappel. Un même signal ne repart pas avant ce délai.
-              </span>
-            </label>
           </div>
 
           <div style={{ display:'flex', gap:10, marginTop:16, flexWrap:'wrap' }}>
             <button className="btn" onClick={tester} disabled={busy}>
               <i className="fas fa-paper-plane"></i>Envoyer un email de test
             </button>
-            <button className="btn ghost" onClick={controler} disabled={busy}>
-              <i className="fas fa-magnifying-glass-chart"></i>Vérifier maintenant
-            </button>
           </div>
 
-          {compte && compte.marches && (
-            <div style={{ marginTop:14, fontSize:12.5, display:'grid', gap:5 }}>
-              <div style={{ color:'var(--muted)' }}>Dernier contrôle :</div>
-              {compte.marches.map((m, i) => (
-                <div key={i} style={{ display:'flex', justifyContent:'space-between', gap:10 }}>
-                  <span style={{ color:'var(--muted)' }}>{libelle(m.symbol, m.provider)} {m.tf}</span>
-                  <span style={{ color: /ALERTE/.test(m.verdict) ? '#6ee7b7' : 'var(--dim)' }}>{m.verdict}</span>
-                </div>
-              ))}
-            </div>
-          )}
+
         </div>
       </Reveal>
+      </div>
 
       {/* Telegram : le signal confirmé part sur le téléphone, sans ouvrir sa boîte
           mail. Le « chat id » est trouvé automatiquement — c'est la seule chose
           que les utilisateurs ne savent jamais où chercher. */}
+      <div className="workspace-pane" hidden={section!=='telegram'}>
       <Reveal>
         <div className="panel" style={{ padding:20 }}>
           <h2 style={{ fontSize:17, fontWeight:800, margin:'0 0 6px' }}>
             <i className="fab fa-telegram" style={{ color:'#29b6f6', marginRight:9 }}></i>Alertes Telegram
           </h2>
           <p style={{ margin:'0 0 16px', fontSize:12.5, color:'var(--muted)' }}>
-            Le signal confirmé arrive sur ton téléphone, tout de suite. Les deux canaux
-            (email et Telegram) fonctionnent ensemble : ce n'est pas l'un ou l'autre.
+            Configure le bot et la conversation de réception. Teste le canal indépendamment de la publication des signaux.
           </p>
 
-          <ol style={{ margin:'0 0 16px', paddingLeft:20, fontSize:12.5, color:'var(--muted)', display:'grid', gap:5 }}>
+          <details className="workspace-help"><summary>Configurer un bot Telegram</summary>
+          <ol style={{ margin:'8px 0 16px', paddingLeft:20, fontSize:12.5, color:'var(--muted)', display:'grid', gap:5 }}>
             <li>Ouvre Telegram et cherche <b style={{ color:'#e2e8f0' }}>@BotFather</b></li>
             <li>Envoie-lui <b style={{ color:'#e2e8f0' }}>/newbot</b> et suis ses deux questions (nom, puis identifiant finissant par « bot »)</li>
             <li>Il te donne un <b style={{ color:'#e2e8f0' }}>jeton</b> (une longue suite de chiffres et de lettres) : colle-le ci-dessous</li>
             <li>Cherche ton bot par son nom et envoie-lui <b style={{ color:'#e2e8f0' }}>salut</b>, puis clique sur « Trouver ma conversation »</li>
-          </ol>
+          </ol></details>
 
           <div style={{ display:'grid', gap:12, gridTemplateColumns:'repeat(auto-fit,minmax(260px,1fr))' }}>
             <label style={{ display:'grid', gap:5 }}>
@@ -8060,9 +8063,11 @@ function Alertes() {
           </div>
         </div>
       </Reveal>
+      </div>
 
       {/* Push navigateur : le signal arrive même onglet fermé (navigateur
           ouvert). Cumule avec email et Telegram, sans les remplacer. */}
+      <div className="workspace-pane" hidden={section!=='push'}>
       <Reveal>
         <div className="panel" style={{ padding:20 }}>
           <h2 style={{ fontSize:17, fontWeight:800, margin:'0 0 6px' }}>
@@ -8098,7 +8103,9 @@ function Alertes() {
           )}
         </div>
       </Reveal>
+      </div>
 
+      <div className="workspace-pane" hidden={section!=='watch'}>
       <div className="panel" style={{ padding:20 }}>
         <h3 style={{ margin:'0 0 12px', fontSize:15 }}>
           { (cfg.marches || []).length } marché(s) surveillé(s)
@@ -8156,8 +8163,9 @@ function Alertes() {
       </div>
 
       <PanneauScan />
+      </div>
 
-      <div className="panel" style={{ padding:20 }}>
+      <div className="panel workspace-section" hidden={section!=='history'} style={{ padding:20 }}>
         <h3 style={{ margin:'0 0 12px', fontSize:15 }}>Alertes envoyées</h3>
         {!(cfg.derniers || []).length && <span style={{ color:'var(--dim)', fontSize:12.5 }}>Aucune alerte envoyée pour l'instant.</span>}
         <div style={{ display:'grid', gap:8 }}>
@@ -9294,7 +9302,7 @@ function Pilote() {
       <div className="pilote-thread" ref={filRef} role="log" aria-live="polite"
         style={{ flex:1, minHeight:380, maxHeight:'calc(100vh - 330px)', overflowY:'auto',
           padding:'20px 18px 10px', background:'var(--bg)' }}>
-        {!messages.length && !busy && <div className="pro-chat-empty"><span><i className="fas fa-comments" aria-hidden="true"></i></span><h2>Votre espace de pilotage</h2><p>Consultez les stratégies, l'état du système et les scénarios. Les actions sensibles nécessitent une confirmation.</p><div>{PILOTE_RACCOURCIS.slice(0,4).map(r=><button className="btn ghost sm" key={r.l} onClick={()=>envoyer(r.t)}>{r.l}</button>)}</div></div>}
+        {!messages.length && !busy && <div className="pro-chat-empty"><span><i className="fas fa-comments" aria-hidden="true"></i></span><h2>Votre espace de pilotage</h2><p>Consultez les stratégies, l'état du système et les scénarios. Les actions sensibles nécessitent une confirmation.</p></div>}
         {messages.map((m, i) => {
           const moi = m.role === 'user';
           const confirmation = !moi && confirmationActive && i===messages.length-1 && !!m.action;
@@ -9372,12 +9380,13 @@ function Pilote() {
 
       {/* Raccourcis + saisie */}
       <div style={{ borderTop:'1px solid var(--border)', background:'var(--panel)', padding:'10px 18px 14px' }}>
-        <div style={{ display:'flex', gap:8, flexWrap:'wrap', marginBottom:10 }}>
+        <details className="workspace-help" open={!messages.length||undefined}><summary>Commandes rapides</summary>
+        <div className="workspace-command-list">
           {PILOTE_RACCOURCIS.map((r, i) => (
             <button key={i} className="btn ghost sm" style={{ padding:'5px 11px', fontSize:12 }}
               onClick={() => envoyer(r.t)} disabled={busy}>{r.l}</button>
           ))}
-        </div>
+        </div></details>
         {erreur && <div style={{ fontSize:12, color:'var(--bad)', marginBottom:8 }}>{erreur}</div>}
         <div style={{ display:'flex', gap:10, alignItems:'flex-end' }}>
           <textarea ref={champRef} className="fld" rows={1} aria-label="Message au pilote IA" value={saisie}
