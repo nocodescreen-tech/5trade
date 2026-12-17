@@ -87,10 +87,10 @@ function analyzeCandles(candles = [], tf = '15m', nowMs = Date.now()) {
   }
 
   const tfMs = TF_MS[tf] || 900_000;
-  const last = valid[valid.length - 1];
-  const lastIsOpen = last.closed === false || (last.t + tfMs > nowMs && last.closed !== true);
-  const openCandle = lastIsOpen ? last : null;
-  const closedCandles = lastIsOpen ? valid.slice(0, -1) : valid;
+  const isCandleOpen = (c) => c.closed === false || (c.t + tfMs > nowMs && c.closed !== true);
+  const closedCandles = valid.filter((c) => !isCandleOpen(c));
+  const openCandidates = valid.filter(isCandleOpen);
+  const openCandle = openCandidates.length ? openCandidates[openCandidates.length - 1] : null;
   const atr14 = computeAtr(closedCandles.length >= 2 ? closedCandles : valid, 14);
 
   function metricsFor(c, isOpen) {
@@ -539,10 +539,21 @@ function classifyPriceAction(closedCandles = [], structure = {}, liquidity = {},
   else if (structure.chochCount > 0 || structure.trendWeakening) regime = 'CORRECTION';
 
   let breakoutState = 'NONE';
-  if (liquidity.sweeps && liquidity.sweeps.length > 0) breakoutState = 'FAKEOUT';
-  else if (structure.bosCount > 0) breakoutState = 'BREAKOUT';
-  else if (recent.some((c) => Math.abs(c.c - last.c) <= Math.max(atr * 0.25, 1e-6)) && structure.internalBias === structure.externalBias && structure.externalBias !== 'NEUTRAL') {
-    breakoutState = 'RETEST';
+  const tol = Math.max(atr * 0.35, 1e-6);
+  const bosEvent = Array.isArray(structure.events) ? structure.events.find((e) => e.type === 'BOS') : null;
+  if (liquidity.sweeps && liquidity.sweeps.length > 0) {
+    breakoutState = 'FAKEOUT';
+  } else if (structure.bosCount > 0) {
+    breakoutState = 'BREAKOUT';
+  } else if (bosEvent && Number.isFinite(bosEvent.level)) {
+    const lvl = bosEvent.level;
+    const bullishRetest = bosEvent.direction === 'BULLISH' && last.l <= lvl + tol && last.c >= lvl - tol * 0.5;
+    const bearishRetest = bosEvent.direction === 'BEARISH' && last.h >= lvl - tol && last.c <= lvl + tol * 0.5;
+    if (bullishRetest || bearishRetest) breakoutState = 'RETEST';
+  } else if (structure.externalBias === 'BULLISH' && Number.isFinite(structure.protectedHigh) && closedCandles.slice(0, -1).some((c) => c.c > structure.protectedHigh)) {
+    if (last.l <= structure.protectedHigh + tol && last.c >= structure.protectedHigh - tol * 0.5) breakoutState = 'RETEST';
+  } else if (structure.externalBias === 'BEARISH' && Number.isFinite(structure.protectedLow) && closedCandles.slice(0, -1).some((c) => c.c < structure.protectedLow)) {
+    if (last.h >= structure.protectedLow - tol && last.c <= structure.protectedLow + tol * 0.5) breakoutState = 'RETEST';
   }
 
   return { regime, breakoutState };
@@ -568,11 +579,12 @@ function evaluateReversal({ structure = {}, candlestick = {}, liquidity = {}, pr
     else break;
   }
 
+  const allSatisfied = currentStep === 7 && steps.every((s) => s.satisfied);
   return {
     currentStep,
     totalSteps: 7,
     currentLabel: steps[Math.max(0, currentStep - 1)]?.name || 'Observation initiale',
-    status: priceAction.regime === 'RETOURNEMENT' && structure.mssDetected ? 'REVERSAL_CONFIRMED' : (currentStep >= 4 ? 'WATCHING_CONFIRMATION' : 'MONITORING'),
+    status: allSatisfied && priceAction.regime === 'RETOURNEMENT' && structure.mssDetected ? 'REVERSAL_CONFIRMED' : (currentStep >= 4 ? 'WATCHING_CONFIRMATION' : 'MONITORING'),
     steps
   };
 }
@@ -588,11 +600,13 @@ function buildReasoningChain({ roles = [], exec = {}, profileSpec = MTF_PROFILES
   const reversal = exec.reversal || {};
 
   const validBiases = roles.map((r) => r.bias).filter((b) => b === 'BULLISH' || b === 'BEARISH');
+  const uniqueBiases = new Set(validBiases);
   let alignementMtf = 'Insuffisant';
-  if (validBiases.length >= 2) {
-    const allSame = validBiases.every((b) => b === validBiases[0]);
-    alignementMtf = allSame ? 'Complet' : 'Partiel';
-  } else if (validBiases.length === 1) {
+  if (roles.length > 0 && validBiases.length === roles.length && uniqueBiases.size === 1) {
+    alignementMtf = 'Complet';
+  } else if (uniqueBiases.size > 1) {
+    alignementMtf = 'Opposé';
+  } else if (validBiases.length >= 1) {
     alignementMtf = 'Partiel';
   }
 
