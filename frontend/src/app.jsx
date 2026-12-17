@@ -1784,7 +1784,7 @@ function History({ history }) {
 
 /* Graphique TradingView Lightweight Charts : chandeliers + volume + niveaux.
    Zoom, déplacement et échelle de prix sont natifs (molette, glisser-déposer). */
-function PriceChart({ candles, levels, signal, height, symbol, tf, provider, report, calques = {}, aiAnnotations = null }) {
+function PriceChart({ candles, levels, signal, height, symbol, tf, provider, report, calques = {}, aiAnnotations = null, tpoProfile = null }) {
   const boxRef = useRef(null);
   const overlayRef = useRef(null);
   const api = useRef({ chart: null, series: null, vol: null, lines: [], aiLines: [], full: true });
@@ -2002,7 +2002,7 @@ function PriceChart({ candles, levels, signal, height, symbol, tf, provider, rep
       ctx.clearRect(0, 0, w, h);
       const rep = api.current.report||{};
       if (!candles?.length) return;
-      const compte = { ob: 0, fvg: 0, liq: 0, sweep: 0, labels: 0, sd:0, triangle:0, sr:0 };
+      const compte = { ob: 0, fvg: 0, liq: 0, sweep: 0, labels: 0, sd:0, triangle:0, sr:0, tpo:0 };
       let plotW=w,plotH=h;
       try{plotW=Math.max(0,w-chart.priceScale('right').width());plotH=Math.max(0,h-chart.timeScale().height());}catch{}
       ctx.save();ctx.beginPath();ctx.rect(0,0,plotW,plotH);ctx.clip();
@@ -2142,6 +2142,19 @@ function PriceChart({ candles, levels, signal, height, symbol, tf, provider, rep
         }
       }
 
+      // TPO (temps-prix), délibérément distinct du POC pondéré par le volume.
+      if (calques.tpo && tpoProfile) {
+        for (const [label,price] of [['POC',tpoProfile.poc],['VAH',tpoProfile.vah],['VAL',tpoProfile.val]]) {
+          const y=Y(price);
+          if (y===null || y<0 || y>plotH) continue;
+          const ink='#22d3ee';
+          ctx.strokeStyle=ink;ctx.lineWidth=label==='POC'?1.5:1;ctx.setLineDash(label==='POC'?[7,3]:[2,5]);
+          ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(plotW,y);ctx.stroke();ctx.setLineDash([]);
+          drawLabel('TPO '+label+' '+utLabel,Math.max(3,plotW-116),y-18,ink);
+          compte.tpo++;
+        }
+      }
+
       // Order Flow : POC (Point of Control), VAH/VAL et Imbalances
       if (calques.orderflow !== false && rep.volumeProfile) {
         const vp = rep.volumeProfile;
@@ -2257,7 +2270,7 @@ function PriceChart({ candles, levels, signal, height, symbol, tf, provider, rep
       // On ne declenche un rendu que si le compte change : redessiner au zoom ne
       // doit pas provoquer une cascade de rendus React.
       ctx.restore();
-      const cle = `${compte.ob}-${compte.fvg}-${compte.liq}-${compte.sweep}-${compte.sd}-${compte.triangle}-${compte.sr}`;
+      const cle = `${compte.ob}-${compte.fvg}-${compte.liq}-${compte.sweep}-${compte.sd}-${compte.triangle}-${compte.sr}-${compte.tpo}`;
       if (api.current.cleZones !== cle) {
         api.current.cleZones = cle;
         setZonesTracees(compte);
@@ -2278,7 +2291,7 @@ function PriceChart({ candles, levels, signal, height, symbol, tf, provider, rep
       try { chart.timeScale().unsubscribeVisibleLogicalRangeChange(dessiner); } catch (e) {}
       api.current.dessiner = null;
     };
-  }, [candles, report, levels, signal, symbol,tf,provider,libPrete,autoDraw,utLabel,calques.zones, calques.structure, calques.sweeps, calques.niveaux, calques.orderflow]);
+  }, [candles, report, levels, signal, symbol,tf,provider,libPrete,autoDraw,utLabel,calques.zones, calques.structure, calques.sweeps, calques.niveaux, calques.orderflow, calques.tpo, tpoProfile]);
 
   const reset = () => { try { api.current.chart.timeScale().fitContent(); } catch (e) {} };
 
@@ -2290,7 +2303,7 @@ function PriceChart({ candles, levels, signal, height, symbol, tf, provider, rep
           discount, OTE, liquidité. Lightweight Charts ne propose pas de
           rectangles — on dessine donc nous-mêmes, en convertissant le prix et le
           temps en pixels. Le calque suit le zoom et le déplacement. */}
-      <canvas ref={overlayRef}
+      <canvas ref={overlayRef} data-testid="chart-overlay-canvas"
         style={{ position:'absolute', inset:0, width:'100%', height:'100%',
           pointerEvents:'none', borderRadius:10, zIndex:3 }} />
       {/* Preuve visible que le calque tourne : si ce compteur est absent, le
@@ -2315,7 +2328,7 @@ function PriceChart({ candles, levels, signal, height, symbol, tf, provider, rep
     </div>
     <div className="workspace-chart-legend" aria-label="Légende des tracés">
       <span><b>{utLabel}</b> · zones tracées :</span>
-      {candles?.length>0 && zonesTracees && [['S/R',zonesTracees.sr,'#2dd4bf'],['Offre / demande',zonesTracees.sd,'#56D4AA'],['OB',zonesTracees.ob,'#FF8C8F'],['FVG',zonesTracees.fvg,'#88BFFC'],['Liquidité',zonesTracees.liq,'#F2C36F'],['Balayages',zonesTracees.sweep,'#c084fc'],['Triangles',zonesTracees.triangle,'#88BFFC']].map(([label,count,color])=><span key={label}><i style={{background:color}} aria-hidden="true"/>{label} <b>{count}</b></span>)}
+      {candles?.length>0 && zonesTracees && [['S/R',zonesTracees.sr,'#2dd4bf'],['Offre / demande',zonesTracees.sd,'#56D4AA'],['OB',zonesTracees.ob,'#FF8C8F'],['FVG',zonesTracees.fvg,'#88BFFC'],['Liquidité',zonesTracees.liq,'#F2C36F'],['Balayages',zonesTracees.sweep,'#c084fc'],['Triangles',zonesTracees.triangle,'#88BFFC'],['TPO',zonesTracees.tpo,'#22d3ee']].map(([label,count,color])=><span key={label}><i style={{background:color}} aria-hidden="true"/>{label} <b>{count}</b></span>)}
       {(!candles?.length||!zonesTracees)&&<span>Tracés non calculés</span>}
     </div>
     </div>
@@ -4759,6 +4772,8 @@ function LiveMarket({ onToJournal }) {
   const [calqueZones, setCalqueZones] = useState(true);
   const [calqueNiveaux, setCalqueNiveaux] = useState(true);
   const [calqueOrderFlow, setCalqueOrderFlow] = useState(true);
+  const [calqueTpo, setCalqueTpo] = useState(false);
+  const [tpoPacket, setTpoPacket] = useState(null);
   const [calqueEma,setCalqueEma]=useState(false);
 
   useEffect(() => {
@@ -4854,6 +4869,10 @@ function LiveMarket({ onToJournal }) {
   // Bougies + structure (playbooks, vocabulaire) — rafraîchi régulièrement.
   const marketRequest=useRef(null);
   const chartScope=JSON.stringify([symbol,tf,provider]);
+  const chartTpo=useMemo(()=>{
+    if (!calqueTpo || observedChartScope!==chartScope || offline) return null;
+    return window.FiveTradeChartSeries?.chartTpo(tpoPacket,candles,{symbol,provider,timeframe:tf})??null;
+  },[calqueTpo,observedChartScope,chartScope,offline,tpoPacket,candles,symbol,provider,tf]);
   const marketKey=JSON.stringify([symbol,tf,provider,profondeur]);
   const marketKeyRef=useRef(marketKey);marketKeyRef.current=marketKey;
   const load = useCallback(async () => {
@@ -4865,7 +4884,7 @@ function LiveMarket({ onToJournal }) {
     setErr('');
     try {
       const [cb, st] = await Promise.all([
-        api(`/market/candles?symbol=${encodeURIComponent(symbol)}&tf=${tf}&count=${profondeur}&provider=${provider}`,{signal:controller.signal})
+        api(`/market/candles?symbol=${encodeURIComponent(symbol)}&tf=${tf}&count=${profondeur}&provider=${provider}&tpo=1`,{signal:controller.signal})
           .then(r => r.ok?r.json():null).catch(() => null),
         api(`/market/structure?symbol=${encodeURIComponent(symbol)}&tf=${tf}&provider=${provider}`,{signal:controller.signal})
           .then(r => r.ok?r.json():null).catch(() => null)
@@ -4874,11 +4893,13 @@ function LiveMarket({ onToJournal }) {
       const same=x=>x?.success===true&&x.symbol===symbol&&x.timeframe===tf&&x.provider===provider;
       if (same(cb)&&Array.isArray(cb.candles)) {
         setCandles(cb.candles);
+        setTpoPacket(cb.tpo??null);
         setObservedChartScope(chartScope);
         setOffline(!!cb.offline);
       } else {
         if(cb?.success===true){setCandles([]);setObservedChartScope(null);}
         setOffline(true);
+        setTpoPacket(null);
         setErr((cb && cb.error) || 'chargement des bougies de ce fournisseur impossible');
       }
       if (same(st)&&st.report) {
@@ -4893,7 +4914,7 @@ function LiveMarket({ onToJournal }) {
   useEffect(() => {
     let vivant = true;
     const recharger = () => { if (vivant) load(); };
-    setCandles([]);setReport(null);setVocabulaire(null);setPlaybooks(null);setLastUpdate(null);setOffline(true);setResult(null);
+    setCandles([]);setTpoPacket(null);setReport(null);setVocabulaire(null);setPlaybooks(null);setLastUpdate(null);setOffline(true);setResult(null);
     recharger();
     const it = setInterval(recharger, 5000);
     return () => { vivant = false; clearInterval(it);marketRequest.current?.controller.abort();marketRequest.current=null; };
@@ -5458,6 +5479,13 @@ function LiveMarket({ onToJournal }) {
               >
                 <i className="fas fa-chart-simple"></i> Profil de volume / POC
               </button>
+              <button type="button" className={`layer-btn ${calqueTpo?'active':''}`} aria-pressed={calqueTpo}
+                onClick={()=>setCalqueTpo(x=>!x)} title="Occurrences par prix sur bougies clôturées, sans volume ni signal">
+                Profil temporel TPO
+              </button>
+              {calqueTpo&&<small role="status" data-testid="chart-tpo-status">{chartTpo
+                ? `TPO · ${symbol} · ${providerLabel} · ${tf} · ${chartTpo.sampleCandles} clôtures · sans volume`
+                : 'Profil temporel indisponible pour ces bougies'}</small>}
               <button type="button" className={`layer-btn ${calqueEma?'active':''}`} aria-pressed={calqueEma}
                 onClick={()=>setCalqueEma(x=>!x)} title="Moyennes calculées sur les clôtures, jamais sur la bougie ouverte">
                 <i className="fas fa-wave-square"></i> EMA 9 / 21
@@ -5555,6 +5583,7 @@ function LiveMarket({ onToJournal }) {
               {vue === 'app' ? (
                 <PriceChart candles={observedChartScope===chartScope?candles:[]} report={observedChartScope===chartScope?report:null}
                   levels={observedChartScope===chartScope&&report?report.levels:[]} signal={observedChartScope===chartScope?(meilleurSetup||(decision&&decision.signal)):null}
+                  tpoProfile={chartTpo}
                   aiAnnotations={aiAnnotations?.symbol===symbol&&aiAnnotations?.tf===tf&&aiAnnotations?.provider===provider?aiAnnotations:null}
                   height={big ? (etroi ? 460 : 620) : (etroi ? 300 : 430)} symbol={symbol} tf={tf} provider={provider}
                   calques={{
@@ -5564,6 +5593,7 @@ function LiveMarket({ onToJournal }) {
                     zones: calqueZones,
                     niveaux: calqueNiveaux,
                     orderflow: calqueOrderFlow,
+                    tpo: calqueTpo,
                     ema: calqueEma,
                   }}
                 />
