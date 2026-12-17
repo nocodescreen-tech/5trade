@@ -582,7 +582,13 @@ html[data-theme="light"] { --brand:#C84D1B; --brand-secondary:#A83C13; --brand-b
 
 /* Touch navigation must never be covered by the quick-access dock. */
 .workspace-header-toggle,.workspace-mobile-version{display:none!important}
-.workspace-quick-bar{position:fixed;right:14px;bottom:14px;z-index:900;display:flex;gap:6px;align-items:center}
+.workspace-quick-bar{position:relative;display:flex;flex-wrap:wrap;gap:6px;align-items:center;min-width:0}
+.workspace-quick-events{top:calc(100% + 6px)!important;bottom:auto!important;max-width:min(300px,90vw);z-index:2}
+@media(min-width:821px){
+  .workspace-header-title .workspace-header-meta{display:none}
+  .workspace-header-title .workspace-header-meta[title]{display:inline-flex;max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .workspace-quick-bar>button{box-shadow:none!important;min-height:36px}
+}
 @media(max-width:820px){
   .pad-mobile>header .hdr{padding:9px 12px!important;gap:8px!important;min-height:0}
   .workspace-header-title{flex:1;min-width:0}

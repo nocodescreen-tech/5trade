@@ -138,6 +138,34 @@ async function authenticated(browser){
       console.log(name+' authenticated navigation passed');
     }finally{await context.close();}
   }
+  // Secondary viewport and light-theme visual acceptance: same authenticated
+  // fixture and same navigation, no broker fixture operations or external sends.
+  for(const [name,viewport] of [['desktop-light',{width:1280,height:800}],['mobile-light',{width:360,height:800}]]){
+    const context=await browser.newContext({viewport,reducedMotion:'reduce'});
+    await context.addCookies([{name:'s5_session',value:'a'.repeat(64),url:base,httpOnly:true,sameSite:'Strict'}]);
+    const page=await context.newPage(),errors=[];
+    page.on('pageerror',e=>errors.push(e.message));
+    await page.route('**/*',route=>new URL(route.request().url()).origin===base?route.continue():route.abort());
+    try{
+      await page.goto(base,{waitUntil:'domcontentloaded'});
+      await page.locator('#workspace-content').waitFor({state:'visible',timeout:30000});
+      const quick=page.getByRole('group',{name:'Accès rapides',exact:true});
+      const toLight=quick.getByRole('button',{name:'Clair',exact:true});
+      if(await toLight.isVisible())await toLight.click();
+      await page.locator('html[data-theme=light]').waitFor({state:'attached'});
+      for(const [id,label] of [['live','Centre de trading'],['radar','Market Radar'],['signals','Signaux'],['macro','Macro Kinshasa'],['analyze','Analyse'],['news','News'],['strategies','Stratégies'],['patterns','Motifs'],['quant','Quant Lab'],['add','Ajouter'],['history','Historique'],['termes','Termes'],['pilote','Pilote IA'],['risk','Risk Center'],['journal','Journal'],['alerts','Alertes'],['outils','Outils'],['systeme','Système']]){
+        await page.evaluate(id=>window.dispatchEvent(new CustomEvent('5trade-nav',{detail:id})),id);
+        await page.locator('.workspace-page-title h1').filter({hasText:label}).waitFor({state:'visible'});
+        await page.waitForTimeout(200);
+        assert.deepEqual(errors,[],name+' '+id+' uncaught JavaScript errors');
+        assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+2),false,name+' '+id+' horizontal overflow');
+        await page.screenshot({path:out+'/'+name+'-'+id+'.png',fullPage:true});
+      }
+      const toDark=quick.getByRole('button',{name:'Sombre',exact:true});
+      if(await toDark.isVisible())await toDark.click();
+      console.log(name+' authenticated navigation passed');
+    }finally{await context.close();}
+  }
 }
 async function main(){
  await fs.mkdir(out,{recursive:true});
