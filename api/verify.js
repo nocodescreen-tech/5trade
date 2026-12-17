@@ -1086,8 +1086,16 @@ function tinyPng(W = 64, H = 40) {
     ok('les zones sont dessinées : OB et FVG en rectangles',
       /for \(const ob of \(rep\.orderBlocks/.test(jsx) && /for \(const f of \(rep\.fvgs/.test(jsx)
       && /ctx\.fillRect\(g, ht, lg, hh\)/.test(jsx));
-    ok('premium, discount et OTE en bandes', /'PREMIUM'/.test(jsx) && /'DISCOUNT'/.test(jsx)
-      && /OTE 0,618-0,786/.test(jsx));
+    ok('premium et discount en bandes de contexte',
+      /bande\(pd\.equilibrium, pd\.high,[^\n]*'PREMIUM'/.test(jsx)
+      && /bande\(pd\.low, pd\.equilibrium,[^\n]*'DISCOUNT'/.test(jsx));
+    ok('OTE Fibonacci piloté par son calque indépendant',
+      /for\s*\(const z of autoDraw\.fibZones\)/.test(jsx)
+      && /z\.kind\s*===\s*'ote'\s*\?\s*'ote'\s*:\s*'golden'/.test(jsx)
+      && /visible\(key\)\s*&&\s*zone\(/.test(jsx)
+      && /\['OTE',\s*zonesTracees\.ote,/.test(jsx));
+    ok('aucun ancien rendu OTE dans les bandes de contexte',
+      !/\bpd\.ote\b/.test(jsx) && !/OTE 0,618-0,786/.test(jsx));
     ok('la liquidité est tracée sur le graphique', /for \(const l of \(rep\.liquidity/.test(jsx));
     ok('balayages marqués', /for \(const s of \(rep\.sweeps/.test(jsx));
     // Le point clé : les zones suivent le zoom et le déplacement.

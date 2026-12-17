@@ -2,7 +2,7 @@
 import os
 from pathlib import Path
 from urllib.parse import urlsplit, parse_qs
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import expect, sync_playwright
 
 base = os.getenv("CHART_SMOKE_URL", "http://127.0.0.1:8791")
 out = Path(os.getenv("CHART_SMOKE_OUT", "/tmp/5trade-chart-smoke"))
@@ -34,7 +34,7 @@ def route_request(route):
         step = steps.get(scope["timeframe"],300_000)
         data["candles"] = [dict(zip(["o","h","l","c"],ohlcs.get(i,(100,101,99,100) if i<35 else (110,112,109,110))),t=1797004800000+i*step,closed=True) for i in range(40)]
     elif u.path == "/api/market/structure":
-        data["report"] = {"candles":40,"levels":[]}
+        data["report"] = {"candles":40,"levels":[],"premiumDiscount":{"high":116,"equilibrium":105,"low":94,"ote":{"deep":100,"shallow":102}}}
     elif u.path == "/api/instruments/actifs":
         data["instruments"] = []
     return route.fulfill(json=data)
@@ -45,6 +45,18 @@ with sync_playwright() as p:
         page=browser.new_page(viewport={"width":w,"height":h},service_workers="block")
         errors=[]
         page.on("pageerror",lambda error:errors.append(str(error)))
+        page.add_init_script("""(() => {
+          const ctx = CanvasRenderingContext2D.prototype;
+          const nativeFill = ctx.fillRect;
+          window.geometryFills = {};
+          ctx.fillRect = function (...args) {
+            if (this.canvas.dataset.testid === "chart-geometry-canvas" && args[2] > 0 && args[3] > 0) {
+              const color = this.fillStyle;
+              window.geometryFills[color] = (window.geometryFills[color] || 0) + 1;
+            }
+            return nativeFill.apply(this, args);
+          };
+        })()""")
         page.route("**/*",route_request)
         page.goto(base,wait_until="domcontentloaded")
         page.locator("#workspace-content").wait_for()
@@ -60,7 +72,31 @@ with sync_playwright() as p:
           return c?.width>200 && document.querySelector('.workspace-chart-legend')?.innerText.includes('S/R');
         }""")
         group.get_by_role("button",name="Tout masquer").click()
-        group.get_by_role("button",name="Fibonacci",exact=True).click()
+        legend=page.get_by_label("Légende des tracés")
+        ote=group.get_by_role("button",name="OTE",exact=True)
+        golden=group.get_by_role("button",name="Golden Zone",exact=True)
+        fibonacci=group.get_by_role("button",name="Fibonacci",exact=True)
+        expect(legend.get_by_text("OTE 0",exact=True)).to_be_visible()
+        # The legacy backend object is present and its context has actually drawn.
+        page.wait_for_function("""() => Object.keys(window.geometryFills).some(k => k.startsWith('rgba(242, 84, 91,'))""")
+        ote.click()
+        expect(legend.get_by_text("OTE 1",exact=True)).to_be_visible()
+        expect(legend.get_by_text("Golden Zone 0",exact=True)).to_be_visible()
+        expect(fibonacci).to_have_attribute("aria-pressed","false")
+        assert page.evaluate("Object.keys(window.geometryFills).some(k=>k.startsWith('rgba(214, 166, 79,'))")
+        ote.click()
+        expect(legend.get_by_text("OTE 0",exact=True)).to_be_visible()
+        golden.click()
+        expect(legend.get_by_text("Golden Zone 1",exact=True)).to_be_visible()
+        expect(legend.get_by_text("OTE 0",exact=True)).to_be_visible()
+        golden.click()
+        assert page.evaluate("!Object.keys(window.geometryFills).some(k=>k.startsWith('rgba(245, 158, 11,'))")
+        # Context shading changes the visible RGB of overlapping Fibonacci lines.
+        # Isolate it during the existing pixel-color assertion only.
+        legacy=page.get_by_title("Order Blocks (OB) & Imbalances Fair Value Gaps (FVG)",exact=True)
+        if "active" in (legacy.get_attribute("class") or "").split():
+            legacy.click()
+        fibonacci.click()
         page.wait_for_function("""() => {
          const c=document.querySelector('[data-testid=chart-geometry-canvas]'), d=c?.getContext('2d').getImageData(0,0,c.width,c.height).data;
          let n=0; for(let i=0;d&&i<d.length;i+=4) if(d[i]===214&&d[i+1]===166&&d[i+2]===79&&d[i+3]>100)n++;
