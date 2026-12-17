@@ -76,6 +76,9 @@ class AdaptiveCompiler {
       })),
       autoCompleted,
       researchHypotheses,
+      targets: Array.isArray(doc.targets) && doc.targets.length >= 2
+        ? doc.targets.map(Number).filter((x) => Number.isFinite(x) && x > 0)
+        : [1.5, 2.5],
       originalMutated: false,
       noRealOrders: true,
       executable
@@ -151,7 +154,18 @@ class AdaptiveCompiler {
         };
       }
       const roleTf = compiledPlan.timeframeProfile?.roles?.[stage.role] || execTf;
-      const rawSeries = seriesByTf[roleTf] || seriesByTf[roleTf.toUpperCase()] || seriesByTf[execTf] || [];
+      const rawSeries = seriesByTf[roleTf] || seriesByTf[roleTf.toUpperCase()] || null;
+      if (!Array.isArray(rawSeries) || !rawSeries.length) {
+        return {
+          evaluated: false,
+          confirmed: false,
+          status: 'MISSING_TIMEFRAME_DATA',
+          failedStage: stage.operatorId,
+          missingTimeframe: roleTf,
+          reason: `Données manquantes pour l'unité ${roleTf} (aucune substitution silencieuse autorisée)`,
+          noRealOrders: true
+        };
+      }
       const tfAnalysis = analyzeCandles(rawSeries, roleTf, nowMs);
       const candles = tfAnalysis.closedCandles || [];
 
@@ -208,8 +222,11 @@ class AdaptiveCompiler {
       };
     }
 
-    const tp1 = direction === 'BULLISH' ? entry + risk * 1.5 : entry - risk * 1.5;
-    const tp2 = direction === 'BULLISH' ? entry + risk * 2.5 : entry - risk * 2.5;
+    const [rr1, rr2] = Array.isArray(compiledPlan.targets) && compiledPlan.targets.length >= 2
+      ? compiledPlan.targets
+      : [1.5, 2.5];
+    const tp1 = direction === 'BULLISH' ? entry + risk * rr1 : entry - risk * rr1;
+    const tp2 = direction === 'BULLISH' ? entry + risk * rr2 : entry - risk * rr2;
 
     const outcome = {
       evaluated: true,

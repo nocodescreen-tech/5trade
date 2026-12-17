@@ -14,7 +14,9 @@ const CONCEPT_CATALOG = [
   { pattern: /\b(ifvg|inverse\s+fvg|inverse\s+fair\s+value\s+gap)\b/i, operatorId: 'IFVG', primitive: 'imbalance_flip', role: 'zones', stage: 4 },
   { pattern: /\b(breaker\s+block)\b/i, operatorId: 'BREAKER_BLOCK', primitive: 'order_block', role: 'zones', stage: 4 },
   { pattern: /\b(mitigation\s+block)\b/i, operatorId: 'MITIGATION_BLOCK', primitive: 'order_block', role: 'zones', stage: 4 },
-  { pattern: /\b(order\s+block|\bob\b|supply\s*\/?\s*demand|supply|demand|offre\s+et\s+demande|s\s*\/\s*r|support\s*\/?\s*r[eé]sistance)\b/i, operatorId: 'OB', primitive: 'order_block', role: 'zones', stage: 4 },
+  { pattern: /\b(supply\s*\/?\s*demand|offre\s+et\s+demande)\b/i, operatorId: 'SUPPLY_DEMAND', primitive: 'supply_demand', role: 'zones', stage: 4 },
+  { pattern: /\b(s\s*\/\s*r|support\s*\/?\s*r[eé]sistance)\b/i, operatorId: 'SR_LEVEL', primitive: 'sr_level', role: 'zones', stage: 4 },
+  { pattern: /\b(order\s+block|\bob\b)\b/i, operatorId: 'OB', primitive: 'order_block', role: 'zones', stage: 4 },
   { pattern: /\b(fvg|fair\s+value\s+gap)\b/i, operatorId: 'FVG', primitive: 'imbalance_gap', role: 'zones', stage: 4 },
   { pattern: /\b(fibonacci\s+ote|\bote\b|optimal\s+trade\s+entry|fibonacci)\b/i, operatorId: 'FIB_OTE', primitive: 'fib_retracement_zone', role: 'confirmation', stage: 5 },
   { pattern: /\b(retest|rejet|rebond|pullback|confirmation)\b/i, operatorId: 'RETEST', primitive: 'zone_retest', role: 'execution', stage: 6 }
@@ -55,6 +57,19 @@ class MissingCapabilityResolver {
     const newlyBuilt = [];
     const reused = [];
     const unresolved = [];
+
+    // P0.2: Explicitly check declared concepts/requiredConcepts for unknown or unimplemented conditions
+    const declaredList = [
+      ...(Array.isArray(doc.concepts) ? doc.concepts : []),
+      ...(Array.isArray(doc.requiredConcepts) ? doc.requiredConcepts : [])
+    ];
+    for (const c of declaredList) {
+      const cText = String(c || '').trim();
+      if (!cText) continue;
+      if (!extractConceptsFromText(cText).length && !this.registry.has(cText.toUpperCase().replace(/[^A-Z0-9_]/g, '_'))) {
+        unresolved.push({ operatorId: cText, reason: `Condition ou concept inconnu non implémenté : ${cText}` });
+      }
+    }
 
     for (const item of extracted) {
       const memOp = this.memory ? this.memory.get('operator', item.operatorId) : null;

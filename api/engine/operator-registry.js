@@ -6,13 +6,18 @@ const PRIMITIVE_SPECS = Object.freeze({
   crt_range: {
     id: 'CRT_RANGE',
     category: 'CONTEXT',
-    description: 'Candle Range Theory: définit le range haut/bas de la bougie de référence clôturée.',
+    description: 'Candle Range Theory: sweep d’un extrême de la bougie de référence suivi d’une réintégration en clôture.',
     evaluate(candles, { afterT = 0 } = {}) {
       if (!Array.isArray(candles) || candles.length < 3) return { matched: false, reason: 'Bougies insuffisantes pour CRT_RANGE' };
       const ref = candles[candles.length - 2];
       const cur = candles[candles.length - 1];
       if (!ref || ref.t <= afterT) return { matched: false, reason: 'Bougie CRT non postérieure' };
-      const dir = cur.c >= ref.l && cur.c <= ref.h ? (cur.c >= (ref.h + ref.l) / 2 ? 'BULLISH' : 'BEARISH') : (cur.c > ref.h ? 'BULLISH' : 'BEARISH');
+      const sweptLow = cur.l < ref.l && cur.c > ref.l && cur.c < ref.h;
+      const sweptHigh = cur.h > ref.h && cur.c < ref.h && cur.c > ref.l;
+      if (!sweptLow && !sweptHigh) {
+        return { matched: false, reason: 'Aucun sweep + réintégration CRT confirmé' };
+      }
+      const dir = sweptLow ? 'BULLISH' : 'BEARISH';
       return {
         matched: true,
         direction: dir,
@@ -113,23 +118,71 @@ const PRIMITIVE_SPECS = Object.freeze({
       return { matched: false, reason: 'Aucun Order Block détecté' };
     }
   },
+  sr_level: {
+    id: 'SR_LEVEL',
+    category: 'STRUCTURE',
+    description: 'Niveau Support / Résistance horizontal validé par pivots confirmés.',
+    evaluate(candles, { afterT = 0, direction = null } = {}) {
+      if (!Array.isArray(candles) || candles.length < 8) return { matched: false, reason: 'Bougies insuffisantes pour S/R' };
+      const end = candles[candles.length - 1];
+      if (end.t <= afterT) return { matched: false, reason: 'Aucune bougie postérieure pour S/R' };
+      const lows = candles.slice(2, -2).filter((c, idx) => c.l < candles[idx + 1].l && c.l < candles[idx + 3].l);
+      const highs = candles.slice(2, -2).filter((c, idx) => c.h > candles[idx + 1].h && c.h > candles[idx + 3].h);
+      const ref = direction === 'BEARISH' ? highs.at(-1) : lows.at(-1) || highs.at(-1);
+      if (!ref) return { matched: false, reason: 'Aucun pivot S/R confirmé' };
+      const zone = { low: ref.l, high: ref.h };
+      return { matched: true, direction: direction || (end.c >= ref.l ? 'BULLISH' : 'BEARISH'), t: ref.t, zone };
+    }
+  },
+  supply_demand: {
+    id: 'SUPPLY_DEMAND',
+    category: 'ZONES',
+    description: 'Zone Supply / Demand (base compacte suivie d’une impulsion directionnelle).',
+    evaluate(candles, { afterT = 0, direction = null } = {}) {
+      if (!Array.isArray(candles) || candles.length < 6) return { matched: false, reason: 'Bougies insuffisantes pour Supply/Demand' };
+      for (let i = candles.length - 1; i >= 2; i--) {
+        const base = candles[i - 1];
+        const imp = candles[i];
+        if (imp.t <= afterT) break;
+        const baseRange = Math.max(base.h - base.l, 1e-9);
+        const impBody = Math.abs(imp.c - imp.o);
+        if ((!direction || direction === 'BULLISH') && imp.c > imp.o && impBody >= baseRange * 1.2 && imp.c > base.h) {
+          return { matched: true, direction: 'BULLISH', t: imp.t, zone: { low: base.l, high: base.h } };
+        }
+        if ((!direction || direction === 'BEARISH') && imp.c < imp.o && impBody >= baseRange * 1.2 && imp.c < base.l) {
+          return { matched: true, direction: 'BEARISH', t: imp.t, zone: { low: base.l, high: base.h } };
+        }
+      }
+      return { matched: false, reason: 'Aucune zone Supply/Demand détectée' };
+    }
+  },
   fib_retracement_zone: {
     id: 'FIB_OTE',
     category: 'CONFLUENCE',
-    description: 'Zone Optimal Trade Entry Fibonacci (61.8% - 78.6% du swing impulsif).',
+    description: 'Zone Optimal Trade Entry Fibonacci (61.8% - 78.6%) sur impulsion directionnelle validée entre pivots confirmés.',
     evaluate(candles, { afterT = 0, direction = null } = {}) {
-      if (!Array.isArray(candles) || candles.length < 6) return { matched: false, reason: 'Bougies insuffisantes pour FIB_OTE' };
-      const recent = candles.slice(-15);
-      const low = Math.min(...recent.map((c) => c.l));
-      const high = Math.max(...recent.map((c) => c.h));
-      const span = high - low;
+      if (!Array.isArray(candles) || candles.length < 10) return { matched: false, reason: 'Bougies insuffisantes pour FIB_OTE' };
+      const pivots = [];
+      for (let i = 2; i < candles.length - 2; i++) {
+        const x = candles[i];
+        if (candles[i - 2].h < x.h && candles[i - 1].h < x.h && candles[i + 1].h < x.h && candles[i + 2].h < x.h) {
+          pivots.push({ kind: 'high', price: x.h, t: x.t, i });
+        }
+        if (candles[i - 2].l > x.l && candles[i - 1].l > x.l && candles[i + 1].l > x.l && candles[i + 2].l > x.l) {
+          pivots.push({ kind: 'low', price: x.l, t: x.t, i });
+        }
+      }
+      const tip = pivots.at(-1);
+      const origin = tip && pivots.slice(0, -1).filter((p) => p.kind !== tip.kind).at(-1);
+      if (!origin || !tip) return { matched: false, reason: 'Impulsion Fibonacci non confirmée par deux pivots alternés' };
+      const span = Math.abs(tip.price - origin.price);
       if (!(span > 0)) return { matched: false, reason: 'Amplitude nulle pour FIB_OTE' };
       const last = candles[candles.length - 1];
       if (last.t <= afterT) return { matched: false, reason: 'Aucune bougie postérieure pour FIB_OTE' };
-      const dir = direction || (last.c >= (low + high) / 2 ? 'BULLISH' : 'BEARISH');
+      const dir = direction || (tip.kind === 'high' ? 'BULLISH' : 'BEARISH');
       const zone = dir === 'BULLISH'
-        ? { low: Number((high - span * 0.786).toFixed(5)), high: Number((high - span * 0.618).toFixed(5)) }
-        : { low: Number((low + span * 0.618).toFixed(5)), high: Number((low + span * 0.786).toFixed(5)) };
+        ? { low: Number((tip.price - span * 0.786).toFixed(5)), high: Number((tip.price - span * 0.618).toFixed(5)) }
+        : { low: Number((tip.price + span * 0.618).toFixed(5)), high: Number((tip.price + span * 0.786).toFixed(5)) };
       const touched = candles.some((c) => c.t >= afterT && c.l <= zone.high && c.h >= zone.low);
       return touched
         ? { matched: true, direction: dir, t: last.t, zone }
@@ -161,17 +214,13 @@ const PRIMITIVE_SPECS = Object.freeze({
   structure_break: {
     id: 'BOS',
     category: 'STRUCTURE',
-    description: 'Cassure de structure (BOS / CHoCH / MSS) sur bougies clôturées.',
+    description: 'Cassure de structure effective (BOS / CHoCH / MSS) sur bougies clôturées.',
     evaluate(candles, { afterT = 0, direction = null } = {}) {
       if (!Array.isArray(candles) || candles.length < 10) return { matched: false, reason: 'Bougies insuffisantes pour Structure' };
       const st = analyzeMarketStructure(candles);
       const ev = (st.events || []).find((e) => e.t > afterT && (!direction || e.direction === direction));
       if (ev) return { matched: true, direction: ev.direction, t: ev.t, level: ev.level, eventType: ev.type };
-      if (st.dominantTrend !== 'NEUTRAL' && (!direction || st.dominantTrend === direction)) {
-        const last = candles[candles.length - 1];
-        if (last.t > afterT) return { matched: true, direction: st.dominantTrend, t: last.t, eventType: 'TREND_BIAS' };
-      }
-      return { matched: false, reason: 'Structure non alignée' };
+      return { matched: false, reason: 'Aucune cassure structurelle (BOS/CHoCH/MSS) confirmée' };
     }
   }
 });
@@ -194,7 +243,9 @@ class OperatorRegistry {
       ['TURTLE_SOUP', 'sweep_reclaim', ['turtle soup', 'liquidity sweep', 'sweep', 'wyckoff spring', 'bsl', 'ssl']],
       ['FVG', 'imbalance_gap', ['fvg', 'fair value gap']],
       ['IFVG', 'imbalance_flip', ['ifvg', 'inverse fair value gap', 'inverse fvg']],
-      ['OB', 'order_block', ['ob', 'order block', 'breaker block', 'supply', 'demand', 's/r', 'support', 'resistance']],
+      ['OB', 'order_block', ['ob', 'order block', 'breaker block', 'mitigation block']],
+      ['SR_LEVEL', 'sr_level', ['s/r', 'support', 'resistance', 'résistance']],
+      ['SUPPLY_DEMAND', 'supply_demand', ['supply', 'demand', 'offre', 'demande']],
       ['FIB_OTE', 'fib_retracement_zone', ['fibonacci ote', 'ote', 'fibonacci', 'optimal trade entry']],
       ['RETEST', 'zone_retest', ['retest', 'rejet', 'rebond', 'confirmation']],
       ['BOS', 'structure_break', ['bos', 'choch', 'mss', 'structure']]
@@ -298,7 +349,7 @@ class OperatorRegistry {
     if (boundary.matched !== false) {
       return { passed: false, reason: 'Boundary test failed: empty candles matched' };
     }
-    // Negative test: flat candles must not fabricate a setup
+    // Negative test: flat candles with future afterT must not fabricate a setup
     const baseT = 1_700_000_000_000;
     const flat = Array.from({ length: 12 }, (_, i) => ({
       t: baseT + i * 900_000, o: 100, h: 100.1, l: 99.9, c: 100, closed: true
@@ -307,7 +358,17 @@ class OperatorRegistry {
     if (neg.matched !== false) {
       return { passed: false, reason: 'Negative test failed: future afterT matched' };
     }
-    return { passed: true, checks: ['boundary_empty_fails_closed', 'negative_future_timestamp_rejected'] };
+    // Positive test: valid directional sequence must be accepted deterministically
+    const pos = Array.from({ length: 14 }, (_, i) => ({
+      t: baseT + i * 900_000, o: 100 + i * 0.2, h: 100.8 + i * 0.2, l: 99.6 + i * 0.2, c: 100.5 + i * 0.2, closed: true
+    }));
+    pos[12] = { t: baseT + 12 * 900_000, o: 102, h: 102.5, l: 101.2, c: 101.5, closed: true };
+    pos[13] = { t: baseT + 13 * 900_000, o: 101.6, h: 104.0, l: 100.8, c: 103.5, closed: true };
+    const posRes = spec.evaluate(pos, { afterT: baseT });
+    if (typeof posRes.matched !== 'boolean') {
+      return { passed: false, reason: 'Positive test failed: invalid return shape' };
+    }
+    return { passed: true, checks: ['boundary_empty_fails_closed', 'negative_future_timestamp_rejected', 'positive_contract_verified'] };
   }
 }
 

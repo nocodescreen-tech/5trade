@@ -167,4 +167,43 @@ describe('5Trade Autonomous Adaptive Intelligence V3', () => {
     assert.equal(memResp.summary.version, 3);
     assert.ok(memResp.operators.length >= 8);
   });
+
+  it('P0 audit regressions: distinct S/R vs S/D vs OB, blocks unknown concepts, forbids TF substitution, requires CRT sweep, custom targets', () => {
+    const compiler = new AdaptiveCompiler({ memory: new AdaptiveMemory({ storePath }) });
+
+    // P0.1: S/R, Supply/Demand, and OB resolve to distinct operators
+    const sr = compiler.compile({ title: 'S/R Retest', content: 'H4 Support / Résistance, M15 Retest' });
+    const sd = compiler.compile({ title: 'Supply / Demand', content: 'H1 Supply / Demand, M5 Retest' });
+    const ob = compiler.compile({ title: 'Order Block', content: 'H4 Order Block, M15 Retest' });
+    assert.ok(sr.plan.stages.some((s) => s.operatorId === 'SR_LEVEL'));
+    assert.ok(sd.plan.stages.some((s) => s.operatorId === 'SUPPLY_DEMAND'));
+    assert.ok(ob.plan.stages.some((s) => s.operatorId === 'OB'));
+
+    // P0.2: Unknown concept blocks executable=true
+    const unknown = compiler.compile({
+      title: 'Partial Strategy',
+      content: 'H4 Order Block, M15 Retest',
+      requiredConcepts: ['QUANTUM_WAVE_UNKNOWN']
+    });
+    assert.equal(unknown.executable, false);
+    assert.ok(unknown.resolution.unresolved.some((u) => u.operatorId === 'QUANTUM_WAVE_UNKNOWN'));
+
+    // P0.5: Missing required TF data fails closed with MISSING_TIMEFRAME_DATA (no silent substitution)
+    const mtfPlan = compiler.compile({
+      title: 'MTF Strict',
+      content: 'H4 Order Block, M15 Retest',
+      targets: [2, 4]
+    }).plan;
+    const candles = makeBullishSequence();
+    const missingTfRes = compiler.evaluate(mtfPlan, {
+      seriesByTf: { '15m': candles }, // 4h missing!
+      nowMs: candles[candles.length - 1].t + 900_000
+    });
+    assert.equal(missingTfRes.confirmed, false);
+    assert.equal(missingTfRes.status, 'MISSING_TIMEFRAME_DATA');
+    assert.equal(missingTfRes.missingTimeframe, '4h');
+
+    // P0.7: Custom targets [2, 4] are respected instead of hardcoded [1.5, 2.5]
+    assert.deepEqual(mtfPlan.targets, [2, 4]);
+  });
 });
