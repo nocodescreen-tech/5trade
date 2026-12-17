@@ -253,25 +253,42 @@
       typeof f.titre==='string'&&Array.isArray(f.manquants)&&f.manquants.some(x=>typeof x==='string'&&x.trim()))
       .map(f=>({...f,manquants:f.manquants.filter(x=>typeof x==='string'&&x.trim())}));
   }
+  function lireEtatPlanificateur(snapshot,now){
+    if(snapshot?.source!=='planificateur'||!Number.isFinite(now))return null;
+    const at=Date.parse(snapshot.dernier?.at);
+    const interval=Number.isFinite(snapshot.intervalleMin)&&snapshot.intervalleMin>0
+      ?snapshot.intervalleMin*60000:900000;
+    const fini=Number.isFinite(at)&&at<=now;
+    return {actif:snapshot.actif===true,enCours:snapshot.enCours===true,
+      dernierAt:fini?at:null,ancien:fini&&now-at>2*interval,
+      erreurs:Array.isArray(snapshot.erreurs)?snapshot.erreurs.filter(x=>typeof x==='string'&&x.trim()):[]};
+  }
   function StrategySpecialistStatus({api,instruments}){
     const {createElement:e,useState,useEffect}=global.React;
     const [snapshot,setSnapshot]=useState(null),[etat,setEtat]=useState('loading'),[revision,refresh]=useState(0);
     useEffect(()=>{
       let alive=true;
-      api('/scan',{method:'GET',cache:'no-store'}).then(async r=>{
+      api('/scan?source=automatique',{method:'GET',cache:'no-store'}).then(async r=>{
         if(!r.ok)throw Error('Suivi indisponible');
         const d=await r.json();
+        if(d?.source!=='planificateur')throw Error('Source automatique non vérifiable');
         if(alive){setSnapshot(d);setEtat('ready');}
       }).catch(()=>{if(alive){setSnapshot(null);setEtat('error');}});
       return ()=>{alive=false;};
     },[api,revision]);
-    const blocages=lireBlocages(snapshot);
+    const blocages=lireBlocages(snapshot),plan=lireEtatPlanificateur(snapshot,Date.now());
     const labels={absent:'Aucun cycle disponible pour cette stratégie',non_evalue:'Non évaluée',evalue:'● Évaluée · recherche uniquement',ancien:'Dernière évaluation ancienne'};
     return e('section',{className:'panel',style:{padding:16},'aria-label':'Suivi des stratégies spécialisées'},
       e('h3',null,'Suivi des stratégies spécialisées'),
       e('p',{className:'research-muted'},'Dernier cycle automatique. La surveillance ne signifie pas qu’un signal est prêt à être envoyé.'),
       etat==='loading'&&e('p',{role:'status'},'Lecture du dernier cycle…'),
       etat==='error'&&e('p',{role:'status'},'Suivi indisponible. Aucun changement appliqué.'),
+      etat==='ready'&&plan&&!plan.actif&&e('p',{role:'status'},'Planificateur arrêté.'),
+      etat==='ready'&&plan?.enCours&&e('p',{role:'status'},'Cycle serveur en cours.'),
+      etat==='ready'&&plan?.dernierAt!=null&&e('p',null,'Dernier cycle serveur achevé : '+date(plan.dernierAt)+' (Matadi)'),
+      etat==='ready'&&plan?.actif&&plan.dernierAt==null&&!plan.enCours&&e('p',{role:'status'},'Aucun cycle serveur achevé.'),
+      etat==='ready'&&plan?.ancien&&e('p',{role:'status'},'Dernier cycle ancien : surveillance récente non confirmée.'),
+      etat==='ready'&&plan?.erreurs.length>0&&e('p',null,'Dernière difficulté : '+plan.erreurs[0]),
       e('button',{type:'button',className:'btn ghost sm',disabled:etat==='loading',onClick:()=>{setEtat('loading');refresh(x=>x+1);}},'Actualiser le suivi'),
       ...lireSuivis(snapshot,instruments,Date.now()).map(({spec,p,etat:statut})=>
         e('article',{key:spec.id,style:{marginTop:12}},
@@ -288,7 +305,7 @@
           e('h4',null,f.titre),
           e('ul',null,...f.manquants.map((x,i)=>e('li',{key:i},x)))))));
   }
-  if(typeof module!=='undefined'&&module.exports)module.exports={lireSuivis,lireBlocages,lireReglesEma};
+  if(typeof module!=='undefined'&&module.exports)module.exports={lireSuivis,lireBlocages,lireReglesEma,lireEtatPlanificateur};
   function StrategyResearchLibrary({api}){
     const {createElement:e,useState,useEffect}=global.React;
     const [list,setList]=useState(null),[error,setError]=useState(''),[revision,refresh]=useState(0);

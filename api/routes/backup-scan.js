@@ -31,7 +31,11 @@ function createBackupScanRouter({
     }
   });
 
-  router.get('/api/scan', requireAuth, (req, res) => res.json(scan.dernierScan()));
+  router.get('/api/scan', requireAuth, (req, res) => {
+    const automatique = req.query?.source === 'automatique';
+    if (automatique) res.set('Cache-Control','no-store');
+    return res.json(automatique ? scan.dernierScan({ automatique: true }) : scan.dernierScan());
+  });
 
   router.post('/api/scan', requireAuth, async (req, res) => {
     try {

@@ -60,7 +60,9 @@ const etat = {
   demarre: false,
   dernier: null,               // { at, tf, marches, signaux, dureeMs }
   timer: null,
-  erreurs: []
+  erreurs: [],
+  automatique: null,
+  generation: 0
 };
 
 /**
@@ -108,9 +110,10 @@ async function scanComplet({ market, signals, tf = '15m', intervalleMin = INTERV
       String(a.symbol || a).toUpperCase() === String(s.symbol || s).toUpperCase()
       && (!a.provider || a.provider === s.provider)));
     if (!symboles.length) {
-      etat.dernier = {at:new Date().toISOString(),tf,tfs:[],strategies:[],marches:0,signaux:0,resultats:[],erreurs:['Aucun instrument actif : scan automatique suspendu'],dureeMs:Date.now()-debut,mode,...(recherche?{recherche}:{})};
-      etat.erreurs = etat.dernier.erreurs;
-      return etat.dernier;
+      const resultat = {at:new Date(clock()).toISOString(),tf,tfs:[],strategies:[],marches:0,signaux:0,resultats:[],erreurs:['Aucun instrument actif : scan automatique suspendu'],dureeMs:Date.now()-debut,mode,...(recherche?{recherche}:{})};
+      etat.dernier = resultat;
+      etat.erreurs = resultat.erreurs;
+      return resultat;
     }
   }
   const signaux = [];
@@ -370,7 +373,7 @@ async function scanComplet({ market, signals, tf = '15m', intervalleMin = INTERV
   }
   const fin=clock();
   const surveillanceFiches=require('./profile-surveillance-cycle').summarize(diagnosticsStrategies,recherche,symboles,fin);
-  etat.dernier = {
+  const resultat = {
     at: new Date(fin).toISOString(),
     ...(surveillanceFiches?{surveillanceFiches}:{}),
     tf,
@@ -388,16 +391,17 @@ async function scanComplet({ market, signals, tf = '15m', intervalleMin = INTERV
     dureeMs: Date.now() - debut,
     resultats: signaux
   };
-  etat.erreurs = erreurs.slice(0, 20);
+  etat.dernier = resultat;
+  etat.erreurs = resultat.erreurs;
   try {
     const EventBus = require('../core/event-bus');
     EventBus.publish(EventBus.EVENTS.SCANNER_CYCLE, {
-      at: etat.dernier.at,
+      at: resultat.at,
       tf,
       mode,
       marches: symboles.length,
       signaux: signaux.length,
-      dureeMs: etat.dernier.dureeMs
+      dureeMs: resultat.dureeMs
     });
   } catch {}
   try {
@@ -423,7 +427,8 @@ async function scanComplet({ market, signals, tf = '15m', intervalleMin = INTERV
       }
     }
   } catch {}
-  return etat.dernier;
+  // Une lecture manuelle peut terminer pendant la phase de suivi asynchrone.
+  return resultat;
 }
 
 /** Démarre le scan silencieux périodique. Idempotent. */
@@ -431,6 +436,12 @@ function start(deps) {
   if (etat.demarre) return etat;
   etat.demarre = true;
   etat.chevauchements = 0;
+  const generation = ++etat.generation;
+  const intervalleMin = Number.isFinite(deps.intervalleMin) && deps.intervalleMin > 0
+    ? deps.intervalleMin : INTERVALLE_MIN;
+  const automatique = etat.automatique = {
+    intervalleMin, demarreAt: Date.now(), dernier: null, erreurs: [], enCoursDepuis: null
+  };
 
   // VERROU D'EXÉCUTION. Avant, `setInterval` relançait `scanComplet` sans se
   // soucier du précédent : un cycle long (téléchargements lents, fournisseur
@@ -442,13 +453,23 @@ function start(deps) {
       return;
     }
     etat.enCours = true;
+    automatique.enCoursDepuis = Date.now();
     scanComplet(deps)
-      .catch(e => { etat.erreurs = [e.message]; })
-      .finally(() => { etat.enCours = false; });
+      .then(resultat => {
+        if (etat.generation !== generation) return;
+        automatique.dernier = resultat;
+        automatique.erreurs = resultat.erreurs;
+      })
+      .catch(e => {
+        if (etat.generation !== generation) return;
+        automatique.erreurs = [e.message];
+        etat.erreurs = [e.message];
+      })
+      .finally(() => { etat.enCours = false; automatique.enCoursDepuis = null; });
   };
 
   lancer();
-  etat.timer = setInterval(lancer, (deps.intervalleMin || INTERVALLE_MIN) * 60_000);
+  etat.timer = setInterval(lancer, intervalleMin * 60_000);
   if (etat.timer.unref) etat.timer.unref();
   return etat;
 }
@@ -457,11 +478,21 @@ function stop() {
   if (etat.timer) clearInterval(etat.timer);
   etat.timer = null;
   etat.demarre = false;
+  etat.generation++;
   return etat;
 }
 
 /** Dernier scan, pour l'écran : jamais de données inventées si rien n'a tourné. */
-function dernierScan() {
+function dernierScan({ automatique = false } = {}) {
+  if (automatique) {
+    const auto = etat.automatique;
+    return {
+      source: 'planificateur', actif: etat.demarre, intervalleMin: auto?.intervalleMin ?? INTERVALLE_MIN,
+      demarreAt: auto?.demarreAt ?? null, dernier: auto?.dernier ?? null, erreurs: auto?.erreurs ?? [],
+      enCours: auto?.enCoursDepuis != null, enCoursDepuis: auto?.enCoursDepuis ?? null,
+      chevauchementsEvites: etat.chevauchements || 0
+    };
+  }
   return {
     actif: etat.demarre,
     intervalleMin: INTERVALLE_MIN,

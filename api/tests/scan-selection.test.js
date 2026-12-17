@@ -105,3 +105,34 @@ test('exact XAUUSD and synthetic provider scopes select their declared execution
  assert.deepEqual(Scan.unitesScan({...base,symbole:'frxXAUUSD',provider:'deriv'}),['5m']);
  assert.deepEqual(Scan.unitesScan({...base,symbole:'R_75',provider:'deriv'}),['1h']);
 });
+
+test('a manual scan cannot impersonate or overwrite a finished scheduler cycle',async()=>{
+ const fixture={market:{listSymbols:()=>[]},signals:{},symbolesAutorises:[]};
+ await Scan.scanComplet({...fixture,mode:modes.TRADING_AUTORISE,tf:'1h'});
+ assert.equal(Scan.dernierScan({automatique:true}).dernier,null);
+ Scan.start({...fixture,mode:modes.SURVEILLANCE,tf:'15m',intervalleMin:3});
+ try{
+  await new Promise(resolve=>setImmediate(resolve));
+  const before=Scan.dernierScan({automatique:true});
+  assert.equal(before.source,'planificateur');
+  assert.equal(before.actif,true);
+  assert.equal(before.intervalleMin,3);
+  assert.equal(before.dernier.mode,modes.SURVEILLANCE);
+  assert.equal(before.dernier.tf,'15m');
+  await Scan.scanComplet({...fixture,mode:modes.TRADING_AUTORISE,tf:'5m'});
+  assert.equal(Scan.dernierScan().dernier.tf,'5m');
+  assert.deepEqual(Scan.dernierScan({automatique:true}),before);
+ }finally{Scan.stop();}
+ assert.equal(Scan.dernierScan({automatique:true}).actif,false);
+});
+
+test('scheduler records its own failure instead of promoting a manual result',async()=>{
+ Scan.start({market:{listSymbols:()=>{throw Error('fixture: scanner failed');}},signals:{},mode:modes.SURVEILLANCE});
+ try{
+  await new Promise(resolve=>setImmediate(resolve));
+  const out=Scan.dernierScan({automatique:true});
+  assert.equal(out.dernier,null);
+  assert.equal(out.enCours,false);
+  assert.deepEqual(out.erreurs,['fixture: scanner failed']);
+ }finally{Scan.stop();}
+});
