@@ -76,7 +76,7 @@ function formatSurveillanceAlert(transition) {
   };
 }
 
-function createSetupTracker({ sql = null, filePath = null, eventBus = EventBus, onSurveillanceAlert = null } = {}) {
+function createSetupTracker({ sql = null, filePath = null, eventBus = EventBus, onSurveillanceAlert = null, onExperience = null } = {}) {
   const storageFile = filePath || path.join(require('../core/dossiers').DATA_DIR, 'setup-watches.json');
   let initialized = false;
   let memoryCache = null;
@@ -359,6 +359,20 @@ function createSetupTracker({ sql = null, filePath = null, eventBus = EventBus, 
             else if (nextState === STATES.INVALIDATED) eventBus.publish(eventBus.EVENTS.SETUP_INVALIDATED, payload);
           } catch {}
         }
+        if (typeof onExperience === 'function' && (nextState === STATES.ZONE_REACHED || nextState === STATES.AWAITING_CONFIRMATION || nextState === STATES.INVALIDATED)) {
+          try {
+            await onExperience({
+              setupId: w.id,
+              symbol: w.symbol,
+              provider: w.provider,
+              tf: w.tf,
+              strategyId: w.strategyId,
+              outcome: nextState === STATES.INVALIDATED ? 'INVALIDATED' : 'OBSERVED',
+              lesson: nextState === STATES.INVALIDATED ? `Invalidé @ ${price}` : `Zone atteinte @ ${price}`,
+              meta: { state: nextState, direction: w.direction, price, tickAt }
+            });
+          } catch {}
+        }
       }
 
       if (sql) {
@@ -413,9 +427,11 @@ let sharedTracker = null;
 function getSharedSetupTracker() {
   if (!sharedTracker) {
     const DB = require('../core/db');
+    const { getSharedExperienceMemory } = require('./experience-memory');
     sharedTracker = createSetupTracker({
       sql: DB.isPg() ? DB.client() : null,
-      onSurveillanceAlert: dispatchSurveillanceAlert
+      onSurveillanceAlert: dispatchSurveillanceAlert,
+      onExperience: (exp) => getSharedExperienceMemory().recordExperience(exp)
     });
   }
   return sharedTracker;

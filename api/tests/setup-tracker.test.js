@@ -187,4 +187,34 @@ describe('Persistent Server-Side SetupTracker (P1)', () => {
       try { fs.unlinkSync(filePath); } catch {}
     }
   });
+
+  it('records setup experience on ZONE_REACHED and INVALIDATED transitions', async () => {
+    const filePath = path.join(os.tmpdir(), `5trade-exp-hook-${Date.now()}.json`);
+    const recorded = [];
+    try {
+      const tracker = createSetupTracker({
+        filePath,
+        eventBus: createEventBus(),
+        onExperience: (exp) => recorded.push(exp)
+      });
+      await tracker.registerWatch({
+        symbol: 'frxXAUUSD',
+        provider: 'deriv',
+        tf: '15m',
+        direction: 'BUY',
+        zoneLow: 2610,
+        zoneHigh: 2615,
+        approachDistance: 5,
+        invalidation: 2605,
+        strategyId: 'ob-5-etoiles'
+      });
+      await tracker.evaluateTick({ symbol: 'frxXAUUSD', provider: 'deriv', price: 2612, tickAt: 2000 });
+      await tracker.evaluateTick({ symbol: 'frxXAUUSD', provider: 'deriv', price: 2604, tickAt: 3000 });
+      assert.equal(recorded.length, 2);
+      assert.equal(recorded[0].outcome, 'OBSERVED');
+      assert.equal(recorded[1].outcome, 'INVALIDATED');
+    } finally {
+      try { fs.unlinkSync(filePath); } catch {}
+    }
+  });
 });
