@@ -4205,6 +4205,7 @@ require('./routes/market-intelligence').registerMarketIntelligenceRoutes(app,{re
 require('./routes/experience-memory').registerExperienceMemoryRoutes(app,{requireAuth});
 require('./routes/timeframe-profile').registerTimeframeProfileRoutes(app,{requireAuth});
 require('./routes/adaptive-intelligence').registerAdaptiveIntelligenceRoutes(app,{requireAuth});
+require('./routes/surveillance').registerSurveillanceRoutes(app,{requireAuth});
 require('./routes/paper-ticket')(app,{requireAuth,Market});
 
 // Prototype mathématique isolé du moteur live : paramètres et coûts explicites.
