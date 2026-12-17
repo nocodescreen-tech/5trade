@@ -2,6 +2,7 @@
 const {createHash}=require('node:crypto');
 const {attestGap, fetchDay}=require('../sources/deriv-historical-sessions');
 const {prepare}=require('./research-candles');
+const MacroPilot=require('./deriv-macro-pilot');
 const DAY=86_400_000;
 const MAX_DAYS=7;
 const UNITS={'5m':300_000,'15m':900_000};
@@ -117,6 +118,6 @@ function inspect(selected,days,raw){
  return {mode:'diagnostic_structurel_sessions',provider,symbol,tf,from:selected.from,to:selected.to,
   calendrier:'Deriv trading_times UTC, archivé après la séance',sessionsCompletes,horsGrille,
   couvertureVerifiee:sessionsCompletes&&summary.ouvertAttendu>0&&summary.absentesPendantOuverture===0&&summary.presentsHorsSeance===0,
-  historySha256:hash(candles),summary,perDay,macroPointInTime:false,qualification:false,publication:false,ordres:false};
+  historySha256:hash(candles),summary,perDay,macroPilot:MacroPilot.audit(selected,candles,perDay,hash),macroPointInTime:false,qualification:false,publication:false,ordres:false};
 }
 module.exports={repository,scope,sync,inspect,hash};

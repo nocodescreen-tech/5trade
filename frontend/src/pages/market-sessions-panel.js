@@ -23,6 +23,15 @@
    throw Error('Choisis une période de 1 à 7 jours UTC terminés. La date de fin est exclue.');
   return {provider:'deriv',symbol:input.symbol,tf:input.tf,from:input.from,to:input.to};
  }
+ function validMacro(macro,summary){
+  if(macro==null)return true; // Older server or period outside the pilot.
+  const counts=[macro.evaluated,macro.excluded,macro.unknown];
+  return macro.mode==='source_officielle_partielle'&&macro.calendarComplete===false&&macro.researchOnly===true&&
+   counts.every(n=>Number.isSafeInteger(n)&&n>=0)&&macro.evaluated+macro.excluded===summary.clotures&&
+   Array.isArray(macro.restrictedAt)&&macro.restrictedAt.every((s,i,all)=>typeof s==='string'&&
+    /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(s)&&(!i||s>all[i-1]))&&
+   macro.unknown+macro.restrictedAt.length===macro.evaluated;
+ }
  async function load(api,input,sync=false,now=Date.now()){
   const body=scope(input,now),res=await (sync
     ?api(ENDPOINT,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
@@ -35,7 +44,7 @@
    r.qualification!==false||r.publication!==false||r.ordres!==false||
    Object.keys(body).some(k=>r[k]!==body[k])||
    !Array.isArray(r.perDay)||!Array.isArray(data.joursNonSynchronises)||
-   !KEYS.every(([k])=>Number.isSafeInteger(r.summary?.[k])&&r.summary[k]>=0))
+   !KEYS.every(([k])=>Number.isSafeInteger(r.summary?.[k])&&r.summary[k]>=0)||!validMacro(r.macroPilot,r.summary))
    throw Error('Réponse de diagnostic inattendue. Aucun résultat exploitable.');
   return {...data,scope:body};
  }
@@ -73,6 +82,12 @@
        e('ul',null,...r.perDay.map(day=>e('li',{key:day.date},day.date+' · '+(dayLabels[day.etat]||'Horaire non vérifié')+
         (Number.isSafeInteger(day.absentesPendantOuverture)?' · '+day.absentesPendantOuverture+' manquante(s) en séance':'')+
         (day.presentsHorsSeance>0?' · '+day.presentsHorsSeance+' hors séance':''))))),
+      r.macroPilot&&e('details',null,e('summary',null,'Annonce macro vérifiée : PPI américain du 15 décembre'),
+        e('p',null,r.macroPilot.restrictedAt.length+' en fenêtre PPI · '+r.macroPilot.unknown+
+          ' sans verdict macro · '+r.macroPilot.excluded+' écartées faute de séance couverte.'),
+        e('p',null,'Clôtures réellement archivées. Un seul événement officiel, pas un calendrier complet.'),
+        r.macroPilot.restrictedAt.length>0&&e('ul',null,...r.macroPilot.restrictedAt.map(at=>
+          e('li',{key:at},at.slice(0,10)+' à '+at.slice(11,16)+' UTC')))),
       e('p',{className:'research-muted'},'Le calendrier macro historique reste distinct et n’est pas validé par ce diagnostic.'),
       exportProof&&e('button',{type:'button',className:'btn ghost sm',onClick:()=>exportProof(report,'seances-'+report.scope.symbol+'-'+report.scope.from)},'Exporter le diagnostic JSON')));
  }

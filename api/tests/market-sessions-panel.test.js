@@ -26,3 +26,12 @@ test('unverified server statistics or accidental qualification can never appear 
   await assert.rejects(load(api,form,false,now),/inattendue/);
  }
 });
+
+test('macro pilot is explicitly partial and reconciled to the archive count',async()=>{
+ const macro={mode:'source_officielle_partielle',calendarComplete:false,researchOnly:true,
+  evaluated:218,excluded:2,unknown:217,restrictedAt:['2026-12-15T13:30:00.000Z']};
+ const result=async pilot=>load(async()=>({ok:true,json:async()=>({...response,result:{...response.result,macroPilot:pilot}})}),form,false,now);
+ assert.deepEqual((await result(macro)).result.macroPilot,macro);
+ for(const patch of [{calendarComplete:true},{unknown:218},{excluded:3},{restrictedAt:['later']},{researchOnly:false}])
+  await assert.rejects(result({...macro,...patch}),/inattendue/);
+});

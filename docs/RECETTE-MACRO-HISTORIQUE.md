@@ -26,3 +26,19 @@ La qualification sur le Forex et les métaux reste distincte : il faut une
 archive versionnée des calendriers pertinents pour les deux devises, la preuve
 de couverture, la couverture des séances et les coûts, puis un rejeu réel sans
 fuite de données. Un communiqué archivé ne suffit pas.
+
+## Quant Lab : rapprochement avec les clôtures Deriv
+
+Le rapport de séances applique maintenant le diagnostic à la clôture de chaque
+OHLC archivée et située dans une séance officielle attestée. Une bougie manquante,
+hors séance, ou seulement partiellement en séance ne peut pas devenir une
+décision macro. Le rapport distingue les décisions à l'intérieur de la fenêtre,
+les clôtures sans verdict macro et les bougies écartées. Il ne modifie pas
+`macroPointInTime: false`, ni les autres garde-fous de production.
+
+Recette isolée sur les données publiques Deriv, EUR/USD M5, 15 décembre 2026 UTC :
+288 bougies et 288 créneaux attendus ; 10 clôtures de 13:00 à 13:45 UTC inclus
+dans la fenêtre PPI ; 278 sans verdict macro. Empreinte OHLC :
+`c43dc3dd07a7f95a80ab9f6b4e5210764ca8388cd09325fe4aacd1b02a512fcb`.
+Ce résultat porte sur cette journée et ne constitue pas une validation
+opérationnelle du calendrier, de la stratégie ni du déploiement.

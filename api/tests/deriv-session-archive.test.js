@@ -105,3 +105,22 @@ test('PostgreSQL keeps immutable receipts and refuses two different provider sch
   assert.equal(Sessions.inspect(exact,conflicted,rows).couvertureVerifiee,false);
  }finally{await sql.end();}
 });
+
+test('macro pilot uses only archived close times inside an attested session; never qualifies',()=>{
+ const selected=Sessions.scope({...scope,from:'2026-12-15',to:'2026-12-16'},now);
+ const row=interval('2026-12-15','13:02:00','14:00:00');
+ const proof={date:row.date,etat:'archive',row,sha256:Sessions.hash(row),observedAt:now};
+ // 13:00 open crosses the start and is excluded; the 13:25 candle is missing.
+ const times=['13:00','13:05','13:20','13:30','13:40','13:45','14:00'];
+ const sample=times.map(t=>candle(Date.parse('2026-12-15T'+t+':00Z')));
+ const result=Sessions.inspect(selected,[proof],sample);
+ assert.deepEqual(result.macroPilot.restrictedAt.map(s=>s.slice(11,16)),['13:10','13:25','13:35','13:45']);
+ assert.deepEqual([result.macroPilot.evaluated,result.macroPilot.excluded,result.macroPilot.unknown],[5,2,1]);
+ assert.equal(result.macroPilot.calendarComplete,false);
+ assert.equal(result.macroPointInTime,false);
+ assert.equal(result.qualification,false);
+ assert.equal(result.publication,false);
+ assert.equal(result.ordres,false);
+ assert.equal(Sessions.inspect(selected,[],sample).macroPilot.restrictedAt.length,0);
+ assert.equal(Sessions.inspect(exact,receipts,rows).macroPilot,null);
+});
