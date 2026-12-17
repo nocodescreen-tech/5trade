@@ -2,6 +2,8 @@
 
 const crypto = require('node:crypto');
 
+const { PRESET_PROFILES, createStrategyTimeframeProfile } = require('./strategy-timeframe-profile');
+
 const TF_MS = Object.freeze({
   '1m': 60_000,
   '5m': 300_000,
@@ -9,7 +11,8 @@ const TF_MS = Object.freeze({
   '30m': 1_800_000,
   '1h': 3_600_000,
   '4h': 14_400_000,
-  '1d': 86_400_000
+  '1d': 86_400_000,
+  '1w': 604_800_000
 });
 
 const MTF_PROFILES = Object.freeze({
@@ -737,10 +740,26 @@ function analyzeMarketStructureIntelligence({
   symbol = '',
   provider = 'deriv',
   profile = 'INTRADAY',
+  strategyProfile = null,
   seriesByTf = {},
   nowMs = Date.now()
 } = {}) {
-  const profileSpec = MTF_PROFILES[String(profile || 'INTRADAY').toUpperCase()] || MTF_PROFILES.INTRADAY;
+  let activeStrategyProfile = null;
+  let profileSpec = null;
+  if (strategyProfile && typeof strategyProfile === 'object') {
+    activeStrategyProfile = Array.isArray(strategyProfile.profileRoles) && strategyProfile.profileHash
+      ? strategyProfile
+      : createStrategyTimeframeProfile(strategyProfile);
+    profileSpec = { id: activeStrategyProfile.id, label: activeStrategyProfile.label, roles: activeStrategyProfile.profileRoles };
+  } else {
+    const key = String(profile || 'INTRADAY').trim().toUpperCase();
+    if (PRESET_PROFILES[key]) {
+      activeStrategyProfile = PRESET_PROFILES[key];
+      profileSpec = { id: activeStrategyProfile.id, label: activeStrategyProfile.label, roles: activeStrategyProfile.profileRoles };
+    } else {
+      profileSpec = MTF_PROFILES[key] || MTF_PROFILES.INTRADAY;
+    }
+  }
   const roles = [];
   const perTf = {};
 
@@ -796,6 +815,13 @@ function analyzeMarketStructureIntelligence({
     provider,
     profile: profileSpec.id,
     profileLabel: profileSpec.label,
+    timeframeProfile: activeStrategyProfile || {
+      id: profileSpec.id,
+      label: profileSpec.label,
+      required: profileSpec.roles.map((r) => r.tf),
+      optional: [],
+      excluded: []
+    },
     surveillanceOnly: true,
     signal: false,
     evaluatedAt: new Date(nowMs).toISOString(),
