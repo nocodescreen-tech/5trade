@@ -577,6 +577,83 @@ function evaluateReversal({ structure = {}, candlestick = {}, liquidity = {}, pr
   };
 }
 
+function buildReasoningChain({ roles = [], exec = {}, profileSpec = MTF_PROFILES.INTRADAY, symbol = '' } = {}) {
+  const biasRole = roles[0] || { tf: 'H4', bias: 'NEUTRAL', regime: 'CONSOLIDATION' };
+  const zoneRole = roles[1] || biasRole;
+  const execRole = roles[roles.length - 1] || biasRole;
+  const structure = exec.structure || {};
+  const liquidity = exec.liquiditySmc || {};
+  const candlestick = exec.candleAnalysis || {};
+  const priceAction = exec.priceAction || {};
+  const reversal = exec.reversal || {};
+
+  const validBiases = roles.map((r) => r.bias).filter((b) => b === 'BULLISH' || b === 'BEARISH');
+  let alignementMtf = 'Insuffisant';
+  if (validBiases.length >= 2) {
+    const allSame = validBiases.every((b) => b === validBiases[0]);
+    alignementMtf = allSame ? 'Complet' : 'Partiel';
+  } else if (validBiases.length === 1) {
+    alignementMtf = 'Partiel';
+  }
+
+  const awaitingClose = Boolean(candlestick.awaitingClose || execRole.awaitingClose);
+  const confirmation = awaitingClose ? 'En attente' : (structure.mssDetected || structure.bosCount > 0 ? 'Validée' : 'En attente');
+
+  const biasFr = biasRole.bias === 'BULLISH' ? 'haussière' : biasRole.bias === 'BEARISH' ? 'baissière' : 'neutre';
+  const regimeFr = String(priceAction.regime || biasRole.regime || 'CONSOLIDATION').toLowerCase();
+  const observation = `La tendance ${biasRole.tf} est ${biasFr}, avec un régime ${regimeFr} sur ${execRole.tf}.`;
+
+  const sweepsTxt = liquidity.sweeps?.length
+    ? `Une liquidité (${liquidity.sweeps.map((s) => s.type).join(', ')}) a été balayée.`
+    : 'Aucun balayage de liquidité récent confirmé.';
+  const analyse = `Le prix évolue en zone ${String(liquidity.zone || 'NEUTRE').toLowerCase()} (${zoneRole.tf} : ${zoneRole.objectsCount || 0} objet(s) SMC/zones). ${sweepsTxt}`;
+
+  let interpretation = 'Aucune configuration directionnelle nette pour le moment.';
+  if (reversal.currentStep >= 4 && !structure.mssDetected) {
+    interpretation = 'Une tentative de retournement est possible, mais la structure inférieure ne la confirme pas encore.';
+  } else if (structure.chochCount > 0 && !structure.chochIsConfirmedReversal) {
+    interpretation = 'Un CHoCH initial est visible sans MSS confirmé : prudence contre un faux retournement.';
+  } else if (alignementMtf === 'Complet' && validBiases.length >= 2) {
+    interpretation = `L’alignement MTF (${profileSpec.label}) converge vers un biais ${biasFr}, sous réserve de validation des règles.`;
+  }
+
+  const invLevel = biasRole.bias === 'BULLISH' ? structure.protectedLow : structure.protectedHigh;
+  const decision = awaitingClose
+    ? `Attendre la clôture de la bougie ${execRole.tf} et réévaluer les conditions.`
+    : (confirmation === 'Validée'
+        ? `Structure ${execRole.tf} lisible ; surveiller la zone sans forcer d’entrée${invLevel != null ? ` (invalidation : ${invLevel})` : ''}.`
+        : `Ne rien forcer : attendre une confirmation structurelle claire sur ${execRole.tf}.`);
+
+  const steps = [
+    { step: 1, name: 'Observation', detail: observation },
+    { step: 2, name: 'Contexte', detail: `Tendance dominante ${biasRole.tf} : ${biasRole.bias}` },
+    { step: 3, name: 'Structure', detail: `Régime ${priceAction.regime || 'CONSOLIDATION'} · BOS ${structure.bosCount || 0} · CHoCH ${structure.chochCount || 0}` },
+    { step: 4, name: 'Localisation', detail: `Zone ${liquidity.zone || 'NEUTRAL'} · ${liquidity.objects?.length || 0} objet(s)` },
+    { step: 5, name: 'Alignement MTF', detail: alignementMtf },
+    { step: 6, name: 'Anticipation', detail: `Retournement étape ${reversal.currentStep || 0}/7` },
+    { step: 7, name: 'Confirmation', detail: confirmation },
+    { step: 8, name: 'Risque', detail: invLevel != null ? `Invalidation structurelle à ${invLevel}` : 'Niveau protégé non défini' },
+    { step: 9, name: 'Décision', detail: decision },
+    { step: 10, name: 'Suivi', detail: 'Surveillance passive uniquement (aucun signal inventé)' },
+    { step: 11, name: 'Apprentissage', detail: 'Horodatage et régime conservés pour audit OOS' }
+  ];
+
+  return {
+    headline: `${symbol || 'Marché'} · 5Trade Intelligence (${profileSpec.label})`,
+    observation,
+    analyse,
+    interpretation,
+    decision,
+    statusPills: {
+      analyseTechnique: candlestick.closedCandles?.length ? 'Effectuée' : 'Insuffisante',
+      alignementMtf,
+      confirmation,
+      signal: 'Non confirmé'
+    },
+    steps
+  };
+}
+
 /**
  * Main entry point for 5Trade Market Structure Intelligence across an MTF profile.
  */
@@ -633,6 +710,8 @@ function analyzeMarketStructureIntelligence({
   if (execRole?.sweepsCount > 0) commentaryParts.push(`${execRole.tf} : balayage de liquidité observé.`);
   if (execRole?.awaitingClose) commentaryParts.push(`Attente de clôture ${execRole.tf} — aucun signal confirmé pour le moment.`);
 
+  const reasoning = buildReasoningChain({ roles, exec, profileSpec, symbol });
+
   return {
     engine: '5Trade Market Structure Intelligence',
     symbol,
@@ -643,6 +722,7 @@ function analyzeMarketStructureIntelligence({
     signal: false,
     evaluatedAt: new Date(nowMs).toISOString(),
     roles,
+    reasoning,
     commentary: {
       headline: `${symbol || 'Marché'} · Surveillance active (${profileSpec.label})`,
       summary: commentaryParts.join(' '),
@@ -674,5 +754,6 @@ module.exports = {
   analyzeChartPatterns,
   classifyPriceAction,
   evaluateReversal,
+  buildReasoningChain,
   analyzeMarketStructureIntelligence
 };

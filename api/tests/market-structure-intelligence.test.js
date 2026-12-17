@@ -97,6 +97,9 @@ describe('5Trade Market Structure Intelligence Engine', () => {
     assert.equal(intel.surveillanceOnly, true);
     assert.equal(intel.signal, false);
     assert.ok(intel.commentary.summary.length > 0);
+    assert.ok(intel.reasoning);
+    assert.equal(intel.reasoning.steps.length, 11);
+    assert.equal(intel.reasoning.statusPills.signal, 'Non confirmé');
 
     const routes = {};
     const app = { get(p, ...h) { routes[p] = h[h.length - 1]; } };

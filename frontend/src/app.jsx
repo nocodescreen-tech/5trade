@@ -5674,14 +5674,31 @@ function LiveMarket({ onToJournal }) {
                   ))}
                 </div>
                 {marketIntel?.commentary?.summary && (
-                  <div style={{ fontSize: 11, color: 'var(--muted)', padding: '6px 8px', borderRadius: 6, background: 'rgba(15,23,42,.45)', border: '1px solid var(--border)', marginBottom: activeWatch ? 8 : 0 }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 3, gap: 6, flexWrap: 'wrap' }}>
-                      <span style={{ fontSize: 10, fontWeight: 700, color: '#c4b5fd' }}>Interprétation intelligente</span>
+                  <div style={{ fontSize: 11, color: 'var(--muted)', padding: '7px 9px', borderRadius: 6, background: 'rgba(15,23,42,.45)', border: '1px solid var(--border)', marginBottom: activeWatch ? 8 : 0 }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4, gap: 6, flexWrap: 'wrap' }}>
+                      <span style={{ fontSize: 10, fontWeight: 800, color: '#c4b5fd', letterSpacing: '.04em', textTransform: 'uppercase' }}>5Trade Intelligence · Raisonnement</span>
                       <span style={{ fontSize: 9.5, color: 'var(--dim)' }}>
                         {marketIntel.priceAction?.regime || '—'}{marketIntel.reversal ? ` · Retournement ${marketIntel.reversal.currentStep}/7` : ''}
                       </span>
                     </div>
-                    <div>{marketIntel.commentary.summary}</div>
+                    {marketIntel.reasoning ? (
+                      <div style={{ display: 'grid', gap: 3 }}>
+                        <div><b style={{ color: 'var(--text)' }}>Observation :</b> {marketIntel.reasoning.observation}</div>
+                        <div><b style={{ color: 'var(--text)' }}>Analyse :</b> {marketIntel.reasoning.analyse}</div>
+                        <div><b style={{ color: 'var(--text)' }}>Interprétation :</b> {marketIntel.reasoning.interpretation}</div>
+                        <div><b style={{ color: '#fbbf24' }}>Décision :</b> {marketIntel.reasoning.decision}</div>
+                        {marketIntel.reasoning.statusPills && (
+                          <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', marginTop: 4 }}>
+                            <span className="badge" style={{ fontSize: 9, background: 'rgba(16,185,129,.14)', color: '#34d399' }}>Tech : {marketIntel.reasoning.statusPills.analyseTechnique}</span>
+                            <span className="badge" style={{ fontSize: 9, background: 'rgba(245,158,11,.14)', color: '#fbbf24' }}>MTF : {marketIntel.reasoning.statusPills.alignementMtf}</span>
+                            <span className="badge" style={{ fontSize: 9, background: 'rgba(56,189,248,.14)', color: '#7dd3fc' }}>Conf : {marketIntel.reasoning.statusPills.confirmation}</span>
+                            <span className="badge" style={{ fontSize: 9, background: 'rgba(148,163,184,.16)', color: 'var(--muted)' }}>Signal : {marketIntel.reasoning.statusPills.signal}</span>
+                          </div>
+                        )}
+                      </div>
+                    ) : (
+                      <div>{marketIntel.commentary.summary}</div>
+                    )}
                     {((marketIntel.candlestick?.patterns?.length > 0) || (marketIntel.chartPatterns?.length > 0)) && (
                       <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', marginTop: 5 }}>
                         {(marketIntel.candlestick?.patterns || []).map((p, idx) => (

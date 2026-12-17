@@ -10422,7 +10422,7 @@ function LiveMarket({
       style: {
         fontSize: 11,
         color: 'var(--muted)',
-        padding: '6px 8px',
+        padding: '7px 9px',
         borderRadius: 6,
         background: 'rgba(15,23,42,.45)',
         border: '1px solid var(--border)',
@@ -10433,22 +10433,80 @@ function LiveMarket({
         display: 'flex',
         justifyContent: 'space-between',
         alignItems: 'center',
-        marginBottom: 3,
+        marginBottom: 4,
         gap: 6,
         flexWrap: 'wrap'
       }
     }, /*#__PURE__*/React.createElement("span", {
       style: {
         fontSize: 10,
-        fontWeight: 700,
-        color: '#c4b5fd'
+        fontWeight: 800,
+        color: '#c4b5fd',
+        letterSpacing: '.04em',
+        textTransform: 'uppercase'
       }
-    }, "Interpr\xE9tation intelligente"), /*#__PURE__*/React.createElement("span", {
+    }, "5Trade Intelligence \xB7 Raisonnement"), /*#__PURE__*/React.createElement("span", {
       style: {
         fontSize: 9.5,
         color: 'var(--dim)'
       }
-    }, marketIntel.priceAction?.regime || '—', marketIntel.reversal ? ` · Retournement ${marketIntel.reversal.currentStep}/7` : '')), /*#__PURE__*/React.createElement("div", null, marketIntel.commentary.summary), (marketIntel.candlestick?.patterns?.length > 0 || marketIntel.chartPatterns?.length > 0) && /*#__PURE__*/React.createElement("div", {
+    }, marketIntel.priceAction?.regime || '—', marketIntel.reversal ? ` · Retournement ${marketIntel.reversal.currentStep}/7` : '')), marketIntel.reasoning ? /*#__PURE__*/React.createElement("div", {
+      style: {
+        display: 'grid',
+        gap: 3
+      }
+    }, /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("b", {
+      style: {
+        color: 'var(--text)'
+      }
+    }, "Observation :"), " ", marketIntel.reasoning.observation), /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("b", {
+      style: {
+        color: 'var(--text)'
+      }
+    }, "Analyse :"), " ", marketIntel.reasoning.analyse), /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("b", {
+      style: {
+        color: 'var(--text)'
+      }
+    }, "Interpr\xE9tation :"), " ", marketIntel.reasoning.interpretation), /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("b", {
+      style: {
+        color: '#fbbf24'
+      }
+    }, "D\xE9cision :"), " ", marketIntel.reasoning.decision), marketIntel.reasoning.statusPills && /*#__PURE__*/React.createElement("div", {
+      style: {
+        display: 'flex',
+        gap: 4,
+        flexWrap: 'wrap',
+        marginTop: 4
+      }
+    }, /*#__PURE__*/React.createElement("span", {
+      className: "badge",
+      style: {
+        fontSize: 9,
+        background: 'rgba(16,185,129,.14)',
+        color: '#34d399'
+      }
+    }, "Tech : ", marketIntel.reasoning.statusPills.analyseTechnique), /*#__PURE__*/React.createElement("span", {
+      className: "badge",
+      style: {
+        fontSize: 9,
+        background: 'rgba(245,158,11,.14)',
+        color: '#fbbf24'
+      }
+    }, "MTF : ", marketIntel.reasoning.statusPills.alignementMtf), /*#__PURE__*/React.createElement("span", {
+      className: "badge",
+      style: {
+        fontSize: 9,
+        background: 'rgba(56,189,248,.14)',
+        color: '#7dd3fc'
+      }
+    }, "Conf : ", marketIntel.reasoning.statusPills.confirmation), /*#__PURE__*/React.createElement("span", {
+      className: "badge",
+      style: {
+        fontSize: 9,
+        background: 'rgba(148,163,184,.16)',
+        color: 'var(--muted)'
+      }
+    }, "Signal : ", marketIntel.reasoning.statusPills.signal))) : /*#__PURE__*/React.createElement("div", null, marketIntel.commentary.summary), (marketIntel.candlestick?.patterns?.length > 0 || marketIntel.chartPatterns?.length > 0) && /*#__PURE__*/React.createElement("div", {
       style: {
         display: 'flex',
         gap: 4,
