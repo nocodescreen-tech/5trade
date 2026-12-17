@@ -125,4 +125,36 @@ describe('5Trade Setup Experience Memory', () => {
       try { fs.unlinkSync(filePath); } catch {}
     }
   });
+
+  it('isolates experiences by userId and separates structuralConfirmed from financialOutcome', async () => {
+    const filePath = path.join(os.tmpdir(), `5trade-exp-user-${Date.now()}.json`);
+    try {
+      const mem = createExperienceMemory({ filePath });
+      const u1 = await mem.recordExperience({
+        userId: 'user_alice',
+        symbol: 'frxXAUUSD',
+        provider: 'deriv',
+        tf: '15m',
+        outcome: 'CONFIRMED',
+        structuralConfirmed: true,
+        financialOutcome: 'LOSS'
+      });
+      await mem.recordExperience({
+        userId: 'user_bob',
+        symbol: 'frxXAUUSD',
+        provider: 'deriv',
+        tf: '15m',
+        outcome: 'OBSERVED',
+        structuralConfirmed: false,
+        financialOutcome: 'NONE'
+      });
+      assert.equal(u1.structuralConfirmed, true);
+      assert.equal(u1.financialOutcome, 'LOSS');
+      const aliceList = await mem.listExperiences({ userId: 'user_alice' });
+      assert.equal(aliceList.length, 1);
+      assert.equal(aliceList[0].userId, 'user_alice');
+    } finally {
+      try { fs.unlinkSync(filePath); } catch {}
+    }
+  });
 });

@@ -12,6 +12,8 @@ const {
   classifyPriceAction,
   evaluateReversal,
   buildReasoningChain,
+  classifyMarketRegime,
+  checkStrategyRegimeCompatibility,
   analyzeMarketStructureIntelligence
 } = require('../engine/market-structure-intelligence');
 const { registerMarketIntelligenceRoutes } = require('../routes/market-intelligence');
@@ -215,5 +217,42 @@ describe('5Trade Market Structure Intelligence Engine', () => {
       { t: t0 + 900_000, o: 101, h: 112, l: 97, c: 110, closed: true }
     ];
     assert.ok(detectCandlestickPatterns(outside).some((p) => p.name === 'OUTSIDE_BAR'));
+  });
+
+  it('tracks FVG fillState, detects Head & Shoulders / Triple Top, and checks Market Regime compatibility', () => {
+    const t0 = 1_700_000_000_000;
+    const fvgCandles = [
+      { t: t0, o: 100, h: 101, l: 99, c: 100.5, closed: true },
+      { t: t0 + 900_000, o: 100.5, h: 106, l: 100.5, c: 105.5, closed: true },
+      { t: t0 + 1_800_000, o: 105.5, h: 107, l: 103, c: 106.5, closed: true }, // FVG 101..103
+      { t: t0 + 2_700_000, o: 106.5, h: 106.5, l: 102, c: 105, closed: true }, // Partial fill 50%
+      { t: t0 + 3_600_000, o: 105, h: 105.5, l: 104, c: 105.2, closed: true },
+      { t: t0 + 4_500_000, o: 105.2, h: 106, l: 104.5, c: 105.8, closed: true }
+    ];
+    const liq = analyzeLiquidityAndSmc(fvgCandles, { protectedHigh: null, protectedLow: null, swings: [] }, 1.0);
+    const fvg = liq.objects.find((o) => o.kind === 'FVG');
+    assert.ok(fvg);
+    assert.equal(fvg.fillState, 'PARTIAL_FILL');
+    assert.equal(fvg.fillPct, 50);
+
+    // Head & Shoulders shape without neckline breakout -> confirmed must be false
+    const hsPts = [100, 105, 110, 106, 103, 108, 116, 109, 103.2, 107, 110.2, 106, 105];
+    const hsCandles = hsPts.map((v, i) => ({
+      t: t0 + i * 900_000,
+      o: v - 0.5,
+      h: v,
+      l: v - 1.5,
+      c: v - 0.8,
+      closed: true
+    }));
+    const hsPats = analyzeChartPatterns(hsCandles, 1.5);
+    const hs = hsPats.find((p) => p.kind === 'EPAULE_TETE_EPAULE');
+    assert.ok(hs);
+    assert.equal(hs.confirmed, false);
+
+    const reg = classifyMarketRegime(makeBullishCandles(15, 100), { dominantTrend: 'BULLISH', mssDetected: false }, 1.5);
+    assert.equal(reg.regime, 'DIRECTIONNEL');
+    assert.equal(checkStrategyRegimeCompatibility(reg, ['DIRECTIONNEL', 'EXPANSION']).compatible, true);
+    assert.equal(checkStrategyRegimeCompatibility(reg, ['RANGE']).compatible, false);
   });
 });
