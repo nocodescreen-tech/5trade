@@ -410,7 +410,18 @@ function signalStrategie(candles, meta, profil, options={}) {
     bloquees: bloquees.length ? bloquees : undefined,
     force: r2(v.strength) || 0,
     conditions,
-    preuves: v.preuves || [],
+    preuves: Array.isArray(v.preuves) ? v.preuves : Object.entries(v.preuves || {})
+      .map(([id, regles]) => ({ id, regles })),
+    // Le moteur de décision vérifie ces preuves au niveau 2/3. Ne pas le
+    // forcer à remplacer le nombre mesuré par zéro ou les seuils de la fiche
+    // par des valeurs génériques pendant la normalisation graphique.
+    confirmations: v.confirmations,
+    seuils: { regles: profil.seuilRegles, force: profil.seuilForce },
+    obligatoires,
+    reglesPour: v.reglesPour || [],
+    filtres: v.filtres || [],
+    filtresExiges: v.filtresExiges || [],
+    contradiction: v.contradiction || null,
     entree: niveaux ? niveaux.entree : null,
     stop: niveaux ? niveaux.stop : null,
     objectifs: niveaux ? niveaux.objectifs : [],

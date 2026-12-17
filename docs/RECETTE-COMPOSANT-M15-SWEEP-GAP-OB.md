@@ -1,0 +1,10 @@
+# Composant de recherche M15 : balayage, cassure, gap et zone
+
+Ce composant vérifie un **segment M15 proposé**. Il n'est ni un scanner M15 autonome, ni un rejeu de stratégie complet. Le futur moteur doit produire et vérifier ses propres niveaux de liquidité et de structure, leurs dates de confirmation et les hypothèses de calcul. Il ne doit pas utiliser cette interface comme preuve de la provenance d'un niveau fourni.
+
+- Le balayage exige une excursion stricte au-delà d'un niveau disponible à l'ouverture de la bougie, puis une réintégration à la clôture. Le franchissement structurel distinct exige une clôture dans le sens annoncé depuis l'autre côté du niveau. L'impulsion doit suivre.
+- Le FVG est calculé à partir de trois bougies consécutives, avec l'impulsion au milieu, après la troisième clôture. La mesure du déplacement est actuellement le corps directionnel ; l'appelant choisit explicitement la référence ATR Wilder (avant ou à la clôture de l'impulsion) et les deux seuils. Aucun réglage n'est inféré.
+- La zone OB est le dernier chandelier de sens opposé dans la fenêtre fournie, avec bornes mèche ou corps explicitement choisies. L'intersection OB–FVG doit avoir une largeur positive. Le premier contact dans le délai n'est observé qu'après la formation du FVG ; un comblement intégral (convention mèche/clôture déclarée) ou une clôture au-delà du niveau distal invalident, y compris sur la bougie du contact.
+- Le retour fournit les dates des preuves et le motif de blocage, sans entrée, ordre, publication ou qualification. Restent à relier au futur contrat : provenance des niveaux, règles propres aux unités supérieures, suivi des invalidations externes, confirmation sur l'unité inférieure et gestion complète des sorties/règles de risque.
+
+Les tests utilisent des bougies synthétiques indépendantes : achat et vente miroir, chronologie, retest, absence de seuil atteint, absence de recouvrement, expiration, données futures/trous, et invalidations. Aucune fiche réelle, donnée privée de configuration ou preuve de rentabilité n'est enregistrée.

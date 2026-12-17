@@ -32,3 +32,15 @@ Les deux routes V4 indiquent maintenant pourquoi un marché est bloqué, même s
 - **Indices réels Deriv** : certains codes du catalogue, dont `OTC_NDX`, ne sont pas classés par le moteur générique. Afficher la catégorie `indice` du catalogue, avec une classe moteur `inconnu`, ne prouve pas le contrat de marché et ne l'active pas.
 - **Twelve Data** : des symboles du direct tels que `EUR/USD` sont désormais reconnaissables par le diagnostic V4, mais l'adaptateur d'archive exact de qualification n'est pas raccordé à ce fournisseur.
 - Le calendrier TradingView utilisé par le serveur est borné autour du présent et le secours ForexFactory couvre la semaine courante. Une archive fiable par date, y compris ce qui était connu au moment d'une décision, n'est pas établie. Un trou de bougies, un horaire estimé ou une liste d'annonces vide ne vaut jamais preuve.
+
+## Recette positive reproductible : preuve vers surveillance
+
+Le correctif transmet au moteur de décision le nombre de preuves indépendantes calculé par le détecteur, les seuils de la fiche, les conditions et filtres évalués, ainsi que les contradictions. Le registre des preuves par observation est converti en tableau valide pour le contrat de signal, tout en conservant les identifiants et règles. Aucun seuil de qualification, payload HTTP ou droit de publication/exécution n’est modifié.
+
+Lancer sur une **base PostgreSQL locale vide, créée uniquement pour cette recette** :
+
+```sh
+QUAL_FIXTURE_DATABASE_URL=postgres://postgres@127.0.0.1:55512/fixture node api/tools/check-qualification-fixture.cjs
+```
+
+Le programme refuse une adresse non locale ou une base non vide. La fiche et toutes les bougies sont fabriquées ; le symbole du catalogue ne désigne que le contrat technique testé. Aucun accès au réseau de données, au courtier ni aux notifications. Il écrit les bougies et la fiche en PostgreSQL, exécute les vrais workers nominal et stress 150 %, relit la preuve du stockage, puis vérifie le prochain cycle du vrai minuteur serveur, l’absence d’activation manuelle et la désactivation manuelle. Le registre reste brouillon, aucune publication n’est autorisée et aucun ordre n’est passé. Les résultats de cette fixture ne valident aucune stratégie réelle ni aucun déploiement.
