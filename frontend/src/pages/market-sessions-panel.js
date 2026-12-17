@@ -1,0 +1,79 @@
+'use strict';
+(function(global){
+ const ENDPOINT='/backtest/imported-research/market-sessions';
+ const DAY=86400000;
+ const MARKETS=[['frxEURUSD','EUR/USD'],['frxXAUUSD','XAU/USD']];
+ const KEYS=[['clotures','Bougies clôturées archivées'],['ouvertAttendu','Créneaux ouverts attendus'],
+  ['absentesPendantOuverture','Bougies manquantes en séance'],['fermeturesConfirmees','Créneaux fermés selon Deriv'],
+  ['absentesNonVerifiees','Absences sans preuve de séance'],['presentsHorsSeance','Bougies hors séance']];
+ const dateStr=ms=>new Date(ms).toISOString().slice(0,10);
+ function utcDay(s){
+  if(typeof s!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(s))return NaN;
+  const n=Date.parse(s+'T00:00:00Z');
+  return Number.isFinite(n)&&dateStr(n)===s?n:NaN;
+ }
+ function defaults(now=Date.now()){
+  const today=Math.floor(now/DAY)*DAY;
+  return {symbol:'frxEURUSD',tf:'5m',from:dateStr(today-5*DAY),to:dateStr(today)};
+ }
+ function scope(input,now=Date.now()){
+  const from=utcDay(input?.from),to=utcDay(input?.to),today=Math.floor(now/DAY)*DAY;
+  if(!MARKETS.some(([s])=>s===input?.symbol)||!['5m','15m'].includes(input?.tf)||
+    !Number.isFinite(from)||!Number.isFinite(to)||to>today||to-from<DAY||to-from>7*DAY)
+   throw Error('Choisis une période de 1 à 7 jours UTC terminés. La date de fin est exclue.');
+  return {provider:'deriv',symbol:input.symbol,tf:input.tf,from:input.from,to:input.to};
+ }
+ async function load(api,input,sync=false,now=Date.now()){
+  const body=scope(input,now),res=await (sync
+    ?api(ENDPOINT,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
+    :api(ENDPOINT+'?'+new URLSearchParams(body)));
+  let data;
+  try{data=await res.json();}catch{throw Error('Diagnostic des séances indisponible.');}
+  if(!res.ok||data?.success!==true)throw Error(data?.error||'Diagnostic des séances indisponible.');
+  const r=data.result;
+  if(!r||r.mode!=='diagnostic_structurel_sessions'||r.macroPointInTime!==false||
+   r.qualification!==false||r.publication!==false||r.ordres!==false||
+   !Array.isArray(r.perDay)||!Array.isArray(data.joursNonSynchronises)||
+   !KEYS.every(([k])=>Number.isSafeInteger(r.summary?.[k])&&r.summary[k]>=0))
+   throw Error('Réponse de diagnostic inattendue. Aucun résultat exploitable.');
+  return {...data,scope:body};
+ }
+ function Panel({api,exportProof}){
+  const {createElement:e,useState,useRef}=global.React;
+  const [input,setInput]=useState(()=>defaults()),[mode,setMode]=useState(''),[error,setError]=useState(''),[report,setReport]=useState(null);
+  const pending=useRef(false);
+  const change=(k,v)=>{setInput(s=>({...s,[k]:v}));setReport(null);setError('');};
+  const run=async sync=>{
+   if(pending.current)return;pending.current=true;setMode(sync?'sync':'read');setError('');setReport(null);
+   try{setReport(await load(api,input,sync));}catch(err){setError(err.message);}
+   finally{pending.current=false;setMode('');}
+  };
+  const r=report?.result;
+  const field=(k,label,choices)=>e('label',{style:{display:'grid',gap:5}},label,choices
+   ?e('select',{className:'inp',value:input[k],disabled:!!mode,onChange:ev=>change(k,ev.target.value)},...choices.map(([value,name])=>e('option',{key:value,value},name)))
+   :e('input',{className:'inp',type:'date',value:input[k],max:dateStr(Date.now()),disabled:!!mode,onChange:ev=>change(k,ev.target.value)}));
+  const dayLabels={archive:'Séance archivée',absent:'Horaire absent',contradictoire:'Horaires contradictoires',non_verifie:'Horaire non vérifié'};
+  return e('section',{className:'panel',style:{padding:18},'aria-label':'Séances historiques Deriv','aria-busy':!!mode},
+    e('h3',null,'Séances Forex et métaux · Deriv'),
+    e('p',{className:'research-muted'},'Distingue une fermeture officielle d’une bougie manquante pendant une séance ouverte. Diagnostic uniquement : aucun test de rentabilité, aucune publication ni ordre.'),
+    e('div',{style:{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(145px,1fr))',gap:9}},
+     field('symbol','Instrument',MARKETS),field('tf','Unité',[['5m','M5'],['15m','M15']]),
+     field('from','Début UTC'),field('to','Fin UTC (date exclue)')),
+    e('div',{style:{display:'flex',gap:8,flexWrap:'wrap',marginTop:12}},
+      e('button',{type:'button',className:'btn ghost',disabled:!!mode,onClick:()=>run(false)},mode==='read'?'Lecture…':'Lire les archives'),
+      e('button',{type:'button',className:'btn primary',disabled:!!mode,onClick:()=>run(true)},mode==='sync'?'Synchronisation…':'Synchroniser les horaires')),
+    e('p',{className:'research-muted'},'La synchronisation télécharge les horaires officiels, pas les bougies. Le diagnostic utilise les bougies déjà archivées dans Quant Lab.'),
+    error&&e('p',{role:'alert',className:'research-error'},error),
+    r&&e('div',null,
+      e('p',{role:'status'},r.couvertureVerifiee===true?'Couverture structurelle vérifiée.':'Couverture structurelle non établie.'),
+      e('div',{className:'research-metrics'},...KEYS.map(([k,label])=>e('div',{key:k},e('small',null,label),e('strong',null,r.summary[k].toLocaleString('fr-FR'))))),
+      report.joursNonSynchronises.length>0&&e('p',null,'Horaires non synchronisés : '+report.joursNonSynchronises.join(', ')+'.'),
+      r.perDay.length>0&&e('details',null,e('summary',null,'Consulter les jours contrôlés'),
+       e('ul',null,...r.perDay.map(day=>e('li',{key:day.date},day.date+' · '+(dayLabels[day.etat]||'Horaire non vérifié')+
+        (Number.isSafeInteger(day.absentesPendantOuverture)?' · '+day.absentesPendantOuverture+' manquante(s) en séance':''))))),
+      e('p',{className:'research-muted'},'Le calendrier macro historique reste distinct et n’est pas validé par ce diagnostic.'),
+      exportProof&&e('button',{type:'button',className:'btn ghost sm',onClick:()=>exportProof(report,'seances-'+report.scope.symbol+'-'+report.scope.from)},'Exporter le diagnostic JSON')));
+ }
+ global.MarketSessionsPanel=Panel;
+ if(typeof module!=='undefined')module.exports={defaults,scope,load};
+})(typeof window!=='undefined'?window:globalThis);

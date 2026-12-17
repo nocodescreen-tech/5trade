@@ -6,6 +6,7 @@ const WF=require('./walk-forward');
 
 async function calculate(input){
  const {kind,candles,profiles,train,test,maxFolds,pas,symbol,tf,provider,fees,risk,series}=input;
+ if(kind==='smc-mtf-research')return require('./smc-mtf-research').replay(input);
  if(kind==='supply-demand'||kind==='sr-retest'){
   const SR=require('./sr-retest-research');
   const W=require('./supply-demand-walk-forward');

@@ -789,6 +789,7 @@
         typeof global.StrategyResearchPanel==='function'&&e(global.StrategyResearchPanel,{
         key:'strategy-research:'+scope,api,symbol:wfSymbol.trim(),provider:wfProvider,tf:wfTf})),
       pane('tools',
+        typeof global.MarketSessionsPanel==='function'&&e(global.MarketSessionsPanel,{api,exportProof}),
         e('div',{className:'workspace-scope'},e('span',null,'Périmètre sélectionné : '+[wfSymbol,wfProvider,wfTf].filter(Boolean).join(' · ')),e('button',{type:'button',className:'btn ghost sm',onClick:()=>setSection('qualification')},'Modifier le périmètre')),
       typeof global.PaperTicketPanel==='function'&&e(global.PaperTicketPanel,{
         key:'paper-ticket:'+scope,api,symbol:wfSymbol.trim(),provider:wfProvider,tf:wfTf}),

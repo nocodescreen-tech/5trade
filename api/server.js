@@ -4132,6 +4132,10 @@ const operationalQualification=OperationalQualification.create({
   run:require('./engine/walk-forward-worker').runIsolated,feesFor:qualificationFees,
   riskFor:qualificationRisk,repository:qualificationProofRepository
 });
+require('./routes/research-market-sessions').registerResearchMarketSessions(app,{requireAuth,
+  sessionRepository:async()=>{const repo=require('./data-engine/deriv-session-archive').repository(DB.client());await repo.init();return repo;},
+  candleArchive:async()=>{const repo=require('./data-engine/provider-candles').repository();await repo.init();return repo;}
+});
 require('./routes/qualification-v4').registerQualificationV4Routes(app,{requireAuth,market:Market,
   service:operationalQualification,repository:qualificationProofRepository,feesFor:qualificationFees,riskFor:qualificationRisk,limit:limiteBacktest});
 

@@ -1,0 +1,28 @@
+'use strict';
+const {test}=require('node:test'),assert=require('node:assert/strict');
+const {defaults,scope,load}=require('../../frontend/src/pages/market-sessions-panel');
+const now=Date.UTC(2026,11,17,17,30),form=defaults(now);
+const summary={clotures:220,ouvertAttendu:225,absentesPendantOuverture:5,fermeturesConfirmees:63,absentesNonVerifiees:0,presentsHorsSeance:0};
+const response={success:true,joursNonSynchronises:[],result:{mode:'diagnostic_structurel_sessions',macroPointInTime:false,qualification:false,publication:false,ordres:false,perDay:[],summary}};
+test('UTC dates exclude the current unfinished day and never submit free-form provider/instrument',()=>{
+ assert.deepEqual(form,{symbol:'frxEURUSD',tf:'5m',from:'2026-12-12',to:'2026-12-17'});
+ for(const patch of [{symbol:'BTCUSDT'},{tf:'4h'},{from:'2026-12-01'},{to:'2026-12-18'},{from:'2026-11-31'},{from:form.to}])
+  assert.throws(()=>scope({...form,...patch},now));
+ assert.equal(scope({...form,provider:'other'},now).provider,'deriv');
+});
+test('reading is GET-only while syncing explicitly posts the same bounded research scope',async()=>{
+ const calls=[],api=async(...args)=>{calls.push(args);return {ok:true,json:async()=>response};};
+ const r=await load(api,form,false,now);
+ await load(api,form,true,now);
+ assert.equal(calls[0].length,1);
+ assert.match(calls[0][0],/^\/backtest\/imported-research\/market-sessions\?/);
+ assert.equal(new URLSearchParams(calls[0][0].split('?')[1]).get('symbol'),'frxEURUSD');
+ assert.equal(calls[1][1].method,'POST');assert.deepEqual(JSON.parse(calls[1][1].body),scope(form,now));
+ assert.equal(r.result.qualification,false);assert.equal(r.result.summary.absentesPendantOuverture,5);
+});
+test('unverified server statistics or accidental qualification can never appear as session proof',async()=>{
+ for(const patch of [{publication:true},{macroPointInTime:true},{summary:{...summary,clotures:-1}}]){
+  const api=async()=>({ok:true,json:async()=>({...response,result:{...response.result,...patch}})});
+  await assert.rejects(load(api,form,false,now),/inattendue/);
+ }
+});
