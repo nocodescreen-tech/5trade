@@ -755,14 +755,7 @@ function Auth({
     className: "pro-auth-copy"
   }, /*#__PURE__*/React.createElement("div", {
     className: "pro-kicker"
-  }, "RECHERCHE \xB7 DISCIPLINE \xB7 EX\xC9CUTION"), /*#__PURE__*/React.createElement("h1", null, "Comprendre le march\xE9.", /*#__PURE__*/React.createElement("br", null), /*#__PURE__*/React.createElement("span", null, "Ma\xEEtriser le risque.")), /*#__PURE__*/React.createElement("p", null, "Un espace de travail pour r\xE9unir l'analyse des march\xE9s, les strat\xE9gies, les observations et la gestion du risque."), /*#__PURE__*/React.createElement("div", {
-    className: "pro-auth-features"
-  }, [['fa-chart-line', 'Analyse multi-timeframe', 'Structure et données de marché'], ['fa-book-open', 'Recherche stratégique', 'Règles, preuves et historique'], ['fa-shield-halved', 'Contrôle du risque', 'Décisions documentées, sans promesse de rendement']].map(([icon, title, detail]) => /*#__PURE__*/React.createElement("div", {
-    key: title
-  }, /*#__PURE__*/React.createElement("i", {
-    className: 'fas ' + icon,
-    "aria-hidden": "true"
-  }), /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("strong", null, title), /*#__PURE__*/React.createElement("small", null, detail)))))), /*#__PURE__*/React.createElement("footer", null, "5TRADE \xB7 Observation et recherche de march\xE9")), /*#__PURE__*/React.createElement("main", {
+  }, "RECHERCHE \xB7 DISCIPLINE \xB7 EX\xC9CUTION"), /*#__PURE__*/React.createElement("h1", null, "Comprendre le march\xE9.", /*#__PURE__*/React.createElement("br", null), /*#__PURE__*/React.createElement("span", null, "Ma\xEEtriser le risque.")), /*#__PURE__*/React.createElement("p", null, "Un espace de travail pour r\xE9unir l'analyse des march\xE9s, les strat\xE9gies, les observations et la gestion du risque."), typeof window !== 'undefined' && window.DesignBook && window.DesignBook.AuthChartPreview ? React.createElement(window.DesignBook.AuthChartPreview) : null), /*#__PURE__*/React.createElement("footer", null, "5TRADE \xB7 Observation et recherche de march\xE9")), /*#__PURE__*/React.createElement("main", {
     className: "pro-auth-main"
   }, /*#__PURE__*/React.createElement("div", {
     className: "pro-auth-form"
@@ -793,26 +786,26 @@ function Auth({
     label: "Identit\xE9 v\xE9rifi\xE9e"
   }))), /*#__PURE__*/React.createElement("div", {
     style: {
-      textAlign: 'center',
+      textAlign: 'left',
       marginBottom: 18
     }
   }, /*#__PURE__*/React.createElement("div", {
     className: "auth-title",
     style: {
-      fontSize: 26,
+      fontSize: 24,
       fontWeight: 800,
-      letterSpacing: '-.6px',
+      letterSpacing: '-.4px',
       color: 'var(--txt)',
       lineHeight: 1.15
     }
-  }, "5trade"), /*#__PURE__*/React.createElement("div", {
+  }, step === 'otp' ? 'Vérifier votre email' : mode === 'login' ? 'Bienvenue' : 'Créer votre compte'), /*#__PURE__*/React.createElement("div", {
     style: {
       marginTop: 6,
-      fontSize: 12.5,
+      fontSize: 13,
       color: 'var(--muted)',
       lineHeight: 1.45
     }
-  }, "Plateforme d'analyse de trading assist\xE9e par IA")), /*#__PURE__*/React.createElement("div", {
+  }, step === 'otp' ? 'Saisissez le code envoyé à votre adresse vérifiée.' : mode === 'login' ? 'Accédez à votre espace sécurisé.' : 'Créez votre espace 5Trade.')), /*#__PURE__*/React.createElement("div", {
     className: "pro-auth-step"
   }, /*#__PURE__*/React.createElement("i", {
     className: "fas fa-lock",
@@ -8816,6 +8809,9 @@ function LiveMarket({
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const [result, setResult] = useState(null);
+  const [analyzeSubTab, setAnalyzeSubTab] = useState('new');
+  const [strategiesSubTab, setStrategiesSubTab] = useState('library');
+  const [systemSubTab, setSystemSubTab] = useState('health');
   const [big, setBig] = useState(false);
   const [vue, setVue] = useState('app');
   const [filtre, setFiltre] = useState('all');
@@ -17655,7 +17651,7 @@ function WorkstationNav({
   const [query, setQuery] = useState('');
   const h = React.createElement;
   const norm = s => String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
-  const groups = [['MARCHÉS', ['live', 'radar', 'signals', 'macro', 'analyze', 'news']], ['RECHERCHE', ['strategies', 'patterns', 'quant', 'add', 'history', 'termes']], ['PILOTAGE', ['pilote', 'risk', 'journal', 'alerts', 'outils', 'systeme']]];
+  const groups = [['MARCHÉS', ['live', 'radar', 'signals', 'macro', 'analyze', 'patterns']], ['RECHERCHE', ['strategies', 'quant', 'journal', 'risk']], ['ESPACE', ['pilote', 'alerts', 'systeme']]];
   const filtered = items.filter(n => (!n.hidden || query.trim()) && (!query.trim() || norm(n.label).includes(norm(query.trim()))));
   const navButton = n => h('button', {
     key: n.id,
@@ -17764,8 +17760,11 @@ const ROUTE_TO_TAB = {
   '/macro': 'macro',
   '/ai': 'pilote',
   '/news': 'macro',
+  '/history': 'analyze',
+  '/terms': 'strategies',
+  '/glossary': 'strategies',
   '/alerts': 'alerts',
-  '/tools': 'outils',
+  '/tools': 'systeme',
   '/system': 'systeme',
   '/patterns': 'patterns'
 };
@@ -17838,6 +17837,9 @@ function Dashboard({
   }, [pendingCommand, applyCommand, onCommandConsumed]);
   // Sur mobile, la barre du bas ne garde que l'essentiel ; le reste s'ouvre ici.
   const [result, setResult] = useState(null);
+  const [analyzeSubTab, setAnalyzeSubTab] = useState('new');
+  const [strategiesSubTab, setStrategiesSubTab] = useState('library');
+  const [systemSubTab, setSystemSubTab] = useState('health');
   const [strategies, setStrategies] = useState([]);
   const [history, setHistory] = useState([]);
   const [stats, setStats] = useState(null);
@@ -18269,7 +18271,23 @@ function Dashboard({
     style: {
       marginTop: 12
     }
-  }))) : /*#__PURE__*/React.createElement(React.Fragment, null, tab === 'analyze' && /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("div", {
+  }))) : /*#__PURE__*/React.createElement(React.Fragment, null, (tab === 'analyze' || tab === 'history') && /*#__PURE__*/React.createElement(React.Fragment, null, window.DesignBook && window.DesignBook.Tabs ? React.createElement(window.DesignBook.Tabs, {
+    ariaLabel: 'Sous-vues Analyse',
+    active: tab === 'history' ? 'history' : analyzeSubTab,
+    onChange: id => {
+      setAnalyzeSubTab(id);
+      if (tab === 'history') navigateTab('analyze');
+    },
+    items: [{
+      id: 'new',
+      label: 'Nouvelle analyse'
+    }, {
+      id: 'history',
+      label: `Historique (${history.length})`
+    }]
+  }) : null, tab === 'history' || analyzeSubTab === 'history' ? /*#__PURE__*/React.createElement(History, {
+    history: history
+  }) : /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("div", {
     className: "stat-grid",
     style: {
       marginBottom: 18
@@ -18297,7 +18315,7 @@ function Dashboard({
   }), result && /*#__PURE__*/React.createElement(Result, {
     result: result,
     onToJournal: sendToJournal
-  })), /*#__PURE__*/React.createElement(Garde, null, tab === 'live' && /*#__PURE__*/React.createElement(LiveMarket, {
+  }))), /*#__PURE__*/React.createElement(Garde, null, tab === 'live' && /*#__PURE__*/React.createElement(LiveMarket, {
     onToJournal: sendToJournal
   }), tab === 'radar' && (typeof MarketRadarPage === 'function' ? /*#__PURE__*/React.createElement(MarketRadarPage, {
     api: api,
@@ -18316,9 +18334,11 @@ function Dashboard({
     style: {
       padding: 18
     }
-  }, "Module Signaux non charg\xE9 \u2014 rechargez avec Ctrl+Maj+R.")), tab === 'macro' && (typeof MacroCenterPage === 'function' ? /*#__PURE__*/React.createElement(MacroCenterPage, {
+  }, "Module Signaux non charg\xE9 \u2014 rechargez avec Ctrl+Maj+R.")), (tab === 'macro' || tab === 'news') && (typeof MacroCenterPage === 'function' ? /*#__PURE__*/React.createElement(MacroCenterPage, {
     api: api,
-    onOpenNews: () => navigateTab('news')
+    initialSubTab: tab === 'news' ? 'news' : 'calendar',
+    renderNews: () => /*#__PURE__*/React.createElement(NewsPage, null),
+    onOpenNews: () => navigateTab('macro')
   }) : /*#__PURE__*/React.createElement("div", {
     className: "panel",
     style: {
@@ -18347,20 +18367,43 @@ function Dashboard({
     }
   }, "Module Motifs non charg\xE9 \u2014 rechargez avec Ctrl+Maj+R.")), tab === 'pilote' && /*#__PURE__*/React.createElement(Pilote, null), tab === 'add' && /*#__PURE__*/React.createElement(AddKnowledge, {
     refresh: load
-  }), tab === 'strategies' && /*#__PURE__*/React.createElement(Strategies, {
+  }), (tab === 'strategies' || tab === 'termes') && /*#__PURE__*/React.createElement(React.Fragment, null, window.DesignBook && window.DesignBook.Tabs ? React.createElement(window.DesignBook.Tabs, {
+    ariaLabel: 'Sous-vues Stratégies',
+    active: tab === 'termes' ? 'glossary' : strategiesSubTab,
+    onChange: id => {
+      setStrategiesSubTab(id);
+      if (tab === 'termes') navigateTab('strategies');
+    },
+    items: [{
+      id: 'library',
+      label: 'Bibliothèque'
+    }, {
+      id: 'glossary',
+      label: 'Glossaire'
+    }]
+  }) : null, tab === 'termes' || strategiesSubTab === 'glossary' ? /*#__PURE__*/React.createElement(Termes, null) : /*#__PURE__*/React.createElement(Strategies, {
     strategies: strategies,
     onDelete: del,
     onSaved: load,
     onAdd: () => navigateTab('add')
-  }), tab === 'journal' && /*#__PURE__*/React.createElement(Journal, {
+  })), tab === 'journal' && /*#__PURE__*/React.createElement(Journal, {
     prefill: prefill,
     onPrefillUsed: () => setPrefill(null),
     strategies: strategies
-  }), tab === 'history' && /*#__PURE__*/React.createElement(History, {
-    history: history
-  }), tab === 'termes' && /*#__PURE__*/React.createElement(Termes, null), tab === 'news' && /*#__PURE__*/React.createElement(NewsPage, null), tab === 'alerts' && /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement(OperationsCenter, {
+  }), tab === 'alerts' && /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement(OperationsCenter, {
     notificationsOnly: true
-  }), /*#__PURE__*/React.createElement(Alertes, null)), tab === 'outils' && /*#__PURE__*/React.createElement(Outils, null), tab === 'systeme' && /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement(OperationsCenter, null), /*#__PURE__*/React.createElement(Systeme, null))))), /*#__PURE__*/React.createElement("nav", {
+  }), /*#__PURE__*/React.createElement(Alertes, null)), tab === 'outils' && /*#__PURE__*/React.createElement(Outils, null), tab === 'systeme' && /*#__PURE__*/React.createElement(React.Fragment, null, window.DesignBook && window.DesignBook.Tabs ? React.createElement(window.DesignBook.Tabs, {
+    ariaLabel: 'Sous-vues Système',
+    active: systemSubTab,
+    onChange: setSystemSubTab,
+    items: [{
+      id: 'health',
+      label: 'Santé & Télémétrie'
+    }, {
+      id: 'tools',
+      label: 'Outils'
+    }]
+  }) : null, systemSubTab === 'tools' ? /*#__PURE__*/React.createElement(Outils, null) : /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement(OperationsCenter, null), /*#__PURE__*/React.createElement(Systeme, null)))))), /*#__PURE__*/React.createElement("nav", {
     className: "mobile-nav",
     "aria-label": "Navigation mobile"
   }, NAV.filter(n => NAV_PRINCIPAL.includes(n.id)).map(n => /*#__PURE__*/React.createElement("button", {
@@ -18383,7 +18426,19 @@ function Dashboard({
     style: {
       fontSize: 16
     }
-  }), plusOuvert ? 'Fermer' : 'Plus')), plusOuvert && /*#__PURE__*/React.createElement("div", {
+  }), plusOuvert ? 'Fermer' : 'Plus')), window.DesignBook && window.DesignBook.MobileSheet ? React.createElement(window.DesignBook.MobileSheet, {
+    open: plusOuvert,
+    title: 'Modules & Navigation',
+    onClose: () => setPlusOuvert(false)
+  }, NAV.filter(n => !n.hidden && NAV_SECONDAIRE.includes(n.id)).map(n => /*#__PURE__*/React.createElement("button", {
+    key: n.id,
+    type: "button",
+    className: `btn ghost ${tab === n.id ? 'on' : ''}`,
+    onClick: () => navigateTab(n.id)
+  }, /*#__PURE__*/React.createElement("i", {
+    className: `fas ${n.icon}`,
+    "aria-hidden": "true"
+  }), n.label))) : plusOuvert && /*#__PURE__*/React.createElement("div", {
     className: "mobile-plus",
     id: "workspace-mobile-menu"
   }, NAV.filter(n => !n.hidden && NAV_SECONDAIRE.includes(n.id)).map(n => /*#__PURE__*/React.createElement("button", {
