@@ -18339,6 +18339,7 @@ function Dashboard({
     }
   }, " \xB7 ", user.handle)), /*#__PURE__*/React.createElement("button", {
     className: "btn ghost sm",
+    "aria-label": "D\xE9connexion",
     onClick: onLogout
   }, /*#__PURE__*/React.createElement("i", {
     className: "fas fa-right-from-bracket"
@@ -18506,21 +18507,25 @@ function Dashboard({
     "aria-label": "Navigation mobile"
   }, NAV.filter(n => NAV_PRINCIPAL.includes(n.id)).map(n => /*#__PURE__*/React.createElement("button", {
     key: n.id,
+    "aria-label": n.label,
     className: `mnav-btn ${rootTab === n.id ? 'on' : ''}`,
     "aria-current": rootTab === n.id ? 'page' : undefined,
     onClick: () => navigateTab(n.id)
   }, /*#__PURE__*/React.createElement("i", {
     className: `fas ${n.icon}`,
+    "aria-hidden": "true",
     style: {
       fontSize: 16
     }
   }), n.label)), /*#__PURE__*/React.createElement("button", {
     className: `mnav-btn ${plusOuvert || NAV_SECONDAIRE.includes(rootTab) ? 'on' : ''}`,
+    "aria-label": plusOuvert ? 'Fermer' : 'Plus',
     "aria-expanded": plusOuvert,
     "aria-controls": "workspace-mobile-menu",
     onClick: () => setPlusOuvert(o => !o)
   }, /*#__PURE__*/React.createElement("i", {
     className: `fas ${plusOuvert ? 'fa-xmark' : 'fa-ellipsis'}`,
+    "aria-hidden": "true",
     style: {
       fontSize: 16
     }
@@ -18529,10 +18534,12 @@ function Dashboard({
     id: "workspace-mobile-menu"
   }, NAV.filter(n => NAV_SECONDAIRE.includes(n.id) && n.id !== 'add').map(n => /*#__PURE__*/React.createElement("button", {
     key: n.id,
+    "aria-label": n.label,
     className: rootTab === n.id ? 'on' : '',
     onClick: () => navigateTab(n.id)
   }, /*#__PURE__*/React.createElement("i", {
-    className: `fas ${n.icon}`
+    className: `fas ${n.icon}`,
+    "aria-hidden": "true"
   }), n.label))), /*#__PURE__*/React.createElement(DerivModal, {
     ouvert: derivModalGlobal,
     onClose: () => setDerivModalGlobal(false),

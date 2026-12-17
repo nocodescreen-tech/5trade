@@ -9714,7 +9714,7 @@ function Dashboard({ user, onLogout, pendingCommand, onCommandConsumed, themeMod
                     {user.username}
                     {user.handle && <span style={{ color:'var(--dim)' }}> · {user.handle}</span>}
                   </span>
-                  <button className="btn ghost sm" onClick={onLogout}>
+                  <button className="btn ghost sm" aria-label="Déconnexion" onClick={onLogout}>
                     <i className="fas fa-right-from-bracket"></i>Déconnexion
                   </button>
                   <small className="workspace-mobile-version">{UI_VERSION}</small>
@@ -9778,23 +9778,23 @@ function Dashboard({ user, onLogout, pendingCommand, onCommandConsumed, themeMod
           Les onglets secondaires vivent dans « Plus » au lieu de s'entasser. */}
       <nav className="mobile-nav" aria-label="Navigation mobile">
         {NAV.filter(n => NAV_PRINCIPAL.includes(n.id)).map(n => (
-          <button key={n.id} className={`mnav-btn ${rootTab===n.id?'on':''}`} aria-current={rootTab===n.id?'page':undefined}
+          <button key={n.id} aria-label={n.label} className={`mnav-btn ${rootTab===n.id?'on':''}`} aria-current={rootTab===n.id?'page':undefined}
             onClick={()=>navigateTab(n.id)}>
-            <i className={`fas ${n.icon}`} style={{ fontSize:16 }}></i>{n.label}
+            <i className={`fas ${n.icon}`} aria-hidden="true" style={{ fontSize:16 }}></i>{n.label}
           </button>
         ))}
         <button className={`mnav-btn ${plusOuvert || NAV_SECONDAIRE.includes(rootTab) ? 'on' : ''}`}
-          aria-expanded={plusOuvert} aria-controls="workspace-mobile-menu" onClick={()=>setPlusOuvert(o=>!o)}>
-          <i className={`fas ${plusOuvert ? 'fa-xmark' : 'fa-ellipsis'}`} style={{ fontSize:16 }}></i>
+          aria-label={plusOuvert?'Fermer':'Plus'} aria-expanded={plusOuvert} aria-controls="workspace-mobile-menu" onClick={()=>setPlusOuvert(o=>!o)}>
+          <i className={`fas ${plusOuvert ? 'fa-xmark' : 'fa-ellipsis'}`} aria-hidden="true" style={{ fontSize:16 }}></i>
           {plusOuvert ? 'Fermer' : 'Plus'}
         </button>
       </nav>
       {plusOuvert && (
         <div className="mobile-plus" id="workspace-mobile-menu">
           {NAV.filter(n => NAV_SECONDAIRE.includes(n.id) && n.id !== 'add').map(n => (
-            <button key={n.id} className={rootTab===n.id?'on':''}
+            <button key={n.id} aria-label={n.label} className={rootTab===n.id?'on':''}
               onClick={()=>navigateTab(n.id)}>
-              <i className={`fas ${n.icon}`}></i>{n.label}
+              <i className={`fas ${n.icon}`} aria-hidden="true"></i>{n.label}
             </button>
           ))}
         </div>
