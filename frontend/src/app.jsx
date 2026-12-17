@@ -7869,7 +7869,8 @@ function Alertes() {
   return (
     <div className="workspace-page alerts-workspace">
       <WorkspaceTabs label="Sections des alertes" value={section} onChange={setSection}
-        items={ [['watch','Surveillance','fa-satellite-dish'],['email','Email','fa-envelope'],['telegram','Telegram','fa-paper-plane'],['push','Notifications push','fa-bell'],['history','Historique','fa-clock-rotate-left']] }/>
+        items={ [['watch','Surveillance','fa-satellite-dish'],['email','Email','fa-envelope'],['telegram','Telegram','fa-paper-plane'],['push','Notifications push','fa-bell'],['recipe','Recette [TEST]','fa-clipboard-check'],['history','Historique','fa-clock-rotate-left']] }/>
+      {section==='recipe' && window.DeliveryRecipePanel && <window.DeliveryRecipePanel api={api} configured={Boolean(cfg?.telegramToken&&cfg?.telegramChat&&cfg?.email)}/>}
       {msg && <div className="panel workspace-feedback" role="status">{msg}</div>}
       {err && <div className="panel workspace-feedback workspace-feedback-error" role="alert">{err}</div>}
       <section className="panel workspace-section" hidden={section!=='telegram'} aria-label="Diagnostic alertes Telegram" style={{padding:16}}>

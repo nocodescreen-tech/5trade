@@ -151,6 +151,40 @@ module.exports = function monterAlertes(app, deps) {
     }
   });
 
+  const DeliveryTest=require('../delivery/test-delivery-ledger');
+  async function testerTelegram(c, ref=null){
+        const r = await (deps.fetcher||fetch)(`https://api.telegram.org/bot${c.telegramToken}/sendMessage`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            chat_id: c.telegramChat,
+            text: ref ? '<b>'+DeliveryTest.TITLE+'</b>\n'+DeliveryTest.TEXT+'\nRéférence : '+ref
+              : '<b>[TEST] 5trade — test canal Telegram (hors signal réel)</b>\n\n'
+                + 'Si tu lis ce message, les alertes Telegram fonctionnent. '
+                + 'Ceci est un test technique et non un signal de marché.',
+            parse_mode: 'HTML',
+            disable_web_page_preview: true
+          }),
+          signal: AbortSignal.timeout(15000) // 15s max
+        });
+        const d = await r.json().catch(() => ({}));
+    const providerAccepted=r.ok&&d.ok===true&&Number.isSafeInteger(d.result?.message_id)&&d.result.message_id>0;
+    return {providerAccepted,providerMessageId:providerAccepted?d.result.message_id:null,
+      description:d.description||'HTTP '+r.status};
+  }
+  async function testerEmail(to, ref=null){
+      return sendMail({
+        singleAttempt:true,
+        to,
+        subject: ref? DeliveryTest.TITLE+' · '+ref : '[TEST][5trade] Test canal email (hors signal réel)',
+        html: ref? `<h2>${DeliveryTest.TITLE}</h2><p>${DeliveryTest.TEXT}</p><p>Référence : ${ref}</p>` : `<div style="font-family:system-ui,sans-serif;background:#0b1017;color:#e2e8f0;padding:20px;border-radius:12px">
+          <h2 style="margin:0 0 8px;color:#34d399">[TEST] Alertes opérationnelles (hors signal réel)</h2>
+          <p style="color:#94a3b8;font-size:13.5px;margin:0">
+            Ce message [TEST] confirme que 5trade peut te prévenir par email quand un signal
+            se confirme sur les marchés surveillés. Il ne représente aucun signal ni ordre.</p></div>`
+      });
+  }
+
   /** Test d'envoi : vérifie que les canaux configurés fonctionnent vraiment. */
   app.post('/api/alerts/test', requireAuth, allowDelivery, async (req, res) => {
     try {
@@ -166,28 +200,15 @@ module.exports = function monterAlertes(app, deps) {
         if (!c.telegramChat) {
           return res.status(400).json({ error: 'Conversation manquante : clique d\'abord sur « Trouver ma conversation ».' });
         }
-        const r = await fetch(`https://api.telegram.org/bot${c.telegramToken}/sendMessage`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            chat_id: c.telegramChat,
-            text: '<b>[TEST] 5trade — test canal Telegram (hors signal réel)</b>\n\n'
-              + 'Si tu lis ce message, les alertes Telegram fonctionnent. '
-              + 'Ceci est un test technique et non un signal de marché.',
-            parse_mode: 'HTML',
-            disable_web_page_preview: true
-          }),
-          signal: AbortSignal.timeout(15000) // 15s max
-        });
-        const d = await r.json().catch(() => ({}));
-        if (!r.ok || d.ok!==true || !Number.isSafeInteger(d.result?.message_id) || d.result.message_id<=0) {
+        const delivery=await testerTelegram(c);
+        if (!delivery.providerAccepted) {
           return res.status(400).json({
-            error: `Telegram refuse l'envoi (${d.description || 'HTTP ' + r.status}). `
+            error: `Telegram refuse l'envoi (${delivery.description}). `
               + 'Vérifie le jeton et la conversation.'
           });
         }
         return res.json({ success: true, canal: 'telegram', testOnly: true, signalRecorded: false,
-          providerAccepted:true,receiptConfirmed:false,providerMessageId:d.result.message_id,
+          providerAccepted:true,receiptConfirmed:false,providerMessageId:delivery.providerMessageId,
           message: 'Message [TEST] accepté par Telegram ; vérifie sa réception sur ton téléphone.' });
       }
 
@@ -197,20 +218,65 @@ module.exports = function monterAlertes(app, deps) {
       const compte = await DB.getAccount();
       const to = c.email || (compte && compte.email);
       if (!to) return res.status(400).json({ error: 'Aucun destinataire : renseigne une adresse email' });
-      const acceptance=await sendMail({
-        singleAttempt:true,
-        to,
-        subject: '[TEST][5trade] Test canal email (hors signal réel)',
-        html: `<div style="font-family:system-ui,sans-serif;background:#0b1017;color:#e2e8f0;padding:20px;border-radius:12px">
-          <h2 style="margin:0 0 8px;color:#34d399">[TEST] Alertes opérationnelles (hors signal réel)</h2>
-          <p style="color:#94a3b8;font-size:13.5px;margin:0">
-            Ce message [TEST] confirme que 5trade peut te prévenir par email quand un signal
-            se confirme sur les marchés surveillés. Il ne représente aucun signal ni ordre.</p></div>`
-      });
+      const acceptance=await testerEmail(to);
       if(acceptance?.ok!==true)return res.status(502).json({success:false,canal:'email',testOnly:true,signalRecorded:false,providerAccepted:false,receiptConfirmed:false,error:'Acceptation email non confirmée'});
       res.json({ success: true, canal: 'email', testOnly: true, signalRecorded: false, to,providerAccepted:true,receiptConfirmed:false,message:'Message [TEST] accepté par le service email ; vérifie ta boîte de réception.' });
     } catch { res.status(502).json({success:false,testOnly:true,signalRecorded:false,providerAccepted:false,receiptConfirmed:false,error:'Acceptation du message [TEST] non confirmée. Aucune relance automatique.'}); }
   });
+
+  // Owner-only explicit action. The test ledger has no link to market data, Journal or broker.
+  const testLedger=()=>deps.testDeliveryLedger||DeliveryTest.repository(DB.client());
+  async function requireDeliveryTestOwner(req,res,next){
+    try{
+      const owner=await DB.getAccount();
+      if(!owner||owner.role!=='owner'||!owner.id||!owner.username||req.session?.username!==owner.username)
+        return res.status(403).json({success:false,error:'Recette réservée au propriétaire'});
+      req.deliveryTestOwner=String(owner.id);
+      return next();
+    }catch{return res.status(503).json({success:false,error:'Identité propriétaire non vérifiable'});}
+  }
+  app.post('/api/alerts/test-chain',requireAuth,requireDeliveryTestOwner,allowDelivery,async(req,res)=>{
+    const body=req.body;
+    if(!body||Object.keys(body).length!==1||body.confirmation!==DeliveryTest.CONFIRMATION)
+      return res.status(400).json({success:false,error:'Confirmation explicite requise ; aucun destinataire ou contenu fourni par le client'});
+    let run, ledger;
+    try{
+      const c=Alerts.get();
+      // No fallback: test exactly the destinations used by the automated path.
+      if(!c.telegramToken||!c.telegramChat||!c.email)
+        return res.status(409).json({success:false,error:'Configure les deux canaux avant la recette coordonnée'});
+      ledger=testLedger();
+      await ledger.init();
+      run=await ledger.claim(req.deliveryTestOwner);
+      if(!run)return res.status(429).json({success:false,error:'Une recette a déjà été réservée dans les cinq dernières minutes'});
+      const [tg,email]=await Promise.allSettled([testerTelegram(c,run.id),testerEmail(c.email,run.id)]);
+      const telegramAccepted=tg.status==='fulfilled'&&tg.value.providerAccepted===true;
+      const outcomes={
+        telegram:{providerAccepted:telegramAccepted,providerMessageId:telegramAccepted?tg.value.providerMessageId:null},
+        email:{providerAccepted:email.status==='fulfilled'&&email.value?.ok===true}
+      };
+      const saved=await ledger.finish(run.id,req.deliveryTestOwner,outcomes);
+      return res.json({success:true,...DeliveryTest.result(saved,'completed')});
+    }catch{
+      if(run)return res.status(503).json({success:false,...DeliveryTest.result(run,'uncertain'),
+        error:'Accusés non persistés ; aucune relance automatique'});
+      return res.status(503).json({success:false,error:'Registre de recette indisponible ; aucun envoi'});
+    }
+  });
+  async function lireRecette(req,res){
+    const id=req.params.id;
+    if(id&&!DeliveryTest.VALID_ID.test(id))return res.status(400).json({success:false,error:'Référence invalide'});
+    try{
+      const ledger=testLedger();
+      await ledger.init();
+      const row=await (id?ledger.get(id,req.deliveryTestOwner):ledger.latest(req.deliveryTestOwner));
+      if(!row)return res.status(404).json({success:false,error:'Recette introuvable'});
+      return res.json({success:true,...DeliveryTest.result(row,row.finished_at?'completed':
+        Date.now()-new Date(row.created_at).getTime()>60000?'uncertain':'running')});
+    }catch{return res.status(503).json({success:false,error:'Registre de recette indisponible'});}
+  }
+  app.get('/api/alerts/test-chain',requireAuth,requireDeliveryTestOwner,lireRecette);
+  app.get('/api/alerts/test-chain/:id',requireAuth,requireDeliveryTestOwner,lireRecette);
 
   function buildTelegramCmdCtx(c) {
     return {
