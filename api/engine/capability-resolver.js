@@ -52,24 +52,49 @@ class MissingCapabilityResolver {
       .filter(Boolean)
       .join(' ');
     const extracted = extractConceptsFromText(rawText);
+    const ids = new Set(extracted.map(item => item.operatorId));
 
     const resolvedOperators = [];
     const newlyBuilt = [];
     const reused = [];
     const unresolved = [];
 
-    // P0.2: Explicitly check declared concepts/requiredConcepts for unknown or unimplemented conditions
-    const declaredList = [
-      ...(Array.isArray(doc.concepts) ? doc.concepts : []),
-      ...(Array.isArray(doc.requiredConcepts) ? doc.requiredConcepts : [])
-    ];
+    // A declared condition is an atomic operator identifier or alias, never a
+    // substring match. "OB + threshold X" is not faithfully covered by OB.
+    const declaredList = ['concepts', 'requiredConcepts', 'requiredConditions'].flatMap(key => {
+      const declared = doc[key];
+      if (declared == null) return [];
+      if (Array.isArray(declared)) return declared;
+      unresolved.push({ operatorId: key, reason: `${key} doit être une liste de conditions atomiques.` });
+      return [];
+    });
     for (const c of declaredList) {
-      const cText = String(c || '').trim();
-      if (!cText) continue;
-      if (!extractConceptsFromText(cText).length && !this.registry.has(cText.toUpperCase().replace(/[^A-Z0-9_]/g, '_'))) {
-        unresolved.push({ operatorId: cText, reason: `Condition ou concept inconnu non implémenté : ${cText}` });
+      const cText = typeof c === 'string' ? c.trim() : '';
+      const item = cText && CONCEPT_CATALOG.find(spec => spec.operatorId === cText.toUpperCase() ||
+        new RegExp(`^(?:${spec.pattern.source})$`, spec.pattern.flags).test(cText));
+      if (!item) {
+        unresolved.push({ operatorId: cText || '(condition invalide)',
+          reason: `Condition ou concept non couvert intégralement : ${cText || '(condition invalide)'}` });
+        continue;
+      }
+      if (!ids.has(item.operatorId)) {
+        ids.add(item.operatorId);
+        extracted.push({ operatorId: item.operatorId, primitive: item.primitive, role: item.role, stage: item.stage });
       }
     }
+
+    const knownSourceBlockers = [
+      doc.structured?.conditionsNonImplementees,
+      doc.sourceAnalysis?.conditionsNonImplementees,
+      doc.sourceAnalysis?.incertitudes
+    ];
+    for (const list of knownSourceBlockers) {
+      if (!Array.isArray(list)) continue;
+      for (const reason of new Set(list.filter(x => typeof x === 'string' && x.trim()).map(x => x.trim()))) {
+        unresolved.push({ operatorId: 'SOURCE', reason });
+      }
+    }
+    extracted.sort((a, b) => a.stage - b.stage);
 
     for (const item of extracted) {
       const memOp = this.memory ? this.memory.get('operator', item.operatorId) : null;
