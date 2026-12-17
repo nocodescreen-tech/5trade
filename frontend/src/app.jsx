@@ -7,7 +7,7 @@ const API_BASE = (window.location.port === '5173' || window.location.protocol ==
 
 // Version de l'interface (affichée en en-tête) : permet de voir d'un coup d'œil
 // si la page ouverte est bien la dernière, ou une version restée en cache.
-const UI_VERSION = 'r2026-12-16-chart-mtf';
+const UI_VERSION = 'r2026-12-17-design-book';
 const api = (path, opts = {}) =>
   fetch(`${API_BASE}${path}`, { credentials: 'include', ...opts });
 async function lireJsonApi(response, contexte = 'Requête API') {
@@ -467,7 +467,7 @@ function Auth({ onLogin }) {
         <div className="pro-auth-copy"><div className="pro-kicker">RECHERCHE · DISCIPLINE · EXÉCUTION</div>
           <h1>Comprendre le marché.<br/><span>Maîtriser le risque.</span></h1>
           <p>Un espace de travail pour réunir l'analyse des marchés, les stratégies, les observations et la gestion du risque.</p>
-          <div className="pro-auth-features">
+          <div className="pro-auth-chart"><svg viewBox="0 0 420 190" role="img" aria-label="Exemple de chandeliers, sans cotations réelles"><g stroke="var(--border)" strokeWidth="1">{[35,70,105,140,175].map(y=><line key={y} x1="12" x2="408" y1={y} y2={y}/>)}</g><rect x="12" y="126" width="396" height="22" fill="var(--ok)" opacity=".12"/><line x1="12" x2="408" y1="43" y2="43" stroke="var(--bad)" strokeDasharray="5 4"/>{[135,120,128,100,90,107,77,60,84,72,100,115,132,105,91,112,98,80,93].map((v,i,a)=>{const o=i?a[i-1]:145,c=v,col=c<o?"var(--ok)":"var(--bad)",x=22+i*20;return <g key={i} stroke={col} fill={col}><line x1={x} x2={x} y1={Math.min(o,c)-8} y2={Math.max(o,c)+8}/><rect x={x-4} y={Math.min(o,c)} width="8" height={Math.max(2,Math.abs(o-c))}/></g>})}<text x="16" y="35" fill="var(--bad)" fontSize="9">RÉSISTANCE</text><text x="16" y="143" fill="var(--ok)" fontSize="9">DEMANDE</text></svg><small>Illustration · aucune cotation réelle</small></div><div className="pro-auth-features">
             {[
               ['fa-chart-line','Analyse multi-timeframe','Structure et données de marché'],
               ['fa-book-open','Recherche stratégique','Règles, preuves et historique'],
@@ -494,10 +494,10 @@ function Auth({ onLogin }) {
                 <div style={{ textAlign:'center', marginBottom:18 }}>
                   <div className="auth-title" style={{ fontSize:26, fontWeight:800, letterSpacing:'-.6px',
                     color:'var(--txt)', lineHeight:1.15 }}>
-                    5trade
+                    {step === "otp" ? "Vérification" : mode === "login" ? "Bienvenue" : "Créer un compte"}
                   </div>
                   <div style={{ marginTop:6, fontSize:12.5, color:'var(--muted)', lineHeight:1.45 }}>
-                    Plateforme d'analyse de trading assistée par IA
+                    Accédez à votre espace sécurisé
                   </div>
                 </div>
 
@@ -9749,7 +9749,7 @@ function Dashboard({ user, onLogout, pendingCommand, onCommandConsumed, themeMod
       </nav>
       {plusOuvert && (
         <div className="mobile-plus" id="workspace-mobile-menu">
-          {NAV.filter(n => !n.hidden && NAV_SECONDAIRE.includes(n.id)).map(n => (
+          {NAV.filter(n => NAV_SECONDAIRE.includes(n.id) && n.id !== 'add').map(n => (
             <button key={n.id} className={tab===n.id?'on':''}
               onClick={()=>navigateTab(n.id)}>
               <i className={`fas ${n.icon}`}></i>{n.label}
@@ -9810,6 +9810,7 @@ function App() {
       .then(d => {
         if (d?.preferences) {
           window.__5tradePrefs = d.preferences;
+          if (d.preferences.theme === 'light' || d.preferences.theme === 'dark') setThemeMode(d.preferences.theme);
           if (d.preferences.theme === 'light') document.documentElement.setAttribute('data-theme', 'light');
           else if (d.preferences.theme === 'dark') document.documentElement.removeAttribute('data-theme');
         }
