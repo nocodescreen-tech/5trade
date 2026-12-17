@@ -80,6 +80,7 @@
     const { useState, useEffect, useCallback } = React;
     const e = React.createElement;
 
+    const [section,setSection]=useState('rank');
     const [tf, setTf] = useState('15m');
     const [instruments, setInstruments] = useState([]);
     const [scanData, setScanData] = useState(null);
@@ -180,11 +181,10 @@
     const pilotRecent=p=>p.statut==='evalue'&&Number.isSafeInteger(p.clotureAt)&&Number.isSafeInteger(p.observeAt)&&
       p.observeAt>=p.clotureAt&&p.observeAt-p.clotureAt<maxAge[p.tf]&&Date.now()>=p.observeAt&&Date.now()-p.observeAt<1800000;
 
-    return e('div', { style: { display: 'grid', gap: 16 } },
+    return e('div', { className:'workspace-page radar-workspace' },
       e('section', { className: 'panel', style: { padding: 18 } },
         e('div', { className: 'research-head' },
           e('div', null,
-            e('div', { className: 'research-eyebrow' }, 'SCANNER MULTI-MARCHÉS V2'),
             e('h2', null, 'Market Radar & Classement'),
             e('p', null, 'Scanne uniquement les instruments autorisés et explique chaque composante du score sans inventer d\'opportunité.')
           ),
@@ -219,7 +219,8 @@
             : e('span', { className: 'research-muted' }, 'Aucun instrument actif configuré.')
         )
       ),
-      e('section', { className: 'panel', style: { padding: 18 } },
+      e('nav',{className:'workspace-tabs','aria-label':'Sections du Radar'},...[['rank','Opportunités','fa-compass'],['diagnostic','Stratégies surveillées','fa-list-check'],['research','Méthodes de recherche','fa-flask']].map(([id,label,icon])=>e('button',{key:id,type:'button','aria-pressed':section===id,className:section===id?'is-active':'',onClick:()=>setSection(id)},e('i',{className:'fas '+icon,'aria-hidden':true}),label))),
+      e('section', { className: 'panel workspace-section', hidden:section!=='rank', style: { padding: 18 } },
         e('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12, gap: 10, flexWrap: 'wrap' } },
           e('h3', { style: { margin: 0, fontSize: 15, color: 'var(--txt)' } }, `Opportunités classées (${ranked.length})`),
           scanData?.at && e('small', { style: { color: 'var(--muted)' } }, `Dernier scan (${(scanData.tfs||[]).join(', ')||scanData.tf||'UT non indiquée'}) : ${new Date(scanData.at).toLocaleString()}`)
@@ -276,8 +277,9 @@
           'Règle V2 : un score radar mesure uniquement les critères techniques détectés ; il ne constitue ni une probabilité de gain ni un ordre.'
         )
       ),
+      section==='diagnostic'&&!loading&&!scanData?.diagnosticsStrategies?.length&&e('section',{className:'panel',style:{padding:18}},e('h3',null,'Stratégies surveillées'),e('p',{className:'research-muted'},'Aucun diagnostic de stratégie disponible pour le dernier cycle.')),
       !loading && Array.isArray(scanData?.diagnosticsStrategies) && scanData.diagnosticsStrategies.length > 0 && e('section', {
-        className: 'panel', style: { padding: 18 }, 'aria-label': 'Diagnostics des stratégies surveillées'
+        className: 'panel workspace-section',hidden:section!=='diagnostic', style: { padding: 18 }, 'aria-label': 'Diagnostics des stratégies surveillées'
       },
         e('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10, flexWrap: 'wrap', gap: 8 } },
           e('h3', { style: { margin: 0, fontSize: 15, color: 'var(--txt)' } }, `Stratégies analysées lors du cycle (${scanData.diagnosticsStrategies.length})`),
@@ -308,8 +310,9 @@
           )
         )
       ),
+      section==='research'&&!loading&&scanData?.recherche?.mode!=='observation_recherche'&&e('section',{className:'panel',style:{padding:18}},e('h3',null,'Méthodes de recherche'),e('p',{className:'research-muted'},'Aucun résultat de recherche disponible pour le dernier cycle.')),
       !loading && scanData?.recherche?.mode==='observation_recherche' && e('section', {
-        className:'panel', style:{padding:18}, 'aria-label':'Surveillance des méthodes de recherche'
+        className:'panel workspace-section',hidden:section!=='research', style:{padding:18}, 'aria-label':'Surveillance des méthodes de recherche'
       },
         e('h3',null,'Surveillance des méthodes de recherche'),
         ...pilots.map(pilot=>e('div',{key:pilot.id,className:'panel',style:{padding:10,marginBottom:10}},

@@ -17,7 +17,42 @@ async function authenticated(browser){
       assert.equal(me.status(),200);assert.equal((await me.json()).user.username,'rcfixture');
       await page.goto(base,{waitUntil:'domcontentloaded'});
       await page.locator('#workspace-content').waitFor({state:'visible',timeout:30000});
-      for(const [id,label] of [['live','Centre de trading'],['radar','Market Radar'],['signals','Signaux'],['macro','Macro Kinshasa'],['analyze','Analyse'],['news','News'],['strategies','Stratégies'],['patterns','Motifs'],['quant','Quant Lab'],['add','Ajouter'],['history','Historique'],['termes','Termes'],['pilote','Pilote IA'],['risk','Risk Center'],['journal','Journal'],['alerts','Alertes'],['outils','Outils'],['systeme','Système']]){
+      // Local icon fonts must actually render with all external requests blocked.
+      const fonts = await page.evaluate(async()=>{
+        const free = await document.fonts.load('900 16px "Font Awesome 6 Free"','\uf080');
+        const brands = await document.fonts.load('400 16px "Font Awesome 6 Brands"','\uf2c6');
+        const icon = document.createElement('i');
+        icon.className = 'fas fa-radar'; document.body.appendChild(icon);
+        const content = getComputedStyle(icon,'::before').content;
+        const width = icon.getBoundingClientRect().width; icon.remove();
+        return {free:free.length,brands:brands.length,content,width};
+      });
+      assert.ok(fonts.free>0 && fonts.brands>0, 'Local Font Awesome fonts did not load');
+      assert.ok(fonts.content!=='none' && fonts.content!=='normal' && fonts.width>0, 'Radar icon did not render');
+
+      if(name==='mobile'){
+        const mobileNav=page.getByRole('navigation',{name:'Navigation mobile',exact:true});
+        const buttons=mobileNav.getByRole('button');
+        assert.equal(await buttons.count(),5);
+        for(const button of await buttons.all()){
+          assert.equal(await button.evaluate(el=>{
+            const r=el.getBoundingClientRect(),hit=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);
+            return el===hit||el.contains(hit);
+          }),true,'A mobile navigation button is obscured');
+        }
+        await mobileNav.getByRole('button',{name:'Journal',exact:true}).click();
+        await page.locator('.workspace-page-title h1').filter({hasText:'Journal'}).waitFor({state:'visible'});
+        await mobileNav.getByRole('button',{name:'Plus',exact:true}).click();
+        await page.locator('#workspace-mobile-menu').getByRole('button',{name:'Market Radar',exact:true}).click();
+        await page.locator('.workspace-page-title h1').filter({hasText:'Market Radar'}).waitFor({state:'visible'});
+        const options=page.getByRole('button',{name:'Options',exact:true});
+        await options.click();
+        await page.getByRole('button',{name:'Déconnexion',exact:true}).waitFor({state:'visible'});
+        await options.click();
+        await page.getByRole('button',{name:'Déconnexion',exact:true}).waitFor({state:'hidden'});
+        await page.getByRole('group',{name:'Accès rapides',exact:true}).getByRole('button',{name:'Recherche',exact:true}).waitFor({state:'visible'});
+      }
+      for(const [id,label] of [['live','Centre de trading'],['radar','Market Radar'],['signals','Signaux'],['macro','Macro Kinshasa'],['cot','Positionnement COT'],['analyze','Analyse'],['news','News'],['strategies','Stratégies'],['patterns','Motifs'],['quant','Quant Lab'],['add','Ajouter'],['history','Historique'],['termes','Termes'],['pilote','Pilote IA'],['risk','Risk Center'],['journal','Journal'],['alerts','Alertes'],['outils','Outils'],['systeme','Système']]){
         // Exercise the application's navigation event (shared with its keyboard shortcuts).
         await page.evaluate(id=>window.dispatchEvent(new CustomEvent('5trade-nav',{detail:id})),id);
         await page.locator('.workspace-page-title h1').filter({hasText:label}).waitFor({state:'visible'});
@@ -91,19 +126,67 @@ async function authenticated(browser){
         }
         if(id==='quant'){
           const panel=page.getByRole('region',{name:'Stratégies de recherche',exact:true});
+          const sections=page.getByRole('navigation',{name:'Sections Quant Lab'});
           const tf=page.locator('#wf-tf');
+          const ticket=page.getByRole('region',{name:'Ticket d’ordre papier',exact:true});
           for(const unit of ['15m','5m']){
+            await sections.getByRole('button',{name:'Qualification',exact:true}).click();
             await tf.selectOption(unit);
+            await sections.getByRole('button',{name:'Modèles intégrés',exact:true}).click();
+            await panel.waitFor({state:'visible'});
             assert.equal(await panel.count(),1,name+' duplicate Quant Lab research panel');
             await panel.getByText(new RegExp(' · '+unit+'$')).waitFor({state:'visible'});
-            assert.equal(await page.getByRole('region',{name:'Ticket d’ordre papier',exact:true}).count(),1);
+            await sections.getByRole('button',{name:'Simulations et outils',exact:true}).click();
+            await ticket.waitFor({state:'visible'});
+            assert.equal(await ticket.count(),1);
+            await ticket.getByText(' · '+unit+'. Aucun ordre broker ni envoi.',{exact:false}).waitFor({state:'visible'});
           }
+          await sections.getByRole('button',{name:'Qualification',exact:true}).click();
         }
         await page.waitForTimeout(350);
         assert.deepEqual(errors,[],name+' '+id+' uncaught JavaScript errors');
         assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+2),false,name+' '+id+' horizontal overflow');
         await page.screenshot({path:out+'/'+name+'-'+id+'.png',fullPage:true});
       }
+      console.log(name+' authenticated navigation passed');
+    }finally{await context.close();}
+  }
+  // Secondary viewport and light-theme visual acceptance: same authenticated
+  // fixture and same navigation, no broker fixture operations or external sends.
+  for(const [name,viewport] of [['desktop-light',{width:1280,height:800}],['mobile-light',{width:360,height:800}]]){
+    const context=await browser.newContext({viewport,reducedMotion:'reduce'});
+    await context.addCookies([{name:'s5_session',value:'a'.repeat(64),url:base,httpOnly:true,sameSite:'Strict'}]);
+    const page=await context.newPage(),errors=[];
+    page.on('pageerror',e=>errors.push(e.message));
+    await page.route('**/*',route=>new URL(route.request().url()).origin===base?route.continue():route.abort());
+    try{
+      await page.goto(base,{waitUntil:'domcontentloaded'});
+      await page.locator('#workspace-content').waitFor({state:'visible',timeout:30000});
+      const quick=page.getByRole('group',{name:'Accès rapides',exact:true});
+      const toLight=quick.getByRole('button',{name:'Clair',exact:true});
+      if(await toLight.isVisible())await toLight.click();
+      await page.locator('html[data-theme=light]').waitFor({state:'attached'});
+      for(const [id,label] of [['live','Centre de trading'],['radar','Market Radar'],['signals','Signaux'],['macro','Macro Kinshasa'],['cot','Positionnement COT'],['analyze','Analyse'],['news','News'],['strategies','Stratégies'],['patterns','Motifs'],['quant','Quant Lab'],['add','Ajouter'],['history','Historique'],['termes','Termes'],['pilote','Pilote IA'],['risk','Risk Center'],['journal','Journal'],['alerts','Alertes'],['outils','Outils'],['systeme','Système']]){
+        await page.evaluate(id=>window.dispatchEvent(new CustomEvent('5trade-nav',{detail:id})),id);
+        await page.locator('.workspace-page-title h1').filter({hasText:label}).waitFor({state:'visible'});
+        await page.waitForTimeout(200);
+        if(id==='termes'){
+          const card=page.locator('.glossary-card').first();
+          await card.waitFor({state:'visible'});
+          const contrast=await card.locator('b').first().evaluate(el=>{
+            const rgb=s=>s.match(/\d+(?:\.\d+)?/g).slice(0,3).map(Number);
+            const luminance=s=>rgb(s).map(v=>v/255).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4).reduce((a,v,i)=>a+v*[.2126,.7152,.0722][i],0);
+            const a=luminance(getComputedStyle(el).color),b=luminance(getComputedStyle(el.closest('.glossary-card')).backgroundColor);
+            return (Math.max(a,b)+.05)/(Math.min(a,b)+.05);
+          });
+          assert.ok(contrast>=4.5,name+' glossary label contrast '+contrast);
+        }
+        assert.deepEqual(errors,[],name+' '+id+' uncaught JavaScript errors');
+        assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+2),false,name+' '+id+' horizontal overflow');
+        await page.screenshot({path:out+'/'+name+'-'+id+'.png',fullPage:true});
+      }
+      const toDark=quick.getByRole('button',{name:'Sombre',exact:true});
+      if(await toDark.isVisible())await toDark.click();
       console.log(name+' authenticated navigation passed');
     }finally{await context.close();}
   }

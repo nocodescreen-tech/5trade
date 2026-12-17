@@ -78,17 +78,28 @@
     );
   }
 
-  function MobileSheet({ open, title = 'Navigation', onClose, children }) {
+  function MobileSheet({ open, title = 'Navigation', id, onClose, children }) {
+    const sheet = React.useRef(null);
     React.useEffect(() => {
       if (!open) return undefined;
-      const onKey = (ev) => { if (ev.key === 'Escape' && onClose) onClose(); };
+      const previous = document.activeElement;
+      sheet.current?.querySelector('button')?.focus();
+      const onKey = (ev) => {
+        if (ev.key === 'Escape' && onClose) onClose();
+        if (ev.key === 'Tab' && sheet.current) {
+          const controls = Array.from(sheet.current.querySelectorAll('button:not([disabled]),a[href],input:not([disabled]),select:not([disabled])'));
+          if (!controls.length) return;
+          if (ev.shiftKey && document.activeElement === controls[0]) {ev.preventDefault();controls[controls.length-1].focus();}
+          else if (!ev.shiftKey && document.activeElement === controls[controls.length-1]) {ev.preventDefault();controls[0].focus();}
+        }
+      };
       window.addEventListener('keydown', onKey);
-      return () => window.removeEventListener('keydown', onKey);
-    }, [open, onClose]);
+      return () => {window.removeEventListener('keydown',onKey);if(previous?.isConnected)previous.focus();};
+    }, [open]);
 
     if (!open) return null;
     return h('div', { className: 'db-mobile-sheet-backdrop', onClick: (e) => { if (e.target === e.currentTarget && onClose) onClose(); } },
-      h('div', { className: 'db-mobile-sheet', role: 'dialog', 'aria-modal': 'true', 'aria-label': title },
+      h('div', { className: 'db-mobile-sheet', id, ref:sheet, role: 'dialog', 'aria-modal': 'true', 'aria-label': title },
         h('div', { className: 'db-mobile-sheet-head' },
           h('strong', null, title),
           h('button', { type: 'button', className: 'btn ghost sm', 'aria-label': 'Fermer', onClick: onClose },

@@ -37,10 +37,11 @@
     };
     return e(
       'div',
-      { style: { position: 'fixed', right: 14, bottom: 14, zIndex: 900, display: 'flex', gap: 6, alignItems: 'center' } },
+      { className: 'workspace-quick-bar', 'aria-label': 'Accès rapides', role:'group' },
       eventsOpen && e(
         'div',
         {
+          className: 'workspace-quick-events',
           style: {
             position: 'absolute',
             right: 0,
@@ -74,6 +75,7 @@
           type: 'button',
           onClick: () => setEventsOpen((v) => !v),
           title: 'Flux temps réel SSE (cliquer pour voir les événements)',
+          'aria-expanded':eventsOpen,
           style: {
             ...btnStyle,
             display: 'inline-flex',
@@ -92,7 +94,7 @@
           title: 'Command Palette (Ctrl+K)',
           style: btnStyle
         },
-        'Ctrl+K'
+        lang==='en'?'Search':'Recherche'
       ),
       typeof onToggleLang === 'function' && e(
         'button',

@@ -7,7 +7,7 @@ const API_BASE = (window.location.port === '5173' || window.location.protocol ==
 
 // Version de l'interface (affichée en en-tête) : permet de voir d'un coup d'œil
 // si la page ouverte est bien la dernière, ou une version restée en cache.
-const UI_VERSION = 'r2026-12-16-chart-mtf';
+const UI_VERSION = 'r2026-12-17-design-book-7';
 const api = (path, opts = {}) =>
   fetch(`${API_BASE}${path}`, { credentials: 'include', ...opts });
 async function lireJsonApi(response, contexte = 'Requête API') {
@@ -467,7 +467,13 @@ function Auth({ onLogin }) {
         <div className="pro-auth-copy"><div className="pro-kicker">RECHERCHE · DISCIPLINE · EXÉCUTION</div>
           <h1>Comprendre le marché.<br/><span>Maîtriser le risque.</span></h1>
           <p>Un espace de travail pour réunir l'analyse des marchés, les stratégies, les observations et la gestion du risque.</p>
-          {typeof window !== 'undefined' && window.DesignBook && window.DesignBook.AuthChartPreview ? React.createElement(window.DesignBook.AuthChartPreview) : null}
+          <div className="pro-auth-chart"><svg viewBox="0 0 420 190" role="img" aria-label="Exemple de chandeliers, sans cotations réelles"><g stroke="var(--border)" strokeWidth="1">{[35,70,105,140,175].map(y=><line key={y} x1="12" x2="408" y1={y} y2={y}/>)}</g><rect x="12" y="126" width="396" height="22" fill="var(--ok)" opacity=".12"/><line x1="12" x2="408" y1="43" y2="43" stroke="var(--bad)" strokeDasharray="5 4"/>{[135,120,128,100,90,107,77,60,84,72,100,115,132,105,91,112,98,80,93].map((v,i,a)=>{const o=i?a[i-1]:145,c=v,col=c<o?"var(--ok)":"var(--bad)",x=22+i*20;return <g key={i} stroke={col} fill={col}><line x1={x} x2={x} y1={Math.min(o,c)-8} y2={Math.max(o,c)+8}/><rect x={x-4} y={Math.min(o,c)} width="8" height={Math.max(2,Math.abs(o-c))}/></g>})}<text x="16" y="35" fill="var(--bad)" fontSize="9">RÉSISTANCE</text><text x="16" y="143" fill="var(--ok)" fontSize="9">DEMANDE</text></svg><small>Illustration · aucune cotation réelle</small></div><div className="pro-auth-features">
+            {[
+              ['fa-chart-line','Analyse multi-timeframe','Structure et données de marché'],
+              ['fa-book-open','Recherche stratégique','Règles, preuves et historique'],
+              ['fa-shield-halved','Contrôle du risque','Décisions documentées, sans promesse de rendement']
+            ].map(([icon,title,detail])=><div key={title}><i className={'fas '+icon} aria-hidden="true"></i><div><strong>{title}</strong><small>{detail}</small></div></div>)}
+          </div>
         </div>
         <footer>5TRADE · Observation et recherche de marché</footer>
       </aside>
@@ -485,13 +491,13 @@ function Auth({ onLogin }) {
                   </div>
                 )}
 
-                <div style={{ textAlign:'left', marginBottom:18 }}>
-                  <div className="auth-title" style={{ fontSize:24, fontWeight:800, letterSpacing:'-.4px',
+                <div style={{ textAlign:'center', marginBottom:18 }}>
+                  <div className="auth-title" style={{ fontSize:26, fontWeight:800, letterSpacing:'-.6px',
                     color:'var(--txt)', lineHeight:1.15 }}>
-                    {step==='otp'?'Vérifier votre email':mode==='login'?'Bienvenue':'Créer votre compte'}
+                    {step === "otp" ? "Vérification" : mode === "login" ? "Bienvenue" : "Créer un compte"}
                   </div>
-                  <div style={{ marginTop:6, fontSize:13, color:'var(--muted)', lineHeight:1.45 }}>
-                    {step==='otp'?'Saisissez le code envoyé à votre adresse vérifiée.':mode==='login'?'Accédez à votre espace sécurisé.':'Créez votre espace 5Trade.'}
+                  <div style={{ marginTop:6, fontSize:12.5, color:'var(--muted)', lineHeight:1.45 }}>
+                    Accédez à votre espace sécurisé
                   </div>
                 </div>
 
@@ -675,7 +681,7 @@ function Analyzer({ onDone }) {
 
   return (
     <Reveal>
-      <SpotlightCard className="panel" spotlightColor="rgba(37,99,235,.2)">
+      <SpotlightCard className="panel" spotlightColor="rgba(255,130,76,.13)">
         <div style={{ padding:'22px 22px 24px' }}>
           <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', flexWrap:'wrap', gap:10, marginBottom:16 }}>
             <h2 style={{ fontSize:18, fontWeight:800, display:'flex', alignItems:'center', gap:10 }}>
@@ -688,8 +694,8 @@ function Analyzer({ onDone }) {
 
           <div style={{ display:'grid', gap:14, gridTemplateColumns:'repeat(auto-fit,minmax(170px,1fr))' }}>
             <div>
-              <label className="lbl" style={{marginTop:0}}>Paire</label>
-              <input className="fld" value={pair} onChange={e=>setPair(e.target.value.toUpperCase())} />
+              <label className="lbl" htmlFor="analysis-pair" style={{marginTop:0}}>Instrument</label>
+              <input id="analysis-pair" className="fld" value={pair} onChange={e=>setPair(e.target.value.toUpperCase())} />
             </div>
             <div>
               <label className="lbl" style={{marginTop:0}}>Timeframes</label>
@@ -699,7 +705,7 @@ function Analyzer({ onDone }) {
                 <option value="manual">Saisie manuelle</option>
               </select>
               {!autoTf && (
-                <input className="fld" style={{marginTop:6}} value={tfs} onChange={e=>setTfs(e.target.value)} placeholder="M5, M30, H1" />
+                <input className="fld" style={{marginTop:6}} value={tfs} onChange={e=>setTfs(e.target.value)} aria-label="Une unité par capture, dans le même ordre" placeholder="M5, M30, H1" />
               )}
             </div>
             <div>
@@ -710,8 +716,8 @@ function Analyzer({ onDone }) {
             </div>
           </div>
 
-          <label className="lbl">Contexte du trader (optionnel)</label>
-          <textarea className="fld" rows="2" value={notes} onChange={e=>setNotes(e.target.value)}
+          <label className="lbl" htmlFor="analysis-notes">Contexte du trader (optionnel)</label>
+          <textarea id="analysis-notes" className="fld" rows="2" value={notes} onChange={e=>setNotes(e.target.value)}
             placeholder="Ex : scalp London sur XAUUSD, biais H1 haussier…" />
 
           <div className={`drop ${hot?'hot':''}`} style={{ marginTop:16 }}
@@ -726,9 +732,9 @@ function Analyzer({ onDone }) {
               <i className="fas fa-cloud-arrow-up" style={{ fontSize:22, color:'#60a5fa' }}></i>
             </div>
             <p style={{ color:'var(--muted)', marginTop:10, fontSize:13.5, fontWeight:600 }}>
-              Glissez vos captures TradingView ici
+              Déposez vos captures de graphiques ici
             </p>
-            <p style={{ color:'var(--dim)', fontSize:11.5, marginTop:4 }}>ou cliquez · PNG / JPG · 4 max</p>
+            <p style={{ color:'var(--dim)', fontSize:11.5, marginTop:4 }}>ou cliquez · PNG / JPG · {files.length}/4 captures</p>
           </div>
 
           {files.length > 0 && (
@@ -741,7 +747,7 @@ function Analyzer({ onDone }) {
                     fontSize:10.5, fontWeight:700, color:'#8fb4ff' }}>
                     {autoTf ? `AUTO #${i+1}` : (tfs.split(',')[i]||`#${i+1}`).trim()}
                   </div>
-                  <button onClick={()=>setFiles(files.filter((_,j)=>j!==i))}
+                  <button type="button" aria-label={'Retirer la capture '+(i+1)} onClick={()=>setFiles(files.filter((_,j)=>j!==i))}
                     style={{ position:'absolute', top:6, right:6, width:24, height:24, borderRadius:8,
                       border:'1px solid rgba(239,68,68,.4)', background:'rgba(7,10,17,.82)',
                       color:'#f87171', cursor:'pointer', fontSize:11 }}>
@@ -852,7 +858,7 @@ function Result({ result, onToJournal }) {
         </SpotlightCard>
       </Reveal>
 
-      <div style={{ display:'grid', gap:14, gridTemplateColumns:'repeat(auto-fit,minmax(290px,1fr))', marginTop:14 }}>
+      <div style={{ display:'grid', gap:14, gridTemplateColumns:'repeat(auto-fit,minmax(min(100%,290px),1fr))', marginTop:14 }}>
         {[
           { t:'Entrée', ic:'fa-sign-in-alt', c:'#60a5fa', rows:[
               ['Zone', rec.entry?.zone], ['Déclencheur', rec.entry?.trigger], ['Timeframe', rec.entry?.timeframe] ] },
@@ -1106,16 +1112,7 @@ function AddKnowledge({ refresh }) {
             <i className="fas fa-brain" style={{ color:'var(--accent2)' }}></i>Ajouter à la base de connaissance
           </h2>
 
-          <div className="nav" style={{ marginBottom:20 }}>
-            {METHODS.map(m => (
-              <button key={m.id} type="button"
-                className={`nav-item ${tab===m.id?'on':''}`}
-                onClick={()=>{setTab(m.id);setRes(null)}}>
-                <i className={`fas ${m.icon}`}></i>{m.label}
-              </button>
-            ))}
-          </div>
-
+          <WorkspaceTabs label="Mode d’ajout" value={tab} onChange={id=>{setTab(id);setRes(null)}} items={METHODS.map(m=>[m.id,m.label,m.icon])}/>
           {tab==='decrire' && (<>
             <p style={{ fontSize:13, color:'var(--muted)', marginBottom:10 }}>
               Explique ta stratégie avec tes mots ou choisis un modèle ci-dessous. Le moteur l'analyse, en extrait les
@@ -1748,47 +1745,39 @@ function Strategies({ strategies, onDelete, onSaved, onAdd }) {
 /* ══════════════ HISTORIQUE ══════════════ */
 
 function History({ history }) {
-  if (!history.length) {
-    return (
-      <div className="panel" style={{ padding:34, textAlign:'center', color:'var(--muted)', fontSize:13.5 }}>
-        <i className="fas fa-clock-rotate-left" style={{ fontSize:26, color:'var(--dim)', display:'block', marginBottom:10 }}></i>
-        Aucune analyse pour l'instant.
+  const [query,setQuery]=useState('');
+  const [direction,setDirection]=useState('all');
+  const [page,setPage]=useState(1);
+  const items=Array.isArray(history)?history:[];
+  const normalize=value=>String(value??'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+  const counts={BUY:0,SELL:0,other:0};
+  items.forEach(h=>{counts[h.action==='BUY'||h.action==='SELL'?h.action:'other']++;});
+  const matches=items.filter(h=>(direction==='all'||(direction==='other'?!['BUY','SELL'].includes(h.action):h.action===direction))
+    &&normalize([h.pair,h.timeframes,h.reason].join(' ')).includes(normalize(query.trim())));
+  const pages=Math.max(1,Math.ceil(matches.length/20)), current=Math.min(page,pages);
+  return <div className="workspace-page history-workspace">
+    <div className="panel workspace-history-toolbar">
+      <div className="workspace-heading"><h2>Historique des analyses</h2><p>Consultez les décisions enregistrées, pas des exécutions broker.</p></div>
+      <div className="workspace-history-stats">
+        {[['Analyses',items.length],['Achat',counts.BUY],['Vente',counts.SELL],['Autres décisions',counts.other]].map(([label,n])=><div key={label}><span>{label}</span><strong>{n}</strong></div>)}
       </div>
-    );
-  }
-  return (
-    <div>
-      <Reveal>
-        <h2 style={{ fontSize:18, fontWeight:800, marginBottom:16, display:'flex', alignItems:'center', gap:10 }}>
-          <i className="fas fa-clock-rotate-left" style={{ color:'#60a5fa' }}></i>Historique des analyses
-        </h2>
-      </Reveal>
-      <div style={{ position:'relative', paddingLeft:22 }}>
-        <div style={{ position:'absolute', left:7, top:6, bottom:6, width:2,
-          background:'linear-gradient(180deg,rgba(37,99,235,.6),rgba(124,58,237,.15))' }}></div>
-        {history.map((h,i) => (
-          <Reveal key={h.id} delay={Math.min(i*50, 300)}>
-            <div style={{ position:'relative', marginBottom:13 }}>
-              <div style={{ position:'absolute', left:-21, top:16, width:12, height:12, borderRadius:'50%',
-                background: h.action==='BUY' ? '#10b981' : h.action==='SELL' ? '#ef4444' : '#f59e0b',
-                border:'2px solid #070a11', boxShadow:'0 0 10px rgba(37,99,235,.5)' }}></div>
-              <div className="panel" style={{ padding:15 }}>
-                <div style={{ display:'flex', justifyContent:'space-between', alignItems:'center', gap:10, flexWrap:'wrap' }}>
-                  <span style={{ fontWeight:700, fontSize:14, display:'flex', alignItems:'center', gap:9 }}>
-                    {h.pair}
-                    <span style={{ color:'var(--muted)', fontWeight:500, fontSize:12.5 }}>{h.timeframes}</span>
-                    <ActionBadge action={h.action} />
-                  </span>
-                  <span style={{ fontSize:11, color:'var(--dim)' }}>{new Date(h.timestamp).toLocaleString('fr-FR')}</span>
-                </div>
-                <div style={{ fontSize:12.5, color:'var(--muted)', marginTop:6, lineHeight:1.6 }}>{h.reason}</div>
-              </div>
-            </div>
-          </Reveal>
-        ))}
+      <div className="workspace-filter-row">
+        <label>Rechercher<input className="fld" value={query} onChange={e=>{setQuery(e.target.value);setPage(1);}} placeholder="Instrument, unité, raison…"/></label>
+        <label>Décision<select className="fld" value={direction} onChange={e=>{setDirection(e.target.value);setPage(1);}}><option value="all">Toutes</option><option value="BUY">Achat</option><option value="SELL">Vente</option><option value="other">Autres décisions</option></select></label>
+        <span className="workspace-muted" role="status">{matches.length} résultat(s)</span>
       </div>
     </div>
-  );
+    {!matches.length?<div className="panel workspace-empty"><i className="fas fa-clock-rotate-left" aria-hidden="true"/><b>{items.length?'Aucun résultat pour ces filtres':'Aucune analyse enregistrée'}</b><p>{items.length?'Modifiez la recherche ou la décision.':'Les analyses enregistrées apparaîtront ici.'}</p></div>:
+      <div className="panel workspace-history-list">
+        {matches.slice((current-1)*20,current*20).map((h,i)=><article key={h.id??i} className="workspace-history-item">
+          <div><strong>{h.pair||'Instrument non renseigné'}</strong><span className="workspace-muted">{Array.isArray(h.timeframes)?h.timeframes.join(' / '):h.timeframes||'Unités non renseignées'}</span></div>
+          <ActionBadge action={h.action}/>
+          <time>{h.timestamp&&Number.isFinite(new Date(h.timestamp).getTime())?new Date(h.timestamp).toLocaleString('fr-FR',{timeZone:'Africa/Kinshasa'}):'Date inconnue'}</time>
+          <p>{h.reason||'Motif non renseigné'}</p>
+        </article>)}
+      </div>}
+    {pages>1&&<div className="pro-pagination"><button className="btn ghost sm" disabled={current<=1} onClick={()=>setPage(current-1)}>Précédent</button><span>Page {current} / {pages}</span><button className="btn ghost sm" disabled={current>=pages} onClick={()=>setPage(current+1)}>Suivant</button></div>}
+  </div>;
 }
 
 /* ══════════════ MARCHÉ EN DIRECT ══════════════ */
@@ -1835,7 +1824,7 @@ function PriceChart({ candles, levels, signal, height, symbol, tf, provider, rep
     if (!box || !LC) { setLibMissing(true); return; }
     setLibMissing(false);
     const chart = LC.createChart(box, {
-      layout: { background: { type: 'solid', color: '#080c14' }, textColor: '#cbd5e1', fontSize: 11,
+      layout: { background: { type: 'solid', color: '#0C1419' }, textColor: '#9DB0B8', fontSize: 11,
         fontFamily: 'ui-sans-serif, system-ui, sans-serif' },
       grid: { vertLines: { color: 'rgba(148,163,184,.07)' }, horzLines: { color: 'rgba(148,163,184,.07)' } },
       crosshair: {
@@ -1849,9 +1838,9 @@ function PriceChart({ candles, levels, signal, height, symbol, tf, provider, rep
       handleScroll: true, handleScale: true
     });
     const series = chart.addCandlestickSeries({
-      upColor: '#22d38a', downColor: '#f2545b',
-      borderUpColor: '#22d38a', borderDownColor: '#f2545b',
-      wickUpColor: '#22d38a', wickDownColor: '#f2545b',
+      upColor: '#56D4AA', downColor: '#FF8C8F',
+      borderUpColor: '#56D4AA', borderDownColor: '#FF8C8F',
+      wickUpColor: '#56D4AA', wickDownColor: '#FF8C8F',
       priceLineVisible: true, priceLineColor: 'rgba(255,255,255,.4)', priceLineStyle: LC.LineStyle.Dashed
     });
     const vol = chart.addHistogramSeries({ priceFormat: { type: 'volume' }, priceScaleId: 'vol',
@@ -2028,9 +2017,11 @@ function PriceChart({ candles, levels, signal, height, symbol, tf, provider, rep
         if(!text||!peutEtiqueter())return;
         ctx.font='600 10px ui-sans-serif, system-ui, sans-serif';
         const width=ctx.measureText(text).width+10;if(width>plotW)return;
-        const left=Math.max(2,Math.min(x,plotW-width-2)),top=Math.max(2,Math.min(y,plotH-16));
-        if(labelBoxes.some(q=>left<q.x+q.w&&left+width>q.x&&top<q.y+16&&top+16>q.y))return;
-        ctx.fillStyle='rgba(8,12,20,.94)';ctx.fillRect(left,top,width,16);
+        const left=Math.max(2,Math.min(x,plotW-width-2)),base=Math.max(2,Math.min(y,plotH-17));
+        const top=[base,base-19,base+19,base-38,base+38].find(v=>v>=2&&v+16<=plotH&&!labelBoxes.some(q=>left<q.x+q.w+3&&left+width+3>q.x&&v<q.y+19&&v+19>q.y));
+        if(top===undefined)return;
+        if(top!==base){ctx.strokeStyle=color;ctx.lineWidth=.7;ctx.beginPath();ctx.moveTo(left+4,base+8);ctx.lineTo(left+4,top+8);ctx.stroke();}
+        ctx.fillStyle='rgba(12,20,25,.96)';ctx.fillRect(left,top,width,16);
         ctx.fillStyle=color;ctx.fillText(text,left+5,top+11);
         labelBoxes.push({x:left,y:top,w:width});compte.labels++;
       };
@@ -2065,12 +2056,7 @@ function PriceChart({ candles, levels, signal, height, symbol, tf, provider, rep
           ctx.beginPath(); ctx.moveTo(0, ht + .5); ctx.lineTo(w, ht + .5);
           ctx.moveTo(0, bs - .5); ctx.lineTo(w, bs - .5); ctx.stroke(); ctx.setLineDash([]);
         }
-        if (etiquette && bs - ht > 12 && peutEtiqueter()) {
-          ctx.font = '10px ui-sans-serif, system-ui, sans-serif';
-          ctx.fillStyle = bord || 'rgba(226,232,240,.7)';
-          ctx.fillText(etiquette, 6, ht + 11);
-          compte.labels++;
-        }
+        if (etiquette && bs - ht > 12) drawLabel(etiquette+' '+utLabel,6,ht+2,bord||'#e2e8f0');
       };
 
       // Tracés locaux, calculés exclusivement à partir des clôtures de cette unité.
@@ -2297,6 +2283,7 @@ function PriceChart({ candles, levels, signal, height, symbol, tf, provider, rep
   const reset = () => { try { api.current.chart.timeScale().fitContent(); } catch (e) {} };
 
   return (
+    <div className="workspace-chart">
     <div className="chart-mobile" style={{ position: 'relative' }}>
       <div ref={boxRef} className="chart-mobile" style={{ width: '100%', height, borderRadius: 10, overflow: 'hidden' }} />
       {/* Calque de ZONES par-dessus les bougies : order blocks, FVG, premium /
@@ -2309,15 +2296,6 @@ function PriceChart({ candles, levels, signal, height, symbol, tf, provider, rep
       {/* Preuve visible que le calque tourne : si ce compteur est absent, le
           navigateur affiche encore l'ancienne page (cache). S'il affiche 0
           partout, les données ne sont pas arrivées. */}
-      {zonesTracees && (
-        <div style={{ position:'absolute', left:10, bottom:8, zIndex:4, pointerEvents:'none',
-          fontSize:11, color:'#94a3b8', background:'rgba(8,12,20,.78)',
-          padding:'3px 9px', borderRadius:6, border:'1px solid rgba(148,163,184,.2)' }}>
-          <i className="fas fa-layer-group" style={{ marginRight:6, color:'#60a5fa' }}></i>
-          zones tracées : {utLabel} · {zonesTracees.sr} S/R · {zonesTracees.sd} Offre/Demande · {zonesTracees.ob} OB · {zonesTracees.fvg} FVG ·
-          {' '}{zonesTracees.liq} liquidité · {zonesTracees.sweep} balayage(s)
-        </div>
-      )}
       {libMissing && (
         <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column',
           alignItems: 'center', justifyContent: 'center', gap: 8, textAlign: 'center',
@@ -2334,6 +2312,12 @@ function PriceChart({ candles, levels, signal, height, symbol, tf, provider, rep
         style={{ position: 'absolute', top: 8, right: 92, zIndex: 5 }}>
         <i className="fas fa-crosshairs"></i>
       </button>
+    </div>
+    <div className="workspace-chart-legend" aria-label="Légende des tracés">
+      <span><b>{utLabel}</b> · zones tracées :</span>
+      {candles?.length>0 && zonesTracees && [['S/R',zonesTracees.sr,'#2dd4bf'],['Offre / demande',zonesTracees.sd,'#56D4AA'],['OB',zonesTracees.ob,'#FF8C8F'],['FVG',zonesTracees.fvg,'#88BFFC'],['Liquidité',zonesTracees.liq,'#F2C36F'],['Balayages',zonesTracees.sweep,'#c084fc'],['Triangles',zonesTracees.triangle,'#88BFFC']].map(([label,count,color])=><span key={label}><i style={{background:color}} aria-hidden="true"/>{label} <b>{count}</b></span>)}
+      {(!candles?.length||!zonesTracees)&&<span>Tracés non calculés</span>}
+    </div>
     </div>
   );
 }
@@ -4497,13 +4481,13 @@ function MultiTimeframeBar({ currentTf, onSelectTf, confluence }) {
   const tfs = ['1m', '5m', '15m', '1h', '4h'];
   const confScore = confluence && Number.isFinite(confluence.score) ? Math.round(confluence.score * 100) : null;
   const sensConf = confluence && confluence.direction ? confluence.direction : null;
-  const colSens = sensConf === 'BUY' || sensConf === 'long' ? '#10b981' : sensConf === 'SELL' || sensConf === 'short' ? '#f43f5e' : '#94a3b8';
+  const colSens = sensConf === 'BUY' || sensConf === 'long' ? 'var(--ok)' : sensConf === 'SELL' || sensConf === 'short' ? 'var(--bad)' : 'var(--muted)';
 
   return (
     <div style={{
       display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-      padding: '7px 12px', background: 'rgba(15,23,42,.7)', borderRadius: 8,
-      border: '1px solid ' + TT.line, marginBottom: 8, flexWrap: 'wrap', gap: 8
+      padding: '7px 12px', background: 'var(--panel)', borderRadius: 8,
+      border: '1px solid var(--border)', marginBottom: 8, flexWrap: 'wrap', gap: 8
     }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
         <span style={{ fontSize: 10.5, fontWeight: 800, textTransform: 'uppercase', color: 'var(--dim)', marginRight: 4 }}>
@@ -4512,13 +4496,13 @@ function MultiTimeframeBar({ currentTf, onSelectTf, confluence }) {
         {tfs.map(t => {
           const sel = t === currentTf;
           return (
-            <button key={t} type="button" onClick={() => onSelectTf(t)}
+            <button key={t} type="button" aria-pressed={sel} onClick={() => onSelectTf(t)}
               className="btn sm"
               style={{
                 padding: '3px 9px', fontSize: 11, fontWeight: sel ? 800 : 600,
-                background: sel ? '#38bdf8' : 'rgba(148,163,184,.08)',
-                color: sel ? '#0f172a' : '#cbd5e1',
-                borderColor: sel ? '#38bdf8' : 'rgba(148,163,184,.2)'
+                background: sel ? 'var(--brand)' : 'var(--panel2)',
+                color: sel ? 'var(--brand-ink)' : 'var(--txt)',
+                borderColor: sel ? 'var(--brand)' : 'var(--border)'
               }}>
               {t}
             </button>
@@ -4627,7 +4611,24 @@ function StrategyAlignmentPanel({snapshot,symbol,tf,provider}){
   </section>;
 }
 
+function WorkspaceTabs({items, value, onChange, label}) {
+  return <nav className="workspace-tabs" aria-label={label}>
+    {items.map(([id, text, icon]) => <button key={id} type="button"
+      className={value===id?'is-active':''} aria-pressed={value===id} onClick={()=>onChange(id)}>
+      {icon && <i className={'fas '+icon} aria-hidden="true"/>}{text}
+    </button>)}
+  </nav>;
+}
+const workspaceRoot = id => ({news:'macro',cot:'macro',history:'analyze',termes:'patterns',add:'strategies',outils:'systeme'}[id] || id);
+const workspaceGroups = {
+  macro:[['macro','Contexte macro','fa-earth-africa'],['cot','Positionnement COT','fa-chart-column'],['news','Actualités','fa-newspaper']],
+  analyze:[['analyze','Nouvelle analyse','fa-crosshairs'],['history','Historique','fa-clock-rotate-left']],
+  patterns:[['patterns','Motifs','fa-shapes'],['termes','Glossaire','fa-book-open']],
+  strategies:[['strategies','Bibliothèque','fa-book'],['add','Ajouter une stratégie','fa-plus']],
+  systeme:[['systeme','Services & santé','fa-shield-halved'],['outils','Outils','fa-toolbox']]
+};
 function LiveMarket({ onToJournal }) {
+  const [workspaceView, setWorkspaceView] = useState('chart');
   const [decisionSnapshot,setDecisionSnapshot]=useState(null);
   const [aiAnnotations, setAiAnnotations] = useState(null);
   const [aiPrompt, setAiPrompt] = useState('');
@@ -4639,13 +4640,15 @@ function LiveMarket({ onToJournal }) {
   const [liveWatches, setLiveWatches] = useState([]);
   const [liveEvents, setLiveEvents] = useState([]);
   const [mtfProfile, setMtfProfile] = useState('INTRADAY');
-  const [marketIntel, setMarketIntel] = useState(null);
+  const [marketIntelResponse, setMarketIntel] = useState(null);
+  const intelScope=JSON.stringify([symbol,provider,mtfProfile]);
+  const marketIntel=marketIntelResponse?.scope===intelScope?marketIntelResponse.data:null;
   const [intelRefreshKey, setIntelRefreshKey] = useState(0);
   useEffect(() => {
     let active = true;
     api(`/market/intelligence?symbol=${encodeURIComponent(symbol)}&provider=${encodeURIComponent(provider)}&profile=${encodeURIComponent(mtfProfile)}`)
       .then(r => r.ok ? r.json().catch(() => null) : null)
-      .then(d => { if (active && d?.success) setMarketIntel(d.intelligence || null); })
+      .then(d => { if (active && d?.success) setMarketIntel({scope:intelScope,data:d.intelligence || null}); })
       .catch(() => {});
     return () => { active = false; };
   }, [symbol, provider, mtfProfile, intelRefreshKey]);
@@ -4719,9 +4722,6 @@ function LiveMarket({ onToJournal }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const [result, setResult] = useState(null);
-  const [analyzeSubTab, setAnalyzeSubTab] = useState('new');
-  const [strategiesSubTab, setStrategiesSubTab] = useState('library');
-  const [systemSubTab, setSystemSubTab] = useState('health');
   const [big, setBig] = useState(false);
   const [vue, setVue] = useState('app');
   const [filtre, setFiltre] = useState('all');
@@ -5074,9 +5074,8 @@ function LiveMarket({ onToJournal }) {
 
   return (
     <>
-      <WorkstationMetrics activeCount={actifs.length} price={prix} live={live} offline={offline} tickRate={tickRate} decision={decision} symbol={symbol} />
-
       {/* ── Ruban Screener Multi-Marchés en direct ── */}
+      <details className="workspace-market-list"><summary>Marchés surveillés · {actifs.length}</summary>
       <MarketScreenerBar actifs={actifs} currentSymbol={symbol}
         onSelect={(sym, prov, timeframe) => {
           setSymbol(sym);
@@ -5133,6 +5132,7 @@ function LiveMarket({ onToJournal }) {
         </button>
       </div>
 
+      </details>
       <DerivModal ouvert={derivModalOuvert} onClose={() => setDerivModalOuvert(false)} onRefresh={st => setDerivStatut(st)} />
 
       {actifs.length === 0 && (
@@ -5228,9 +5228,7 @@ function LiveMarket({ onToJournal }) {
       )}
 
       {/* ── En-tête instrument (collant) ── */}
-      <div className="panel" style={{ padding: '11px 14px', marginBottom: 12,
-        position: 'sticky', top: 0, zIndex: 40, background: 'var(--panel)',
-        boxShadow: '0 6px 18px -12px rgba(0,0,0,.9)' }}>
+      <div className="panel workspace-instrument" style={{ padding: '11px 14px', marginBottom: 12, background: 'var(--panel)' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
           <div style={{ minWidth: 0 }}>
             <div style={{ fontSize: 9.5, fontWeight: 800, letterSpacing: '.1em',
@@ -5278,6 +5276,7 @@ function LiveMarket({ onToJournal }) {
           </div>
           <LiveStatusIndicator live={live} offline={offline} ticks={ticks}
             lastUpdate={lastUpdate} onRefresh={load} busy={busy} />
+          <button className="btn ghost sm" type="button" onClick={()=>setCatalogueOuvert(true)}><i className="fas fa-layer-group" aria-hidden="true"/> Marchés</button>
           <button className="btn ghost sm" style={{ padding: '5px 9px' }}
             onClick={() => setReglages(r => !r)}
             title="Marché, unité de temps, stratégie">
@@ -5399,14 +5398,21 @@ function LiveMarket({ onToJournal }) {
       )}
 
       {/* DISPOSITION WORKSTATION PRO : 2 COLONNES (GRAPHIQUE INTERACTIF + COCKPIT DÉCISIONNEL) */}
-      <div className="workstation-grid">
+      <WorkspaceTabs label="Vue du terminal" value={workspaceView} onChange={setWorkspaceView}
+        items={ [['chart','Graphique','fa-chart-simple'],['structure','Structure','fa-diagram-project'],['strategies','Stratégies','fa-book'],['positions','Positions','fa-wallet']] }/>
+      <div className="workstation-grid workspace-live-grid">
         {/* COLONNE GAUCHE : Grand Graphique Pro avec calques SMC & cartographie technique */}
         <div className="workstation-left">
           {/* Matrice de Confluence Multi-Timeframe */}
+          <div className="workspace-pane" hidden={workspaceView!=='chart'}>
           <MultiTimeframeBar currentTf={tf} onSelectTf={t => changerTf(t)} confluence={confluence} />
 
           {/* Panneau Graphique Pro & Calques SMC */}
           <div className="chart-pro-panel">
+            <div className="workspace-chart-heading">
+              <div><h2>{symbol} · {window.FiveTradeAutoDraw?.labels[tf]||String(tf).toUpperCase()}</h2><p>{providerLabel} · {offline?'Données en cache':live?'Flux connecté':'En attente du flux'}</p></div>
+              <button className="btn ghost sm" type="button" onClick={load} disabled={busy}><i className="fas fa-rotate" aria-hidden="true"/> Actualiser</button>
+            </div>
             {/* Barre de calques interactifs de Structure, Flux & Outils */}
             <div className="smc-layers-bar">
               <span className="smc-layers-title">
@@ -5478,7 +5484,7 @@ function LiveMarket({ onToJournal }) {
             </div>
 
             {/* Barre IA Graphique (tracer, identifier et manipuler en direct) */}
-            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', padding: '8px 14px', borderBottom: '1px solid var(--border)', background: 'rgba(15,23,42,.35)' }}>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', padding: '8px 14px', borderBottom: '1px solid var(--border)', background: 'var(--panel2)' }}>
               <input className="fld" style={{ flex: '1 1 240px', margin: 0, padding: '6px 10px', fontSize: 12 }}
                 value={aiPrompt} onChange={e => setAiPrompt(e.target.value)}
                 placeholder="Demander à l'IA de tracer sur le graphique (ex: OB, FVG, supports, SL/TP)..." />
@@ -5602,15 +5608,18 @@ function LiveMarket({ onToJournal }) {
             </div>
           </div>
 
-          {/* L6 — Gestion des positions ouvertes */}
-          <PositionsGestion />
+          </div>
+          <div className="workspace-pane" hidden={workspaceView!=='positions'}>
+            <PositionsGestion />
+            <PlansAttente symbol={symbol} />
+          </div>
 
+          <div className="workspace-pane" hidden={workspaceView!=='structure'}>
           {/* Alignement MTF multi-temporel */}
           <LiveIntelligencePanel key={chartScope+':'+paramsCommuns()} symbol={symbol} tf={tf} provider={provider}
             candles={observedChartScope===chartScope?candles:[]} tick={tick}
             snapshot={decisionSnapshot?.requestKey===paramsCommuns()?decisionSnapshot:null}
             offline={offline||observedChartScope!==chartScope} />
-          <StrategyAlignmentPanel snapshot={decisionSnapshot?.requestKey===paramsCommuns()?decisionSnapshot:null} symbol={symbol} tf={tf} provider={provider} />
           <MultiTimeframeMatrix confluence={confluence} />
 
           {/* 01 — Cartographie de structure de marché */}
@@ -5619,8 +5628,13 @@ function LiveMarket({ onToJournal }) {
           {/* Module Order Flow institutionnel (Delta, Imbalances, Absorptions, POC) */}
           <OrderFlowPanel report={report} />
 
-          {/* Plans d'attente institutionnels */}
-          <PlansAttente symbol={symbol} />
+          </div>
+          <div className="workspace-pane" hidden={workspaceView!=='strategies'}>
+            <StrategyAlignmentPanel snapshot={decisionSnapshot?.requestKey===paramsCommuns()?decisionSnapshot:null} symbol={symbol} tf={tf} provider={provider} />
+            <StrategyMonitor playbooks={playbooks} signaux={(decision && decision.signaux) || []}
+              statuts={statuts} filtre={filtre} setFiltre={setFiltre} typeTrade={typeTrade} setTypeTrade={setTypeTrade} />
+            <SignalHistory journal={journal} />
+          </div>
         </div>
 
         {/* COLONNE DROITE : Cockpit Décisionnel Institutionnel Sticky */}
@@ -5638,18 +5652,12 @@ function LiveMarket({ onToJournal }) {
               INVALIDATED: { txt: 'Invalidé', tone: 'bad' },
               EXPIRED: { txt: 'Expiré', tone: 'neutral' }
             };
-            const st = activeWatch ? (stateLabels[activeWatch.state] || { txt: activeWatch.state, tone: 'info' }) : (meilleurSetup ? { txt: 'Confirmé', tone: 'ok' } : { txt: 'En observation', tone: 'neutral' });
-            const mtfRows = (marketIntel?.roles && marketIntel.roles.length)
-              ? marketIntel.roles
-              : (aiAnnotations?.mtf?.timeframes && aiAnnotations.mtf.timeframes.length)
-                ? aiAnnotations.mtf.timeframes
-                : ['H4', 'H1', 'M15', 'M5'].map(u => {
-                    const key = u.toLowerCase();
-                    const c = confluence && (confluence[key] || confluence[u]);
-                    return { tf: u, bias: c?.bias || c?.tendance || 'NEUTRE', rsi14: c?.rsi14 ?? null };
-                  });
+            const st = activeWatch ? (stateLabels[activeWatch.state] || { txt: activeWatch.state, tone: 'info' }) : (meilleurSetup ? { txt: 'Configuration détectée', tone: 'info' } : { txt: 'En observation', tone: 'neutral' });
+            const mtfRows = Array.isArray(marketIntel?.roles) ? marketIntel.roles : [];
+            // Aucune unité ni direction ne doit être inventée lorsque le profil
+            // du moteur n'a pas encore répondu.
             return (
-              <div className="panel" style={{ padding: '12px 14px', borderColor: 'rgba(56,189,248,.28)' }}>
+              <div className="panel workspace-situation" style={{ padding: '16px' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8, gap: 6, flexWrap: 'wrap' }}>
                   <span style={{ fontSize: 11, fontWeight: 800, letterSpacing: '.08em', color: '#38bdf8', textTransform: 'uppercase' }}>
                     <i className="fas fa-satellite-dish" style={{ marginRight: 6 }}></i>Situation Live
@@ -5667,37 +5675,38 @@ function LiveMarket({ onToJournal }) {
                     <TtPill tone={st.tone} title="État du cycle de surveillance (distinct d’un signal publié)">{st.txt}</TtPill>
                   </div>
                 </div>
-                <div style={{ display: 'grid', gridTemplateColumns: `repeat(${Math.min(4, Math.max(3, mtfRows.length))}, minmax(0, 1fr))`, gap: 6, marginBottom: 8 }}>
-                  {mtfRows.slice(0, 4).map((m, idx) => (
-                    <div key={idx} style={{ padding: '5px 7px', borderRadius: 6, background: 'var(--panel2)', border: '1px solid var(--border)', fontSize: 10.5 }}>
-                      <div style={{ fontWeight: 700, color: 'var(--text)' }}>{String(m.tf || '').toUpperCase()}</div>
-                      <div style={{ color: m.bias === 'BULLISH' || m.bias === 'HAUSSIER' ? '#34d399' : m.bias === 'BEARISH' || m.bias === 'BAISSIER' ? '#f87171' : 'var(--dim)', fontSize: 10 }}>
+                <div className="workspace-mtf-rows">
+                  {!mtfRows.length && <p className="research-muted">Alignement du profil non disponible.</p>}
+                  {mtfRows.map((m, idx) => (
+                    <div key={idx} className="workspace-mtf-row">
+                      <div style={{ fontWeight: 700, color: 'var(--txt)' }}>{String(m.tf || '').toUpperCase()}</div>
+                      <div style={{ color: m.bias === 'BULLISH' || m.bias === 'HAUSSIER' ? 'var(--ok)' : m.bias === 'BEARISH' || m.bias === 'BAISSIER' ? 'var(--bad)' : 'var(--dim)', fontSize: 10 }}>
                         {m.bias || '—'}
                       </div>
-                      {m.role && <div style={{ fontSize: 9, color: 'var(--dim)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={m.role}>{m.role}</div>}
-                      {m.status && <div style={{ fontSize: 9, color: m.awaitingClose ? '#fbbf24' : '#93c5fd' }}>{m.status}</div>}
+                      {m.role && <div className="workspace-mtf-role">{m.role}</div>}
+                      {m.status && <div style={{ fontSize: 9, color: m.awaitingClose ? 'var(--warn)' : 'var(--info)' }}>{m.status}</div>}
                     </div>
                   ))}
                 </div>
                 {marketIntel?.commentary?.summary && (
-                  <div style={{ fontSize: 11, color: 'var(--muted)', padding: '7px 9px', borderRadius: 6, background: 'rgba(15,23,42,.45)', border: '1px solid var(--border)', marginBottom: activeWatch ? 8 : 0 }}>
+                  <div style={{ fontSize: 11, color: 'var(--muted)', padding: '7px 9px', borderRadius: 6, background: 'var(--panel2)', border: '1px solid var(--border)', marginBottom: activeWatch ? 8 : 0 }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4, gap: 6, flexWrap: 'wrap' }}>
-                      <span style={{ fontSize: 10, fontWeight: 800, color: '#c4b5fd', letterSpacing: '.04em', textTransform: 'uppercase' }}>5Trade Intelligence · Raisonnement</span>
+                      <span style={{ fontSize: 10, fontWeight: 800, color: 'var(--purple-readable)', letterSpacing: '.04em', textTransform: 'uppercase' }}>5Trade Intelligence · Raisonnement</span>
                       <span style={{ fontSize: 9.5, color: 'var(--dim)' }}>
                         {marketIntel.priceAction?.regime || '—'}{marketIntel.reversal ? ` · Retournement ${marketIntel.reversal.currentStep}/7` : ''}
                       </span>
                     </div>
                     {marketIntel.reasoning ? (
                       <div style={{ display: 'grid', gap: 3 }}>
-                        <div><b style={{ color: 'var(--text)' }}>Observation :</b> {marketIntel.reasoning.observation}</div>
-                        <div><b style={{ color: 'var(--text)' }}>Analyse :</b> {marketIntel.reasoning.analyse}</div>
-                        <div><b style={{ color: 'var(--text)' }}>Interprétation :</b> {marketIntel.reasoning.interpretation}</div>
-                        <div><b style={{ color: '#fbbf24' }}>Décision :</b> {marketIntel.reasoning.decision}</div>
+                        <div><b style={{ color: 'var(--txt)' }}>Observation :</b> {marketIntel.reasoning.observation}</div>
+                        <div><b style={{ color: 'var(--txt)' }}>Analyse :</b> {marketIntel.reasoning.analyse}</div>
+                        <div><b style={{ color: 'var(--txt)' }}>Interprétation :</b> {marketIntel.reasoning.interpretation}</div>
+                        <div><b style={{ color: 'var(--warn)' }}>Décision :</b> {marketIntel.reasoning.decision}</div>
                         {marketIntel.reasoning.statusPills && (
                           <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', marginTop: 4 }}>
-                            <span className="badge" style={{ fontSize: 9, background: 'rgba(16,185,129,.14)', color: '#34d399' }}>Tech : {marketIntel.reasoning.statusPills.analyseTechnique}</span>
-                            <span className="badge" style={{ fontSize: 9, background: 'rgba(245,158,11,.14)', color: '#fbbf24' }}>MTF : {marketIntel.reasoning.statusPills.alignementMtf}</span>
-                            <span className="badge" style={{ fontSize: 9, background: 'rgba(56,189,248,.14)', color: '#7dd3fc' }}>Conf : {marketIntel.reasoning.statusPills.confirmation}</span>
+                            <span className="badge" style={{ fontSize: 9, background: 'rgba(16,185,129,.14)', color: 'var(--ok)' }}>Tech : {marketIntel.reasoning.statusPills.analyseTechnique}</span>
+                            <span className="badge" style={{ fontSize: 9, background: 'rgba(245,158,11,.14)', color: 'var(--warn)' }}>MTF : {marketIntel.reasoning.statusPills.alignementMtf}</span>
+                            <span className="badge" style={{ fontSize: 9, background: 'rgba(56,189,248,.14)', color: 'var(--info)' }}>Conf : {marketIntel.reasoning.statusPills.confirmation}</span>
                             <span className="badge" style={{ fontSize: 9, background: 'rgba(148,163,184,.16)', color: 'var(--muted)' }}>Signal : {marketIntel.reasoning.statusPills.signal}</span>
                           </div>
                         )}
@@ -5776,31 +5785,31 @@ function LiveMarket({ onToJournal }) {
             at={(decision && decision.at) || (last && last.t)} symbol={symbol} tf={tf}
             providerLabel={providerLabel} confluence={confluence} />
 
+          <div className="workspace-pane" hidden={workspaceView!=='structure'}>
           {/* Validation de Structure & Flux (Épuisement -> Cassure -> Retest) */}
           <LiquidityRadar report={report} price={prix} symbol={symbol} tf={tf} offline={offline}/>
           <OpportunityRadar statuts={statuts} actifs={actifs} onSelect={(sym,prov,unit)=>{setSymbol(sym);setProvider(prov);setTf(unit);}}/>
           <MarketStructureCard decision={decision} signal={meilleurSetup} report={report} price={prix}
             symbol={symbol} tf={tf} />
 
+          </div>
+          <div className="workspace-pane" hidden={!['chart','positions'].includes(workspaceView)}>
           {/* Setup chiffré & simulation paper-trading en 1 clic */}
           <TradeSetupCard signal={meilleurSetup} decision={decision || (sse && sse.decision ? sse : null)}
             sens={sensAffiche} onToJournal={onToJournal} symbol={symbol} tf={tf}
             provider={provider} providerLabel={providerLabel} />
 
+          </div>
+          <div className="workspace-pane" hidden={workspaceView!=='strategies'}>
           {/* Analyse approfondie du verdict et entonnoir */}
           <SignalExplanation trace={(decision && decision.trace) || (sse && sse.trace)}
             decision={decision} signal={verdict} />
 
-          {/* 02 — Suivi des Playbooks et stratégies */}
-          <StrategyMonitor playbooks={playbooks}
-            signaux={(decision && decision.signaux) || []}
-            statuts={statuts} filtre={filtre} setFiltre={setFiltre}
-            typeTrade={typeTrade} setTypeTrade={setTypeTrade} />
-
-          {/* Historique des signaux et alertes */}
-          <SignalHistory journal={journal} />
+          </div>
         </div>
       </div>
+
+      <WorkstationMetrics activeCount={actifs.length} price={prix} live={live} offline={offline} tickRate={tickRate} decision={decision} symbol={symbol} />
 
       {vocabulaire && vocabulaire.length > 0 && (
         <details className="panel" style={{ padding: '12px 15px', marginBottom: 12 }}>
@@ -6666,7 +6675,7 @@ function NewsPage() {
     if (j === demain) return 'Demain';
     return d.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'short' });
   };
-  const teinteImpact = n => n === 3 ? '#f87171' : n === 2 ? '#fbbf24' : '#94a3b8';
+  const teinteImpact = n => n === 3 ? 'var(--bad)' : n === 2 ? 'var(--warn)' : 'var(--muted)';
 
   const articles = (data && data.articles) || [];
   const lotPourPaire = window.NewsBias?.lotPourPaire(articles,newsPair,impactDe) || [];
@@ -6675,12 +6684,12 @@ function NewsPage() {
   const elevees = prochaines.filter(e => e.impactNiveau >= 3);
 
   return (
-    <div style={{ display:'grid', gap:16 }}>
+    <div className="workspace-page news-workspace">
       <div className="panel" style={{ padding:'14px 18px' }}>
         <div style={{ display:'flex', alignItems:'center', gap:10, flexWrap:'wrap' }}>
-          <i className="fas fa-newspaper" style={{ color:'#60a5fa' }}></i>
-          <b style={{ fontSize:13.5, color:'#fff' }}>Actualités et calendrier économique</b><span className="badge">Kinshasa · UTC+1</span>
-          <span className="badge" style={{ fontSize:10, background:'rgba(52,211,153,.14)', color:'#34d399' }}
+          <i className="fas fa-newspaper" style={{ color:'var(--info)' }}></i>
+          <b style={{ fontSize:13.5, color:'var(--txt)' }}>Actualités et calendrier économique</b><span className="badge">Kinshasa · UTC+1</span>
+          <span className="badge" style={{ fontSize:10, background:'rgba(52,211,153,.14)', color:'var(--ok)' }}
             title="Flux RSS publics et calendrier ForexFactory : aucune clé, aucun abonnement.">
             sources gratuites
           </span>
@@ -6688,7 +6697,7 @@ function NewsPage() {
             <span style={{ fontSize:11, color:'var(--dim)' }}>dépêches {ilYA(data.etat.fluxAt)}</span>
           )}
           {data && data.etat && data.etat.degrade && (
-            <span className="badge" style={{ fontSize:10, background:'rgba(245,158,11,.14)', color:'#fbbf24' }}>
+            <span className="badge" style={{ fontSize:10, background:'rgba(245,158,11,.14)', color:'var(--warn)' }}>
               flux partiel — dernier état conservé
             </span>
           )}
@@ -6713,10 +6722,10 @@ function NewsPage() {
           <div style={{ marginTop:11, padding:'9px 12px', borderRadius:9,
             background: elevees.length ? 'rgba(248,113,113,.08)' : 'rgba(148,163,184,.06)',
             border: `1px solid ${elevees.length ? 'rgba(248,113,113,.35)' : 'rgba(148,163,184,.16)'}` }}>
-            <div style={{ fontSize:12.5, color: elevees.length ? '#fca5a5' : 'var(--muted)' }}>
+            <div style={{ fontSize:12.5, color: elevees.length ? 'var(--bad)' : 'var(--muted)' }}>
               <i className="fas fa-triangle-exclamation" style={{ marginRight:7 }}></i>
               <b>Dans les 24 h :</b> {prochaines.length} annonce(s)
-              {elevees.length > 0 && <> dont <b style={{ color:'#f87171' }}>{elevees.length} à impact élevé</b></>}
+              {elevees.length > 0 && <> dont <b style={{ color:'var(--bad)' }}>{elevees.length} à impact élevé</b></>}
             </div>
             <div style={{ display:'flex', gap:12, flexWrap:'wrap', marginTop:5, fontSize:11.5 }}>
               {prochaines.slice(0, 5).map((e, i) => (
@@ -6731,17 +6740,17 @@ function NewsPage() {
 
         <div style={{ display:'flex', gap:8, flexWrap:'wrap', marginTop:11 }}>
           {[['tout','Tout'],['crypto','Crypto'],['forex','Forex'],['macro','Macro']].map(([id, label]) => (
-            <button key={id} className="btn ghost sm" onClick={() => setMarche(id)}
+            <button key={id} className="btn ghost sm" aria-pressed={marche===id} onClick={() => setMarche(id)}
               style={{ borderColor: marche === id ? 'rgba(96,165,250,.55)' : undefined,
-                color: marche === id ? '#93c5fd' : undefined }}>
+                color: marche === id ? 'var(--info)' : undefined }}>
               {label}
             </button>
           ))}
           <span style={{ width:1, background:'rgba(148,163,184,.2)', margin:'0 4px' }}></span>
           {[[0,'Tout impact'],[2,'Moyen et +'],[3,'Élevé']].map(([n, label]) => (
-            <button key={n} className="btn ghost sm" onClick={() => setImpact(n)}
+            <button key={n} className="btn ghost sm" aria-pressed={impact===n} onClick={() => setImpact(n)}
               style={{ borderColor: impact === n ? 'rgba(245,158,11,.55)' : undefined,
-                color: impact === n ? '#fbbf24' : undefined }}>
+                color: impact === n ? 'var(--warn)' : undefined }}>
               {label}
             </button>
           ))}
@@ -6749,15 +6758,15 @@ function NewsPage() {
 
         {data && !lotPourPaire.length && !busyImpact && <p>Aucune nouvelle dépêche liée à {newsPair} dans ce filtre. Le fil complet reste visible.</p>}
         {newsInfo && <p role="status">{newsInfo}</p>}
-        {err && <div style={{ marginTop:10, fontSize:12.5, color:'#fca5a5' }}>{err}</div>}
+        {err && <div style={{ marginTop:10, fontSize:12.5, color:'var(--bad)' }}>{err}</div>}
       </div>
 
-      <div style={{ display:'grid', gap:16, gridTemplateColumns:'repeat(auto-fit,minmax(340px,1fr))' }}>
+      <div className="workspace-peer-grid news-columns">
         {/* Dépêches */}
         <div className="panel" style={{ padding:'14px 18px' }}>
           <div style={{ display:'flex', alignItems:'center', gap:8, marginBottom:10 }}>
             <i className="fas fa-rss" style={{ color:'#f59e0b' }}></i>
-            <b style={{ fontSize:13, color:'#fff' }}>Dépêches ({articles.length})</b>
+            <b style={{ fontSize:13, color:'var(--txt)' }}>Dépêches ({articles.length})</b>
           </div>
           {articles.length === 0 && (
             <div style={{ fontSize:12.5, color:'var(--muted)' }}>
@@ -6776,8 +6785,8 @@ function NewsPage() {
                 {im?<details>
                   <summary>Preuves, biais par actif et limites</summary>
                   <p><b>Fait rapporté :</b> {im.faits}</p><blockquote>{im.preuve}</blockquote>
-                  <p><b>Canal :</b> {im.canal.replaceAll('_',' ')} · <b>Horizon :</b> {im.horizon.replaceAll('_',' ')}</p>
-                  <ul>{im.expositions.map(x=><li key={x.actif}><b>{x.actif} · {x.sens} :</b> {x.raison}</li>)}</ul>
+                  <p><b>Canal :</b> {String(im.canal||'Non renseigné').replaceAll('_',' ')} · <b>Horizon :</b> {String(im.horizon||'Non renseigné').replaceAll('_',' ')}</p>
+                  <ul>{(Array.isArray(im.expositions)?im.expositions:[]).map(x=><li key={x.actif}><b>{x.actif} · {x.sens} :</b> {x.raison}</li>)}</ul>
                   <p><b>À invalider si :</b> {im.limites}</p><small>Lecture IA de la source, sans validation technique du prix. Aucun ordre.</small>
                 </details>:<div><button type="button" className="btn ghost sm" disabled={busyImpact} onClick={()=>interpreterImpact(a)}>Analyser cette dépêche</button></div>}
               </article>;
@@ -6788,8 +6797,8 @@ function NewsPage() {
         {/* Calendrier */}
         <div className="panel" style={{ padding:'14px 18px' }}>
           <div style={{ display:'flex', alignItems:'center', gap:8, marginBottom:10 }}>
-            <i className="fas fa-calendar-day" style={{ color:'#a78bfa' }}></i>
-            <b style={{ fontSize:13, color:'#fff' }}>Calendrier économique</b>
+            <i className="fas fa-calendar-day" style={{ color:'var(--purple-readable)' }}></i>
+            <b style={{ fontSize:13, color:'var(--txt)' }}>Calendrier économique</b>
             <span style={{ fontSize:10.5, color:'var(--dim)' }}>heures locales</span>
           </div>
           {jours.length === 0 && (
@@ -6816,8 +6825,8 @@ function NewsPage() {
                       <span style={{ color:'var(--dim)', minWidth:42 }}>{heure(e.date)}</span>
                       <span style={{ color: teinteImpact(e.impactNiveau), minWidth:8 }}>●</span>
                       <span style={{ color:'var(--muted)', minWidth:34 }}>{e.devise || e.pays || '—'}</span>
-                      <span style={{ flex:'1 1 140px', color:'#e2e8f0' }}>{e.titre}</span>
-                      {e.reel && <span style={{ color:'#34d399' }}>réel {e.reel}</span>}
+                      <span style={{ flex:'1 1 140px', color:'var(--txt)' }}>{e.titre}</span>
+                      {e.reel && <span style={{ color:'var(--ok)' }}>réel {e.reel}</span>}
                       {!e.reel && e.prevision && <span style={{ color:'var(--dim)' }}>prév. {e.prevision}</span>}
                       {e.precedent && <span style={{ color:'var(--dim)' }}>préc. {e.precedent}</span>}
                     </div>
@@ -6835,11 +6844,9 @@ function NewsPage() {
 function Journal({ prefill, onPrefillUsed, strategies = [] }) {
   const [trades, setTrades] = useState([]);
   const [vueJournal,setVueJournal]=useState('registre');
+  const [newTradeOpen,setNewTradeOpen]=useState(false);
   const ongletsJournal=[['registre','Journal manuel'],['signaux','Signaux du moteur'],['backtest','Backtests']];
-  const navigationJournal=()=>React.createElement('section',{className:'journal-navigation'},
-    React.createElement('h2',null,'Journal & recherche'),
-    React.createElement('p',null,'Les saisies manuelles, le suivi automatique et les simulations historiques sont des registres distincts. Aucun ordre courtier n’est exécuté ici.'),
-    React.createElement('div',{className:'strategy-filter-row'},...ongletsJournal.map(([k,label])=>React.createElement('button',{key:k,type:'button',className:'strategy-filter'+(vueJournal===k?' selected':''),'aria-pressed':vueJournal===k,onClick:()=>setVueJournal(k)},label))));
+  const navigationJournal=()=> <WorkspaceTabs label="Registres du journal" value={vueJournal} onChange={setVueJournal} items={ongletsJournal}/>;
   const vueRecherche=()=>React.createElement(React.Fragment,null,navigationJournal(),vueJournal==='signaux'?
     React.createElement(React.Fragment,null,React.createElement(StatutDirectPanel),React.createElement(JournalSignauxPanel)):
     React.createElement(React.Fragment,null,React.createElement(ResearchWorkbench),React.createElement(BacktestPanel)));
@@ -6862,7 +6869,7 @@ function Journal({ prefill, onPrefillUsed, strategies = [] }) {
   // compte et PnL. Évite que chaque tableau réinvente la sienne.
   const StatRow = ({ s }) => (
     <div style={{ display:'flex', alignItems:'center', gap:12, flexWrap:'wrap' }}>
-      <span style={{ flex:'1 1 220px', fontSize:13, color:'#fff' }}>{s.label}</span>
+      <span style={{ flex:'1 1 220px', fontSize:13, color:'var(--txt)' }}>{s.label}</span>
       <span style={{ width:160, height:8, background:'rgba(148,163,184,.18)', borderRadius:99, overflow:'hidden' }}>
         <span style={{ display:'block', height:'100%', width:`${s.winRate || 0}%`,
           background: (s.winRate || 0) >= 50 ? '#10b981' : '#f59e0b' }}></span>
@@ -6877,7 +6884,7 @@ function Journal({ prefill, onPrefillUsed, strategies = [] }) {
   // Report d'un plan vers le journal (bouton « Enregistrer ce trade » / « ce signal »)
   useEffect(() => {
     if (!prefill) return;
-    setVueJournal('registre');
+    setVueJournal('registre');setNewTradeOpen(true);
     setForm(f => ({
       ...f,
       pair: prefill.pair || f.pair,
@@ -7037,8 +7044,8 @@ function Journal({ prefill, onPrefillUsed, strategies = [] }) {
         </div>
       )}
 
-      <div className="panel" style={{ padding:20, marginBottom:16 }}>
-        <h3 style={{ margin:'0 0 4px', fontSize:15 }}>Nouveau trade</h3>
+      <details className="panel workspace-journal-create" style={{ padding:20, marginBottom:16 }} open={newTradeOpen} onToggle={e=>setNewTradeOpen(e.currentTarget.open)}>
+        <summary><i className="fas fa-plus" aria-hidden="true"/> Nouveau trade</summary>
         <p style={{ margin:'0 0 14px', color:'var(--muted)', fontSize:12.5 }}>
           Saisie manuelle ou simulation locale. Aucun ordre n’est envoyé au courtier.
         </p>
@@ -7087,7 +7094,7 @@ function Journal({ prefill, onPrefillUsed, strategies = [] }) {
                   <button key={s.id} type="button" className="tag"
                     onClick={()=>setPicked(p => on ? p.filter(x => x !== s.id) : [...p, s.id])}
                     style={on
-                      ? { background:'rgba(37,99,235,.24)', borderColor:'rgba(37,99,235,.65)', color:'#fff' }
+                      ? { background:'rgba(37,99,235,.24)', borderColor:'rgba(37,99,235,.65)', color:'var(--txt)' }
                       : { cursor:'pointer' }}
                     title={s.title + (s.type ? ` (${s.type})` : '')}>
                     {on && <i className="fas fa-check" style={{ marginRight:5 }}></i>}
@@ -7112,11 +7119,11 @@ function Journal({ prefill, onPrefillUsed, strategies = [] }) {
           const risk = Math.abs(e0 - s0);
           const rr = isFinite(t0) && risk>0 ? (Math.abs(t0 - e0) / risk) : null;
           return <p style={{ margin:'12px 0 0', fontSize:12.5, color:'var(--muted)' }}>
-            Risque par unité : <b style={{color:'#fff'}}>{risk.toFixed(4)}</b>
-            {rr !== null && <> · Ratio prévu : <b style={{color:'#fff'}}>{rr.toFixed(2)}R</b></>}
+            Risque par unité : <b style={{color:'var(--txt)'}}>{risk.toFixed(4)}</b>
+            {rr !== null && <> · Ratio prévu : <b style={{color:'var(--txt)'}}>{rr.toFixed(2)}R</b></>}
           </p>;
         })()}
-      </div>
+      </details>
 
       {open.length > 0 && (
         <div className="panel" style={{ padding:20, marginBottom:16 }}>
@@ -7129,7 +7136,7 @@ function Journal({ prefill, onPrefillUsed, strategies = [] }) {
                 <div style={{ display:'flex', flexWrap:'wrap', gap:10, alignItems:'center',
                   justifyContent:'space-between' }}>
                   <div style={{ display:'flex', alignItems:'center', gap:10, flexWrap:'wrap' }}>
-                    <b style={{ color:'#fff' }}>{t.pair}</b>
+                    <b style={{ color:'var(--txt)' }}>{t.pair}</b>
                     {(t.timeframe || t.provider) && (
                       <span className="badge" style={{ background:'rgba(96,165,250,.1)', color:'#93c5fd' }}
                         title={`Marché d'origine : ${t.pair}${t.timeframe ? ' en ' + t.timeframe : ''}${t.providerLabel ? ' · ' + t.providerLabel : ''}`}>
@@ -7140,9 +7147,9 @@ function Journal({ prefill, onPrefillUsed, strategies = [] }) {
                     <span className="badge" style={{ background: t.direction==='BUY' ? 'rgba(16,185,129,.13)' : 'rgba(239,68,68,.13)',
                       color: t.direction==='BUY' ? '#34d399' : '#f87171' }}>{t.direction}</span>
                     <span style={{ fontSize:12.5, color:'var(--muted)' }}>
-                      entrée <b style={{color:'#fff'}}>{n6(t.entry)}</b>
-                      {t.sl !== null && <> · SL <b style={{color:'#fff'}}>{n6(t.sl)}</b></>}
-                      {t.tp !== null && <> · TP <b style={{color:'#fff'}}>{n6(t.tp)}</b></>}
+                      entrée <b style={{color:'var(--txt)'}}>{n6(t.entry)}</b>
+                      {t.sl !== null && <> · SL <b style={{color:'var(--txt)'}}>{n6(t.sl)}</b></>}
+                      {t.tp !== null && <> · TP <b style={{color:'var(--txt)'}}>{n6(t.tp)}</b></>}
                       {t.plannedRR !== null && <> · {t.plannedRR}R prévu</>}
                     </span>
                   </div>
@@ -7200,7 +7207,7 @@ function Journal({ prefill, onPrefillUsed, strategies = [] }) {
                 {closed.map(t => (
                   <tr key={t.id} style={{ borderTop:'1px solid var(--border)' }}>
                     <td style={{ padding:'9px 10px' }}>
-                      <div style={{ color:'#fff', fontWeight:600 }}>{t.pair}</div>
+                      <div style={{ color:'var(--txt)', fontWeight:600 }}>{t.pair}</div>
                       {t.strategyIds && t.strategyIds.length > 0 && (
                         <div style={{ fontSize:11, color:'var(--muted)', marginTop:2 }}>
                           <i className="fas fa-book" style={{ marginRight:4 }}></i>
@@ -7496,6 +7503,7 @@ function PanneauScan() {
 }
 
 function Alertes() {
+  const [section,setSection]=useState('watch');
   const [cfg, setCfg] = useState(null);
   // Stratégies de la base : la surveillance peut les appliquer, au lieu de
   // tourner en mode auto (toutes les règles) et d'ignorer la sélection.
@@ -7766,8 +7774,12 @@ function Alertes() {
   };
 
   return (
-    <div style={{ display:'grid', gap:16 }}>
-      <section className="panel" aria-label="Diagnostic alertes Telegram" style={{padding:16}}>
+    <div className="workspace-page alerts-workspace">
+      <WorkspaceTabs label="Sections des alertes" value={section} onChange={setSection}
+        items={ [['watch','Surveillance','fa-satellite-dish'],['email','Email','fa-envelope'],['telegram','Telegram','fa-paper-plane'],['push','Notifications push','fa-bell'],['history','Historique','fa-clock-rotate-left']] }/>
+      {msg && <div className="panel workspace-feedback" role="status">{msg}</div>}
+      {err && <div className="panel workspace-feedback workspace-feedback-error" role="alert">{err}</div>}
+      <section className="panel workspace-section" hidden={section!=='telegram'} aria-label="Diagnostic alertes Telegram" style={{padding:16}}>
         <h2 style={{fontSize:17,margin:'0 0 7px'}}>Diagnostic alertes Telegram</h2>
         <p style={{color:'var(--muted)'}}>Vérifie la configuration enregistrée, sans envoyer de message. Cela ne prouve pas la livraison.</p>
         <button type="button" className="btn ghost sm" disabled={alerteDiagnosticLoading} onClick={verifierSansEnvoi}>
@@ -7790,6 +7802,66 @@ function Alertes() {
       {/* Quelles stratégies la SURVEILLANCE applique. Sans ce panneau, le moteur
           de fond recevait la config mais rien à l'écran ne pouvait la remplir :
           la surveillance restait en mode auto et ignorait les stratégies. */}
+      <section className="panel workspace-section" hidden={section!=='watch'} style={{padding:18}}>
+          <h3 style={{fontSize:16,margin:'0 0 12px'}}>Paramètres de surveillance</h3>
+          <p className="workspace-muted">Les deux canaux (email et Telegram) fonctionnent ensemble lorsqu’ils sont configurés. Vérifiez chacun séparément : une configuration prête ne prouve pas la livraison.</p>
+          <div style={{ display:'grid', gap:12, gridTemplateColumns:'repeat(auto-fit,minmax(240px,1fr))' }}>
+            <label style={{ display:'grid', gap:5 }}>
+              <span style={{ fontSize:12, color:'var(--muted)' }}>Surveillance</span>
+              <select className="fld" aria-label="État de l'alerte" style={{ margin:0 }} value={cfg.actif ? 'on' : 'off'}
+                onChange={e => sauver({ actif: e.target.value === 'on' })}>
+                <option value="off">désactivée</option>
+                <option value="on">active</option>
+              </select>
+            </label>
+            <label style={{ display:'grid', gap:5 }}>
+              <span style={{ fontSize:12, color:'var(--muted)' }}>
+                Force minimale : {Math.round((cfg.forceMin || 0) * 100)} %
+              </span>
+              <input type="range" min="0" max="100" step="5" value={Math.round((cfg.forceMin || 0) * 100)}
+                onChange={e => setCfg({ ...cfg, forceMin: Number(e.target.value) / 100 })}
+                onPointerUp={() => sauver({ forceMin: cfg.forceMin })}
+                onKeyUp={e => {if(['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home','End'].includes(e.key))sauver({ forceMin: cfg.forceMin });}} />
+            </label>
+            <label style={{ display:'grid', gap:5 }}>
+              <span style={{ fontSize:12, color:'var(--muted)' }}>Intervalle de contrôle (s)</span>
+              <input className="fld" style={{ margin:0 }} type="number" min="15" max="3600"
+                value={cfg.intervalleSec || 60}
+                onChange={e => setCfg({ ...cfg, intervalleSec: Number(e.target.value) })}
+                onBlur={() => sauver({ intervalleSec: cfg.intervalleSec })} />
+            </label>
+            <label style={{ display:'grid', gap:5 }}>
+              <span style={{ fontSize:12, color:'var(--muted)' }}>
+                Silence entre deux rappels (min)
+              </span>
+              <input className="fld" style={{ margin:0 }} type="number" min="0" max="1440"
+                value={cfg.cooldownMin === undefined ? 30 : cfg.cooldownMin}
+                onChange={e => setCfg({ ...cfg, cooldownMin: Number(e.target.value) })}
+                onBlur={() => sauver({ cooldownMin: cfg.cooldownMin })} />
+              <span style={{ fontSize:11, color:'var(--dim)' }}>
+                0 = aucun rappel. Un même signal ne repart pas avant ce délai.
+              </span>
+            </label>
+          </div>
+
+          <div style={{marginTop:12}}>
+            <button className="btn ghost" onClick={controler} disabled={busy}>
+              <i className="fas fa-magnifying-glass-chart"></i>Vérifier maintenant
+            </button>
+          </div>
+          {compte && compte.marches && (
+            <div style={{ marginTop:14, fontSize:12.5, display:'grid', gap:5 }}>
+              <div style={{ color:'var(--muted)' }}>Dernier contrôle :</div>
+              {compte.marches.map((m, i) => (
+                <div key={i} style={{ display:'flex', justifyContent:'space-between', gap:10 }}>
+                  <span style={{ color:'var(--muted)' }}>{libelle(m.symbol, m.provider)} {m.tf}</span>
+                  <span style={{ color: /ALERTE/.test(m.verdict) ? '#6ee7b7' : 'var(--dim)' }}>{m.verdict}</span>
+                </div>
+              ))}
+            </div>
+          )}
+      </section>
+      <div className="workspace-pane" hidden={section!=='watch'}>
       <Reveal>
         <div className="panel" style={{ padding:20 }}>
           <h2 style={{ fontSize:17, fontWeight:800, margin:'0 0 6px' }}>
@@ -7865,32 +7937,20 @@ function Alertes() {
           )}
         </div>
       </Reveal>
+      </div>
 
+      <div className="workspace-pane" hidden={section!=='email'}>
       <Reveal>
         <div className="panel" style={{ padding:20 }}>
           <h2 style={{ fontSize:17, fontWeight:800, margin:'0 0 6px' }}>
             <i className="fas fa-bell" style={{ color:'#fbbf24', marginRight:9 }}></i>Alertes par email
           </h2>
           <p style={{ margin:'0 0 16px', fontSize:12.5, color:'var(--muted)' }}>
-            Un signal confirmé n'existe que si l'onglet est ouvert. Ici, l'app surveille
-            les marchés choisis et t'envoie un email au premier signal confirmé — une seule
-            fois par signal.
+            Configure la destination email et les paramètres de surveillance. Un envoi de test ne confirme pas la réception d’un signal réel.
           </p>
 
-          {msg && <div style={{ marginBottom:12, padding:'9px 12px', borderRadius:8, fontSize:12.5,
-            background:'rgba(16,185,129,.1)', color:'#6ee7b7' }}>{msg}</div>}
-          {err && <div style={{ marginBottom:12, padding:'9px 12px', borderRadius:8, fontSize:12.5,
-            background:'rgba(239,68,68,.1)', color:'#fca5a5' }}>{err}</div>}
 
-          <div style={{ display:'grid', gap:12, gridTemplateColumns:'repeat(auto-fit,minmax(240px,1fr))' }}>
-            <label style={{ display:'grid', gap:5 }}>
-              <span style={{ fontSize:12, color:'var(--muted)' }}>Surveillance</span>
-              <select className="fld" aria-label="État de l'alerte" style={{ margin:0 }} value={cfg.actif ? 'on' : 'off'}
-                onChange={e => sauver({ actif: e.target.value === 'on' })}>
-                <option value="off">désactivée</option>
-                <option value="on">active</option>
-              </select>
-            </label>
+          <div className="workspace-alert-email">
             <label style={{ display:'grid', gap:5 }}>
               <span style={{ fontSize:12, color:'var(--muted)' }}>Adresse de réception</span>
               <input className="fld" style={{ margin:0 }} value={cfg.email || ''}
@@ -7898,77 +7958,39 @@ function Alertes() {
                 onChange={e => setCfg({ ...cfg, email: e.target.value })}
                 onBlur={() => sauver({ email: cfg.email })} />
             </label>
-            <label style={{ display:'grid', gap:5 }}>
-              <span style={{ fontSize:12, color:'var(--muted)' }}>
-                Force minimale : {Math.round((cfg.forceMin || 0) * 100)} %
-              </span>
-              <input type="range" min="0" max="100" step="5" value={Math.round((cfg.forceMin || 0) * 100)}
-                onChange={e => setCfg({ ...cfg, forceMin: Number(e.target.value) / 100 })}
-                onMouseUp={() => sauver({ forceMin: cfg.forceMin })} />
-            </label>
-            <label style={{ display:'grid', gap:5 }}>
-              <span style={{ fontSize:12, color:'var(--muted)' }}>Intervalle de contrôle (s)</span>
-              <input className="fld" style={{ margin:0 }} type="number" min="15" max="3600"
-                value={cfg.intervalleSec || 60}
-                onChange={e => setCfg({ ...cfg, intervalleSec: Number(e.target.value) })}
-                onBlur={() => sauver({ intervalleSec: cfg.intervalleSec })} />
-            </label>
-            <label style={{ display:'grid', gap:5 }}>
-              <span style={{ fontSize:12, color:'var(--muted)' }}>
-                Silence entre deux rappels (min)
-              </span>
-              <input className="fld" style={{ margin:0 }} type="number" min="0" max="1440"
-                value={cfg.cooldownMin === undefined ? 30 : cfg.cooldownMin}
-                onChange={e => setCfg({ ...cfg, cooldownMin: Number(e.target.value) })}
-                onBlur={() => sauver({ cooldownMin: cfg.cooldownMin })} />
-              <span style={{ fontSize:11, color:'var(--dim)' }}>
-                0 = aucun rappel. Un même signal ne repart pas avant ce délai.
-              </span>
-            </label>
           </div>
 
           <div style={{ display:'flex', gap:10, marginTop:16, flexWrap:'wrap' }}>
             <button className="btn" onClick={tester} disabled={busy}>
               <i className="fas fa-paper-plane"></i>Envoyer un email de test
             </button>
-            <button className="btn ghost" onClick={controler} disabled={busy}>
-              <i className="fas fa-magnifying-glass-chart"></i>Vérifier maintenant
-            </button>
           </div>
 
-          {compte && compte.marches && (
-            <div style={{ marginTop:14, fontSize:12.5, display:'grid', gap:5 }}>
-              <div style={{ color:'var(--muted)' }}>Dernier contrôle :</div>
-              {compte.marches.map((m, i) => (
-                <div key={i} style={{ display:'flex', justifyContent:'space-between', gap:10 }}>
-                  <span style={{ color:'var(--muted)' }}>{libelle(m.symbol, m.provider)} {m.tf}</span>
-                  <span style={{ color: /ALERTE/.test(m.verdict) ? '#6ee7b7' : 'var(--dim)' }}>{m.verdict}</span>
-                </div>
-              ))}
-            </div>
-          )}
+
         </div>
       </Reveal>
+      </div>
 
       {/* Telegram : le signal confirmé part sur le téléphone, sans ouvrir sa boîte
           mail. Le « chat id » est trouvé automatiquement — c'est la seule chose
           que les utilisateurs ne savent jamais où chercher. */}
+      <div className="workspace-pane" hidden={section!=='telegram'}>
       <Reveal>
         <div className="panel" style={{ padding:20 }}>
           <h2 style={{ fontSize:17, fontWeight:800, margin:'0 0 6px' }}>
             <i className="fab fa-telegram" style={{ color:'#29b6f6', marginRight:9 }}></i>Alertes Telegram
           </h2>
           <p style={{ margin:'0 0 16px', fontSize:12.5, color:'var(--muted)' }}>
-            Le signal confirmé arrive sur ton téléphone, tout de suite. Les deux canaux
-            (email et Telegram) fonctionnent ensemble : ce n'est pas l'un ou l'autre.
+            Configure le bot et la conversation de réception. Teste le canal indépendamment de la publication des signaux.
           </p>
 
-          <ol style={{ margin:'0 0 16px', paddingLeft:20, fontSize:12.5, color:'var(--muted)', display:'grid', gap:5 }}>
+          <details className="workspace-help"><summary>Configurer un bot Telegram</summary>
+          <ol style={{ margin:'8px 0 16px', paddingLeft:20, fontSize:12.5, color:'var(--muted)', display:'grid', gap:5 }}>
             <li>Ouvre Telegram et cherche <b style={{ color:'#e2e8f0' }}>@BotFather</b></li>
             <li>Envoie-lui <b style={{ color:'#e2e8f0' }}>/newbot</b> et suis ses deux questions (nom, puis identifiant finissant par « bot »)</li>
             <li>Il te donne un <b style={{ color:'#e2e8f0' }}>jeton</b> (une longue suite de chiffres et de lettres) : colle-le ci-dessous</li>
             <li>Cherche ton bot par son nom et envoie-lui <b style={{ color:'#e2e8f0' }}>salut</b>, puis clique sur « Trouver ma conversation »</li>
-          </ol>
+          </ol></details>
 
           <div style={{ display:'grid', gap:12, gridTemplateColumns:'repeat(auto-fit,minmax(260px,1fr))' }}>
             <label style={{ display:'grid', gap:5 }}>
@@ -8034,9 +8056,11 @@ function Alertes() {
           </div>
         </div>
       </Reveal>
+      </div>
 
       {/* Push navigateur : le signal arrive même onglet fermé (navigateur
           ouvert). Cumule avec email et Telegram, sans les remplacer. */}
+      <div className="workspace-pane" hidden={section!=='push'}>
       <Reveal>
         <div className="panel" style={{ padding:20 }}>
           <h2 style={{ fontSize:17, fontWeight:800, margin:'0 0 6px' }}>
@@ -8072,7 +8096,9 @@ function Alertes() {
           )}
         </div>
       </Reveal>
+      </div>
 
+      <div className="workspace-pane" hidden={section!=='watch'}>
       <div className="panel" style={{ padding:20 }}>
         <h3 style={{ margin:'0 0 12px', fontSize:15 }}>
           { (cfg.marches || []).length } marché(s) surveillé(s)
@@ -8130,8 +8156,9 @@ function Alertes() {
       </div>
 
       <PanneauScan />
+      </div>
 
-      <div className="panel" style={{ padding:20 }}>
+      <div className="panel workspace-section" hidden={section!=='history'} style={{ padding:20 }}>
         <h3 style={{ margin:'0 0 12px', fontSize:15 }}>Alertes envoyées</h3>
         {!(cfg.derniers || []).length && <span style={{ color:'var(--dim)', fontSize:12.5 }}>Aucune alerte envoyée pour l'instant.</span>}
         <div style={{ display:'grid', gap:8 }}>
@@ -8321,10 +8348,10 @@ function Termes() {
   };
 
   return (
-    <div>
+    <div className="workspace-page glossary-workspace">
       <Reveal>
         <h2 style={{ margin:'0 0 6px', fontSize:22 }}>
-          <i className="fas fa-graduation-cap" style={{ color:'#60a5fa', marginRight:10 }}></i>Termes
+          <i className="fas fa-graduation-cap" style={{ color:'var(--info)', marginRight:10 }}></i>Termes
         </h2>
         <p style={{ color:'var(--muted)', fontSize:13.5, margin:'0 0 16px', maxWidth:760 }}>
           Chaque terme indique ce que le moteur calcule réellement et où le voir.
@@ -8335,10 +8362,10 @@ function Termes() {
 
       <Reveal delay={60}>
         <div style={{ display:'flex', gap:10, flexWrap:'wrap', alignItems:'center', marginBottom:14 }}>
-          <input className="fld" placeholder="Rechercher un terme…" value={filtre}
+          <input className="fld" aria-label="Rechercher un terme" placeholder="Rechercher un terme…" value={filtre}
             onChange={e => setFiltre(e.target.value)} style={{ maxWidth:260 }} />
           {familles.map(f => (
-            <button key={f} onClick={() => setFamille(f)}
+            <button key={f} aria-pressed={famille===f} onClick={() => setFamille(f)}
               className={famille === f ? 'btn sm' : 'btn ghost sm'}>{f}</button>
           ))}
           <button className="btn sm" style={{ marginLeft:'auto' }}
@@ -8395,7 +8422,7 @@ function Termes() {
                 onChange={e => setForm(f => ({ ...f, ou:e.target.value }))}
                 placeholder="ex. zone repérée à la main sur le graphique" />
             </label>
-            {err && <div style={{ fontSize:12, color:'#f87171' }}><i className="fas fa-circle-exclamation" style={{ marginRight:6 }}></i>{err}</div>}
+            {err && <div style={{ fontSize:12, color:'var(--bad)' }}><i className="fas fa-circle-exclamation" style={{ marginRight:6 }}></i>{err}</div>}
             <div style={{ display:'flex', gap:8 }}>
               <button className="btn sm" onClick={enregistrer} disabled={busy}>
                 {busy ? '…' : <><i className="fas fa-check"></i> {edition ? 'Enregistrer' : 'Ajouter'}</>}
@@ -8408,22 +8435,23 @@ function Termes() {
         </Reveal>
       )}
 
-      <div style={{ display:'grid', gap:10, gridTemplateColumns:'repeat(auto-fit,minmax(330px,1fr))' }}>
+      <p className="workspace-muted" role="status">{liste.length} terme(s) sur {tous.length}</p>
+      <div className="workspace-glossary-grid">
         {liste.map(t => (
           <Reveal key={(t.id || t.sigle)} delay={40}>
-            <div className="panel" style={{ padding:'14px 16px', height:'100%' }}>
+            <div className="panel glossary-card" style={{ padding:'14px 16px', height:'100%' }}>
               <div style={{ display:'flex', alignItems:'baseline', gap:8, flexWrap:'wrap' }}>
-                <b style={{ fontSize:15, color:'#93c5fd' }}>{t.sigle}</b>
-                <span style={{ fontSize:12.5, color:'#e2e8f0' }}>{t.nom}</span>
+                <b style={{ fontSize:15, color:'var(--info)' }}>{t.sigle}</b>
+                <span style={{ fontSize:12.5, color:'var(--txt)' }}>{t.nom}</span>
                 <span className="tag" style={{ fontSize:10.5 }}>{t.f}</span>
                 {t.perso && (
                   <span style={{ marginLeft:'auto', display:'flex', gap:8 }}>
                     <button onClick={() => ouvrirEdition(t)} title="Modifier"
-                      style={{ background:'none', border:'none', color:'#60a5fa', cursor:'pointer', fontSize:12 }}>
+                      style={{ background:'none', border:'none', color:'var(--info)', cursor:'pointer', fontSize:12 }}>
                       <i className="fas fa-pen"></i>
                     </button>
                     <button onClick={() => supprimer(t.id)} title="Supprimer"
-                      style={{ background:'none', border:'none', color:'#f87171', cursor:'pointer', fontSize:12 }}>
+                      style={{ background:'none', border:'none', color:'var(--bad)', cursor:'pointer', fontSize:12 }}>
                       <i className="fas fa-trash"></i>
                     </button>
                   </span>
@@ -8431,7 +8459,8 @@ function Termes() {
               </div>
               <div style={{ fontSize:12, color:'var(--dim)', margin:'3px 0 7px' }}>{t.fr}</div>
               <p style={{ margin:'0 0 8px', fontSize:13, color:'var(--muted)', lineHeight:1.6 }}>{t.def}</p>
-              <div style={{ fontSize:11.5, color: t.perso ? '#93c5fd' : '#34d399' }}>
+              {t.piege&&<p className="workspace-glossary-warning"><b>Point de vigilance :</b> {t.piege}</p>}
+              <div style={{ fontSize:11.5, color: t.perso ? 'var(--info)' : 'var(--ok)' }}>
                 <i className={`fas ${t.perso ? 'fa-user' : 'fa-location-dot'}`} style={{ marginRight:5 }}></i>{t.ou}
               </div>
             </div>
@@ -9050,7 +9079,7 @@ function Outils() {
 
         {/* Les autres modules rendent encore du JSON : c'est leur nature. */}
         {data && !Array.isArray(data.lignes) && (
-          <pre style={{ marginTop:12, maxHeight:420, overflow:'auto' }}>{JSON.stringify(data, null, 2)}</pre>
+          <details className="workspace-help"><summary>Données techniques retournées par le module (JSON)</summary><pre className="workspace-raw-data">{JSON.stringify(data, null, 2)}</pre></details>
         )}
       </div>
 
@@ -9268,7 +9297,7 @@ function Pilote() {
       <div className="pilote-thread" ref={filRef} role="log" aria-live="polite"
         style={{ flex:1, minHeight:380, maxHeight:'calc(100vh - 330px)', overflowY:'auto',
           padding:'20px 18px 10px', background:'var(--bg)' }}>
-        {!messages.length && !busy && <div className="pro-chat-empty"><span><i className="fas fa-comments" aria-hidden="true"></i></span><h2>Votre espace de pilotage</h2><p>Consultez les stratégies, l'état du système et les scénarios. Les actions sensibles nécessitent une confirmation.</p><div>{PILOTE_RACCOURCIS.slice(0,4).map(r=><button className="btn ghost sm" key={r.l} onClick={()=>envoyer(r.t)}>{r.l}</button>)}</div></div>}
+        {!messages.length && !busy && <div className="pro-chat-empty"><span><i className="fas fa-comments" aria-hidden="true"></i></span><h2>Votre espace de pilotage</h2><p>Consultez les stratégies, l'état du système et les scénarios. Les actions sensibles nécessitent une confirmation.</p></div>}
         {messages.map((m, i) => {
           const moi = m.role === 'user';
           const confirmation = !moi && confirmationActive && i===messages.length-1 && !!m.action;
@@ -9346,12 +9375,13 @@ function Pilote() {
 
       {/* Raccourcis + saisie */}
       <div style={{ borderTop:'1px solid var(--border)', background:'var(--panel)', padding:'10px 18px 14px' }}>
-        <div style={{ display:'flex', gap:8, flexWrap:'wrap', marginBottom:10 }}>
+        <details className="workspace-help" open={!messages.length||undefined}><summary>Commandes rapides</summary>
+        <div className="workspace-command-list">
           {PILOTE_RACCOURCIS.map((r, i) => (
             <button key={i} className="btn ghost sm" style={{ padding:'5px 11px', fontSize:12 }}
               onClick={() => envoyer(r.t)} disabled={busy}>{r.l}</button>
           ))}
-        </div>
+        </div></details>
         {erreur && <div style={{ fontSize:12, color:'var(--bad)', marginBottom:8 }}>{erreur}</div>}
         <div style={{ display:'flex', gap:10, alignItems:'flex-end' }}>
           <textarea ref={champRef} className="fld" rows={1} aria-label="Message au pilote IA" value={saisie}
@@ -9382,9 +9412,9 @@ function WorkstationNav({ items, current, onNavigate, compact, onToggle }) {
   const h = React.createElement;
   const norm = s => String(s).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
   const groups = [
-    ['MARCHÉS',['live','radar','signals','macro','analyze','patterns']],
-    ['RECHERCHE',['strategies','quant','journal','risk']],
-    ['ESPACE',['pilote','alerts','systeme']]
+    ['MARCHÉS',['live','radar','signals','macro','analyze','news']],
+    ['RECHERCHE',['strategies','patterns','quant','add','history','termes']],
+    ['PILOTAGE',['pilote','risk','journal','alerts','outils','systeme']]
   ];
   const filtered = items.filter(n => (!n.hidden || query.trim()) && (!query.trim() || norm(n.label).includes(norm(query.trim()))));
   const navButton = n => h('button',{key:n.id,type:'button',title:n.label,'aria-label':n.label,className:'workspace-nav-link'+(current===n.id?' is-active':''),'aria-current':current===n.id?'page':undefined,onClick:()=>{onNavigate(n.id);setQuery('');}},h('i',{className:'fas '+n.icon,'aria-hidden':true}),h('span',null,n.label));
@@ -9424,17 +9454,21 @@ const ROUTE_TO_TAB = {
   '/risk': 'risk',
   '/macro': 'macro',
   '/ai': 'pilote',
-  '/news': 'macro',
-  '/history': 'analyze',
-  '/terms': 'strategies',
-  '/glossary': 'strategies',
+  '/news': 'news',
+  '/history': 'history',
+  '/terms': 'termes',
+  '/glossary': 'termes',
   '/alerts': 'alerts',
-  '/tools': 'systeme',
+  '/tools': 'outils',
   '/system': 'systeme',
   '/patterns': 'patterns'
 };
 
 const TAB_TO_ROUTE = {
+  analyze: '/terminal#analyse',
+  history: '/terminal#historique',
+  add: '/strategies#ajouter',
+  termes: '/patterns#glossaire',
   live: '/terminal',
   radar: '/radar',
   signals: '/signals',
@@ -9444,6 +9478,7 @@ const TAB_TO_ROUTE = {
   journal: '/journal',
   risk: '/risk',
   macro: '/macro',
+  cot: '/macro#cot',
   pilote: '/ai',
   news: '/news',
   alerts: '/alerts',
@@ -9451,8 +9486,13 @@ const TAB_TO_ROUTE = {
   systeme: '/system'
 };
 
-function Dashboard({ user, onLogout, pendingCommand, onCommandConsumed, themeMode, onToggleTheme }) {
-  const [tab, setTab] = useState(() => ROUTE_TO_TAB[typeof window !== 'undefined' ? window.location.pathname : ''] || 'live');
+function Dashboard({ user, onLogout, pendingCommand, onCommandConsumed, themeMode, onToggleTheme, quickActions }) {
+  const [tab, setTab] = useState(() => {
+    if(typeof window==='undefined')return 'live';
+    const root=ROUTE_TO_TAB[window.location.pathname]||'live';
+    const local={'live#analyse':'analyze','live#historique':'history','strategies#ajouter':'add','patterns#glossaire':'termes','macro#cot':'cot'};
+    return local[root+window.location.hash]||root;
+  });
   const [plusOuvert, setPlusOuvert] = useState(false);
   const [workspaceCompact,setWorkspaceCompact] = useState(()=>{try{return localStorage.getItem('5trade_sidebar_compact')==='1';}catch{return false;}});
   const toggleWorkspace = ()=>setWorkspaceCompact(v=>{try{localStorage.setItem('5trade_sidebar_compact',v?'0':'1');}catch{}return !v;});
@@ -9461,7 +9501,7 @@ function Dashboard({ user, onLogout, pendingCommand, onCommandConsumed, themeMod
     setPlusOuvert(false);
     try {
       const targetPath = TAB_TO_ROUTE[nextTab];
-      if (targetPath && window.location.pathname !== targetPath) {
+      if (targetPath && window.location.pathname+window.location.hash !== targetPath) {
         window.history.replaceState(null, '', targetPath);
       }
     } catch {}
@@ -9486,9 +9526,6 @@ function Dashboard({ user, onLogout, pendingCommand, onCommandConsumed, themeMod
   }, [pendingCommand, applyCommand, onCommandConsumed]);
   // Sur mobile, la barre du bas ne garde que l'essentiel ; le reste s'ouvre ici.
   const [result, setResult] = useState(null);
-  const [analyzeSubTab, setAnalyzeSubTab] = useState('new');
-  const [strategiesSubTab, setStrategiesSubTab] = useState('library');
-  const [systemSubTab, setSystemSubTab] = useState('health');
   const [strategies, setStrategies] = useState([]);
   const [history, setHistory] = useState([]);
   const [stats, setStats] = useState(null);
@@ -9590,7 +9627,7 @@ function Dashboard({ user, onLogout, pendingCommand, onCommandConsumed, themeMod
 
   // Onglets toujours visibles sur mobile, et ceux ranges dans « Plus ».
   const NAV_PRINCIPAL = ['live', 'analyze', 'strategies', 'journal'];
-  const NAV_SECONDAIRE = ['radar', 'signals', 'macro', 'patterns', 'quant', 'risk', 'pilote', 'add', 'history', 'news', 'termes', 'alerts', 'outils', 'systeme'];
+  const NAV_SECONDAIRE = ['radar', 'signals', 'macro', 'patterns', 'quant', 'risk', 'pilote', 'alerts', 'systeme'];
 
   const NAV = [
     { id:'live',       label:'Terminal',      icon:'fa-satellite-dish' },
@@ -9611,6 +9648,7 @@ function Dashboard({ user, onLogout, pendingCommand, onCommandConsumed, themeMod
     // Les news sont une entrée de premier niveau : un système de trading qui
     // ignore le calendrier économique trade dans le vide.
     { id:'news',       label:'News',      icon:'fa-newspaper', hidden:true },
+    { id:'cot',        label:'Positionnement COT', icon:'fa-chart-column', hidden:true },
     { id:'history',    label:'Historique',icon:'fa-clock-rotate-left', hidden:true },
     { id:'termes',     label:'Termes',    icon:'fa-graduation-cap', hidden:true },
     { id:'alerts',     label:'Alertes',    icon:'fa-bell' },
@@ -9621,6 +9659,8 @@ function Dashboard({ user, onLogout, pendingCommand, onCommandConsumed, themeMod
     { id:'systeme',    label:'Système',    icon:'fa-shield-halved' }
   ];
 
+  const [headerOpen,setHeaderOpen]=useState(false);
+  const rootTab=workspaceRoot(tab);
   return (
     <div style={{ minHeight:'100vh' }} className={`pad-mobile${workspaceCompact?" workspace-compact":""}`}>
       <a className="workspace-skip" href="#workspace-content">Aller au contenu principal</a>
@@ -9629,27 +9669,28 @@ function Dashboard({ user, onLogout, pendingCommand, onCommandConsumed, themeMod
               background:'rgba(9,13,20,.82)', backdropFilter:'blur(16px)' }}>
               <div className="hdr" style={{ maxWidth:1240, margin:'0 auto', padding:'12px 20px', display:'flex',
                 justifyContent:'space-between', alignItems:'center', gap:14, flexWrap:'wrap' }}>
-                <div style={{ display:'flex', alignItems:'center', gap:14 }}>
+                <div className="workspace-header-title" style={{ display:'flex', alignItems:'center', gap:14 }}>
                   {/* Logo 5trade : le mot en toutes lettres, rien à côté */}
-                  <div className="workspace-page-title"><span className="workspace-mobile-brand">5TRADE</span><h1>{tab==='live'?'Centre de trading':NAV.find(n=>n.id===tab)?.label}</h1><p>Analyse de marché · Recherche · Gestion du risque</p></div>
-                  <span className="badge" style={{ background:'rgba(16,185,129,.12)', color:'#34d399' }}>
+                  <div className="workspace-page-title"><span className="workspace-mobile-brand">5TRADE</span><h1>{tab==='live'?'Centre de trading':NAV.find(n=>n.id===tab)?.label}</h1></div>
+                  <span className="badge workspace-header-meta" style={{ background:'rgba(16,185,129,.12)', color:'#34d399' }}>
                     Espace de travail
                   </span>
-                  <span className="badge" style={{ background:'rgba(148,163,184,.1)', color:'var(--dim)' }}
+                  <span className="badge workspace-header-meta" style={{ background:'rgba(148,163,184,.1)', color:'var(--dim)' }}
                     title="Version de l'interface. Si elle ne correspond pas à la dernière livrée, rechargez avec Ctrl+Maj+R.">
                     {UI_VERSION}
                   </span>
                   {stats && (
-                    <span className="badge" style={{ background:'rgba(148,163,184,.1)', color:'var(--muted)' }}>
+                    <span className="badge workspace-header-meta" style={{ background:'rgba(148,163,184,.1)', color:'var(--muted)' }}>
                       <i className="fas fa-database"></i>{stats.total} stratégies
                     </span>
                   )}
                 </div>
-                <div style={{ display:'flex', alignItems:'center', gap:10 }}>
+                <button type="button" className="btn ghost sm workspace-header-toggle" aria-expanded={headerOpen} aria-controls="workspace-header-controls" onClick={()=>setHeaderOpen(v=>!v)}>Options</button>
+                <div id="workspace-header-controls" className={'workspace-header-controls'+(headerOpen?' is-open':'')} style={{ display:'flex', alignItems:'center', gap:10 }}>
                   <button className="btn sm" style={{
                     padding: '4px 10px', fontSize: 11,
                     background: derivStatutGlobal && derivStatutGlobal.connecte ? 'rgba(34,211,138,0.18)' : 'rgba(239,68,68,0.15)',
-                    color: derivStatutGlobal && derivStatutGlobal.connecte ? '#34d399' : '#f87171',
+                    color: derivStatutGlobal && derivStatutGlobal.connecte ? 'var(--ok)' : 'var(--bad)',
                     border: `1px solid ${derivStatutGlobal && derivStatutGlobal.connecte ? 'rgba(34,211,138,0.4)' : 'rgba(239,68,68,0.4)'}`
                   }} onClick={() => setDerivModalGlobal(true)} title="Broker Deriv : Token & App ID">
                     <i className="fas fa-plug" style={{ marginRight: 5 }}></i>
@@ -9666,7 +9707,7 @@ function Dashboard({ user, onLogout, pendingCommand, onCommandConsumed, themeMod
                     onClick={() => setRaccourcisModal(true)} title="Raccourcis clavier pro">
                     <i className="fas fa-keyboard" style={{ marginRight: 4 }}></i>Touches
                   </button>
-                  {typeof onToggleTheme === 'function' && (
+                  {typeof onToggleTheme === 'function' && !quickActions && (
                     <button className="btn ghost sm" style={{ padding: '4px 8px', fontSize: 11 }}
                       onClick={onToggleTheme} title={themeMode === 'light' ? 'Passer en mode sombre' : 'Passer en mode clair'}>
                       <i className={`fas ${themeMode === 'light' ? 'fa-moon' : 'fa-sun'}`} style={{ marginRight: 4, color: 'var(--accent)' }}></i>
@@ -9678,16 +9719,19 @@ function Dashboard({ user, onLogout, pendingCommand, onCommandConsumed, themeMod
                     {user.username}
                     {user.handle && <span style={{ color:'var(--dim)' }}> · {user.handle}</span>}
                   </span>
-                  <button className="btn ghost sm" onClick={onLogout}>
+                  <button className="btn ghost sm" aria-label="Déconnexion" onClick={onLogout}>
                     <i className="fas fa-right-from-bracket"></i>Déconnexion
                   </button>
+                  <small className="workspace-mobile-version">{UI_VERSION}</small>
                 </div>
+                {quickActions}
               </div>
             </header>
 
       <main className="wrap" id="workspace-content" tabIndex={-1}>
-              <WorkstationNav items={NAV} current={tab} onNavigate={navigateTab} compact={workspaceCompact} onToggle={toggleWorkspace} />
+              <WorkstationNav items={NAV} current={rootTab} onNavigate={navigateTab} compact={workspaceCompact} onToggle={toggleWorkspace} />
 
+        {workspaceGroups[rootTab] && <WorkspaceTabs label="Sections de la page" items={workspaceGroups[rootTab]} value={tab} onChange={navigateTab}/>}
         {loadErrors.length > 0 && <div className="workspace-notice" role="status"><i className="fas fa-triangle-exclamation" aria-hidden="true"></i><div><strong>Chargement partiel</strong><small>{loadErrors.join(' · ')} : données non actualisées.</small></div><button type="button" className="btn ghost sm" disabled={refreshing} onClick={load}>{refreshing?'Actualisation…':'Réessayer'}</button></div>}
         {loading ? (
           <div style={{ display:'grid', gap:14 }}>
@@ -9702,62 +9746,35 @@ function Dashboard({ user, onLogout, pendingCommand, onCommandConsumed, themeMod
             </div>
           </div>
         ) : (<>
-          {(tab === 'analyze' || tab === 'history') && (<>
-            {window.DesignBook && window.DesignBook.Tabs ? React.createElement(window.DesignBook.Tabs, {
-              ariaLabel: 'Sous-vues Analyse',
-              active: tab === 'history' ? 'history' : analyzeSubTab,
-              onChange: (id) => { setAnalyzeSubTab(id); if (tab === 'history') navigateTab('analyze'); },
-              items: [{ id: 'new', label: 'Nouvelle analyse' }, { id: 'history', label: `Historique (${history.length})` }]
-            }) : null}
-            {(tab === 'history' || analyzeSubTab === 'history') ? (
-              <History history={history} />
-            ) : (<>
-              <div className="stat-grid" style={{ marginBottom:18 }}>
-                <StatTile icon="fa-database" label="Stratégies" value={stats?.total || 0} color="#60a5fa" delay={0} />
-                <StatTile icon="fa-globe" label="Scrapées du web" value={(stats?.bySource?.search||0)+(stats?.bySource?.scrape||0)}
-                  color="var(--accent2)" delay={70} />
-                <StatTile icon="fa-clock-rotate-left" label="Analyses" value={history.length} color="#34d399" delay={140} />
-              </div>
-              <Analyzer onDone={setResult} />
-              {result && <Result result={result} onToJournal={sendToJournal} />}
-            </>)}
+          {tab === 'analyze' && (<>
+            <div className="stat-grid" style={{ marginBottom:18 }}>
+              <StatTile icon="fa-database" label="Stratégies" value={stats?.total || 0} color="#60a5fa" delay={0} />
+              <StatTile icon="fa-globe" label="Scrapées du web" value={(stats?.bySource?.search||0)+(stats?.bySource?.scrape||0)}
+                color="var(--accent2)" delay={70} />
+              <StatTile icon="fa-clock-rotate-left" label="Analyses" value={history.length} color="#34d399" delay={140} />
+            </div>
+            <Analyzer onDone={setResult} />
+            {result && <Result result={result} onToJournal={sendToJournal} />}
           </>)}
 
           <Garde>
             {tab === 'live' && <LiveMarket onToJournal={sendToJournal} />}
             {tab === 'radar' && (typeof MarketRadarPage === 'function' ? <MarketRadarPage api={api} onOpenTerminal={() => navigateTab('live')} /> : <div className="panel" style={{padding:18}}>Module Market Radar non chargé — rechargez avec Ctrl+Maj+R.</div>)}
             {tab === 'signals' && (typeof SignalsCenterPage === 'function' ? <SignalsCenterPage api={api} onToJournal={sendToJournal} onOpenTerminal={() => navigateTab('live')} /> : <div className="panel" style={{padding:18}}>Module Signaux non chargé — rechargez avec Ctrl+Maj+R.</div>)}
-            {(tab === 'macro' || tab === 'news') && (typeof MacroCenterPage === 'function' ? <MacroCenterPage api={api} initialSubTab={tab === 'news' ? 'news' : 'calendar'} renderNews={() => <NewsPage />} onOpenNews={() => navigateTab('macro')} /> : <div className="panel" style={{padding:18}}>Module Macro Kinshasa non chargé — rechargez avec Ctrl+Maj+R.</div>)}
+            {(tab === 'macro' || tab === 'cot') && (typeof MacroCenterPage === 'function' ? <MacroCenterPage api={api} view={tab==='cot'?'cot':'calendar'} onOpenNews={() => navigateTab('news')} /> : <div className="panel" style={{padding:18}}>Module Macro Kinshasa non chargé — rechargez avec Ctrl+Maj+R.</div>)}
             {tab === 'quant' && (typeof QuantLabPage === 'function' ? <QuantLabPage api={api} /> : <div className="panel" style={{padding:18}}>Module Quant Lab non chargé — rechargez avec Ctrl+Maj+R.</div>)}
             {tab === 'risk' && (typeof RiskCenterPage === 'function' ? <RiskCenterPage api={api} /> : <div className="panel" style={{padding:18}}>Module Risk Center non chargé — rechargez avec Ctrl+Maj+R.</div>)}
             {tab === 'patterns' && (typeof PatternsPage === 'function' ? <PatternsPage api={api} /> : <div className="panel" style={{padding:18}}>Module Motifs non chargé — rechargez avec Ctrl+Maj+R.</div>)}
             {tab === 'pilote' && <Pilote />}
             {tab === 'add' && <AddKnowledge refresh={load} />}
-            {(tab === 'strategies' || tab === 'termes') && (<>
-              {window.DesignBook && window.DesignBook.Tabs ? React.createElement(window.DesignBook.Tabs, {
-                ariaLabel: 'Sous-vues Stratégies',
-                active: tab === 'termes' ? 'glossary' : strategiesSubTab,
-                onChange: (id) => { setStrategiesSubTab(id); if (tab === 'termes') navigateTab('strategies'); },
-                items: [{ id: 'library', label: 'Bibliothèque' }, { id: 'glossary', label: 'Glossaire' }]
-              }) : null}
-              {(tab === 'termes' || strategiesSubTab === 'glossary')
-                ? <Termes />
-                : <Strategies strategies={strategies} onDelete={del} onSaved={load} onAdd={() => navigateTab('add')} />}
-            </>)}
+            {tab === 'strategies' && <Strategies strategies={strategies} onDelete={del} onSaved={load} onAdd={() => navigateTab('add')} />}
             {tab === 'journal' && <Journal prefill={prefill} onPrefillUsed={()=>setPrefill(null)} strategies={strategies} />}
+            {tab === 'history' && <History history={history} />}
+            {tab === 'termes' && <Termes />}
+            {tab === 'news' && <NewsPage />}
             {tab === 'alerts' && <><OperationsCenter notificationsOnly/><Alertes /></>}
             {tab === 'outils' && <Outils />}
-            {tab === 'systeme' && (<>
-              {window.DesignBook && window.DesignBook.Tabs ? React.createElement(window.DesignBook.Tabs, {
-                ariaLabel: 'Sous-vues Système',
-                active: systemSubTab,
-                onChange: setSystemSubTab,
-                items: [{ id: 'health', label: 'Santé & Télémétrie' }, { id: 'tools', label: 'Outils' }]
-              }) : null}
-              {systemSubTab === 'tools'
-                ? <Outils />
-                : <><OperationsCenter/><Systeme /></>}
-            </>)}
+            {tab === 'systeme' && <><OperationsCenter/><Systeme /></>}
           </Garde>
         </>)}
       </main>
@@ -9766,36 +9783,23 @@ function Dashboard({ user, onLogout, pendingCommand, onCommandConsumed, themeMod
           Les onglets secondaires vivent dans « Plus » au lieu de s'entasser. */}
       <nav className="mobile-nav" aria-label="Navigation mobile">
         {NAV.filter(n => NAV_PRINCIPAL.includes(n.id)).map(n => (
-          <button key={n.id} className={`mnav-btn ${tab===n.id?'on':''}`} aria-current={tab===n.id?'page':undefined}
+          <button key={n.id} aria-label={n.label} className={`mnav-btn ${rootTab===n.id?'on':''}`} aria-current={rootTab===n.id?'page':undefined}
             onClick={()=>navigateTab(n.id)}>
-            <i className={`fas ${n.icon}`} style={{ fontSize:16 }}></i>{n.label}
+            <i className={`fas ${n.icon}`} aria-hidden="true" style={{ fontSize:16 }}></i>{n.label}
           </button>
         ))}
-        <button className={`mnav-btn ${plusOuvert || NAV_SECONDAIRE.includes(tab) ? 'on' : ''}`}
-          aria-expanded={plusOuvert} aria-controls="workspace-mobile-menu" onClick={()=>setPlusOuvert(o=>!o)}>
-          <i className={`fas ${plusOuvert ? 'fa-xmark' : 'fa-ellipsis'}`} style={{ fontSize:16 }}></i>
+        <button className={`mnav-btn ${plusOuvert || NAV_SECONDAIRE.includes(rootTab) ? 'on' : ''}`}
+          aria-label={plusOuvert?'Fermer':'Plus'} aria-expanded={plusOuvert} aria-controls="workspace-mobile-menu" onClick={()=>setPlusOuvert(o=>!o)}>
+          <i className={`fas ${plusOuvert ? 'fa-xmark' : 'fa-ellipsis'}`} aria-hidden="true" style={{ fontSize:16 }}></i>
           {plusOuvert ? 'Fermer' : 'Plus'}
         </button>
       </nav>
-      {window.DesignBook && window.DesignBook.MobileSheet ? React.createElement(
-        window.DesignBook.MobileSheet,
-        { open: plusOuvert, title: 'Modules & Navigation', onClose: () => setPlusOuvert(false) },
-        NAV.filter(n => !n.hidden && NAV_SECONDAIRE.includes(n.id)).map(n => (
-          <button key={n.id} type="button" className={`btn ghost ${tab===n.id?'on':''}`}
-            onClick={()=>navigateTab(n.id)}>
-            <i className={`fas ${n.icon}`} aria-hidden="true"></i>{n.label}
-          </button>
-        ))
-      ) : (plusOuvert && (
-        <div className="mobile-plus" id="workspace-mobile-menu">
-          {NAV.filter(n => !n.hidden && NAV_SECONDAIRE.includes(n.id)).map(n => (
-            <button key={n.id} className={tab===n.id?'on':''}
-              onClick={()=>navigateTab(n.id)}>
-              <i className={`fas ${n.icon}`}></i>{n.label}
-            </button>
-          ))}
-        </div>
-      ))}
+      {window.DesignBook?.MobileSheet ? React.createElement(window.DesignBook.MobileSheet,
+        {open:plusOuvert,title:'Modules & Navigation',id:'workspace-mobile-menu',onClose:()=>setPlusOuvert(false)},
+        NAV.filter(n=>NAV_SECONDAIRE.includes(n.id)).map(n=><button key={n.id} type="button" aria-label={n.label} aria-current={rootTab===n.id?'page':undefined} className={'btn ghost '+(rootTab===n.id?'on':'')} onClick={()=>navigateTab(n.id)}><i className={'fas '+n.icon} aria-hidden="true"/>{n.label}</button>)) :
+      (plusOuvert && <div className="mobile-plus" id="workspace-mobile-menu">
+        {NAV.filter(n => NAV_SECONDAIRE.includes(n.id)).map(n => <button key={n.id} aria-label={n.label} className={rootTab===n.id?'on':''} onClick={()=>navigateTab(n.id)}><i className={'fas '+n.icon} aria-hidden="true"/>{n.label}</button>)}
+      </div>)}
 
       <DerivModal ouvert={derivModalGlobal} onClose={() => setDerivModalGlobal(false)} onRefresh={st => setDerivStatutGlobal(st)} />
       <RaccourcisModal ouvert={raccourcisModal} onClose={() => setRaccourcisModal(false)} />
@@ -9849,6 +9853,7 @@ function App() {
       .then(d => {
         if (d?.preferences) {
           window.__5tradePrefs = d.preferences;
+          if (d.preferences.theme === 'light' || d.preferences.theme === 'dark') setThemeMode(d.preferences.theme);
           if (d.preferences.theme === 'light') document.documentElement.setAttribute('data-theme', 'light');
           else if (d.preferences.theme === 'dark') document.documentElement.removeAttribute('data-theme');
         }
@@ -9890,10 +9895,8 @@ function App() {
   return (
     <>
       <CommandPaletteOverlay open={paletteOpen && !!user} onClose={() => setPaletteOpen(false)} onSelect={cmd => setPendingCommand({ ...cmd, _ts: Date.now() })} />
-      {user && typeof V2FloatingBar === 'function' && (
-        <V2FloatingBar onOpenPalette={() => setPaletteOpen(true)} themeMode={themeMode} onToggleTheme={toggleTheme} lang={lang} onToggleLang={toggleLang} />
-      )}
-      {user ? <Dashboard user={user} onLogout={logout} pendingCommand={pendingCommand} onCommandConsumed={() => setPendingCommand(null)} themeMode={themeMode} onToggleTheme={toggleTheme} /> : <Auth onLogin={setUser} />}
+      {user ? <Dashboard user={user} onLogout={logout} pendingCommand={pendingCommand} onCommandConsumed={() => setPendingCommand(null)} themeMode={themeMode} onToggleTheme={toggleTheme}
+        quickActions={typeof V2FloatingBar==='function'?<V2FloatingBar onOpenPalette={() => setPaletteOpen(true)} themeMode={themeMode} onToggleTheme={toggleTheme} lang={lang} onToggleLang={toggleLang}/>:null}/> : <Auth onLogin={setUser} />}
     </>
   );
 }

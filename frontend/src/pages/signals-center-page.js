@@ -13,6 +13,7 @@
   function SignalsCenterPage({api,onOpenTerminal}) {
     const {useState,useEffect,useCallback,useRef}=global.React;
     const e=global.React.createElement;
+    const [section,setSection]=useState('overview');
     const [feeds,setFeeds]=useState({}),[loadErrors,setLoadErrors]=useState([]),[loading,setLoading]=useState(false);
     const [instrument,setInstrument]=useState(''),[profile,setProfile]=useState(''),[tf,setTf]=useState('');
     const [busy,setBusy]=useState(false),[result,setResult]=useState(null),[error,setError]=useState('');
@@ -102,7 +103,8 @@
       catch(ex){if(id===analysisId.current)setError(ex.message||'Décision indisponible');}
       finally{if(id===analysisId.current)setBusy(false);}
     };
-    const panel=(title,...children)=>e('section',{className:'panel',style:{padding:16,minWidth:0}},e('h3',null,title),...children);
+    const groups={overview:['Surveillance automatique · état de publication','Surveillance persistante des setups (côté serveur)','Dernier scan · repérage sans ordre'],analysis:['Analyser un instrument actif','Six stratégies · observation du flux','OB 5 étoiles · diagnostic','Fiches à compléter avant test'],delivery:['Historique des signaux notifiés','Livraison des alertes'],observations:['Observations prospectives · paper']};
+    const panel=(title,...children)=>e('section',{className:'panel workspace-section',hidden:!groups[section].includes(title),style:{padding:16,minWidth:0}},e('h3',null,title),...children);
     const table=(headers,rows,empty)=>rows.length?e('div',{className:'research-table-wrap',style:{maxWidth:'100%',overflowX:'auto'}},e('table',{className:'research-table'},
       e('thead',null,e('tr',null,...headers.map(x=>e('th',{key:x,scope:'col'},x)))),
       e('tbody',null,...rows.map((row,i)=>e('tr',{key:i},...row.map((x,j)=>e('td',{key:j},value(x))))))))
@@ -117,13 +119,14 @@
     const fmtError={scan:'Dernier scan',journal:'Journal des signaux',paper:'Observations',publications:'Livraisons',instruments:'Instruments',profiles:'Stratégies',ops:'État de fonctionnement',readiness:'Diagnostic de publication'};
     const readiness=feeds.readiness;
     const reasons={instrument_inactif:'Instrument désactivé',instrument_non_selectionne:'Instrument actif non sélectionné',synthetique_recherche_uniquement:'Indice synthétique · recherche uniquement',aucune_version_publiable:'Aucune version publiable',aucune_fiche_compatible:'Aucune fiche compatible',aucune_unite_execution_supportee:'Unité d’exécution non supportée'};
-    return e('div',{style:{display:'grid',gridTemplateColumns:'minmax(0,1fr)',minWidth:0,gap:14}},
+    return e('div',{className:'workspace-page signals-workspace'},
       e('section',{className:'panel',style:{padding:18,minWidth:0}},
-        e('div',{className:'research-head'},e('div',null,e('div',{className:'research-eyebrow'},'5TRADE · MARCHÉS ET PREUVES'),
+        e('div',{className:'research-head'},e('div',null,
           e('h2',null,'Centre des signaux'),e('p',null,'Comprends la décision avant de lire les niveaux. Cet écran ne place aucun ordre.')),
           e('button',{type:'button',className:'btn ghost sm',onClick:load,disabled:loading},loading?'Actualisation…':'Actualiser')),
         feeds.ops?.deliveryMode==='observation'&&e('p',{role:'status',className:'research-muted'},'Mode observation · aucune alerte externe'),
         ...loadErrors.map(([key,message])=>e('p',{key,role:'status',className:'research-error'},fmtError[key]+' : '+message))),
+      e('nav',{className:'workspace-tabs','aria-label':'Sections des signaux'},...[['overview','Surveillance','fa-satellite-dish'],['analysis','Diagnostic','fa-crosshairs'],['delivery','Signaux & livraison','fa-bell'],['observations','Observations','fa-eye']].map(([id,label,icon])=>e('button',{key:id,type:'button','aria-pressed':section===id,className:section===id?'is-active':'',onClick:()=>setSection(id)},e('i',{className:'fas '+icon,'aria-hidden':true}),label))),
       panel('Surveillance automatique · état de publication',
         !readiness?e('p',{role:'status'},loading?'Vérification…':'Diagnostic indisponible. Aucun état de préparation supposé.'):
           e('div',null,
@@ -194,8 +197,8 @@
             e('ul',null,...(x.criteres||[]).map(c=>e('li',{key:c.label},(c.ok?'Vérifié · ':'Non établi · ')+c.label))),
             x.qualificationAvantRetest&&e('p',null,'Avant le premier retour : '+x.qualificationAvantRetest.etoiles+'/5 étoiles. Cela ne valide pas une entrée.')))),
           e('details',null,e('summary',null,'Confirmations d’entrée non évaluées'),e('ul',null,...(ob.confirmations||[]).map(c=>e('li',{key:c},c)))))),
-      typeof global.ObFiveReplayPanel==='function'&&e(global.ObFiveReplayPanel,{
-        key:keyFor(selected||{}),api,symbol:selected?.symbol,provider:selected?.provider}),
+      e('div',{className:'workspace-pane',hidden:section!=='analysis'},typeof global.ObFiveReplayPanel==='function'&&e(global.ObFiveReplayPanel,{
+        key:keyFor(selected||{}),api,symbol:selected?.symbol,provider:selected?.provider})),
       drafts.length>0&&panel('Fiches à compléter avant test',
         e('p',{className:'research-muted'},'Le texte source est conservé. Une fiche incomplète ne peut ni confirmer un signal ni envoyer une alerte.'),
         ...drafts.map(p=>e('details',{key:p.id},
