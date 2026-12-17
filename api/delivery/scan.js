@@ -124,7 +124,11 @@ async function scanComplet({ market, signals, tf = '15m', intervalleMin = INTERV
   // tourne dessus : multiplier les stratégies ne multiplie pas le réseau.
   // `strategies` peut être une fonction : la configuration de surveillance change
   // en cours de route, et un scan périodique doit relire les stratégies à jour.
-  const liste = (typeof strategies === 'function') ? ((await strategies()) || []) : strategies;
+  // Une sélection explicite (même vide, invalide ou entièrement désactivée)
+  // ne constitue jamais une autorisation de remplacer les règles originales.
+  const selectionExplicite = strategies != null;
+  const liste = (typeof strategies === 'function') ? await strategies() : strategies;
+  if (selectionExplicite && !Array.isArray(liste)) erreurs.push('Sélection de stratégies invalide : aucune évaluation générique');
   const demandees = (Array.isArray(liste) && liste.length) ? liste.filter(p=>p&&p.monitoringEnabled!==false&&(p.actif!==false||p.monitoringEnabled===true)) : [];
   const diagnosticsStrategies=demandees.map(p=>({id:p.id,titre:p.titre||p.id,monitoringEnabled:true,executable:Monitoring.executable(p),publicationAutorisee:false,qualificationParMarche:p.qualifiedMonitoringScopes||[],etat:Monitoring.executable(p)?'admissible_au_scan':'diagnostic_contrat',manquants:p.manquants||[],raison:p.motif||null}));
   if (mode!==MODES_SCAN.SURVEILLANCE && demandees.length > MAX_STRATEGIES) {
@@ -132,6 +136,7 @@ async function scanComplet({ market, signals, tf = '15m', intervalleMin = INTERV
   }
   const profils = (mode===MODES_SCAN.SURVEILLANCE?demandees:demandees.slice(0,MAX_STRATEGIES)).filter(Monitoring.executable);
   if (demandees.length && !profils.length) erreurs.push('Aucun profil demandé exécutable');
+  if (selectionExplicite && !demandees.length) erreurs.push('Aucune stratégie active sélectionnée : aucune évaluation générique');
   const patternState=typeof loadPatternState==='function'?await loadPatternState():undefined;
   const optionsDe = p => (p ? {
     profils: [p], strategieStricte: true, strict: true,
@@ -145,7 +150,7 @@ async function scanComplet({ market, signals, tf = '15m', intervalleMin = INTERV
   } : {});
   const passes = profils.length
     ? profils.map(p => ({ profil: p, options: optionsDe(p) }))
-    : (demandees.length ? [] : [{ profil: null, options: {} }]);
+    : (selectionExplicite ? [] : [{ profil: null, options: {} }]);
 
   // Unités de temps d'un symbole : l'unité de travail du scan, PLUS celles sous
   // lesquelles il est surveillé. Sans cela, les deux parcours pouvaient juger le
