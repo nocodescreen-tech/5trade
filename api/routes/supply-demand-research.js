@@ -8,6 +8,7 @@ const Worker=require('../engine/walk-forward-worker');
 const Fees=require('../core/frais');
 const DB=require('../core/db');
 const Proofs=require('../data-engine/research-proofs');
+const Specialist=require('../strategy-engine/specialist-research-bridge');
 const {eligiblePrefix}=require('../engine/fractal-trend-research');
 
 const scope=/^(R_(?:10|25|50|75|100|150|250)|1HZ(?:10|25|50|75|100|150|250)V|BOOM\d+|CRASH\d+|JD\d+)$/i;
@@ -41,7 +42,8 @@ module.exports=function monter(app,{requireAuth,Market,actifs=Instruments.obteni
  if(typeof app.post!=='function')return;
  app.get('/api/backtest/walk-forward/supply-demand/candidates',requireAuth,async(req,res)=>{
   try{
-   return res.json({success:true,candidats:W.candidats(await listStrategies(),req.query||{},actifs(),feeConfig())});
+   const docs=await listStrategies(),byId=new Map(docs.map(d=>[d.id,d]));
+   return res.json({success:true,candidats:W.candidats(docs,req.query||{},actifs(),feeConfig()).map(p=>Specialist.choix(byId.get(p.id),p))});
   }catch{return res.status(503).json({success:false,error:'Fiches Supply/Demand indisponibles.'});}
  });
  app.get('/api/backtest/research-proofs',requireAuth,async(req,res)=>{
@@ -67,6 +69,9 @@ module.exports=function monter(app,{requireAuth,Market,actifs=Instruments.obteni
    if(sr&&(b.reglages!==undefined||b.regleRechercheId!==undefined))throw Error('La variante S/R de recherche est figée et versionnée.');
    const doc=(await listStrategies()).find(d=>d.id===strategyId&&engine.correspond(d));
    if(!doc)throw Error('La fiche enregistrée ne correspond plus au moteur de recherche sélectionné.');
+   const liaison=Specialist.decrire(doc);
+   if(b.ficheSha256!==undefined&&b.ficheSha256!==liaison.ficheSha256)
+    return res.status(409).json({success:false,code:'RESEARCH_STRATEGY_CHANGED',error:'La fiche a changé depuis sa sélection. Rechargez les fiches avant de lancer le rejeu.'});
    const {reglages,origine,regle}=sr?{reglages:{params:SR.PREFS,sorties:SR.PREFS.sorties},origine:SR.PREFS.id}:W.preparer(b.reglages,doc,b.regleRechercheId);
    const fees=feeConfig();
    if(!Fees.fraisPour(symbol,1,fees).connu)throw Error('Renseigner les frais et le glissement de cet instrument avant le rejeu.');
@@ -103,9 +108,9 @@ module.exports=function monter(app,{requireAuth,Market,actifs=Instruments.obteni
       doc:{id:doc.id,title:doc.title,content:doc.content},reglages,fees,train,test,maxFolds},{signal:abort.signal});
    }finally{res.removeListener?.('close',cancel);}
    if(res.destroyed)return;
-   const report={success:result.ok,...result,instrument:{symbol,provider:'deriv',timeframe:'5m'},
+   const report={success:result.ok,...result,mode:'variante_recherche',publicationAutorisee:false,liaison,instrument:{symbol,provider:'deriv',timeframe:'5m'},
     data:{count:fenetre.length,requested:n,source,from:start,to:end,sha256:W.hash(fenetre)},
-    evidence:{schema:1,ficheId:doc.id,ficheHash:W.hash([doc.id,doc.title,doc.content]),feeHash:W.hash(fees),train,test,maxFolds,publicationAutorisee:false},
+    evidence:{schema:1,ficheId:doc.id,ficheHash:liaison.ficheSha256,feeHash:W.hash(fees),train,test,maxFolds,publicationAutorisee:false},
     preparation:{origine,reglages,...(regle?{regle}:{})},
     dataMtf:Object.entries(W.units).map(([k,timeframe])=>({timeframe,count:series[k].length,from:series[k][0]?.t,to:series[k].at(-1)?.t+Research.UT[k],sha256:W.hash(series[k])})),
     limite:sr?'Variante S/R de recherche. Entrée à l’ouverture M5 suivante, stop prioritaire sur bougie ambiguë, sortie intégrale au TP2 (hypothèse, allocations non déclarées), frais déclarés. Aucun accès au compte de trading.':'Variante de recherche. Entrée à l’ouverture M5 suivante, stop prioritaire sur une bougie ambiguë, allocations de sortie selon les réglages et frais déclarés. Aucun accès au compte de trading.'};

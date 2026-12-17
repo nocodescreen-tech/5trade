@@ -3,6 +3,7 @@
 const Monitoring=require('./monitoring-profile');
 const Contracts=require('./strategy-contract');
 const O=require('./orchestrateur-tf');
+const Specialist=require('./specialist-research-bridge');
 
 function inspecter(doc,{symbol,provider,tf},profileFor,version=null){
   if (!doc) return {ok:false,motif:'Fiche introuvable.'};
@@ -10,6 +11,8 @@ function inspecter(doc,{symbol,provider,tf},profileFor,version=null){
   const roles=O.rolesDe({timeframes:p.timeframesDeclares??p.timeframes});
   const units=O.ORDRE_ROLES.flatMap(role=>roles[role]).map(O.tfCanonique);
   const manquants=[...(p.manquants||[])];
+  const liaison=Specialist.decrire(doc);
+  if(liaison)manquants.push('Moteur spécialiste de recherche uniquement : contrat exact non pris en charge',...liaison.manquantsExact);
   if(doc.actif===false && !manquants.includes('stratégie désactivée'))manquants.push('stratégie désactivée');
   if(doc.type&&doc.type!=='strategy')manquants.push('document non exécutable comme stratégie');
   if(!Contracts.filtrerParClasse([doc],symbol,{provider}).compatibles.length)
@@ -25,6 +28,7 @@ function inspecter(doc,{symbol,provider,tf},profileFor,version=null){
 // Bind an admissible, previously unversioned profile to an immutable research
 // draft. Never modify an existing contract or grant publication.
 async function rattacherVersion(doc,profil,record,registry){
+  if(Specialist.decrire(doc))return {version:'snapshot-non-publie',raisonVersion:'Variante spécialiste de recherche, sans version du contrat exact'};
   const old=registry.verifierProfil(record,doc,profil);
   if(old.ok)return {version:old.version,etatVersion:record.etat};
   const snapshot={version:'snapshot-non-publie',raisonVersion:old.raison||'Version non vérifiée'};

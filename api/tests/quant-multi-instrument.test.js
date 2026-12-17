@@ -48,3 +48,25 @@ test('wrong result identity is never accepted and duplicate selection rejected',
  assert.match(rows[0].reason,/Identité/);
  await assert.rejects(runInstrumentBatch(api,{instruments:[instruments[0],instruments[0]],strategyId:'s'}),/Sélection invalide/);
 });
+test('specialist research pins the selected source and rejects mismatched mode, publication or fingerprint',async()=>{
+ const fingerprint='a'.repeat(64),endpoint='/backtest/walk-forward/sr-retest';
+ let mismatch={},callCount=0;
+ const api=async(p,opts)=>{
+  if(p.includes('/candidates'))return json({candidats:[{id:'s',eligible:true,srRetest:true,liaison:{endpoint,ficheSha256:fingerprint}}]});
+  callCount++;
+  assert.equal(p,endpoint);
+  const b=JSON.parse(opts.body);
+  assert.equal(b.ficheSha256,fingerprint);
+  return json({instrument:{symbol:b.symbol,provider:b.provider,timeframe:b.tf},mode:'variante_recherche',
+    publicationAutorisee:false,evidence:{ficheHash:fingerprint},...mismatch});
+ };
+ const run=()=>runInstrumentBatch(api,{instruments:[instruments[0]],strategyId:'s',tf:'5m',source:'live',count:2400,sync:false});
+ assert.equal((await run())[0].status,'done');
+ for(const invalid of [{mode:'fiche_exacte_recherche'},{publicationAutorisee:true},{evidence:{ficheHash:'old'}}]){
+  mismatch=invalid;
+  const result=(await run())[0];
+  assert.equal(result.status,'error');
+  assert.match(result.reason,/Preuve incohérente/);
+ }
+ assert.equal(callCount,4);
+});

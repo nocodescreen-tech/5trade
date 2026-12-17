@@ -129,6 +129,18 @@
       e('details',{style:card},e('summary',{style:{cursor:'pointer',fontWeight:650}},'Détails techniques et preuves du rejeu versionné'),...evidence,exportButton('Exporter JSON complet')));
   }
 
+  function researchPath(p){
+    const expected='/backtest/walk-forward'+(p.supplyDemand?'/supply-demand':p.srRetest?'/sr-retest':'');
+    if(p.liaison&&p.liaison.endpoint!==expected)throw Error('Le moteur lié à cette fiche ne correspond pas au rejeu demandé.');
+    return expected;
+  }
+  const researchSnapshot=p=>p.liaison?.ficheSha256?{ficheSha256:p.liaison.ficheSha256}:{};
+  function assertResearchSnapshot(p,report){
+    if(p.liaison?.ficheSha256&&(report.mode!=='variante_recherche'||report.publicationAutorisee!==false||
+      report.evidence?.ficheHash!==p.liaison.ficheSha256))
+      throw Error('Preuve incohérente : le rejeu ne correspond pas à la version de recherche sélectionnée.');
+  }
+
   const batchKey=x=>JSON.stringify([x.provider,x.symbol]);
   const batchLimit=8;
   function batchCatalogue(symbols){
@@ -161,11 +173,12 @@
         }else{
           const specialized=p.supplyDemand||p.srRetest;
           if(source==='archive'&&sync)await batchRequest(api,'/market/archive/sync',{...scope,nombre:count,multiTimeframe:!!specialized,...(!specialized?{strategyId}:{})});
-          const report=await batchRequest(api,'/backtest/walk-forward'+(p.supplyDemand?'/supply-demand':p.srRetest?'/sr-retest':''),{
-            ...scope,source,bougies:source==='archive'?count:800,pas:1,strategyIds:[strategyId],...(specialized?{strategyId}:{})
+          const report=await batchRequest(api,researchPath(p),{
+            ...scope,source,bougies:source==='archive'?count:800,pas:1,strategyIds:[strategyId],...(specialized?{strategyId,...researchSnapshot(p)}:{})
           });
           if(report.instrument?.symbol!==scope.symbol||report.instrument?.provider!==scope.provider||report.instrument?.timeframe!==scope.tf)
             throw Error('Identité du résultat différente de la sélection');
+          assertResearchSnapshot(p,report);
           Object.assign(row,{status:'done',report});
         }
       }catch(err){Object.assign(row,{status:'error',reason:err.message||'Calcul indisponible'});}
@@ -391,7 +404,7 @@
       setWfError('');
       setWfResult(null);
       try {
-        const r = await api('/backtest/walk-forward'+(selected.supplyDemand?'/supply-demand':selected.srRetest?'/sr-retest':''), {
+        const r = await api(researchPath(selected), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -401,7 +414,7 @@
             source: wfSource,
             strategyIds: [selected.id],
             ...(regleRechercheId?{regleRechercheId}:{}),
-            ...((selected.supplyDemand||selected.srRetest)?{strategyId:selected.id}:{}),
+            ...((selected.supplyDemand||selected.srRetest)?{strategyId:selected.id,...researchSnapshot(selected)}:{}),
             ...(selected.supplyDemand&&sdManual?{reglages:{
               pivot:sdNumber('pivot'),baseAtrMax:sdNumber('baseAtrMax'),rejetMecheRatio:sdNumber('rejetMecheRatio'),
               atrStopUT:sdSettings.atrStopUT,modeEntree:sdSettings.modeEntree,seuilRetestAtr:sdNumber('seuilRetestAtr'),
@@ -412,6 +425,7 @@
         });
         const d = await r.json().catch(() => ({}));
         if (!r.ok || d.success === false) throw new Error(d.error || `Walk-forward refusé (HTTP ${r.status})`);
+        assertResearchSnapshot(selected,d);
         setWfResult(d);
         if(d.persistence?.persisted)setProofRefresh(n=>n+1);
       } catch (err) {
@@ -603,6 +617,10 @@
               ...fiches.map(p => e('option', { key: p.id, value: p.id }, (p.titre || p.id) + (p.eligible ? '' : (p.supplyDemand||p.srRetest)&&p.instrument?' · test sur '+p.instrument+' M5':' · non admissible')))
             )
           ),
+          selected?.liaison && e('details',{className:'research-panel',style:{gridColumn:'1 / -1'},open:true},
+            e('summary',null,'Fiche liée au rejeu · Qualification exacte non disponible'),
+            e('p',null,'Le rejeu vérifie le titre et le texte sélectionnés, mais n’exécute que la variante de recherche. Il ne déclenche ni surveillance, ni publication, ni ordre.'),
+            e('ul',null,...(selected.liaison.manquantsExact||[]).map(m=>e('li',{key:m},m)))),
           selected?.srRetest && e('div',{className:'research-muted',style:{gridColumn:'1 / -1'}},
             e('strong',null,'Préparation automatique S/R Retest'),
             e('p',null,selected.preparation?.resume),
@@ -642,7 +660,7 @@
               sdField('tp1','Part au TP1 (%)'),sdField('tp2','Part au TP2 (%)'),sdField('tp3','Part au TP3 (%)')),
             sdManual&&!sdReady&&e('p',{role:'status'},'Complète les champs applicables. Les trois parts doivent totaliser 100 %, avec une part au TP2 ou TP3.')),
           e('button', { type: 'submit', className: 'btn primary', disabled: batchBusy || wfRunning || selected?.eligible !== true || !!scoped?.blocage || (selected?.supplyDemand && sdManual && !sdReady) },
-            wfRunning ? 'Calcul walk-forward…' : (selected?.srRetest||selected?.supplyDemand&&!sdManual)?'Lancer le Walk-Forward automatique':'Qualifier ma stratégie (Walk-Forward)'
+            wfRunning ? 'Calcul walk-forward…' : (selected?.srRetest||selected?.supplyDemand&&!sdManual)?'Lancer le rejeu de recherche':'Qualifier ma stratégie (Walk-Forward)'
           ),
           e('label',{style:{display:'grid',gap:4}},'Historique modèles intégrés',e('select',{className:'inp',value:historyLength,disabled:wfSyncing||wfRunning||qualifying||loopRunning,onChange:ev=>{setHistoryLength(ev.target.value);setQualResults(null);setLoopResults(null);setWfSyncMsg('');}},e('option',{value:'2400'},'2 400 bougies'),e('option',{value:'90d'},'90 jours continus cibles (1 000 minimum)'),e('option',{value:'50000'},'50 000 bougies maximum'))),
           e('button', { type: 'button', className: 'btn ghost', disabled: batchBusy || wfSyncing || wfRunning || !wfSymbol.trim(), onClick: syncArchive },

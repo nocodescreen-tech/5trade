@@ -4157,9 +4157,8 @@ app.get('/api/backtest/walk-forward/candidates',requireAuth,async(req,res)=>{
     const spec=specialised.flatMap(engine=>engine.candidats(docs,{symbol,provider,tf},actifs,config,WFFrais));
     const specById=new Map(spec.map(d=>[d.id,d]));
     const candidats=docs.filter(d=>d?.id&&(!d.type||d.type==='strategy')).map(doc=>{
-      if(specById.has(doc.id))return specById.get(doc.id);
-      const e=WFCandidate.inspecter(doc,{symbol,provider,tf},Signals.profilDepuisStrategie,versions?.[doc.id]);
-      return {id:doc.id,titre:doc.title||doc.id,eligible:e.ok,motif:e.motif};
+      const exact=WFCandidate.inspecter(doc,{symbol,provider,tf},Signals.profilDepuisStrategie,versions?.[doc.id]);
+      return require('./strategy-engine/specialist-research-bridge').choix(doc,specById.get(doc.id),exact);
     });
     return res.json({success:true,candidats,blocage:fraisWalkForward(symbol,config)});
   }catch{
