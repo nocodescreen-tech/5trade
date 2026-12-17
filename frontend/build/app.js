@@ -10370,12 +10370,13 @@ function LiveMarket({
         color: m.bias === 'BULLISH' || m.bias === 'HAUSSIER' ? '#34d399' : m.bias === 'BEARISH' || m.bias === 'BAISSIER' ? '#f87171' : 'var(--dim)',
         fontSize: 10
       }
-    }, m.bias || '—')))), activeWatch && /*#__PURE__*/React.createElement("div", {
+    }, m.bias || '—')))), activeWatch ? /*#__PURE__*/React.createElement("div", {
       style: {
         fontSize: 11,
         color: 'var(--muted)',
         display: 'flex',
         justifyContent: 'space-between',
+        alignItems: 'center',
         flexWrap: 'wrap',
         gap: 6,
         paddingTop: 6,
@@ -10390,7 +10391,83 @@ function LiveMarket({
         fontSize: 10,
         color: 'var(--dim)'
       }
-    }, activeWatch.contract?.setup_id || activeWatch.id, " \xB7 surveillance \u2260 signal")));
+    }, activeWatch.contract?.setup_id || activeWatch.id, " \xB7 surveillance \u2260 signal"), /*#__PURE__*/React.createElement("button", {
+      type: "button",
+      className: "btn ghost sm",
+      style: {
+        padding: '2px 8px',
+        fontSize: 10
+      },
+      onClick: async () => {
+        await api(`/setups/watches/${encodeURIComponent(activeWatch.id)}`, {
+          method: 'DELETE'
+        }).catch(() => {});
+        setLiveWatches(prev => prev.filter(w => w.id !== activeWatch.id));
+      }
+    }, "Arr\xEAter")) : (meilleurSetup?.levels?.entry && Number.isFinite(meilleurSetup.levels.entry) || report?.atr14 && prix) && /*#__PURE__*/React.createElement("div", {
+      style: {
+        display: 'flex',
+        justifyContent: 'space-between',
+        alignItems: 'center',
+        gap: 8,
+        paddingTop: 8,
+        marginTop: 8,
+        borderTop: '1px solid var(--border)'
+      }
+    }, /*#__PURE__*/React.createElement("span", {
+      style: {
+        fontSize: 10.5,
+        color: 'var(--dim)'
+      }
+    }, "Alertes approche opt-in (hors signal)"), /*#__PURE__*/React.createElement("button", {
+      type: "button",
+      className: "btn ghost sm",
+      style: {
+        padding: '3px 9px',
+        fontSize: 10.5
+      },
+      onClick: async () => {
+        const atr = Number(report?.atr14) || Number(prix) * 0.002;
+        const entry = Number(meilleurSetup?.levels?.entry || prix);
+        const dir = (meilleurSetup?.sens || sensAffiche || 'BUY').toUpperCase() === 'SELL' ? 'SELL' : 'BUY';
+        const zoneLow = Number((entry - atr * 0.25).toFixed(4));
+        const zoneHigh = Number((entry + atr * 0.25).toFixed(4));
+        const invalidation = dir === 'BUY' ? Number((zoneLow - atr).toFixed(4)) : Number((zoneHigh + atr).toFixed(4));
+        const r = await api('/setups/watches', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify({
+            symbol,
+            provider,
+            tf,
+            direction: dir,
+            zoneLow,
+            zoneHigh,
+            approachDistance: Number((atr * 0.6).toFixed(4)),
+            invalidation,
+            notifyOnApproach: true,
+            timeframeProfile: ['H4', 'H1', 'M15', 'M5']
+          })
+        }).catch(() => null);
+        const d = r && r.ok ? await r.json().catch(() => null) : null;
+        if (d?.success && d.watch) {
+          setLiveWatches(prev => [d.watch, ...prev]);
+          setLiveEvents(prev => [{
+            at: Date.now(),
+            type: 'WATCH',
+            label: `Surveillance opt-in activée (${dir})`,
+            tone: 'info'
+          }, ...prev].slice(0, 8));
+        }
+      }
+    }, /*#__PURE__*/React.createElement("i", {
+      className: "fas fa-bell",
+      style: {
+        marginRight: 5
+      }
+    }), "Surveiller zone (opt-in)")));
   })(), /*#__PURE__*/React.createElement(LiveDecisionCenter, {
     decision: decision,
     sse: sse,
