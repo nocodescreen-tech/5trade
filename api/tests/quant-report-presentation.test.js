@@ -33,3 +33,10 @@ test('legacy sparse reports do not crash or infer a successful qualification',()
  assert.match(txt,/Non mesuré/);
  assert.doesNotMatch(txt,/Critères historiques atteints/);
 });
+
+test('walk-forward explains that a selected exit target was unavailable',()=>{
+ const r=structuredClone(base);
+ r.folds[0].training[0].diagnostic.openRejections.unavailableTarget=1;
+ assert.match(words(ctx.testReport(e,r)),/Objectif de sortie non disponible : 1/);
+ assert.doesNotMatch(words(ctx.testReport(e,base)),/Objectif de sortie non disponible/);
+});

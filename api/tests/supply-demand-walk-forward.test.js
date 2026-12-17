@@ -61,7 +61,7 @@ test('walk-forward runs real timestamped slices without writing to the live regi
 test('automatic preparation is frozen, reproducible and never silently repairs custom input',()=>{
  const base=W.preparer();
  assert.deepEqual(base.reglages.sorties,[0,100,0]);
- assert.equal(base.origine,'sd-reference-v1');
+ assert.equal(base.origine,'sd-reference-v2');
  assert.deepEqual(W.preparer(),base);
  assert.throws(()=>W.preparer({}),/Définir/);
  assert.throws(()=>W.preparer(null));
@@ -88,7 +88,7 @@ test('automatic request needs no user parameters, uses configured fees and reads
  assert.equal(res.s,200,res.body.error);
  assert.deepEqual(reads.map(x=>x[1]).sort(),['15m','1h','4h','5m']);
  assert(reads.every(x=>x[0]==='R_75'&&x[2]==='deriv'));
- assert.equal(res.body.preparation.origine,'sd-reference-v1');
+ assert.equal(res.body.preparation.origine,'sd-reference-v2');
  assert.equal(res.body.data.count,800);
  assert.equal(res.body.folds.length,2);
  assert.equal(res.body.publicationAutorisee,false);
@@ -206,7 +206,7 @@ test('diagnoses absent, unsupported and conflicting sourced exits without choosi
  for(const pair of [[two,three],[three,two]]){
   assert.deepEqual(diagnostiquer(fiche(...pair)),{etat:'objectifs_contradictoires',regle:null});
   assert.throws(()=>W.preparer(undefined,fiche(...pair),valid.id),/se contredisent/);
-  assert.equal(W.preparer(undefined,fiche(...pair)).origine,'sd-reference-v1');
+  assert.equal(W.preparer(undefined,fiche(...pair)).origine,'sd-reference-v2');
  }
  assert.equal(diagnostiquer(fiche(two,same)).regle.id,diagnostiquer(fiche(same,two)).regle.id);
 });
@@ -281,4 +281,18 @@ test('replay attributes the observed furthest Supply/Demand stage without manufa
  assert.equal(r.diagnostic.byReason['M15 : premier retour sans rejet conforme'],1);
  assert.equal(r.diagnostic.byReason['M5 : aucune cassure de structure confirmée'],1);
  assert.equal(Object.values(r.diagnostic.byReason).reduce((a,b)=>a+b,0),6);
+});
+
+test('unavailable TP3 blocks a configured allocation without inventing a fill, but TP2 remains usable',()=>{
+ const step=S.UT.M5,window=[mk(0),mk(step,101,95),mk(2*step),mk(3*step)];
+ const levels={stop:102,tp1:98,tp2:96,tp3:null};
+ const inspect=({asOf})=>({statut:'evalue',candidat:asOf===step?
+  {direction:'SELL',zone:{detectee:0},entreeAt:asOf,niveaux:levels}:null});
+ const run=sorties=>W.rejouer(window,{},W.configurer({...input,sorties}),{symbol:'R_75',fees,inspect});
+ const blocked=run([0,50,50]);assert.equal(blocked.trades.length,0);
+ assert.equal(blocked.diagnostic.openRejections.unavailableTarget,1);
+ assert.equal(run([0,100,0]).trades[0].resultat,'tp2');
+ const p={side:-1,p:levels,entree:100,risk:2,gross:0,reste:100,pris:new Set()};
+ assert.equal(W.avancer(p,window[1],[0,0,100]),null);
+ assert.equal(p.gross,0);
 });

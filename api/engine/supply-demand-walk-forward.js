@@ -8,7 +8,7 @@ const F=require('../core/frais');
 const SourcedRule=require('../strategy-engine/sourced-replay-rule');
 const units={H4:'4h',H1:'1h',M15:'15m',M5:'5m'};
 const scope=/^(R_(?:10|25|50|75|100|150|250)|1HZ(?:10|25|50|75|100|150|250)V|BOOM\d+|CRASH\d+|JD\d+)$/;
-const engine='supply-demand-h4-h1-m15-m5-replay-v1';
+const engine='supply-demand-h4-h1-m15-m5-replay-v2';
 const hash=x=>crypto.createHash('sha256').update(JSON.stringify(x)).digest('hex');
 
 function correspond(doc){
@@ -43,7 +43,7 @@ function configurer(input={}){
 // Stable baseline for research only. Do not tune using the validation data
 // or write these choices to the saved strategy, live profile or account.
 const AUTOMATIQUE=Object.freeze({
- id:'sd-reference-v1',
+ id:'sd-reference-v2',
  reglages:Object.freeze({pivot:2,baseAtrMax:1,rejetMecheRatio:1,atrStopUT:'H1',
   modeEntree:'cloture',sorties:Object.freeze([0,100,0])}),
  resume:'Pivot confirmé sur 2 bougies de chaque côté, base ≤ 1 ATR, mèche ≥ corps, ATR du stop en H1, déclenchement à la clôture, sortie intégrale au TP2 (2R au niveau prévu).'
@@ -79,7 +79,7 @@ function avancer(position,b,sorties){
  }
  for(let j=0;j<3;j++){
   const target=p['tp'+(j+1)];
-  if(position.pris.has(j)||!sorties[j]||((side===1?b.h:b.l)-target)*side<0)continue;
+  if(position.pris.has(j)||!sorties[j]||!Number.isFinite(target)||target<=0||((side===1?b.h:b.l)-target)*side<0)continue;
   position.pris.add(j);position.gross+=sorties[j]*net(target)/100;position.reste-=sorties[j];
  }
  return position.reste===0?'tp'+(Math.max(...position.pris)+1):null;
@@ -87,7 +87,7 @@ function avancer(position,b,sorties){
 const STAGE_LABELS={h4_bias:'H4 : tendance directionnelle absente',h1_zone:'H1 : aucune zone valide alignée sur le biais',m15_history:'M15 : premier retour à la zone non vérifiable',m15_touch:'M15 : aucun retour dans la zone',m15_rejection:'M15 : premier retour sans rejet conforme',m5_history:'M5 : début de la confirmation non vérifiable',m5_confirmation:'M5 : aucune cassure de structure confirmée',m5_trigger:'M5 : déclenchement absent ou déjà passé',risk_plan:'Stop ou potentiel de 2R non mesurable'};
 function rejouer(window,series,reglages,{symbol,fees,inspect=S.inspecter}={}){
  const trades=[],utilisees=new Set();
- const diagnostic={evaluated:0,candidates:0,duplicates:0,entries:0,rejectedAtOpen:0,blockedByPosition:0,byReason:{},openRejections:{invalidRisk:0,pastFirstTarget:0,below2R:0}};
+ const diagnostic={evaluated:0,candidates:0,duplicates:0,entries:0,rejectedAtOpen:0,blockedByPosition:0,byReason:{},openRejections:{invalidRisk:0,pastFirstTarget:0,below2R:0,unavailableTarget:0}};
  let ouverte=null,enAttente=null;
  function fermer(b,resultat){
   const f=F.coutEnR(symbol,ouverte.entree,ouverte.risk,fees);
@@ -99,12 +99,14 @@ function rejouer(window,series,reglages,{symbol,fees,inspect=S.inspecter}={}){
   if(enAttente){
    const c=enAttente,p=c.niveaux,side=c.direction==='BUY'?1:-1,entree=b.o;
    const risk=side*(entree-p.stop);
-   // No assumed fill if the opening jumped beyond a first target or stop.
-   if(risk>0&&(p.tp1-entree)*side>0&&(p.tp2-entree)*side>=2*risk){
+   // Never silently reallocate an exit to a different target or coerce
+   // a missing target (null) into a numeric price.
+   const targetsAvailable=reglages.sorties.every((fraction,j)=>!fraction||Number.isFinite(p['tp'+(j+1)])&&p['tp'+(j+1)]>0);
+   if(targetsAvailable&&risk>0&&(p.tp1-entree)*side>0&&(p.tp2-entree)*side>=2*risk){
     ouverte={at:b.t,side,p,entree,risk,gross:0,reste:100,pris:new Set()};diagnostic.entries++;
    }else {
     diagnostic.rejectedAtOpen++;
-    const key=!(risk>0)?'invalidRisk':!((p.tp1-entree)*side>0)?'pastFirstTarget':'below2R';
+    const key=!targetsAvailable?'unavailableTarget':!(risk>0)?'invalidRisk':!((p.tp1-entree)*side>0)?'pastFirstTarget':'below2R';
     diagnostic.openRejections[key]++;
    }
    enAttente=null;

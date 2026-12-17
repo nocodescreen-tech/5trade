@@ -90,7 +90,7 @@
       const diagnostics=rows.map(([label,v])=>e('div',{key:label,style:{display:'flex',justifyContent:'space-between',gap:8,padding:'6px 0',borderBottom:'1px solid var(--border)'}},e('span',null,label),e('strong',null,reportNum(v,0))));
       if(d?.openRejections){
         diagnostics.push(e('h5',{key:'opening'},'Pourquoi les entrées ont été refusées'));
-        for(const [label,v] of [['Stop franchi ou risque invalide',d.openRejections.invalidRisk],['Premier objectif déjà dépassé',d.openRejections.pastFirstTarget],['Gain potentiel inférieur à deux fois le risque',d.openRejections.below2R]])diagnostics.push(paragraph(label+' : '+reportNum(v,0),label));
+        for(const [label,v] of [['Stop franchi ou risque invalide',d.openRejections.invalidRisk],['Premier objectif déjà dépassé',d.openRejections.pastFirstTarget],['Gain potentiel inférieur à deux fois le risque',d.openRejections.below2R],...(Number.isFinite(d.openRejections.unavailableTarget)?[['Objectif de sortie non disponible',d.openRejections.unavailableTarget]]:[])])diagnostics.push(paragraph(label+' : '+reportNum(v,0),label));
       }
       for(const [reason,v] of Object.entries(d?.byReason||{}).sort((a,b)=>b[1]-a[1]))diagnostics.push(paragraph(reason+' : '+reportNum(v,0)+' clôtures',reason));
       const reasons=t.selectionReasons?.length?t.selectionReasons:[t.reason].filter(Boolean);
