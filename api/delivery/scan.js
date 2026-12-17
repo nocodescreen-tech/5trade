@@ -404,8 +404,20 @@ async function scanComplet({ market, signals, tf = '15m', intervalleMin = INTERV
     const active = await tracker.listWatches({ activeOnly: true });
     for (const w of active) {
       const match = signaux.find((s) => (s.symbole || s.symbol) === w.symbol && s.provider === w.provider && Number.isFinite(s.prix ?? s.entry));
-      if (match) {
-        await tracker.evaluateTick({ symbol: w.symbol, provider: w.provider, price: Number(match.prix ?? match.entry), tickAt: fin });
+      let price = match ? Number(match.prix ?? match.entry) : null;
+      let tickAt = fin;
+      if (!Number.isFinite(price) && market && typeof market.series === 'function') {
+        try {
+          const s = await market.series(w.symbol, w.tf || tf, w.provider, 5);
+          const lastC = Array.isArray(s?.candles) && s.candles.length ? s.candles[s.candles.length - 1] : null;
+          if (lastC && Number.isFinite(lastC.c) && lastC.c > 0) {
+            price = Number(lastC.c);
+            if (Number.isSafeInteger(lastC.t) && lastC.t > 0) tickAt = lastC.t;
+          }
+        } catch {}
+      }
+      if (Number.isFinite(price) && price > 0) {
+        await tracker.evaluateTick({ symbol: w.symbol, provider: w.provider, price, tickAt });
       }
     }
   } catch {}

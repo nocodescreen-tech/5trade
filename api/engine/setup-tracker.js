@@ -389,11 +389,34 @@ function createSetupTracker({ sql = null, filePath = null, eventBus = EventBus, 
   };
 }
 
+async function dispatchSurveillanceAlert(alert) {
+  const token = String(process.env.TELEGRAM_BOT_TOKEN || '').trim();
+  const chatId = String(process.env.TELEGRAM_CHAT_ID || '').trim();
+  if (!token || !chatId || !alert?.message || alert?.surveillanceOnly !== true || alert?.signal !== false) {
+    return { sent: false, reason: 'skipped' };
+  }
+  const { fetchAvecReprise } = require('../core/reseau');
+  const url = `https://api.telegram.org/bot${encodeURIComponent(token)}/sendMessage`;
+  const resp = await fetchAvecReprise(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      chat_id: chatId,
+      text: alert.message,
+      disable_web_page_preview: true
+    })
+  });
+  return { sent: Boolean(resp?.ok), status: resp?.status || 0 };
+}
+
 let sharedTracker = null;
 function getSharedSetupTracker() {
   if (!sharedTracker) {
     const DB = require('../core/db');
-    sharedTracker = createSetupTracker({ sql: DB.isPg() ? DB.client() : null });
+    sharedTracker = createSetupTracker({
+      sql: DB.isPg() ? DB.client() : null,
+      onSurveillanceAlert: dispatchSurveillanceAlert
+    });
   }
   return sharedTracker;
 }

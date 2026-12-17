@@ -5648,11 +5648,54 @@ function LiveMarket({ onToJournal }) {
                     </div>
                   ))}
                 </div>
-                {activeWatch && (
-                  <div style={{ fontSize: 11, color: 'var(--muted)', display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 6, paddingTop: 6, borderTop: '1px solid var(--border)' }}>
+                {activeWatch ? (
+                  <div style={{ fontSize: 11, color: 'var(--muted)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 6, paddingTop: 6, borderTop: '1px solid var(--border)' }}>
                     <span>Zone {activeWatch.direction}: <b style={{ color: 'var(--text)' }}>{ttFmt(activeWatch.zoneLow)} – {ttFmt(activeWatch.zoneHigh)}</b></span>
                     {activeWatch.invalidation != null && <span>Inv: {ttFmt(activeWatch.invalidation)}</span>}
                     <span style={{ fontSize: 10, color: 'var(--dim)' }}>{activeWatch.contract?.setup_id || activeWatch.id} · surveillance ≠ signal</span>
+                    <button type="button" className="btn ghost sm" style={{ padding: '2px 8px', fontSize: 10 }}
+                      onClick={async () => {
+                        await api(`/setups/watches/${encodeURIComponent(activeWatch.id)}`, { method: 'DELETE' }).catch(() => {});
+                        setLiveWatches(prev => prev.filter(w => w.id !== activeWatch.id));
+                      }}>
+                      Arrêter
+                    </button>
+                  </div>
+                ) : ((meilleurSetup?.levels?.entry && Number.isFinite(meilleurSetup.levels.entry)) || (report?.atr14 && prix)) && (
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, paddingTop: 8, marginTop: 8, borderTop: '1px solid var(--border)' }}>
+                    <span style={{ fontSize: 10.5, color: 'var(--dim)' }}>Alertes approche opt-in (hors signal)</span>
+                    <button type="button" className="btn ghost sm" style={{ padding: '3px 9px', fontSize: 10.5 }}
+                      onClick={async () => {
+                        const atr = Number(report?.atr14) || (Number(prix) * 0.002);
+                        const entry = Number(meilleurSetup?.levels?.entry || prix);
+                        const dir = (meilleurSetup?.sens || sensAffiche || 'BUY').toUpperCase() === 'SELL' ? 'SELL' : 'BUY';
+                        const zoneLow = Number((entry - atr * 0.25).toFixed(4));
+                        const zoneHigh = Number((entry + atr * 0.25).toFixed(4));
+                        const invalidation = dir === 'BUY' ? Number((zoneLow - atr).toFixed(4)) : Number((zoneHigh + atr).toFixed(4));
+                        const r = await api('/setups/watches', {
+                          method: 'POST',
+                          headers: { 'Content-Type': 'application/json' },
+                          body: JSON.stringify({
+                            symbol,
+                            provider,
+                            tf,
+                            direction: dir,
+                            zoneLow,
+                            zoneHigh,
+                            approachDistance: Number((atr * 0.6).toFixed(4)),
+                            invalidation,
+                            notifyOnApproach: true,
+                            timeframeProfile: ['H4', 'H1', 'M15', 'M5']
+                          })
+                        }).catch(() => null);
+                        const d = r && r.ok ? await r.json().catch(() => null) : null;
+                        if (d?.success && d.watch) {
+                          setLiveWatches(prev => [d.watch, ...prev]);
+                          setLiveEvents(prev => [{ at: Date.now(), type: 'WATCH', label: `Surveillance opt-in activée (${dir})`, tone: 'info' }, ...prev].slice(0, 8));
+                        }
+                      }}>
+                      <i className="fas fa-bell" style={{ marginRight: 5 }}></i>Surveiller zone (opt-in)
+                    </button>
                   </div>
                 )}
               </div>
