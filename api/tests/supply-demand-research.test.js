@@ -85,3 +85,12 @@ const cfg={pivot:1,baseAtrMax:1,rejetMecheRatio:1,atrStopUT:'H1',modeEntree:'clo
  const retest=S.inspecter({series:z,asOf:at+UT.M5,params:{...cfg,modeEntree:'retest',seuilRetestAtr:.2,delaiRetestM5:6}},S.autoriserPrefixes(z)).candidat;
  assert.equal(retest?.entreeAt,at+UT.M5);
 });
+
+test('an opposing zone between 2R and 3R leaves TP2 valid but removes TP3, symmetrically',()=>{
+ const p=S.niveaux({d:'BUY',prix:100,zone:{lo:98,hi:99},atrStop:4,zonesOpposees:[{lo:107.5,hi:108}]});
+ assert.equal(p.tp2,106);assert.equal(p.tp3,null);
+ const q=S.niveaux({d:'SELL',prix:100,zone:{lo:101,hi:102},atrStop:4,zonesOpposees:[{lo:92,hi:92.5}]});
+ assert.equal(q.tp2,94);assert.equal(q.tp3,null);
+ const r=S.niveaux({d:'BUY',prix:100,zone:{lo:98,hi:99},atrStop:4,zonesOpposees:[{lo:110,hi:112}]});
+ assert.equal(r.tp3,110);
+});

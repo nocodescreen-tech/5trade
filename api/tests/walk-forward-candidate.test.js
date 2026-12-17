@@ -105,5 +105,5 @@ test('one catalogue can keep the saved Supply/Demand fiche visible outside M5',(
  assert.equal(c('15m').eligible,false);
  assert.equal(c('15m').instrument,'R_75');
  assert.equal(c('5m').eligible,true);
- assert.equal(c('5m').preparation.id,'sd-reference-v1');
+ assert.equal(c('5m').preparation.id,'sd-reference-v2');
 });

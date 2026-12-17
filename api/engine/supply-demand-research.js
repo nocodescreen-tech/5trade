@@ -66,7 +66,10 @@ function niveaux({d,prix,zone,atrStop,zonesOpposees=[],capital=null}){
   .filter(p=>decalage(p,prix,d)>0).sort((a,b)=>decalage(a,b,d));
  // A nearer opposing barrier invalidates the required 2R potential.
  if(opposees[0]!=null&&decalage(opposees[0],prix,d)<2*r)return null;
- const tp3=opposees[0]!=null&&decalage(opposees[0],prix,d)>=3*r?opposees[0]:tp3Fixe;
+ // If the first opposing zone allows TP2 but blocks 3R, the plan
+ // must not project a TP3 through it. TP2 stays eligible.
+ const distance=opposees[0]==null?null:decalage(opposees[0],prix,d);
+ const tp3=distance===null?tp3Fixe:distance>=3*r?opposees[0]:null;
  return {entree:prix,stop,tp1,tp2,tp3,risquePrix:r,rrPrincipal:2,plafondRisquePct:.5,
   risqueMonetaireMax:Number.isFinite(capital)&&capital>0?capital*.005:null};
 }
