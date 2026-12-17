@@ -4642,6 +4642,8 @@ function LiveMarket({ onToJournal }) {
   const [symbol, setSymbol] = useState('frxXAUUSD');
   const [provider, setProvider] = useState('deriv');
   const [tf, setTf] = useState('5m');
+  const [liveWatches, setLiveWatches] = useState([]);
+  const [liveEvents, setLiveEvents] = useState([]);
   useEffect(() => {
     let active = true;
     setAiAnnotations(null);
@@ -4649,12 +4651,32 @@ function LiveMarket({ onToJournal }) {
       .then(r => r.json().catch(() => null))
       .then(d => { if (active && d?.success) setAiAnnotations(d.annotations || null); })
       .catch(() => {});
+    api('/setups/watches?active=1')
+      .then(r => r.ok ? r.json().catch(() => null) : null)
+      .then(d => {
+        if (active && d?.success && Array.isArray(d.watches)) {
+          setLiveWatches(d.watches.filter(w => w.symbol === symbol && w.provider === provider));
+        }
+      })
+      .catch(() => {});
     const ls = window.FiveTradeLiveStream;
     const unsub = ls && typeof ls.subscribe === 'function'
       ? ls.subscribe(ev => {
           const p = ev?.payload?.payload || ev?.payload;
           if (ev?.type === 'chart.annotated' && p?.symbol === symbol && p?.tf === tf && p?.provider===provider) {
             setAiAnnotations(p.annotations || null);
+            setLiveEvents(prev => [{ at: Date.now(), type: 'CHART', label: `Tracés IA actualisés (${tf})`, tone: 'info' }, ...prev].slice(0, 8));
+          } else if (ev?.type && ev.type.startsWith('setup.') && (!p?.symbol || p.symbol === symbol)) {
+            const st = p?.state || ev.type;
+            const tone = st === 'INVALIDATED' ? 'bad' : (st === 'ZONE_REACHED' || st === 'AWAITING_CONFIRMATION' ? 'ok' : 'warn');
+            const label = p?.surveillanceAlert?.title || `${st} · ${p?.tf || tf} ${p?.direction || ''} @ ${p?.price ?? '—'}`;
+            setLiveEvents(prev => [{ at: p?.tickAt || Date.now(), type: st, label, tone }, ...prev].slice(0, 8));
+            api('/setups/watches?active=1')
+              .then(r => r.ok ? r.json().catch(() => null) : null)
+              .then(d => { if (active && d?.success && Array.isArray(d.watches)) setLiveWatches(d.watches.filter(w => w.symbol === symbol && w.provider === provider)); })
+              .catch(() => {});
+          } else if (ev?.type === 'signal.published' && (!p?.symbol || p.symbol === symbol)) {
+            setLiveEvents(prev => [{ at: Date.now(), type: 'SIGNAL', label: `Signal publié · ${p?.direction || ''} ${p?.tf || tf}`, tone: 'ok' }, ...prev].slice(0, 8));
           }
         })
       : null;
@@ -5531,6 +5553,37 @@ function LiveMarket({ onToJournal }) {
                 />
               )}
             </div>
+
+            {/* Journal horodaté d'événements Live (sous le graphique) */}
+            <div style={{ padding: '8px 14px', borderTop: '1px solid var(--border)', background: 'rgba(15,23,42,.35)' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: liveEvents.length ? 6 : 0 }}>
+                <span style={{ fontSize: 10.5, fontWeight: 700, letterSpacing: '.06em', color: 'var(--dim)', textTransform: 'uppercase' }}>
+                  <i className="fas fa-stream" style={{ marginRight: 6, color: TT.accent }}></i>Journal live des événements · {symbol}
+                </span>
+                <span style={{ fontSize: 10.5, color: 'var(--dim)' }}>
+                  {liveWatches.length ? `${liveWatches.length} zone(s) sous surveillance` : 'Observation passive'}
+                </span>
+              </div>
+              {liveEvents.length > 0 ? (
+                <div style={{ display: 'grid', gap: 4, maxHeight: 112, overflowY: 'auto' }}>
+                  {liveEvents.map((ev, i) => (
+                    <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 11, color: 'var(--muted)' }}>
+                      <span style={{ fontFamily: 'monospace', fontSize: 10, color: 'var(--dim)' }}>
+                        {new Date(ev.at).toLocaleTimeString('fr-FR', { hour12: false })}
+                      </span>
+                      <span className="badge" style={{
+                        fontSize: 9.5,
+                        background: ev.tone === 'ok' ? 'rgba(16,185,129,.16)' : ev.tone === 'bad' ? 'rgba(239,68,68,.16)' : ev.tone === 'warn' ? 'rgba(245,158,11,.16)' : 'rgba(59,130,246,.14)',
+                        color: ev.tone === 'ok' ? '#34d399' : ev.tone === 'bad' ? '#f87171' : ev.tone === 'warn' ? '#fbbf24' : '#93c5fd'
+                      }}>{ev.type}</span>
+                      <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{ev.label}</span>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div style={{ fontSize: 11, color: 'var(--dim)' }}>Aucun événement de transition reçu sur cette session.</div>
+              )}
+            </div>
           </div>
 
           {/* L6 — Gestion des positions ouvertes */}
@@ -5556,6 +5609,56 @@ function LiveMarket({ onToJournal }) {
 
         {/* COLONNE DROITE : Cockpit Décisionnel Institutionnel Sticky */}
         <div className="workstation-right">
+          {/* Carte dédiée SITUATION LIVE : État du setup + rôles H4/H1/M15/M5 */}
+          {(() => {
+            const activeWatch = liveWatches[0] || null;
+            const stateLabels = {
+              DETECTED: { txt: 'Détecté', tone: 'info' },
+              APPROACHING: { txt: 'Approche', tone: 'warn' },
+              ZONE_REACHED: { txt: 'Zone atteinte', tone: 'ok' },
+              AWAITING_CONFIRMATION: { txt: 'Attente de clôture', tone: 'warn' },
+              CONFIRMED: { txt: 'Confirmé', tone: 'ok' },
+              PUBLISHED: { txt: 'Publié', tone: 'ok' },
+              INVALIDATED: { txt: 'Invalidé', tone: 'bad' },
+              EXPIRED: { txt: 'Expiré', tone: 'neutral' }
+            };
+            const st = activeWatch ? (stateLabels[activeWatch.state] || { txt: activeWatch.state, tone: 'info' }) : (meilleurSetup ? { txt: 'Confirmé', tone: 'ok' } : { txt: 'En observation', tone: 'neutral' });
+            const mtfRows = (aiAnnotations?.mtf?.timeframes && aiAnnotations.mtf.timeframes.length)
+              ? aiAnnotations.mtf.timeframes
+              : ['H4', 'H1', 'M15', 'M5'].map(u => {
+                  const key = u.toLowerCase();
+                  const c = confluence && (confluence[key] || confluence[u]);
+                  return { tf: u, bias: c?.bias || c?.tendance || 'NEUTRE', rsi14: c?.rsi14 ?? null };
+                });
+            return (
+              <div className="panel" style={{ padding: '12px 14px', borderColor: 'rgba(56,189,248,.28)' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+                  <span style={{ fontSize: 11, fontWeight: 800, letterSpacing: '.08em', color: '#38bdf8', textTransform: 'uppercase' }}>
+                    <i className="fas fa-satellite-dish" style={{ marginRight: 6 }}></i>Situation Live
+                  </span>
+                  <TtPill tone={st.tone} title="État du cycle de surveillance (distinct d’un signal publié)">{st.txt}</TtPill>
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 6, marginBottom: activeWatch ? 8 : 0 }}>
+                  {mtfRows.slice(0, 4).map((m, idx) => (
+                    <div key={idx} style={{ padding: '5px 7px', borderRadius: 6, background: 'var(--panel2)', border: '1px solid var(--border)', fontSize: 10.5 }}>
+                      <div style={{ fontWeight: 700, color: 'var(--text)' }}>{String(m.tf || '').toUpperCase()}</div>
+                      <div style={{ color: m.bias === 'BULLISH' || m.bias === 'HAUSSIER' ? '#34d399' : m.bias === 'BEARISH' || m.bias === 'BAISSIER' ? '#f87171' : 'var(--dim)', fontSize: 10 }}>
+                        {m.bias || '—'}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+                {activeWatch && (
+                  <div style={{ fontSize: 11, color: 'var(--muted)', display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 6, paddingTop: 6, borderTop: '1px solid var(--border)' }}>
+                    <span>Zone {activeWatch.direction}: <b style={{ color: 'var(--text)' }}>{ttFmt(activeWatch.zoneLow)} – {ttFmt(activeWatch.zoneHigh)}</b></span>
+                    {activeWatch.invalidation != null && <span>Inv: {ttFmt(activeWatch.invalidation)}</span>}
+                    <span style={{ fontSize: 10, color: 'var(--dim)' }}>{activeWatch.contract?.setup_id || activeWatch.id} · surveillance ≠ signal</span>
+                  </div>
+                )}
+              </div>
+            );
+          })()}
+
           {/* 03 — Cerveau de décision unifié */}
           <LiveDecisionCenter decision={decision} sse={sse} price={prix}
             at={(decision && decision.at) || (last && last.t)} symbol={symbol} tf={tf}

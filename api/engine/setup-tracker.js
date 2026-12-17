@@ -22,7 +22,61 @@ function canonicalKey({ provider, symbol, tf, direction, zoneLow, zoneHigh }) {
   return `${provider}:${symbol}:${tf}:${direction}:${Number(zoneLow)}:${Number(zoneHigh)}`;
 }
 
-function createSetupTracker({ sql = null, filePath = null, eventBus = EventBus } = {}) {
+function buildContractFields(w, overrides = {}) {
+  const meta = (w && w.meta && typeof w.meta === 'object') ? w.meta : {};
+  const status = overrides.status || w.state || STATES.DETECTED;
+  const reasons = Array.isArray(overrides.reasons)
+    ? overrides.reasons
+    : (Array.isArray(meta.reasons) ? meta.reasons : []);
+  const notifyOnApproach = Boolean(meta.notifyOnApproach);
+  return {
+    setup_id: w.id,
+    instrument: w.symbol,
+    fournisseur: w.provider,
+    strategy_id: w.strategyId ?? null,
+    rules_version: meta.rulesVersion || '1.0.0',
+    timeframe_profile: Array.isArray(meta.timeframeProfile) && meta.timeframeProfile.length
+      ? meta.timeframeProfile
+      : [w.tf],
+    source_candle_ids: Array.isArray(meta.sourceCandleIds) ? meta.sourceCandleIds : [],
+    object_ids: Array.isArray(meta.objectIds) ? meta.objectIds : [],
+    status,
+    reasons,
+    evaluated_at: overrides.evaluated_at || w.updatedAt || new Date().toISOString(),
+    quality_status: overrides.quality_status || meta.qualityStatus || 'VALIDATED',
+    notification_status: overrides.notification_status || meta.notificationStatus || (notifyOnApproach ? 'SURVEILLANCE_OPT_IN' : 'NONE')
+  };
+}
+
+function formatSurveillanceAlert(transition) {
+  const state = transition?.state;
+  let tag = '[SURVEILLANCE / approche]';
+  let label = 'Approche de zone';
+  if (state === STATES.ZONE_REACHED || state === STATES.AWAITING_CONFIRMATION) {
+    tag = '[ATTENTE / bougie ouverte]';
+    label = state === STATES.AWAITING_CONFIRMATION ? 'Attente de clôture' : 'Zone atteinte (bougie ouverte)';
+  } else if (state === STATES.INVALIDATED) {
+    tag = '[SURVEILLANCE / invalidé]';
+    label = 'Setup invalidé';
+  }
+  const dir = transition?.direction || '';
+  const sym = transition?.symbol || '';
+  const tf = transition?.tf || '';
+  const price = transition?.price != null ? transition.price : '—';
+  return {
+    tag,
+    label,
+    title: `${tag} ${sym} ${tf} ${dir}`.trim(),
+    message: `${tag} ${sym} (${transition?.provider || 'deriv'} · ${tf}) ${dir} @ ${price} — ${label}. Ceci est une alerte de surveillance, pas un signal qualifié.`,
+    surveillanceOnly: true,
+    signal: false,
+    setupId: transition?.id,
+    state,
+    tickAt: transition?.tickAt || Date.now()
+  };
+}
+
+function createSetupTracker({ sql = null, filePath = null, eventBus = EventBus, onSurveillanceAlert = null } = {}) {
   const storageFile = filePath || path.join(require('../core/dossiers').DATA_DIR, 'setup-watches.json');
   let initialized = false;
   let memoryCache = null;
@@ -76,7 +130,7 @@ function createSetupTracker({ sql = null, filePath = null, eventBus = EventBus }
   }
 
   function mapRow(r) {
-    return {
+    const base = {
       id: r.id,
       watchKey: r.watch_key || r.watchKey,
       symbol: r.symbol,
@@ -96,6 +150,7 @@ function createSetupTracker({ sql = null, filePath = null, eventBus = EventBus }
       createdAt: r.created_at || r.createdAt,
       updatedAt: r.updated_at || r.updatedAt
     };
+    return { ...base, contract: buildContractFields(base) };
   }
 
   async function listWatches({ activeOnly = false } = {}) {
@@ -138,6 +193,22 @@ function createSetupTracker({ sql = null, filePath = null, eventBus = EventBus }
     const nowIso = new Date().toISOString();
     const id = 'sw_' + crypto.createHash('sha1').update(watchKey).digest('hex').slice(0, 12);
 
+    const notifyOnApproach = Boolean(input.notifyOnApproach);
+    const meta = {
+      surveillanceOnly: true,
+      signal: false,
+      notifyOnApproach,
+      notificationStatus: notifyOnApproach ? 'SURVEILLANCE_OPT_IN' : 'NONE',
+      rulesVersion: input.rulesVersion ? String(input.rulesVersion) : '1.0.0',
+      timeframeProfile: Array.isArray(input.timeframeProfile) && input.timeframeProfile.length
+        ? input.timeframeProfile.map(String)
+        : [tf],
+      sourceCandleIds: Array.isArray(input.sourceCandleIds) ? input.sourceCandleIds.map(String) : [],
+      objectIds: Array.isArray(input.objectIds) ? input.objectIds.map(String) : [],
+      reasons: Array.isArray(input.reasons) ? input.reasons.map(String) : [],
+      qualityStatus: input.qualityStatus ? String(input.qualityStatus) : 'VALIDATED'
+    };
+
     const watch = {
       id,
       watchKey,
@@ -154,10 +225,11 @@ function createSetupTracker({ sql = null, filePath = null, eventBus = EventBus }
       lastTickAt: null,
       strategyId: input.strategyId ? String(input.strategyId) : null,
       notes: input.notes ? String(input.notes).slice(0, 400) : '',
-      meta: { surveillanceOnly: true, signal: false },
+      meta,
       createdAt: nowIso,
       updatedAt: nowIso
     };
+    watch.contract = buildContractFields(watch);
 
     if (sql) {
       const rows = await sql`
@@ -205,7 +277,7 @@ function createSetupTracker({ sql = null, filePath = null, eventBus = EventBus }
     return true;
   }
 
-  async function evaluateTick({ symbol, provider = 'deriv', price, tickAt = Date.now() } = {}) {
+  async function evaluateTick({ symbol, provider = 'deriv', price, tickAt = Date.now(), awaitingClose = false } = {}) {
     await init();
     if (!symbol || !Number.isFinite(price) || price <= 0 || !Number.isSafeInteger(tickAt) || tickAt <= 0) {
       return { evaluated: 0, transitions: [], reason: 'Tick invalide ou horodatage manquant' };
@@ -230,28 +302,17 @@ function createSetupTracker({ sql = null, filePath = null, eventBus = EventBus }
       if (invalidated) {
         nextState = STATES.INVALIDATED;
       } else if (inZone) {
-        nextState = STATES.ZONE_REACHED;
+        nextState = awaitingClose ? STATES.AWAITING_CONFIRMATION : STATES.ZONE_REACHED;
       } else if (dist <= w.approachDistance && w.state === STATES.DETECTED) {
         nextState = STATES.APPROACHING;
       }
 
       const nowIso = new Date().toISOString();
-      if (sql) {
-        await sql`
-          update setup_watches
-          set state = ${nextState}, last_price = ${price}, last_tick_at = ${tickAt}, updated_at = now()
-          where id = ${w.id}`;
-      } else {
-        const rows = loadFile();
-        const idx = rows.findIndex((r) => r.id === w.id);
-        if (idx >= 0) {
-          rows[idx] = { ...rows[idx], state: nextState, lastPrice: price, lastTickAt: tickAt, updatedAt: nowIso };
-          saveFile(rows);
-        }
-      }
+      const updatedMeta = { ...(w.meta || {}) };
+      let surveillanceAlert = null;
 
       if (nextState !== w.state) {
-        const payload = {
+        const basePayload = {
           id: w.id,
           symbol: w.symbol,
           provider: w.provider,
@@ -264,13 +325,53 @@ function createSetupTracker({ sql = null, filePath = null, eventBus = EventBus }
           surveillanceOnly: true,
           signal: false
         };
+        if (updatedMeta.notifyOnApproach === true) {
+          surveillanceAlert = formatSurveillanceAlert(basePayload);
+          updatedMeta.notificationStatus = 'SURVEILLANCE_SENT';
+          if (typeof onSurveillanceAlert === 'function') {
+            try {
+              await onSurveillanceAlert(surveillanceAlert);
+            } catch {
+              updatedMeta.notificationStatus = 'SURVEILLANCE_ERROR';
+            }
+          }
+          if (eventBus && typeof eventBus.publish === 'function') {
+            try {
+              eventBus.publish('setup.surveillance_alert', surveillanceAlert);
+            } catch {}
+          }
+        }
+        const contract = buildContractFields({ ...w, meta: updatedMeta, updatedAt: nowIso }, {
+          status: nextState,
+          evaluated_at: nowIso,
+          notification_status: updatedMeta.notificationStatus
+        });
+        const payload = {
+          ...basePayload,
+          contract,
+          ...(surveillanceAlert ? { surveillanceAlert } : {})
+        };
         transitions.push(payload);
         if (eventBus && typeof eventBus.publish === 'function') {
           try {
             if (nextState === STATES.APPROACHING) eventBus.publish(eventBus.EVENTS.SETUP_APPROACHING, payload);
-            else if (nextState === STATES.ZONE_REACHED) eventBus.publish(eventBus.EVENTS.SETUP_ZONE_REACHED, payload);
+            else if (nextState === STATES.ZONE_REACHED || nextState === STATES.AWAITING_CONFIRMATION) eventBus.publish(eventBus.EVENTS.SETUP_ZONE_REACHED, payload);
             else if (nextState === STATES.INVALIDATED) eventBus.publish(eventBus.EVENTS.SETUP_INVALIDATED, payload);
           } catch {}
+        }
+      }
+
+      if (sql) {
+        await sql`
+          update setup_watches
+          set state = ${nextState}, last_price = ${price}, last_tick_at = ${tickAt}, meta = ${sql.json(updatedMeta)}, updated_at = now()
+          where id = ${w.id}`;
+      } else {
+        const rows = loadFile();
+        const idx = rows.findIndex((r) => r.id === w.id);
+        if (idx >= 0) {
+          rows[idx] = { ...rows[idx], state: nextState, lastPrice: price, lastTickAt: tickAt, meta: updatedMeta, updatedAt: nowIso };
+          saveFile(rows);
         }
       }
     }
@@ -299,6 +400,8 @@ function getSharedSetupTracker() {
 
 module.exports = {
   STATES,
+  buildContractFields,
+  formatSurveillanceAlert,
   createSetupTracker,
   getSharedSetupTracker
 };

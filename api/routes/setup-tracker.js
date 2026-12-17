@@ -35,7 +35,8 @@ function registerSetupTrackerRoutes(app, { requireAuth, tracker = null } = {}) {
         symbol: String(b.symbol || '').trim(),
         provider: String(b.provider || 'deriv').trim().toLowerCase(),
         price: Number(b.price),
-        tickAt: b.tickAt === undefined ? Date.now() : Number(b.tickAt)
+        tickAt: b.tickAt === undefined ? Date.now() : Number(b.tickAt),
+        awaitingClose: Boolean(b.awaitingClose)
       });
       return res.json({ success: true, ...result });
     } catch (e) {
