@@ -16,7 +16,7 @@ const API_BASE = window.location.port === '5173' || window.location.protocol ===
 
 // Version de l'interface (affichée en en-tête) : permet de voir d'un coup d'œil
 // si la page ouverte est bien la dernière, ou une version restée en cache.
-const UI_VERSION = 'r2026-12-17-design-book-6';
+const UI_VERSION = 'r2026-12-17-design-book-7';
 const api = (path, opts = {}) => fetch(`${API_BASE}${path}`, {
   credentials: 'include',
   ...opts
@@ -8758,13 +8758,14 @@ function WorkspaceTabs({
 }
 const workspaceRoot = id => ({
   news: 'macro',
+  cot: 'macro',
   history: 'analyze',
   termes: 'patterns',
   add: 'strategies',
   outils: 'systeme'
 })[id] || id;
 const workspaceGroups = {
-  macro: [['macro', 'Contexte macro', 'fa-earth-africa'], ['news', 'Actualités', 'fa-newspaper']],
+  macro: [['macro', 'Contexte macro', 'fa-earth-africa'], ['cot', 'Positionnement COT', 'fa-chart-column'], ['news', 'Actualités', 'fa-newspaper']],
   analyze: [['analyze', 'Nouvelle analyse', 'fa-crosshairs'], ['history', 'Historique', 'fa-clock-rotate-left']],
   patterns: [['patterns', 'Motifs', 'fa-shapes'], ['termes', 'Glossaire', 'fa-book-open']],
   strategies: [['strategies', 'Bibliothèque', 'fa-book'], ['add', 'Ajouter une stratégie', 'fa-plus']],
@@ -17873,6 +17874,9 @@ const ROUTE_TO_TAB = {
   '/macro': 'macro',
   '/ai': 'pilote',
   '/news': 'news',
+  '/history': 'history',
+  '/terms': 'termes',
+  '/glossary': 'termes',
   '/alerts': 'alerts',
   '/tools': 'outils',
   '/system': 'systeme',
@@ -17892,6 +17896,7 @@ const TAB_TO_ROUTE = {
   journal: '/journal',
   risk: '/risk',
   macro: '/macro',
+  cot: '/macro#cot',
   pilote: '/ai',
   news: '/news',
   alerts: '/alerts',
@@ -17914,7 +17919,8 @@ function Dashboard({
       'live#analyse': 'analyze',
       'live#historique': 'history',
       'strategies#ajouter': 'add',
-      'patterns#glossaire': 'termes'
+      'patterns#glossaire': 'termes',
+      'macro#cot': 'cot'
     };
     return local[root + window.location.hash] || root;
   });
@@ -18159,6 +18165,11 @@ function Dashboard({
     id: 'news',
     label: 'News',
     icon: 'fa-newspaper',
+    hidden: true
+  }, {
+    id: 'cot',
+    label: 'Positionnement COT',
+    icon: 'fa-chart-column',
     hidden: true
   }, {
     id: 'history',
@@ -18459,8 +18470,9 @@ function Dashboard({
     style: {
       padding: 18
     }
-  }, "Module Signaux non charg\xE9 \u2014 rechargez avec Ctrl+Maj+R.")), tab === 'macro' && (typeof MacroCenterPage === 'function' ? /*#__PURE__*/React.createElement(MacroCenterPage, {
+  }, "Module Signaux non charg\xE9 \u2014 rechargez avec Ctrl+Maj+R.")), (tab === 'macro' || tab === 'cot') && (typeof MacroCenterPage === 'function' ? /*#__PURE__*/React.createElement(MacroCenterPage, {
     api: api,
+    view: tab === 'cot' ? 'cot' : 'calendar',
     onOpenNews: () => navigateTab('news')
   }) : /*#__PURE__*/React.createElement("div", {
     className: "panel",
@@ -18530,16 +18542,31 @@ function Dashboard({
     style: {
       fontSize: 16
     }
-  }), plusOuvert ? 'Fermer' : 'Plus')), plusOuvert && /*#__PURE__*/React.createElement("div", {
+  }), plusOuvert ? 'Fermer' : 'Plus')), window.DesignBook?.MobileSheet ? React.createElement(window.DesignBook.MobileSheet, {
+    open: plusOuvert,
+    title: 'Modules & Navigation',
+    id: 'workspace-mobile-menu',
+    onClose: () => setPlusOuvert(false)
+  }, NAV.filter(n => NAV_SECONDAIRE.includes(n.id)).map(n => /*#__PURE__*/React.createElement("button", {
+    key: n.id,
+    type: "button",
+    "aria-label": n.label,
+    "aria-current": rootTab === n.id ? 'page' : undefined,
+    className: 'btn ghost ' + (rootTab === n.id ? 'on' : ''),
+    onClick: () => navigateTab(n.id)
+  }, /*#__PURE__*/React.createElement("i", {
+    className: 'fas ' + n.icon,
+    "aria-hidden": "true"
+  }), n.label))) : plusOuvert && /*#__PURE__*/React.createElement("div", {
     className: "mobile-plus",
     id: "workspace-mobile-menu"
-  }, NAV.filter(n => NAV_SECONDAIRE.includes(n.id) && n.id !== 'add').map(n => /*#__PURE__*/React.createElement("button", {
+  }, NAV.filter(n => NAV_SECONDAIRE.includes(n.id)).map(n => /*#__PURE__*/React.createElement("button", {
     key: n.id,
     "aria-label": n.label,
     className: rootTab === n.id ? 'on' : '',
     onClick: () => navigateTab(n.id)
   }, /*#__PURE__*/React.createElement("i", {
-    className: `fas ${n.icon}`,
+    className: 'fas ' + n.icon,
     "aria-hidden": "true"
   }), n.label))), /*#__PURE__*/React.createElement(DerivModal, {
     ouvert: derivModalGlobal,

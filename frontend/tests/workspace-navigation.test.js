@@ -31,7 +31,7 @@ try {load('build/app.js'); console.log('compiled app module initialized');}catch
 active=ctx.LiveMarket||vm.runInContext('LiveMarket',ctx);states=[];try{let body=render();console.log('terminal shallow render ok');const nav=list(body,x=>typeof x.type==='function'&&x.type.name==='WorkspaceTabs')[0];assert.ok(nav);for(const [id,title] of nav.props.items){list(body,x=>x.type==='div'&&x.props.className==='workspace-pane').forEach(x=>assert.equal(typeof x.props.hidden,'boolean'));nav.props.onChange(id);body=render();assert.equal(list(body,x=>typeof x.type==='function'&&x.type.name==='WorkspaceTabs')[0].props.value,id);console.log('Terminal '+title+' state verified');}}catch(e){console.log(e.stack.slice(0,1800));process.exit(1);}
 active=props=>vm.runInContext('Dashboard',ctx)({...props,user:{username:'Fixture'},themeMode:'dark'});states=[];mock.history={replaceState:(_,__,path)=>{const [p,h]=path.split('#');mock.location.pathname=p;mock.location.hash=h?'#'+h:'';}};
 try{let body=render();const nav=list(body,x=>typeof x.type==='function'&&x.type.name==='WorkstationNav')[0];assert.ok(nav);
-for(const [id,parent] of [['news','macro'],['history','analyze'],['termes','patterns'],['add','strategies'],['outils','systeme']]){
+for(const [id,parent] of [['news','macro'],['cot','macro'],['history','analyze'],['termes','patterns'],['add','strategies'],['outils','systeme']]){
   nav.props.onNavigate(id);body=render();
   assert.equal(list(body,x=>typeof x.type==='function'&&x.type.name==='WorkstationNav')[0].props.current,parent);
   assert.equal(list(body,x=>typeof x.type==='function'&&x.type.name==='WorkspaceTabs')[0].props.value,id);
@@ -58,3 +58,5 @@ list(hist,x=>x.type==='input')[0].props.onChange({target:{value:'XAU'}});hist=re
 list(hist,x=>x.type==='select')[0].props.onChange({target:{value:'all'}});hist=render();assert.equal(rows().length,1);assert.ok(string(rows()[0]).includes('XAUUSD'));
 console.log('History filters, recorded decisions and empty state verified');
 for(const name of ['Analyzer','NewsPage','Termes','Outils']){active=vm.runInContext(name,ctx);states=[];assert.ok(render());console.log(name+': initial render verified');}
+
+active=()=>mock.MacroCenterPage({api:()=>{throw Error('Unexpected API request')},view:'cot'});states=[];assert.ok(string(render()).includes('Positionnement COT'));console.log('Dedicated COT view rendered without inventing unavailable data');

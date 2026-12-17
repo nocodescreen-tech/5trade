@@ -7,7 +7,7 @@ const API_BASE = (window.location.port === '5173' || window.location.protocol ==
 
 // Version de l'interface (affichée en en-tête) : permet de voir d'un coup d'œil
 // si la page ouverte est bien la dernière, ou une version restée en cache.
-const UI_VERSION = 'r2026-12-17-design-book-6';
+const UI_VERSION = 'r2026-12-17-design-book-7';
 const api = (path, opts = {}) =>
   fetch(`${API_BASE}${path}`, { credentials: 'include', ...opts });
 async function lireJsonApi(response, contexte = 'Requête API') {
@@ -4619,9 +4619,9 @@ function WorkspaceTabs({items, value, onChange, label}) {
     </button>)}
   </nav>;
 }
-const workspaceRoot = id => ({news:'macro',history:'analyze',termes:'patterns',add:'strategies',outils:'systeme'}[id] || id);
+const workspaceRoot = id => ({news:'macro',cot:'macro',history:'analyze',termes:'patterns',add:'strategies',outils:'systeme'}[id] || id);
 const workspaceGroups = {
-  macro:[['macro','Contexte macro','fa-earth-africa'],['news','Actualités','fa-newspaper']],
+  macro:[['macro','Contexte macro','fa-earth-africa'],['cot','Positionnement COT','fa-chart-column'],['news','Actualités','fa-newspaper']],
   analyze:[['analyze','Nouvelle analyse','fa-crosshairs'],['history','Historique','fa-clock-rotate-left']],
   patterns:[['patterns','Motifs','fa-shapes'],['termes','Glossaire','fa-book-open']],
   strategies:[['strategies','Bibliothèque','fa-book'],['add','Ajouter une stratégie','fa-plus']],
@@ -9455,6 +9455,9 @@ const ROUTE_TO_TAB = {
   '/macro': 'macro',
   '/ai': 'pilote',
   '/news': 'news',
+  '/history': 'history',
+  '/terms': 'termes',
+  '/glossary': 'termes',
   '/alerts': 'alerts',
   '/tools': 'outils',
   '/system': 'systeme',
@@ -9475,6 +9478,7 @@ const TAB_TO_ROUTE = {
   journal: '/journal',
   risk: '/risk',
   macro: '/macro',
+  cot: '/macro#cot',
   pilote: '/ai',
   news: '/news',
   alerts: '/alerts',
@@ -9486,7 +9490,7 @@ function Dashboard({ user, onLogout, pendingCommand, onCommandConsumed, themeMod
   const [tab, setTab] = useState(() => {
     if(typeof window==='undefined')return 'live';
     const root=ROUTE_TO_TAB[window.location.pathname]||'live';
-    const local={'live#analyse':'analyze','live#historique':'history','strategies#ajouter':'add','patterns#glossaire':'termes'};
+    const local={'live#analyse':'analyze','live#historique':'history','strategies#ajouter':'add','patterns#glossaire':'termes','macro#cot':'cot'};
     return local[root+window.location.hash]||root;
   });
   const [plusOuvert, setPlusOuvert] = useState(false);
@@ -9644,6 +9648,7 @@ function Dashboard({ user, onLogout, pendingCommand, onCommandConsumed, themeMod
     // Les news sont une entrée de premier niveau : un système de trading qui
     // ignore le calendrier économique trade dans le vide.
     { id:'news',       label:'News',      icon:'fa-newspaper', hidden:true },
+    { id:'cot',        label:'Positionnement COT', icon:'fa-chart-column', hidden:true },
     { id:'history',    label:'Historique',icon:'fa-clock-rotate-left', hidden:true },
     { id:'termes',     label:'Termes',    icon:'fa-graduation-cap', hidden:true },
     { id:'alerts',     label:'Alertes',    icon:'fa-bell' },
@@ -9756,7 +9761,7 @@ function Dashboard({ user, onLogout, pendingCommand, onCommandConsumed, themeMod
             {tab === 'live' && <LiveMarket onToJournal={sendToJournal} />}
             {tab === 'radar' && (typeof MarketRadarPage === 'function' ? <MarketRadarPage api={api} onOpenTerminal={() => navigateTab('live')} /> : <div className="panel" style={{padding:18}}>Module Market Radar non chargé — rechargez avec Ctrl+Maj+R.</div>)}
             {tab === 'signals' && (typeof SignalsCenterPage === 'function' ? <SignalsCenterPage api={api} onToJournal={sendToJournal} onOpenTerminal={() => navigateTab('live')} /> : <div className="panel" style={{padding:18}}>Module Signaux non chargé — rechargez avec Ctrl+Maj+R.</div>)}
-            {tab === 'macro' && (typeof MacroCenterPage === 'function' ? <MacroCenterPage api={api} onOpenNews={() => navigateTab('news')} /> : <div className="panel" style={{padding:18}}>Module Macro Kinshasa non chargé — rechargez avec Ctrl+Maj+R.</div>)}
+            {(tab === 'macro' || tab === 'cot') && (typeof MacroCenterPage === 'function' ? <MacroCenterPage api={api} view={tab==='cot'?'cot':'calendar'} onOpenNews={() => navigateTab('news')} /> : <div className="panel" style={{padding:18}}>Module Macro Kinshasa non chargé — rechargez avec Ctrl+Maj+R.</div>)}
             {tab === 'quant' && (typeof QuantLabPage === 'function' ? <QuantLabPage api={api} /> : <div className="panel" style={{padding:18}}>Module Quant Lab non chargé — rechargez avec Ctrl+Maj+R.</div>)}
             {tab === 'risk' && (typeof RiskCenterPage === 'function' ? <RiskCenterPage api={api} /> : <div className="panel" style={{padding:18}}>Module Risk Center non chargé — rechargez avec Ctrl+Maj+R.</div>)}
             {tab === 'patterns' && (typeof PatternsPage === 'function' ? <PatternsPage api={api} /> : <div className="panel" style={{padding:18}}>Module Motifs non chargé — rechargez avec Ctrl+Maj+R.</div>)}
@@ -9789,16 +9794,12 @@ function Dashboard({ user, onLogout, pendingCommand, onCommandConsumed, themeMod
           {plusOuvert ? 'Fermer' : 'Plus'}
         </button>
       </nav>
-      {plusOuvert && (
-        <div className="mobile-plus" id="workspace-mobile-menu">
-          {NAV.filter(n => NAV_SECONDAIRE.includes(n.id) && n.id !== 'add').map(n => (
-            <button key={n.id} aria-label={n.label} className={rootTab===n.id?'on':''}
-              onClick={()=>navigateTab(n.id)}>
-              <i className={`fas ${n.icon}`} aria-hidden="true"></i>{n.label}
-            </button>
-          ))}
-        </div>
-      )}
+      {window.DesignBook?.MobileSheet ? React.createElement(window.DesignBook.MobileSheet,
+        {open:plusOuvert,title:'Modules & Navigation',id:'workspace-mobile-menu',onClose:()=>setPlusOuvert(false)},
+        NAV.filter(n=>NAV_SECONDAIRE.includes(n.id)).map(n=><button key={n.id} type="button" aria-label={n.label} aria-current={rootTab===n.id?'page':undefined} className={'btn ghost '+(rootTab===n.id?'on':'')} onClick={()=>navigateTab(n.id)}><i className={'fas '+n.icon} aria-hidden="true"/>{n.label}</button>)) :
+      (plusOuvert && <div className="mobile-plus" id="workspace-mobile-menu">
+        {NAV.filter(n => NAV_SECONDAIRE.includes(n.id)).map(n => <button key={n.id} aria-label={n.label} className={rootTab===n.id?'on':''} onClick={()=>navigateTab(n.id)}><i className={'fas '+n.icon} aria-hidden="true"/>{n.label}</button>)}
+      </div>)}
 
       <DerivModal ouvert={derivModalGlobal} onClose={() => setDerivModalGlobal(false)} onRefresh={st => setDerivStatutGlobal(st)} />
       <RaccourcisModal ouvert={raccourcisModal} onClose={() => setRaccourcisModal(false)} />

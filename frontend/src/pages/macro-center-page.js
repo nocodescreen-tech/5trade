@@ -4,7 +4,7 @@
  * Consomme GET /api/macro/policy?instrument=<inst> et GET /api/cot.
  */
 (function (global) {
-  function MacroCenterPage({ api, onOpenNews }) {
+  function MacroCenterPage({ api, onOpenNews, view = 'calendar' }) {
     const React = global.React;
     const { useState, useEffect, useCallback } = React;
     const e = React.createElement;
@@ -92,7 +92,7 @@
       e('section', { className: 'panel', style: { padding: 18 } },
         e('div', { className: 'research-head' },
           e('div', null,
-            e('h2', null, 'Macro Center (Kinshasa)'),
+            e('h2', null, view==='cot'?'Positionnement COT':'Macro Kinshasa'),
             e('p', null, `Horloge locale : ${kinshasaNow}. Événements selon le dernier calendrier fournisseur vérifiable.`)
           ),
           e('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' } },
@@ -115,16 +115,19 @@
         ),
         error && e('p', { role: 'alert', className: 'research-error', style: { marginTop: 10 } }, error)
       ),
-      !loading && policy?.dataAvailable && e('div',{className:'workspace-peer-grid'},
+      view==='calendar' && !loading && policy?.dataAvailable && e('div',{className:'workspace-peer-grid'},
         renderEvents('Événements actifs dans la fenêtre de restriction', policy.activeEvents || []),
         renderEvents('Prochains événements vérifiables', policy.upcomingEvents || [])),
-      !loading && policy && !policy.dataAvailable && e('p',{className:'research-muted'},'Impossible de vérifier les annonces pour le moment. Ce statut ne confirme pas une fenêtre macro libre.'),
-      cot && e('section', { className: 'panel', style: { padding: 18 } },
+      view==='calendar' && !loading && policy && !policy.dataAvailable && e('p',{className:'research-muted'},'Impossible de vérifier les annonces pour le moment. Ce statut ne confirme pas une fenêtre macro libre.'),
+      view==='cot' && cot && e('section', { className: 'panel', style: { padding: 18 } },
         e('h3', { style: { marginTop: 0, fontSize: 15, color: 'var(--txt)' } }, 'Positionnement COT (/api/cot)'),
         e('p', { className: 'research-muted', style: { margin: 0 } },
           cot.analyse?.resume || cot.message || `Données COT chargées (${Object.keys(cot).length} champs).`
         )
-      )
+      ),
+      view==='cot' && !cot && (global.DesignBook?.StateCard
+        ? e(global.DesignBook.StateCard,{kind:loading?'loading':'stale',title:loading?'Chargement du positionnement COT':'Positionnement COT indisponible',description:'Aucune donnée COT vérifiable ne peut être affichée pour le moment.',actionLabel:loading?null:'Actualiser',onAction:load})
+        : e('section',{className:'panel',style:{padding:18}},loading?'Chargement du positionnement COT…':'Positionnement COT indisponible.'))
     );
   }
 
