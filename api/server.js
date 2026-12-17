@@ -3314,7 +3314,8 @@ async function profilsSurveillance() {
   try{
     const db=await qualificationProofRepository();
     const rows=await db.listLatest(),fees=WFFrais.configuration(),risk=require('./risk/risque').configuration();
-    return profiles.map(p=>({...p,qualifiedMonitoringScopes:OperationalQualification.evidenceScopes(rows,p,fees,risk)}));
+    return OperationalQualification.withEvidence(profiles,rows,fees,risk,
+      require('./core/instruments-actifs').obtenirActifs(),Market);
   }catch{return profiles;}
 }
 
@@ -4724,7 +4725,7 @@ async function start() {
       qualificationCycleRunning=true;
       try{
         const db=await qualificationProofRepository();
-        const scopes=OperationalQualification.targets(await loadAllStrategies(),InstrumentsActifs.obtenirActifs(),Market.TF_MS);
+        const scopes=OperationalQualification.targets(await loadAllStrategies(),InstrumentsActifs.obtenirActifs(),Market);
         const scope=await db.claim(scopes.map(scope=>({scope,key:OperationalQualification.digest(scope)})),Date.now());
         if(scope)await operationalQualification.evaluate(scope);
       }catch(e){console.warn('[Qualification exacte]',e.status?e.message:'Cycle indisponible');}

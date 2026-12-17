@@ -7,7 +7,8 @@ const Quality=require('../data-engine/quality');
 const {registerQualificationV4Routes}=require('../routes/qualification-v4');
 const {EventEmitter}=require('node:events');
 const scope={id:'fixture',symbol:'R_75',provider:'deriv',tf:'5m'};
-const market={TF_MS:{'5m':300_000,'1h':3_600_000}};
+const market={TF_MS:{'5m':300_000,'1h':3_600_000},
+ providerById:require('../sources/market').providerById};
 const now=Date.UTC(2026,11,17,12);
 const doc={id:scope.id,title:'Fiche de test',content:'Contrat versionné de test',type:'strategy',actif:true,marches:['symbol:r_75:deriv'],
  moteur:{regles:['R2'],obligatoires:['R2'],seuilRegles:1,seuilForce:.4,timeframes:{context:['1h'],execution:['5m']}}};
@@ -17,24 +18,29 @@ const quote={ok:true,qualificationRecherche:{statut:'criteres_atteints'},outOfSa
  bootstrap:{ok:true,returnPct:{p05:2}},folds:[1,2,3].map(n=>({selected:{id:scope.id},trainingIntegrity:true,validationIntegrity:true,validation:{n:14,rTotal:5},testFrom:n*100,testTo:n*100+10}))};
 
 function fixture(options={}){
- let current=doc,record=null;
+ const scope=options.scope||{id:'fixture',symbol:'R_75',provider:'deriv',tf:'5m'};
+ const fees=options.fees||{parSymbole:{[scope.symbol]:{spread:.8,commissionPct:0,glissement:.02}}};
+ let current={...doc,marches:[scope.provider==='binance'?'crypto':'symbol:'+scope.symbol.toLowerCase()+':'+scope.provider]},record=null;
  const writes=[],evaluations=[];
  const registry={...Registry,derniere:async()=>record,enregistrer:async(fiche,{etat})=>{
   record={fiche,version:fiche.version,etat,hash:Registry.empreinte(fiche)};
   return {ok:true};
  }};
- const bars=Array.from({length:2400},(_,i)=>({t:now-(2400-i)*300_000,o:100+i/100,h:100.4+i/100,l:99.9+i/100,c:100.1+i/100,closed:true,provider:'deriv'}));
+ const bars=Array.from({length:2400},(_,i)=>({t:now-(2400-i)*300_000,o:100+i/100,h:100.4+i/100,l:99.9+i/100,c:100.1+i/100,closed:true,provider:scope.provider})).filter((_b,i)=>!options.baseGap||i!==100);
+ registry.dernieres=async()=>new Map([[scope.id,record]]);
+ const step=market.TF_MS['1h'];
+ const higher=Array.from({length:250},(_x,i)=>({...bars[0],t:now-(250-i)*step})).filter((_b,i)=>!options.mtfGap||i!==100);
  const s=O.create({loadDocs:async()=>[current],registry,profileFor:Signals.profilDepuisStrategie,market,
   activeMarkets:async()=>[scope],archiveFor:async()=>({read:async(s,tf,p)=>{
    assert.deepEqual([s,tf,p],[scope.symbol,scope.tf,scope.provider]);return bars;
-  }}),quality:Quality,signals:Signals,prepare:async()=>({series:{},dataMtf:options.noMtf?[]:[{timeframe:'1h',count:250}]}),
+  }}),quality:Quality,signals:Signals,prepare:async()=>({series:{'1h':{provider:scope.provider,candles:higher}},dataMtf:options.noMtf?[]:[{timeframe:'1h',count:higher.length}]}),
   run:async args=>{
     evaluations.push(args);const p=args.profiles[0];
     if(options.afterRun)current=options.afterRun(current);
     return {...quote,candidates:[{id:options.wrongId||p.id,version:p.version,sha256:O.digest(p)}],
       ...(options.stressFails&&evaluations.length===2?{outOfSample:{...m,rTotal:-3}}:{})};
   },feesFor:()=>fees,riskFor:()=>risk,repository:async()=>({save:async(id,proof)=>{writes.push({id,proof});return true;}}),clock:()=>now});
- return {s,writes,evaluations,edit:fn=>{current=fn(current);}};
+ return {s,writes,evaluations,bars,registry,fees,getDoc:()=>current,edit:fn=>{current=fn(current);}};
 }
 test('exact imported strategy runs baseline and stressed profiles; verified proof enables scanner observation status only',async()=>{
  const {s,writes,evaluations}=fixture();
@@ -61,8 +67,69 @@ test('missing MTF, contract mismatch or stress failure never appear qualified',a
 });
 test('scheduler selects compatible execution units and respects manual disable',()=>{
  assert.deepEqual(O.targets([doc,{...doc,id:'paused',actif:false,activationManuelle:true}],
-  [scope,{symbol:'R_100',provider:'deriv'}],market.TF_MS),[scope]);
+  [scope,{symbol:'R_100',provider:'deriv'}],market),[scope]);
 });
+test('only catalogued native Binance spot joins the exact qualification queue',async()=>{
+ const btc={...scope,symbol:'BTCUSDT',provider:'binance'};
+ const f=fixture({scope:btc});
+ assert.deepEqual(O.targets([f.getDoc()],[btc],market),[btc]);
+ const p=await f.s.evaluate(btc);
+ assert.deepEqual(p.marketContext,{venue:'binance-spot',mode:'continuous'});
+ assert.equal(p.qualified,true);
+ for(const symbol of ['EURUSDT','PAXGUSDT','BTC/USD']){
+  const unsupported={...btc,symbol};
+  const rejected=fixture({scope:unsupported});
+  assert.deepEqual(O.targets([rejected.getDoc()],[unsupported],market),[]);
+  await assert.rejects(rejected.s.evaluate(unsupported),/Contexte historique/);
+  assert.equal(await rejected.registry.derniere(),null);
+ }
+ for(const unsupported of [{...btc,provider:'yahoo'},{...scope,symbol:'frxEURUSD'},{...scope,symbol:'R_75',provider:'binance'}]){
+  const rejected=fixture({scope:unsupported});
+  assert.deepEqual(O.targets([rejected.getDoc()],[unsupported],market),[]);
+  await assert.rejects(rejected.s.evaluate(unsupported),/Contexte historique/);
+ }
+ for(const options of [{baseGap:true},{mtfGap:true}]){
+  const invalid=fixture({scope:btc,...options});
+  await assert.rejects(invalid.s.evaluate(btc),/Archive/);
+  assert.equal(invalid.evaluations.length,0);
+ }
+});
+
+test('fresh saved Binance proof flows through library and periodic scanner without manual activation or publication',async()=>{
+ const Scan=require('../delivery/scan'), Surveillance=require('../strategy-engine/surveillance');
+ const btc={...scope,symbol:'BTCUSDT',provider:'binance'};
+ const f=fixture({scope:btc});
+ const events=[];
+ const configured=[btc];
+ const readProfiles=async()=>O.withEvidence(await Surveillance.lire({
+  docs:[f.getDoc()],registry:f.registry,profileFor:Signals.profilDepuisStrategie
+ }),f.writes.map(({id,proof})=>({proof_id:id,evidence:proof})),f.fees,risk,configured,market,now);
+ const trade={...market,listSymbols:()=>[btc],getCandles:async(sym,tf,n,source)=>{
+  assert.deepEqual([sym,tf,source],[btc.symbol,btc.tf,btc.provider]);
+  return {provider:source,source:'rest',candles:f.bars.slice(-n)};
+ }};
+ const run=()=>Scan.scanComplet({market:trade,clock:()=>now,mode:Scan.MODES_SCAN.SURVEILLANCE,
+  symbolesAutorises:[btc],strategies:readProfiles,signals:{decider:(_bars,_meta,{profils:[profile]})=>{
+   events.push(profile.qualifiedMonitoringScopes);
+   return {decision:'ATTENTE',raison:'fixture : aucun signal exécutable'};
+  }}});
+ const before=await run();
+ assert.equal(before.resultats[0]?.surveillanceQualification?.etat,'observation',before.erreurs.join('; '));
+ const proof=await f.s.evaluate(btc);
+ const after=await run();
+ assert.equal(after.couverture['5m'].evaluations,1);
+ assert.deepEqual(after.resultats[0].surveillanceQualification,{etat:'qualifiee',preuveId:proof.id});
+ assert.equal(after.resultats[0].autorisationExecution,false);
+ assert.equal(after.resultats[0].ordersEnabled,false);
+ assert.equal(after.diagnosticsStrategies[0].publicationAutorisee,false);
+ assert.equal(events.at(-1)[0].proofId,proof.id);
+ configured.length=0;
+ assert.deepEqual((await readProfiles())[0].qualifiedMonitoringScopes,[]);
+ configured.push(btc);
+ f.edit(d=>({...d,actif:false,activationManuelle:true}));
+ assert.deepEqual(await readProfiles(),[]);
+});
+
 test('HTTP accepts a scope only; contract remains authenticated and read-only for monitoring settings',async()=>{
  const routes={},auth=()=>{},app={get:(p,...a)=>routes[p]=a,post:(p,...a)=>routes[p]=a};
  let calls=0;
