@@ -147,6 +147,50 @@ test('HTTP accepts a scope only; contract remains authenticated and read-only fo
  assert.equal(calls,1);
 });
 
+test('a live market catalogue entry is not evidence of historical session or macro replay',async()=>{
+ const cases=[
+  [{...scope,symbol:'frxEURUSD'},'forex',[]],
+  [{...scope,symbol:'frxXAUUSD'},'metaux',[]],
+  [{...scope,symbol:'OTC_NDX'},'inconnu',['CLASSE_INSTRUMENT_NON_VERIFIEE']],
+  [{...scope,symbol:'EUR/USD',provider:'twelvedata'},'forex',['ARCHIVE_FOURNISSEUR_NON_CONNECTEE']]
+ ];
+ for(const [scope,classe,extra] of cases){
+  const readiness=O.marketReadiness(scope,market);
+  assert.equal(readiness.classe,classe);
+  assert.ok(readiness.categorieCatalogue);
+  assert.equal(readiness.admissibleAuRejeu,false);
+  assert.equal(readiness.context,null);
+  assert.deepEqual(readiness.blockers,[...extra,'SESSIONS_HISTORIQUES_NON_REJOUEES','MACRO_HISTORIQUE_NON_REJOUEE']);
+  const f=fixture({scope});
+  await assert.rejects(f.s.evaluate(scope),err=>err.status===422&&O.digest(err.readiness)===O.digest(readiness));
+  assert.equal(f.evaluations.length,0);
+  assert.equal(f.writes.length,0);
+  assert.deepEqual(O.targets([f.getDoc()],[scope],market),[]);
+ }
+ assert.deepEqual(O.marketReadiness({...scope,symbol:'PAXGUSDT',provider:'binance'},market).blockers,['PROXY_NON_ADMISSIBLE']);
+});
+
+test('qualification routes expose exact Twelve Data blockers before registry, persistence or replay',async()=>{
+ const target={...scope,symbol:'EUR/USD',provider:'twelvedata'};
+ const f=fixture({scope:target});
+ const paths={},auth=()=>{},app={get:(p,...a)=>paths[p]=a,post:(p,...a)=>paths[p]=a};
+ registerQualificationV4Routes(app,{requireAuth:auth,market,service:f.s,repository:async()=>{
+  assert.fail('the lifecycle route cannot load even a past proof on an inadmissible scope');
+ }});
+ const create=()=>Object.assign(new EventEmitter(),{code:200,status(x){this.code=x;return this;},json(x){this.body=x;return this;}});
+ const req={provider:target.provider,symbol:target.symbol,tf:target.tf};
+ const post=create(),view=create();
+ const submit=paths['/api/v4/qualify'],lifecycle=paths['/api/v4/strategies/:key/lifecycle'];
+ assert.equal(submit[0],auth);assert.equal(lifecycle[0],auth);
+ await submit[1]({body:{...req,strategyId:target.id}},post);
+ await lifecycle[1]({query:req,params:{key:target.id}},view);
+ assert.equal(post.code,422);assert.equal(view.code,422);
+ assert.deepEqual(post.body.readiness,view.body.readiness);
+ assert.equal(post.body.readiness.admissibleAuRejeu,false);
+ assert.equal(await f.registry.derniere(),null);
+ assert.equal(f.evaluations.length,0);assert.equal(f.writes.length,0);
+});
+
 test('PostgreSQL persists proofs, prefers newest result and rotates durable claims',
  {skip:!process.env.TEST_DATABASE_URL}, async()=>{
  const sql=require('postgres')(process.env.TEST_DATABASE_URL,{max:1});

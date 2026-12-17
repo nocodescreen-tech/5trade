@@ -38,7 +38,20 @@
     const match=Number.isSafeInteger(exactOpen)&&(bars||[]).find(x=>valid(x)&&x.closed===true&&x.t===exactOpen);
     return match?toTime(match):null;
   }
-  const methods={snapshot,volume,ema,markerTime,toTime};
+  function chartTpo(tpo, bars, {symbol, provider, timeframe}={}) {
+    const step=({"1m":60000,"5m":300000,"15m":900000,"30m":1800000,"1h":3600000,"4h":14400000,"1d":86400000,"1w":604800000})[timeframe];
+    if (tpo?.available !== true || tpo.method !== 'time_at_price_ohlc_estimate' ||
+        tpo.symbol !== symbol || tpo.provider !== provider || tpo.timeframe !== timeframe ||
+        !['live','rest'].includes(tpo.source) || !Array.isArray(bars) || !Number.isSafeInteger(step) ||
+        step <= 0 || ![tpo.val,tpo.poc,tpo.vah,tpo.actualCoverage].every(Number.isFinite) ||
+        !(tpo.val <= tpo.poc && tpo.poc <= tpo.vah && tpo.val < tpo.vah) ||
+        tpo.actualCoverage < .7 || tpo.actualCoverage > 1) return null;
+    const closed=bars.filter(b=>b?.closed===true);
+    if (closed.length < 4 || closed.length !== tpo.sampleCandles ||
+        closed[0].t !== tpo.firstOpenAt || closed.at(-1).t + step !== tpo.lastCloseAt) return null;
+    return tpo;
+  }
+  const methods={snapshot,volume,ema,markerTime,toTime,chartTpo};
   if(typeof module==='object'&&module.exports)module.exports=methods;
   else root.FiveTradeChartSeries=methods;
 })(typeof window!=='undefined'?window:globalThis);

@@ -2569,6 +2569,8 @@ app.get('/api/market/profil', requireAuth, async (req, res) => {
   }
 });
 
+const { projectChartTpo } = require('./engine/chart-tpo');
+
 app.get('/api/market/candles', requireAuth, async (req, res) => {
   try {
     const symbol = String(req.query.symbol || '').trim();
@@ -2577,7 +2579,8 @@ app.get('/api/market/candles', requireAuth, async (req, res) => {
     if (!symbol) return res.status(400).json({ error: 'Paramètre « symbol » requis' });
     const provider = String(req.query.provider || '').trim() || undefined;
     const r = await Market.getCandles(symbol, tf, count, provider);
-    res.json({ success: true, symbol, timeframe: tf, ...r });
+    const tpo = req.query.tpo === '1' ? projectChartTpo({ ...r, symbol, timeframe: tf }) : undefined;
+    res.json({ success: true, symbol, timeframe: tf, ...r, ...(tpo ? { tpo } : {}) });
   } catch (e) { res.status(400).json({ error: e.message }); }
 });
 
