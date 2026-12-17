@@ -44,3 +44,17 @@ assert.ok(alertNav());for(const [id,title] of alertNav().props.items){alertNav()
 active=props=>vm.runInContext('Journal',ctx)({...props,strategies:[]});states=[];render();states[4]=false;const journalBody=render();
 assert.ok(list(journalBody,x=>x.type==='details'&&x.props.className==='panel workspace-journal-create').length===1);console.log('Journal collapsible entry fixture verified');
 for(const name of ['AddKnowledge','Pilote','Systeme']){active=vm.runInContext(name,ctx);states=[];assert.ok(render());console.log(name+': initial render verified');}
+const fixtureHistory=[
+ {id:'h1',pair:'XAUUSD',action:'BUY',timeframes:['H4','M15'],timestamp:'2026-12-17T10:00:00Z',reason:'Confirmation sur clôture'},
+ {id:'h2',pair:'R_75',action:'SELL',timeframes:'M5',timestamp:'2026-12-17T11:00:00Z',reason:'Rejet'},
+ {id:'h3',pair:'EURUSD',action:'WAIT',timestamp:'missing',reason:'En attente'}
+];
+active=()=>vm.runInContext('History',ctx)({history:fixtureHistory});states=[];
+let hist=render();
+const rows=()=>list(hist,x=>x.type==='article'&&x.props.className==='workspace-history-item');
+assert.equal(rows().length,3);
+list(hist,x=>x.type==='select')[0].props.onChange({target:{value:'SELL'}});hist=render();assert.equal(rows().length,1);assert.ok(string(rows()[0]).includes('R_75'));
+list(hist,x=>x.type==='input')[0].props.onChange({target:{value:'XAU'}});hist=render();assert.equal(rows().length,0);
+list(hist,x=>x.type==='select')[0].props.onChange({target:{value:'all'}});hist=render();assert.equal(rows().length,1);assert.ok(string(rows()[0]).includes('XAUUSD'));
+console.log('History filters, recorded decisions and empty state verified');
+for(const name of ['Analyzer','NewsPage','Termes','Outils']){active=vm.runInContext(name,ctx);states=[];assert.ok(render());console.log(name+': initial render verified');}

@@ -91,13 +91,22 @@ async function authenticated(browser){
         }
         if(id==='quant'){
           const panel=page.getByRole('region',{name:'Stratégies de recherche',exact:true});
+          const sections=page.getByRole('navigation',{name:'Sections Quant Lab'});
           const tf=page.locator('#wf-tf');
+          const ticket=page.getByRole('region',{name:'Ticket d’ordre papier',exact:true});
           for(const unit of ['15m','5m']){
+            await sections.getByRole('button',{name:'Qualification',exact:true}).click();
             await tf.selectOption(unit);
+            await sections.getByRole('button',{name:'Modèles intégrés',exact:true}).click();
+            await panel.waitFor({state:'visible'});
             assert.equal(await panel.count(),1,name+' duplicate Quant Lab research panel');
             await panel.getByText(new RegExp(' · '+unit+'$')).waitFor({state:'visible'});
-            assert.equal(await page.getByRole('region',{name:'Ticket d’ordre papier',exact:true}).count(),1);
+            await sections.getByRole('button',{name:'Simulations et outils',exact:true}).click();
+            await ticket.waitFor({state:'visible'});
+            assert.equal(await ticket.count(),1);
+            await ticket.getByText(' · '+unit+'. Aucun ordre broker ni envoi.',{exact:false}).waitFor({state:'visible'});
           }
+          await sections.getByRole('button',{name:'Qualification',exact:true}).click();
         }
         await page.waitForTimeout(350);
         assert.deepEqual(errors,[],name+' '+id+' uncaught JavaScript errors');

@@ -16,7 +16,7 @@ const API_BASE = window.location.port === '5173' || window.location.protocol ===
 
 // Version de l'interface (affichée en en-tête) : permet de voir d'un coup d'œil
 // si la page ouverte est bien la dernière, ou une version restée en cache.
-const UI_VERSION = 'r2026-12-17-design-book-3';
+const UI_VERSION = 'r2026-12-17-design-book-4';
 const api = (path, opts = {}) => fetch(`${API_BASE}${path}`, {
   credentials: 'include',
   ...opts
@@ -1223,7 +1223,7 @@ function Analyzer({
   };
   return /*#__PURE__*/React.createElement(Reveal, null, /*#__PURE__*/React.createElement(SpotlightCard, {
     className: "panel",
-    spotlightColor: "rgba(37,99,235,.2)"
+    spotlightColor: "rgba(255,130,76,.13)"
   }, /*#__PURE__*/React.createElement("div", {
     style: {
       padding: '22px 22px 24px'
@@ -1266,10 +1266,12 @@ function Analyzer({
     }
   }, /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("label", {
     className: "lbl",
+    htmlFor: "analysis-pair",
     style: {
       marginTop: 0
     }
-  }, "Paire"), /*#__PURE__*/React.createElement("input", {
+  }, "Instrument"), /*#__PURE__*/React.createElement("input", {
+    id: "analysis-pair",
     className: "fld",
     value: pair,
     onChange: e => setPair(e.target.value.toUpperCase())
@@ -1294,6 +1296,7 @@ function Analyzer({
     },
     value: tfs,
     onChange: e => setTfs(e.target.value),
+    "aria-label": "Une unit\xE9 par capture, dans le m\xEAme ordre",
     placeholder: "M5, M30, H1"
   })), /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("label", {
     className: "lbl",
@@ -1309,8 +1312,10 @@ function Analyzer({
     key: n,
     value: n
   }, n))))), /*#__PURE__*/React.createElement("label", {
-    className: "lbl"
+    className: "lbl",
+    htmlFor: "analysis-notes"
   }, "Contexte du trader (optionnel)"), /*#__PURE__*/React.createElement("textarea", {
+    id: "analysis-notes",
     className: "fld",
     rows: "2",
     value: notes,
@@ -1377,13 +1382,13 @@ function Analyzer({
       fontSize: 13.5,
       fontWeight: 600
     }
-  }, "Glissez vos captures TradingView ici"), /*#__PURE__*/React.createElement("p", {
+  }, "D\xE9posez vos captures de graphiques ici"), /*#__PURE__*/React.createElement("p", {
     style: {
       color: 'var(--dim)',
       fontSize: 11.5,
       marginTop: 4
     }
-  }, "ou cliquez \xB7 PNG / JPG \xB7 4 max")), files.length > 0 && /*#__PURE__*/React.createElement("div", {
+  }, "ou cliquez \xB7 PNG / JPG \xB7 ", files.length, "/4 captures")), files.length > 0 && /*#__PURE__*/React.createElement("div", {
     style: {
       display: 'grid',
       gap: 12,
@@ -1410,6 +1415,8 @@ function Analyzer({
       color: '#8fb4ff'
     }
   }, autoTf ? `AUTO #${i + 1}` : (tfs.split(',')[i] || `#${i + 1}`).trim()), /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    "aria-label": 'Retirer la capture ' + (i + 1),
     onClick: () => setFiles(files.filter((_, j) => j !== i)),
     style: {
       position: 'absolute',
@@ -1614,7 +1621,7 @@ function Result({
     style: {
       display: 'grid',
       gap: 14,
-      gridTemplateColumns: 'repeat(auto-fit,minmax(290px,1fr))',
+      gridTemplateColumns: 'repeat(auto-fit,minmax(min(100%,290px),1fr))',
       marginTop: 14
     }
   }, [{
@@ -3427,115 +3434,87 @@ function Strategies({
 function History({
   history
 }) {
-  if (!history.length) {
-    return /*#__PURE__*/React.createElement("div", {
-      className: "panel",
-      style: {
-        padding: 34,
-        textAlign: 'center',
-        color: 'var(--muted)',
-        fontSize: 13.5
-      }
-    }, /*#__PURE__*/React.createElement("i", {
-      className: "fas fa-clock-rotate-left",
-      style: {
-        fontSize: 26,
-        color: 'var(--dim)',
-        display: 'block',
-        marginBottom: 10
-      }
-    }), "Aucune analyse pour l'instant.");
-  }
-  return /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement(Reveal, null, /*#__PURE__*/React.createElement("h2", {
-    style: {
-      fontSize: 18,
-      fontWeight: 800,
-      marginBottom: 16,
-      display: 'flex',
-      alignItems: 'center',
-      gap: 10
+  const [query, setQuery] = useState('');
+  const [direction, setDirection] = useState('all');
+  const [page, setPage] = useState(1);
+  const items = Array.isArray(history) ? history : [];
+  const normalize = value => String(value ?? '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const counts = {
+    BUY: 0,
+    SELL: 0,
+    other: 0
+  };
+  items.forEach(h => {
+    counts[h.action === 'BUY' || h.action === 'SELL' ? h.action : 'other']++;
+  });
+  const matches = items.filter(h => (direction === 'all' || (direction === 'other' ? !['BUY', 'SELL'].includes(h.action) : h.action === direction)) && normalize([h.pair, h.timeframes, h.reason].join(' ')).includes(normalize(query.trim())));
+  const pages = Math.max(1, Math.ceil(matches.length / 20)),
+    current = Math.min(page, pages);
+  return /*#__PURE__*/React.createElement("div", {
+    className: "workspace-page history-workspace"
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "panel workspace-history-toolbar"
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "workspace-heading"
+  }, /*#__PURE__*/React.createElement("h2", null, "Historique des analyses"), /*#__PURE__*/React.createElement("p", null, "Consultez les d\xE9cisions enregistr\xE9es, pas des ex\xE9cutions broker.")), /*#__PURE__*/React.createElement("div", {
+    className: "workspace-history-stats"
+  }, [['Analyses', items.length], ['Achat', counts.BUY], ['Vente', counts.SELL], ['Autres décisions', counts.other]].map(([label, n]) => /*#__PURE__*/React.createElement("div", {
+    key: label
+  }, /*#__PURE__*/React.createElement("span", null, label), /*#__PURE__*/React.createElement("strong", null, n)))), /*#__PURE__*/React.createElement("div", {
+    className: "workspace-filter-row"
+  }, /*#__PURE__*/React.createElement("label", null, "Rechercher", /*#__PURE__*/React.createElement("input", {
+    className: "fld",
+    value: query,
+    onChange: e => {
+      setQuery(e.target.value);
+      setPage(1);
+    },
+    placeholder: "Instrument, unit\xE9, raison\u2026"
+  })), /*#__PURE__*/React.createElement("label", null, "D\xE9cision", /*#__PURE__*/React.createElement("select", {
+    className: "fld",
+    value: direction,
+    onChange: e => {
+      setDirection(e.target.value);
+      setPage(1);
     }
+  }, /*#__PURE__*/React.createElement("option", {
+    value: "all"
+  }, "Toutes"), /*#__PURE__*/React.createElement("option", {
+    value: "BUY"
+  }, "Achat"), /*#__PURE__*/React.createElement("option", {
+    value: "SELL"
+  }, "Vente"), /*#__PURE__*/React.createElement("option", {
+    value: "other"
+  }, "Autres d\xE9cisions"))), /*#__PURE__*/React.createElement("span", {
+    className: "workspace-muted",
+    role: "status"
+  }, matches.length, " r\xE9sultat(s)"))), !matches.length ? /*#__PURE__*/React.createElement("div", {
+    className: "panel workspace-empty"
   }, /*#__PURE__*/React.createElement("i", {
     className: "fas fa-clock-rotate-left",
-    style: {
-      color: '#60a5fa'
-    }
-  }), "Historique des analyses")), /*#__PURE__*/React.createElement("div", {
-    style: {
-      position: 'relative',
-      paddingLeft: 22
-    }
-  }, /*#__PURE__*/React.createElement("div", {
-    style: {
-      position: 'absolute',
-      left: 7,
-      top: 6,
-      bottom: 6,
-      width: 2,
-      background: 'linear-gradient(180deg,rgba(37,99,235,.6),rgba(124,58,237,.15))'
-    }
-  }), history.map((h, i) => /*#__PURE__*/React.createElement(Reveal, {
-    key: h.id,
-    delay: Math.min(i * 50, 300)
-  }, /*#__PURE__*/React.createElement("div", {
-    style: {
-      position: 'relative',
-      marginBottom: 13
-    }
-  }, /*#__PURE__*/React.createElement("div", {
-    style: {
-      position: 'absolute',
-      left: -21,
-      top: 16,
-      width: 12,
-      height: 12,
-      borderRadius: '50%',
-      background: h.action === 'BUY' ? '#10b981' : h.action === 'SELL' ? '#ef4444' : '#f59e0b',
-      border: '2px solid #070a11',
-      boxShadow: '0 0 10px rgba(37,99,235,.5)'
-    }
-  }), /*#__PURE__*/React.createElement("div", {
-    className: "panel",
-    style: {
-      padding: 15
-    }
-  }, /*#__PURE__*/React.createElement("div", {
-    style: {
-      display: 'flex',
-      justifyContent: 'space-between',
-      alignItems: 'center',
-      gap: 10,
-      flexWrap: 'wrap'
-    }
-  }, /*#__PURE__*/React.createElement("span", {
-    style: {
-      fontWeight: 700,
-      fontSize: 14,
-      display: 'flex',
-      alignItems: 'center',
-      gap: 9
-    }
-  }, h.pair, /*#__PURE__*/React.createElement("span", {
-    style: {
-      color: 'var(--muted)',
-      fontWeight: 500,
-      fontSize: 12.5
-    }
-  }, h.timeframes), /*#__PURE__*/React.createElement(ActionBadge, {
+    "aria-hidden": "true"
+  }), /*#__PURE__*/React.createElement("b", null, items.length ? 'Aucun résultat pour ces filtres' : 'Aucune analyse enregistrée'), /*#__PURE__*/React.createElement("p", null, items.length ? 'Modifiez la recherche ou la décision.' : 'Les analyses enregistrées apparaîtront ici.')) : /*#__PURE__*/React.createElement("div", {
+    className: "panel workspace-history-list"
+  }, matches.slice((current - 1) * 20, current * 20).map((h, i) => /*#__PURE__*/React.createElement("article", {
+    key: h.id ?? i,
+    className: "workspace-history-item"
+  }, /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("strong", null, h.pair || 'Instrument non renseigné'), /*#__PURE__*/React.createElement("span", {
+    className: "workspace-muted"
+  }, Array.isArray(h.timeframes) ? h.timeframes.join(' / ') : h.timeframes || 'Unités non renseignées')), /*#__PURE__*/React.createElement(ActionBadge, {
     action: h.action
-  })), /*#__PURE__*/React.createElement("span", {
-    style: {
-      fontSize: 11,
-      color: 'var(--dim)'
-    }
-  }, new Date(h.timestamp).toLocaleString('fr-FR'))), /*#__PURE__*/React.createElement("div", {
-    style: {
-      fontSize: 12.5,
-      color: 'var(--muted)',
-      marginTop: 6,
-      lineHeight: 1.6
-    }
-  }, h.reason)))))));
+  }), /*#__PURE__*/React.createElement("time", null, h.timestamp && Number.isFinite(new Date(h.timestamp).getTime()) ? new Date(h.timestamp).toLocaleString('fr-FR', {
+    timeZone: 'Africa/Kinshasa'
+  }) : 'Date inconnue'), /*#__PURE__*/React.createElement("p", null, h.reason || 'Motif non renseigné')))), pages > 1 && /*#__PURE__*/React.createElement("div", {
+    className: "pro-pagination"
+  }, /*#__PURE__*/React.createElement("button", {
+    className: "btn ghost sm",
+    disabled: current <= 1,
+    onClick: () => setPage(current - 1)
+  }, "Pr\xE9c\xE9dent"), /*#__PURE__*/React.createElement("span", null, "Page ", current, " / ", pages), /*#__PURE__*/React.createElement("button", {
+    className: "btn ghost sm",
+    disabled: current >= pages,
+    onClick: () => setPage(current + 1)
+  }, "Suivant")));
 }
 
 /* ══════════════ MARCHÉ EN DIRECT ══════════════ */
@@ -4427,7 +4406,7 @@ function PriceChart({
   }))), /*#__PURE__*/React.createElement("div", {
     className: "workspace-chart-legend",
     "aria-label": "L\xE9gende des trac\xE9s"
-  }, /*#__PURE__*/React.createElement("span", null, /*#__PURE__*/React.createElement("b", null, utLabel), " \xB7 Trac\xE9s de cette unit\xE9"), candles?.length > 0 && zonesTracees && [['S/R', zonesTracees.sr, '#2dd4bf'], ['Offre / demande', zonesTracees.sd, '#56D4AA'], ['OB', zonesTracees.ob, '#FF8C8F'], ['FVG', zonesTracees.fvg, '#88BFFC'], ['Liquidité', zonesTracees.liq, '#F2C36F'], ['Balayages', zonesTracees.sweep, '#c084fc'], ['Triangles', zonesTracees.triangle, '#88BFFC']].map(([label, count, color]) => /*#__PURE__*/React.createElement("span", {
+  }, /*#__PURE__*/React.createElement("span", null, /*#__PURE__*/React.createElement("b", null, utLabel), " \xB7 zones trac\xE9es :"), candles?.length > 0 && zonesTracees && [['S/R', zonesTracees.sr, '#2dd4bf'], ['Offre / demande', zonesTracees.sd, '#56D4AA'], ['OB', zonesTracees.ob, '#FF8C8F'], ['FVG', zonesTracees.fvg, '#88BFFC'], ['Liquidité', zonesTracees.liq, '#F2C36F'], ['Balayages', zonesTracees.sweep, '#c084fc'], ['Triangles', zonesTracees.triangle, '#88BFFC']].map(([label, count, color]) => /*#__PURE__*/React.createElement("span", {
     key: label
   }, /*#__PURE__*/React.createElement("i", {
     style: {
@@ -12383,10 +12362,7 @@ function NewsPage() {
   const prochaines = data && data.prochaines24h || [];
   const elevees = prochaines.filter(e => e.impactNiveau >= 3);
   return /*#__PURE__*/React.createElement("div", {
-    style: {
-      display: 'grid',
-      gap: 16
-    }
+    className: "workspace-page news-workspace"
   }, /*#__PURE__*/React.createElement("div", {
     className: "panel",
     style: {
@@ -12407,7 +12383,7 @@ function NewsPage() {
   }), /*#__PURE__*/React.createElement("b", {
     style: {
       fontSize: 13.5,
-      color: '#fff'
+      color: 'var(--txt)'
     }
   }, "Actualit\xE9s et calendrier \xE9conomique"), /*#__PURE__*/React.createElement("span", {
     className: "badge"
@@ -12505,6 +12481,7 @@ function NewsPage() {
   }, [['tout', 'Tout'], ['crypto', 'Crypto'], ['forex', 'Forex'], ['macro', 'Macro']].map(([id, label]) => /*#__PURE__*/React.createElement("button", {
     key: id,
     className: "btn ghost sm",
+    "aria-pressed": marche === id,
     onClick: () => setMarche(id),
     style: {
       borderColor: marche === id ? 'rgba(96,165,250,.55)' : undefined,
@@ -12519,6 +12496,7 @@ function NewsPage() {
   }), [[0, 'Tout impact'], [2, 'Moyen et +'], [3, 'Élevé']].map(([n, label]) => /*#__PURE__*/React.createElement("button", {
     key: n,
     className: "btn ghost sm",
+    "aria-pressed": impact === n,
     onClick: () => setImpact(n),
     style: {
       borderColor: impact === n ? 'rgba(245,158,11,.55)' : undefined,
@@ -12533,11 +12511,7 @@ function NewsPage() {
       color: '#fca5a5'
     }
   }, err)), /*#__PURE__*/React.createElement("div", {
-    style: {
-      display: 'grid',
-      gap: 16,
-      gridTemplateColumns: 'repeat(auto-fit,minmax(340px,1fr))'
-    }
+    className: "workspace-peer-grid news-columns"
   }, /*#__PURE__*/React.createElement("div", {
     className: "panel",
     style: {
@@ -12558,7 +12532,7 @@ function NewsPage() {
   }), /*#__PURE__*/React.createElement("b", {
     style: {
       fontSize: 13,
-      color: '#fff'
+      color: 'var(--txt)'
     }
   }, "D\xE9p\xEAches (", articles.length, ")")), articles.length === 0 && /*#__PURE__*/React.createElement("div", {
     style: {
@@ -12599,7 +12573,7 @@ function NewsPage() {
       href: a.lien,
       target: "_blank",
       rel: "noopener noreferrer"
-    }, a.titre), im ? /*#__PURE__*/React.createElement("details", null, /*#__PURE__*/React.createElement("summary", null, "Preuves, biais par actif et limites"), /*#__PURE__*/React.createElement("p", null, /*#__PURE__*/React.createElement("b", null, "Fait rapport\xE9 :"), " ", im.faits), /*#__PURE__*/React.createElement("blockquote", null, im.preuve), /*#__PURE__*/React.createElement("p", null, /*#__PURE__*/React.createElement("b", null, "Canal :"), " ", im.canal.replaceAll('_', ' '), " \xB7 ", /*#__PURE__*/React.createElement("b", null, "Horizon :"), " ", im.horizon.replaceAll('_', ' ')), /*#__PURE__*/React.createElement("ul", null, im.expositions.map(x => /*#__PURE__*/React.createElement("li", {
+    }, a.titre), im ? /*#__PURE__*/React.createElement("details", null, /*#__PURE__*/React.createElement("summary", null, "Preuves, biais par actif et limites"), /*#__PURE__*/React.createElement("p", null, /*#__PURE__*/React.createElement("b", null, "Fait rapport\xE9 :"), " ", im.faits), /*#__PURE__*/React.createElement("blockquote", null, im.preuve), /*#__PURE__*/React.createElement("p", null, /*#__PURE__*/React.createElement("b", null, "Canal :"), " ", String(im.canal || 'Non renseigné').replaceAll('_', ' '), " \xB7 ", /*#__PURE__*/React.createElement("b", null, "Horizon :"), " ", String(im.horizon || 'Non renseigné').replaceAll('_', ' ')), /*#__PURE__*/React.createElement("ul", null, (Array.isArray(im.expositions) ? im.expositions : []).map(x => /*#__PURE__*/React.createElement("li", {
       key: x.actif
     }, /*#__PURE__*/React.createElement("b", null, x.actif, " \xB7 ", x.sens, " :"), " ", x.raison))), /*#__PURE__*/React.createElement("p", null, /*#__PURE__*/React.createElement("b", null, "\xC0 invalider si :"), " ", im.limites), /*#__PURE__*/React.createElement("small", null, "Lecture IA de la source, sans validation technique du prix. Aucun ordre.")) : /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("button", {
       type: "button",
@@ -12627,7 +12601,7 @@ function NewsPage() {
   }), /*#__PURE__*/React.createElement("b", {
     style: {
       fontSize: 13,
-      color: '#fff'
+      color: 'var(--txt)'
     }
   }, "Calendrier \xE9conomique"), /*#__PURE__*/React.createElement("span", {
     style: {
@@ -12774,7 +12748,7 @@ function Journal({
     style: {
       flex: '1 1 220px',
       fontSize: 13,
-      color: '#fff'
+      color: 'var(--txt)'
     }
   }, s.label), /*#__PURE__*/React.createElement("span", {
     style: {
@@ -13331,7 +13305,7 @@ function Journal({
       style: on ? {
         background: 'rgba(37,99,235,.24)',
         borderColor: 'rgba(37,99,235,.65)',
-        color: '#fff'
+        color: 'var(--txt)'
       } : {
         cursor: 'pointer'
       },
@@ -13368,11 +13342,11 @@ function Journal({
       }
     }, "Risque par unit\xE9 : ", /*#__PURE__*/React.createElement("b", {
       style: {
-        color: '#fff'
+        color: 'var(--txt)'
       }
     }, risk.toFixed(4)), rr !== null && /*#__PURE__*/React.createElement(React.Fragment, null, " \xB7 Ratio pr\xE9vu : ", /*#__PURE__*/React.createElement("b", {
       style: {
-        color: '#fff'
+        color: 'var(--txt)'
       }
     }, rr.toFixed(2), "R")));
   })()), open.length > 0 && /*#__PURE__*/React.createElement("div", {
@@ -13419,7 +13393,7 @@ function Journal({
     }
   }, /*#__PURE__*/React.createElement("b", {
     style: {
-      color: '#fff'
+      color: 'var(--txt)'
     }
   }, t.pair), (t.timeframe || t.provider) && /*#__PURE__*/React.createElement("span", {
     className: "badge",
@@ -13443,15 +13417,15 @@ function Journal({
     }
   }, "entr\xE9e ", /*#__PURE__*/React.createElement("b", {
     style: {
-      color: '#fff'
+      color: 'var(--txt)'
     }
   }, n6(t.entry)), t.sl !== null && /*#__PURE__*/React.createElement(React.Fragment, null, " \xB7 SL ", /*#__PURE__*/React.createElement("b", {
     style: {
-      color: '#fff'
+      color: 'var(--txt)'
     }
   }, n6(t.sl))), t.tp !== null && /*#__PURE__*/React.createElement(React.Fragment, null, " \xB7 TP ", /*#__PURE__*/React.createElement("b", {
     style: {
-      color: '#fff'
+      color: 'var(--txt)'
     }
   }, n6(t.tp))), t.plannedRR !== null && /*#__PURE__*/React.createElement(React.Fragment, null, " \xB7 ", t.plannedRR, "R pr\xE9vu"))), /*#__PURE__*/React.createElement("div", {
     style: {
@@ -13609,7 +13583,7 @@ function Journal({
     }
   }, /*#__PURE__*/React.createElement("div", {
     style: {
-      color: '#fff',
+      color: 'var(--txt)',
       fontWeight: 600
     }
   }, t.pair), t.strategyIds && t.strategyIds.length > 0 && /*#__PURE__*/React.createElement("div", {
@@ -14557,7 +14531,9 @@ function Alertes() {
       fontSize: 16,
       margin: '0 0 12px'
     }
-  }, "Param\xE8tres de surveillance"), /*#__PURE__*/React.createElement("div", {
+  }, "Param\xE8tres de surveillance"), /*#__PURE__*/React.createElement("p", {
+    className: "workspace-muted"
+  }, "Les deux canaux (email et Telegram) fonctionnent ensemble lorsqu\u2019ils sont configur\xE9s. V\xE9rifiez chacun s\xE9par\xE9ment : une configuration pr\xEAte ne prouve pas la livraison."), /*#__PURE__*/React.createElement("div", {
     style: {
       display: 'grid',
       gap: 12,
@@ -15629,7 +15605,9 @@ function Termes() {
       ou: t.ou || ''
     });
   };
-  return /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement(Reveal, null, /*#__PURE__*/React.createElement("h2", {
+  return /*#__PURE__*/React.createElement("div", {
+    className: "workspace-page glossary-workspace"
+  }, /*#__PURE__*/React.createElement(Reveal, null, /*#__PURE__*/React.createElement("h2", {
     style: {
       margin: '0 0 6px',
       fontSize: 22
@@ -15659,6 +15637,7 @@ function Termes() {
     }
   }, /*#__PURE__*/React.createElement("input", {
     className: "fld",
+    "aria-label": "Rechercher un terme",
     placeholder: "Rechercher un terme\u2026",
     value: filtre,
     onChange: e => setFiltre(e.target.value),
@@ -15667,6 +15646,7 @@ function Termes() {
     }
   }), familles.map(f => /*#__PURE__*/React.createElement("button", {
     key: f,
+    "aria-pressed": famille === f,
     onClick: () => setFamille(f),
     className: famille === f ? 'btn sm' : 'btn ghost sm'
   }, f)), /*#__PURE__*/React.createElement("button", {
@@ -15841,17 +15821,16 @@ function Termes() {
       setForm(VIDE);
       setErr('');
     }
-  }, "Annuler")))), /*#__PURE__*/React.createElement("div", {
-    style: {
-      display: 'grid',
-      gap: 10,
-      gridTemplateColumns: 'repeat(auto-fit,minmax(330px,1fr))'
-    }
+  }, "Annuler")))), /*#__PURE__*/React.createElement("p", {
+    className: "workspace-muted",
+    role: "status"
+  }, liste.length, " terme(s) sur ", tous.length), /*#__PURE__*/React.createElement("div", {
+    className: "workspace-glossary-grid"
   }, liste.map(t => /*#__PURE__*/React.createElement(Reveal, {
     key: t.id || t.sigle,
     delay: 40
   }, /*#__PURE__*/React.createElement("div", {
-    className: "panel",
+    className: "panel glossary-card",
     style: {
       padding: '14px 16px',
       height: '100%'
@@ -15871,7 +15850,7 @@ function Termes() {
   }, t.sigle), /*#__PURE__*/React.createElement("span", {
     style: {
       fontSize: 12.5,
-      color: '#e2e8f0'
+      color: 'var(--txt)'
     }
   }, t.nom), /*#__PURE__*/React.createElement("span", {
     className: "tag",
@@ -15921,7 +15900,9 @@ function Termes() {
       color: 'var(--muted)',
       lineHeight: 1.6
     }
-  }, t.def), /*#__PURE__*/React.createElement("div", {
+  }, t.def), t.piege && /*#__PURE__*/React.createElement("p", {
+    className: "workspace-glossary-warning"
+  }, /*#__PURE__*/React.createElement("b", null, "Point de vigilance :"), " ", t.piege), /*#__PURE__*/React.createElement("div", {
     style: {
       fontSize: 11.5,
       color: t.perso ? '#93c5fd' : '#34d399'
@@ -17120,13 +17101,11 @@ function Outils() {
       color: 'var(--dim)',
       fontSize: 11.5
     }
-  }, "Ce score ne pond\xE8re encore aucune d\xE9cision : il est mesur\xE9, pas appliqu\xE9."))), data && !Array.isArray(data.lignes) && /*#__PURE__*/React.createElement("pre", {
-    style: {
-      marginTop: 12,
-      maxHeight: 420,
-      overflow: 'auto'
-    }
-  }, JSON.stringify(data, null, 2))), /*#__PURE__*/React.createElement("div", {
+  }, "Ce score ne pond\xE8re encore aucune d\xE9cision : il est mesur\xE9, pas appliqu\xE9."))), data && !Array.isArray(data.lignes) && /*#__PURE__*/React.createElement("details", {
+    className: "workspace-help"
+  }, /*#__PURE__*/React.createElement("summary", null, "Donn\xE9es techniques retourn\xE9es par le module (JSON)"), /*#__PURE__*/React.createElement("pre", {
+    className: "workspace-raw-data"
+  }, JSON.stringify(data, null, 2)))), /*#__PURE__*/React.createElement("div", {
     className: "panel",
     style: {
       padding: 18
@@ -18247,7 +18226,7 @@ function Dashboard({
     className: "workspace-page-title"
   }, /*#__PURE__*/React.createElement("span", {
     className: "workspace-mobile-brand"
-  }, "5TRADE"), /*#__PURE__*/React.createElement("h1", null, NAV.find(n => n.id === rootTab)?.label)), /*#__PURE__*/React.createElement("span", {
+  }, "5TRADE"), /*#__PURE__*/React.createElement("h1", null, tab === 'live' ? 'Centre de trading' : NAV.find(n => n.id === tab)?.label)), /*#__PURE__*/React.createElement("span", {
     className: "badge",
     style: {
       background: 'rgba(16,185,129,.12)',

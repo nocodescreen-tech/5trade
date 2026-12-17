@@ -7,7 +7,7 @@ const API_BASE = (window.location.port === '5173' || window.location.protocol ==
 
 // Version de l'interface (affichée en en-tête) : permet de voir d'un coup d'œil
 // si la page ouverte est bien la dernière, ou une version restée en cache.
-const UI_VERSION = 'r2026-12-17-design-book-3';
+const UI_VERSION = 'r2026-12-17-design-book-4';
 const api = (path, opts = {}) =>
   fetch(`${API_BASE}${path}`, { credentials: 'include', ...opts });
 async function lireJsonApi(response, contexte = 'Requête API') {
@@ -681,7 +681,7 @@ function Analyzer({ onDone }) {
 
   return (
     <Reveal>
-      <SpotlightCard className="panel" spotlightColor="rgba(37,99,235,.2)">
+      <SpotlightCard className="panel" spotlightColor="rgba(255,130,76,.13)">
         <div style={{ padding:'22px 22px 24px' }}>
           <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', flexWrap:'wrap', gap:10, marginBottom:16 }}>
             <h2 style={{ fontSize:18, fontWeight:800, display:'flex', alignItems:'center', gap:10 }}>
@@ -694,8 +694,8 @@ function Analyzer({ onDone }) {
 
           <div style={{ display:'grid', gap:14, gridTemplateColumns:'repeat(auto-fit,minmax(170px,1fr))' }}>
             <div>
-              <label className="lbl" style={{marginTop:0}}>Paire</label>
-              <input className="fld" value={pair} onChange={e=>setPair(e.target.value.toUpperCase())} />
+              <label className="lbl" htmlFor="analysis-pair" style={{marginTop:0}}>Instrument</label>
+              <input id="analysis-pair" className="fld" value={pair} onChange={e=>setPair(e.target.value.toUpperCase())} />
             </div>
             <div>
               <label className="lbl" style={{marginTop:0}}>Timeframes</label>
@@ -705,7 +705,7 @@ function Analyzer({ onDone }) {
                 <option value="manual">Saisie manuelle</option>
               </select>
               {!autoTf && (
-                <input className="fld" style={{marginTop:6}} value={tfs} onChange={e=>setTfs(e.target.value)} placeholder="M5, M30, H1" />
+                <input className="fld" style={{marginTop:6}} value={tfs} onChange={e=>setTfs(e.target.value)} aria-label="Une unité par capture, dans le même ordre" placeholder="M5, M30, H1" />
               )}
             </div>
             <div>
@@ -716,8 +716,8 @@ function Analyzer({ onDone }) {
             </div>
           </div>
 
-          <label className="lbl">Contexte du trader (optionnel)</label>
-          <textarea className="fld" rows="2" value={notes} onChange={e=>setNotes(e.target.value)}
+          <label className="lbl" htmlFor="analysis-notes">Contexte du trader (optionnel)</label>
+          <textarea id="analysis-notes" className="fld" rows="2" value={notes} onChange={e=>setNotes(e.target.value)}
             placeholder="Ex : scalp London sur XAUUSD, biais H1 haussier…" />
 
           <div className={`drop ${hot?'hot':''}`} style={{ marginTop:16 }}
@@ -732,9 +732,9 @@ function Analyzer({ onDone }) {
               <i className="fas fa-cloud-arrow-up" style={{ fontSize:22, color:'#60a5fa' }}></i>
             </div>
             <p style={{ color:'var(--muted)', marginTop:10, fontSize:13.5, fontWeight:600 }}>
-              Glissez vos captures TradingView ici
+              Déposez vos captures de graphiques ici
             </p>
-            <p style={{ color:'var(--dim)', fontSize:11.5, marginTop:4 }}>ou cliquez · PNG / JPG · 4 max</p>
+            <p style={{ color:'var(--dim)', fontSize:11.5, marginTop:4 }}>ou cliquez · PNG / JPG · {files.length}/4 captures</p>
           </div>
 
           {files.length > 0 && (
@@ -747,7 +747,7 @@ function Analyzer({ onDone }) {
                     fontSize:10.5, fontWeight:700, color:'#8fb4ff' }}>
                     {autoTf ? `AUTO #${i+1}` : (tfs.split(',')[i]||`#${i+1}`).trim()}
                   </div>
-                  <button onClick={()=>setFiles(files.filter((_,j)=>j!==i))}
+                  <button type="button" aria-label={'Retirer la capture '+(i+1)} onClick={()=>setFiles(files.filter((_,j)=>j!==i))}
                     style={{ position:'absolute', top:6, right:6, width:24, height:24, borderRadius:8,
                       border:'1px solid rgba(239,68,68,.4)', background:'rgba(7,10,17,.82)',
                       color:'#f87171', cursor:'pointer', fontSize:11 }}>
@@ -858,7 +858,7 @@ function Result({ result, onToJournal }) {
         </SpotlightCard>
       </Reveal>
 
-      <div style={{ display:'grid', gap:14, gridTemplateColumns:'repeat(auto-fit,minmax(290px,1fr))', marginTop:14 }}>
+      <div style={{ display:'grid', gap:14, gridTemplateColumns:'repeat(auto-fit,minmax(min(100%,290px),1fr))', marginTop:14 }}>
         {[
           { t:'Entrée', ic:'fa-sign-in-alt', c:'#60a5fa', rows:[
               ['Zone', rec.entry?.zone], ['Déclencheur', rec.entry?.trigger], ['Timeframe', rec.entry?.timeframe] ] },
@@ -1745,47 +1745,39 @@ function Strategies({ strategies, onDelete, onSaved, onAdd }) {
 /* ══════════════ HISTORIQUE ══════════════ */
 
 function History({ history }) {
-  if (!history.length) {
-    return (
-      <div className="panel" style={{ padding:34, textAlign:'center', color:'var(--muted)', fontSize:13.5 }}>
-        <i className="fas fa-clock-rotate-left" style={{ fontSize:26, color:'var(--dim)', display:'block', marginBottom:10 }}></i>
-        Aucune analyse pour l'instant.
+  const [query,setQuery]=useState('');
+  const [direction,setDirection]=useState('all');
+  const [page,setPage]=useState(1);
+  const items=Array.isArray(history)?history:[];
+  const normalize=value=>String(value??'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+  const counts={BUY:0,SELL:0,other:0};
+  items.forEach(h=>{counts[h.action==='BUY'||h.action==='SELL'?h.action:'other']++;});
+  const matches=items.filter(h=>(direction==='all'||(direction==='other'?!['BUY','SELL'].includes(h.action):h.action===direction))
+    &&normalize([h.pair,h.timeframes,h.reason].join(' ')).includes(normalize(query.trim())));
+  const pages=Math.max(1,Math.ceil(matches.length/20)), current=Math.min(page,pages);
+  return <div className="workspace-page history-workspace">
+    <div className="panel workspace-history-toolbar">
+      <div className="workspace-heading"><h2>Historique des analyses</h2><p>Consultez les décisions enregistrées, pas des exécutions broker.</p></div>
+      <div className="workspace-history-stats">
+        {[['Analyses',items.length],['Achat',counts.BUY],['Vente',counts.SELL],['Autres décisions',counts.other]].map(([label,n])=><div key={label}><span>{label}</span><strong>{n}</strong></div>)}
       </div>
-    );
-  }
-  return (
-    <div>
-      <Reveal>
-        <h2 style={{ fontSize:18, fontWeight:800, marginBottom:16, display:'flex', alignItems:'center', gap:10 }}>
-          <i className="fas fa-clock-rotate-left" style={{ color:'#60a5fa' }}></i>Historique des analyses
-        </h2>
-      </Reveal>
-      <div style={{ position:'relative', paddingLeft:22 }}>
-        <div style={{ position:'absolute', left:7, top:6, bottom:6, width:2,
-          background:'linear-gradient(180deg,rgba(37,99,235,.6),rgba(124,58,237,.15))' }}></div>
-        {history.map((h,i) => (
-          <Reveal key={h.id} delay={Math.min(i*50, 300)}>
-            <div style={{ position:'relative', marginBottom:13 }}>
-              <div style={{ position:'absolute', left:-21, top:16, width:12, height:12, borderRadius:'50%',
-                background: h.action==='BUY' ? '#10b981' : h.action==='SELL' ? '#ef4444' : '#f59e0b',
-                border:'2px solid #070a11', boxShadow:'0 0 10px rgba(37,99,235,.5)' }}></div>
-              <div className="panel" style={{ padding:15 }}>
-                <div style={{ display:'flex', justifyContent:'space-between', alignItems:'center', gap:10, flexWrap:'wrap' }}>
-                  <span style={{ fontWeight:700, fontSize:14, display:'flex', alignItems:'center', gap:9 }}>
-                    {h.pair}
-                    <span style={{ color:'var(--muted)', fontWeight:500, fontSize:12.5 }}>{h.timeframes}</span>
-                    <ActionBadge action={h.action} />
-                  </span>
-                  <span style={{ fontSize:11, color:'var(--dim)' }}>{new Date(h.timestamp).toLocaleString('fr-FR')}</span>
-                </div>
-                <div style={{ fontSize:12.5, color:'var(--muted)', marginTop:6, lineHeight:1.6 }}>{h.reason}</div>
-              </div>
-            </div>
-          </Reveal>
-        ))}
+      <div className="workspace-filter-row">
+        <label>Rechercher<input className="fld" value={query} onChange={e=>{setQuery(e.target.value);setPage(1);}} placeholder="Instrument, unité, raison…"/></label>
+        <label>Décision<select className="fld" value={direction} onChange={e=>{setDirection(e.target.value);setPage(1);}}><option value="all">Toutes</option><option value="BUY">Achat</option><option value="SELL">Vente</option><option value="other">Autres décisions</option></select></label>
+        <span className="workspace-muted" role="status">{matches.length} résultat(s)</span>
       </div>
     </div>
-  );
+    {!matches.length?<div className="panel workspace-empty"><i className="fas fa-clock-rotate-left" aria-hidden="true"/><b>{items.length?'Aucun résultat pour ces filtres':'Aucune analyse enregistrée'}</b><p>{items.length?'Modifiez la recherche ou la décision.':'Les analyses enregistrées apparaîtront ici.'}</p></div>:
+      <div className="panel workspace-history-list">
+        {matches.slice((current-1)*20,current*20).map((h,i)=><article key={h.id??i} className="workspace-history-item">
+          <div><strong>{h.pair||'Instrument non renseigné'}</strong><span className="workspace-muted">{Array.isArray(h.timeframes)?h.timeframes.join(' / '):h.timeframes||'Unités non renseignées'}</span></div>
+          <ActionBadge action={h.action}/>
+          <time>{h.timestamp&&Number.isFinite(new Date(h.timestamp).getTime())?new Date(h.timestamp).toLocaleString('fr-FR',{timeZone:'Africa/Kinshasa'}):'Date inconnue'}</time>
+          <p>{h.reason||'Motif non renseigné'}</p>
+        </article>)}
+      </div>}
+    {pages>1&&<div className="pro-pagination"><button className="btn ghost sm" disabled={current<=1} onClick={()=>setPage(current-1)}>Précédent</button><span>Page {current} / {pages}</span><button className="btn ghost sm" disabled={current>=pages} onClick={()=>setPage(current+1)}>Suivant</button></div>}
+  </div>;
 }
 
 /* ══════════════ MARCHÉ EN DIRECT ══════════════ */
@@ -2322,7 +2314,7 @@ function PriceChart({ candles, levels, signal, height, symbol, tf, provider, rep
       </button>
     </div>
     <div className="workspace-chart-legend" aria-label="Légende des tracés">
-      <span><b>{utLabel}</b> · Tracés de cette unité</span>
+      <span><b>{utLabel}</b> · zones tracées :</span>
       {candles?.length>0 && zonesTracees && [['S/R',zonesTracees.sr,'#2dd4bf'],['Offre / demande',zonesTracees.sd,'#56D4AA'],['OB',zonesTracees.ob,'#FF8C8F'],['FVG',zonesTracees.fvg,'#88BFFC'],['Liquidité',zonesTracees.liq,'#F2C36F'],['Balayages',zonesTracees.sweep,'#c084fc'],['Triangles',zonesTracees.triangle,'#88BFFC']].map(([label,count,color])=><span key={label}><i style={{background:color}} aria-hidden="true"/>{label} <b>{count}</b></span>)}
       {(!candles?.length||!zonesTracees)&&<span>Tracés non calculés</span>}
     </div>
@@ -6692,11 +6684,11 @@ function NewsPage() {
   const elevees = prochaines.filter(e => e.impactNiveau >= 3);
 
   return (
-    <div style={{ display:'grid', gap:16 }}>
+    <div className="workspace-page news-workspace">
       <div className="panel" style={{ padding:'14px 18px' }}>
         <div style={{ display:'flex', alignItems:'center', gap:10, flexWrap:'wrap' }}>
           <i className="fas fa-newspaper" style={{ color:'#60a5fa' }}></i>
-          <b style={{ fontSize:13.5, color:'#fff' }}>Actualités et calendrier économique</b><span className="badge">Kinshasa · UTC+1</span>
+          <b style={{ fontSize:13.5, color:'var(--txt)' }}>Actualités et calendrier économique</b><span className="badge">Kinshasa · UTC+1</span>
           <span className="badge" style={{ fontSize:10, background:'rgba(52,211,153,.14)', color:'#34d399' }}
             title="Flux RSS publics et calendrier ForexFactory : aucune clé, aucun abonnement.">
             sources gratuites
@@ -6748,7 +6740,7 @@ function NewsPage() {
 
         <div style={{ display:'flex', gap:8, flexWrap:'wrap', marginTop:11 }}>
           {[['tout','Tout'],['crypto','Crypto'],['forex','Forex'],['macro','Macro']].map(([id, label]) => (
-            <button key={id} className="btn ghost sm" onClick={() => setMarche(id)}
+            <button key={id} className="btn ghost sm" aria-pressed={marche===id} onClick={() => setMarche(id)}
               style={{ borderColor: marche === id ? 'rgba(96,165,250,.55)' : undefined,
                 color: marche === id ? '#93c5fd' : undefined }}>
               {label}
@@ -6756,7 +6748,7 @@ function NewsPage() {
           ))}
           <span style={{ width:1, background:'rgba(148,163,184,.2)', margin:'0 4px' }}></span>
           {[[0,'Tout impact'],[2,'Moyen et +'],[3,'Élevé']].map(([n, label]) => (
-            <button key={n} className="btn ghost sm" onClick={() => setImpact(n)}
+            <button key={n} className="btn ghost sm" aria-pressed={impact===n} onClick={() => setImpact(n)}
               style={{ borderColor: impact === n ? 'rgba(245,158,11,.55)' : undefined,
                 color: impact === n ? '#fbbf24' : undefined }}>
               {label}
@@ -6769,12 +6761,12 @@ function NewsPage() {
         {err && <div style={{ marginTop:10, fontSize:12.5, color:'#fca5a5' }}>{err}</div>}
       </div>
 
-      <div style={{ display:'grid', gap:16, gridTemplateColumns:'repeat(auto-fit,minmax(340px,1fr))' }}>
+      <div className="workspace-peer-grid news-columns">
         {/* Dépêches */}
         <div className="panel" style={{ padding:'14px 18px' }}>
           <div style={{ display:'flex', alignItems:'center', gap:8, marginBottom:10 }}>
             <i className="fas fa-rss" style={{ color:'#f59e0b' }}></i>
-            <b style={{ fontSize:13, color:'#fff' }}>Dépêches ({articles.length})</b>
+            <b style={{ fontSize:13, color:'var(--txt)' }}>Dépêches ({articles.length})</b>
           </div>
           {articles.length === 0 && (
             <div style={{ fontSize:12.5, color:'var(--muted)' }}>
@@ -6793,8 +6785,8 @@ function NewsPage() {
                 {im?<details>
                   <summary>Preuves, biais par actif et limites</summary>
                   <p><b>Fait rapporté :</b> {im.faits}</p><blockquote>{im.preuve}</blockquote>
-                  <p><b>Canal :</b> {im.canal.replaceAll('_',' ')} · <b>Horizon :</b> {im.horizon.replaceAll('_',' ')}</p>
-                  <ul>{im.expositions.map(x=><li key={x.actif}><b>{x.actif} · {x.sens} :</b> {x.raison}</li>)}</ul>
+                  <p><b>Canal :</b> {String(im.canal||'Non renseigné').replaceAll('_',' ')} · <b>Horizon :</b> {String(im.horizon||'Non renseigné').replaceAll('_',' ')}</p>
+                  <ul>{(Array.isArray(im.expositions)?im.expositions:[]).map(x=><li key={x.actif}><b>{x.actif} · {x.sens} :</b> {x.raison}</li>)}</ul>
                   <p><b>À invalider si :</b> {im.limites}</p><small>Lecture IA de la source, sans validation technique du prix. Aucun ordre.</small>
                 </details>:<div><button type="button" className="btn ghost sm" disabled={busyImpact} onClick={()=>interpreterImpact(a)}>Analyser cette dépêche</button></div>}
               </article>;
@@ -6806,7 +6798,7 @@ function NewsPage() {
         <div className="panel" style={{ padding:'14px 18px' }}>
           <div style={{ display:'flex', alignItems:'center', gap:8, marginBottom:10 }}>
             <i className="fas fa-calendar-day" style={{ color:'#a78bfa' }}></i>
-            <b style={{ fontSize:13, color:'#fff' }}>Calendrier économique</b>
+            <b style={{ fontSize:13, color:'var(--txt)' }}>Calendrier économique</b>
             <span style={{ fontSize:10.5, color:'var(--dim)' }}>heures locales</span>
           </div>
           {jours.length === 0 && (
@@ -6877,7 +6869,7 @@ function Journal({ prefill, onPrefillUsed, strategies = [] }) {
   // compte et PnL. Évite que chaque tableau réinvente la sienne.
   const StatRow = ({ s }) => (
     <div style={{ display:'flex', alignItems:'center', gap:12, flexWrap:'wrap' }}>
-      <span style={{ flex:'1 1 220px', fontSize:13, color:'#fff' }}>{s.label}</span>
+      <span style={{ flex:'1 1 220px', fontSize:13, color:'var(--txt)' }}>{s.label}</span>
       <span style={{ width:160, height:8, background:'rgba(148,163,184,.18)', borderRadius:99, overflow:'hidden' }}>
         <span style={{ display:'block', height:'100%', width:`${s.winRate || 0}%`,
           background: (s.winRate || 0) >= 50 ? '#10b981' : '#f59e0b' }}></span>
@@ -7102,7 +7094,7 @@ function Journal({ prefill, onPrefillUsed, strategies = [] }) {
                   <button key={s.id} type="button" className="tag"
                     onClick={()=>setPicked(p => on ? p.filter(x => x !== s.id) : [...p, s.id])}
                     style={on
-                      ? { background:'rgba(37,99,235,.24)', borderColor:'rgba(37,99,235,.65)', color:'#fff' }
+                      ? { background:'rgba(37,99,235,.24)', borderColor:'rgba(37,99,235,.65)', color:'var(--txt)' }
                       : { cursor:'pointer' }}
                     title={s.title + (s.type ? ` (${s.type})` : '')}>
                     {on && <i className="fas fa-check" style={{ marginRight:5 }}></i>}
@@ -7127,8 +7119,8 @@ function Journal({ prefill, onPrefillUsed, strategies = [] }) {
           const risk = Math.abs(e0 - s0);
           const rr = isFinite(t0) && risk>0 ? (Math.abs(t0 - e0) / risk) : null;
           return <p style={{ margin:'12px 0 0', fontSize:12.5, color:'var(--muted)' }}>
-            Risque par unité : <b style={{color:'#fff'}}>{risk.toFixed(4)}</b>
-            {rr !== null && <> · Ratio prévu : <b style={{color:'#fff'}}>{rr.toFixed(2)}R</b></>}
+            Risque par unité : <b style={{color:'var(--txt)'}}>{risk.toFixed(4)}</b>
+            {rr !== null && <> · Ratio prévu : <b style={{color:'var(--txt)'}}>{rr.toFixed(2)}R</b></>}
           </p>;
         })()}
       </details>
@@ -7144,7 +7136,7 @@ function Journal({ prefill, onPrefillUsed, strategies = [] }) {
                 <div style={{ display:'flex', flexWrap:'wrap', gap:10, alignItems:'center',
                   justifyContent:'space-between' }}>
                   <div style={{ display:'flex', alignItems:'center', gap:10, flexWrap:'wrap' }}>
-                    <b style={{ color:'#fff' }}>{t.pair}</b>
+                    <b style={{ color:'var(--txt)' }}>{t.pair}</b>
                     {(t.timeframe || t.provider) && (
                       <span className="badge" style={{ background:'rgba(96,165,250,.1)', color:'#93c5fd' }}
                         title={`Marché d'origine : ${t.pair}${t.timeframe ? ' en ' + t.timeframe : ''}${t.providerLabel ? ' · ' + t.providerLabel : ''}`}>
@@ -7155,9 +7147,9 @@ function Journal({ prefill, onPrefillUsed, strategies = [] }) {
                     <span className="badge" style={{ background: t.direction==='BUY' ? 'rgba(16,185,129,.13)' : 'rgba(239,68,68,.13)',
                       color: t.direction==='BUY' ? '#34d399' : '#f87171' }}>{t.direction}</span>
                     <span style={{ fontSize:12.5, color:'var(--muted)' }}>
-                      entrée <b style={{color:'#fff'}}>{n6(t.entry)}</b>
-                      {t.sl !== null && <> · SL <b style={{color:'#fff'}}>{n6(t.sl)}</b></>}
-                      {t.tp !== null && <> · TP <b style={{color:'#fff'}}>{n6(t.tp)}</b></>}
+                      entrée <b style={{color:'var(--txt)'}}>{n6(t.entry)}</b>
+                      {t.sl !== null && <> · SL <b style={{color:'var(--txt)'}}>{n6(t.sl)}</b></>}
+                      {t.tp !== null && <> · TP <b style={{color:'var(--txt)'}}>{n6(t.tp)}</b></>}
                       {t.plannedRR !== null && <> · {t.plannedRR}R prévu</>}
                     </span>
                   </div>
@@ -7215,7 +7207,7 @@ function Journal({ prefill, onPrefillUsed, strategies = [] }) {
                 {closed.map(t => (
                   <tr key={t.id} style={{ borderTop:'1px solid var(--border)' }}>
                     <td style={{ padding:'9px 10px' }}>
-                      <div style={{ color:'#fff', fontWeight:600 }}>{t.pair}</div>
+                      <div style={{ color:'var(--txt)', fontWeight:600 }}>{t.pair}</div>
                       {t.strategyIds && t.strategyIds.length > 0 && (
                         <div style={{ fontSize:11, color:'var(--muted)', marginTop:2 }}>
                           <i className="fas fa-book" style={{ marginRight:4 }}></i>
@@ -7812,6 +7804,7 @@ function Alertes() {
           la surveillance restait en mode auto et ignorait les stratégies. */}
       <section className="panel workspace-section" hidden={section!=='watch'} style={{padding:18}}>
           <h3 style={{fontSize:16,margin:'0 0 12px'}}>Paramètres de surveillance</h3>
+          <p className="workspace-muted">Les deux canaux (email et Telegram) fonctionnent ensemble lorsqu’ils sont configurés. Vérifiez chacun séparément : une configuration prête ne prouve pas la livraison.</p>
           <div style={{ display:'grid', gap:12, gridTemplateColumns:'repeat(auto-fit,minmax(240px,1fr))' }}>
             <label style={{ display:'grid', gap:5 }}>
               <span style={{ fontSize:12, color:'var(--muted)' }}>Surveillance</span>
@@ -8355,7 +8348,7 @@ function Termes() {
   };
 
   return (
-    <div>
+    <div className="workspace-page glossary-workspace">
       <Reveal>
         <h2 style={{ margin:'0 0 6px', fontSize:22 }}>
           <i className="fas fa-graduation-cap" style={{ color:'#60a5fa', marginRight:10 }}></i>Termes
@@ -8369,10 +8362,10 @@ function Termes() {
 
       <Reveal delay={60}>
         <div style={{ display:'flex', gap:10, flexWrap:'wrap', alignItems:'center', marginBottom:14 }}>
-          <input className="fld" placeholder="Rechercher un terme…" value={filtre}
+          <input className="fld" aria-label="Rechercher un terme" placeholder="Rechercher un terme…" value={filtre}
             onChange={e => setFiltre(e.target.value)} style={{ maxWidth:260 }} />
           {familles.map(f => (
-            <button key={f} onClick={() => setFamille(f)}
+            <button key={f} aria-pressed={famille===f} onClick={() => setFamille(f)}
               className={famille === f ? 'btn sm' : 'btn ghost sm'}>{f}</button>
           ))}
           <button className="btn sm" style={{ marginLeft:'auto' }}
@@ -8442,13 +8435,14 @@ function Termes() {
         </Reveal>
       )}
 
-      <div style={{ display:'grid', gap:10, gridTemplateColumns:'repeat(auto-fit,minmax(330px,1fr))' }}>
+      <p className="workspace-muted" role="status">{liste.length} terme(s) sur {tous.length}</p>
+      <div className="workspace-glossary-grid">
         {liste.map(t => (
           <Reveal key={(t.id || t.sigle)} delay={40}>
-            <div className="panel" style={{ padding:'14px 16px', height:'100%' }}>
+            <div className="panel glossary-card" style={{ padding:'14px 16px', height:'100%' }}>
               <div style={{ display:'flex', alignItems:'baseline', gap:8, flexWrap:'wrap' }}>
                 <b style={{ fontSize:15, color:'#93c5fd' }}>{t.sigle}</b>
-                <span style={{ fontSize:12.5, color:'#e2e8f0' }}>{t.nom}</span>
+                <span style={{ fontSize:12.5, color:'var(--txt)' }}>{t.nom}</span>
                 <span className="tag" style={{ fontSize:10.5 }}>{t.f}</span>
                 {t.perso && (
                   <span style={{ marginLeft:'auto', display:'flex', gap:8 }}>
@@ -8465,6 +8459,7 @@ function Termes() {
               </div>
               <div style={{ fontSize:12, color:'var(--dim)', margin:'3px 0 7px' }}>{t.fr}</div>
               <p style={{ margin:'0 0 8px', fontSize:13, color:'var(--muted)', lineHeight:1.6 }}>{t.def}</p>
+              {t.piege&&<p className="workspace-glossary-warning"><b>Point de vigilance :</b> {t.piege}</p>}
               <div style={{ fontSize:11.5, color: t.perso ? '#93c5fd' : '#34d399' }}>
                 <i className={`fas ${t.perso ? 'fa-user' : 'fa-location-dot'}`} style={{ marginRight:5 }}></i>{t.ou}
               </div>
@@ -9084,7 +9079,7 @@ function Outils() {
 
         {/* Les autres modules rendent encore du JSON : c'est leur nature. */}
         {data && !Array.isArray(data.lignes) && (
-          <pre style={{ marginTop:12, maxHeight:420, overflow:'auto' }}>{JSON.stringify(data, null, 2)}</pre>
+          <details className="workspace-help"><summary>Données techniques retournées par le module (JSON)</summary><pre className="workspace-raw-data">{JSON.stringify(data, null, 2)}</pre></details>
         )}
       </div>
 
@@ -9670,7 +9665,7 @@ function Dashboard({ user, onLogout, pendingCommand, onCommandConsumed, themeMod
                 justifyContent:'space-between', alignItems:'center', gap:14, flexWrap:'wrap' }}>
                 <div style={{ display:'flex', alignItems:'center', gap:14 }}>
                   {/* Logo 5trade : le mot en toutes lettres, rien à côté */}
-                  <div className="workspace-page-title"><span className="workspace-mobile-brand">5TRADE</span><h1>{NAV.find(n=>n.id===rootTab)?.label}</h1></div>
+                  <div className="workspace-page-title"><span className="workspace-mobile-brand">5TRADE</span><h1>{tab==='live'?'Centre de trading':NAV.find(n=>n.id===tab)?.label}</h1></div>
                   <span className="badge" style={{ background:'rgba(16,185,129,.12)', color:'#34d399' }}>
                     Espace de travail
                   </span>
