@@ -4644,6 +4644,16 @@ function LiveMarket({ onToJournal }) {
   const [tf, setTf] = useState('5m');
   const [liveWatches, setLiveWatches] = useState([]);
   const [liveEvents, setLiveEvents] = useState([]);
+  const [mtfProfile, setMtfProfile] = useState('INTRADAY');
+  const [marketIntel, setMarketIntel] = useState(null);
+  useEffect(() => {
+    let active = true;
+    api(`/market/intelligence?symbol=${encodeURIComponent(symbol)}&provider=${encodeURIComponent(provider)}&profile=${encodeURIComponent(mtfProfile)}`)
+      .then(r => r.ok ? r.json().catch(() => null) : null)
+      .then(d => { if (active && d?.success) setMarketIntel(d.intelligence || null); })
+      .catch(() => {});
+    return () => { active = false; };
+  }, [symbol, provider, mtfProfile]);
   useEffect(() => {
     let active = true;
     setAiAnnotations(null);
@@ -5623,31 +5633,57 @@ function LiveMarket({ onToJournal }) {
               EXPIRED: { txt: 'Expiré', tone: 'neutral' }
             };
             const st = activeWatch ? (stateLabels[activeWatch.state] || { txt: activeWatch.state, tone: 'info' }) : (meilleurSetup ? { txt: 'Confirmé', tone: 'ok' } : { txt: 'En observation', tone: 'neutral' });
-            const mtfRows = (aiAnnotations?.mtf?.timeframes && aiAnnotations.mtf.timeframes.length)
-              ? aiAnnotations.mtf.timeframes
-              : ['H4', 'H1', 'M15', 'M5'].map(u => {
-                  const key = u.toLowerCase();
-                  const c = confluence && (confluence[key] || confluence[u]);
-                  return { tf: u, bias: c?.bias || c?.tendance || 'NEUTRE', rsi14: c?.rsi14 ?? null };
-                });
+            const mtfRows = (marketIntel?.roles && marketIntel.roles.length)
+              ? marketIntel.roles
+              : (aiAnnotations?.mtf?.timeframes && aiAnnotations.mtf.timeframes.length)
+                ? aiAnnotations.mtf.timeframes
+                : ['H4', 'H1', 'M15', 'M5'].map(u => {
+                    const key = u.toLowerCase();
+                    const c = confluence && (confluence[key] || confluence[u]);
+                    return { tf: u, bias: c?.bias || c?.tendance || 'NEUTRE', rsi14: c?.rsi14 ?? null };
+                  });
             return (
               <div className="panel" style={{ padding: '12px 14px', borderColor: 'rgba(56,189,248,.28)' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8, gap: 6, flexWrap: 'wrap' }}>
                   <span style={{ fontSize: 11, fontWeight: 800, letterSpacing: '.08em', color: '#38bdf8', textTransform: 'uppercase' }}>
                     <i className="fas fa-satellite-dish" style={{ marginRight: 6 }}></i>Situation Live
                   </span>
-                  <TtPill tone={st.tone} title="État du cycle de surveillance (distinct d’un signal publié)">{st.txt}</TtPill>
+                  <div style={{ display: 'flex', gap: 4, alignItems: 'center', flexWrap: 'wrap' }}>
+                    {[['SWING', 'Swing'], ['INTRADAY', 'Intraday'], ['H4_M15', 'H4/M15'], ['SCALP', 'Scalp']].map(([k, lbl]) => (
+                      <button key={k} type="button" onClick={() => setMtfProfile(k)}
+                        style={{
+                          padding: '2px 6px', fontSize: 9.5, fontWeight: 700, borderRadius: 4, cursor: 'pointer',
+                          border: '1px solid var(--border)',
+                          background: mtfProfile === k ? 'rgba(56,189,248,.2)' : 'transparent',
+                          color: mtfProfile === k ? '#38bdf8' : 'var(--dim)'
+                        }}>{lbl}</button>
+                    ))}
+                    <TtPill tone={st.tone} title="État du cycle de surveillance (distinct d’un signal publié)">{st.txt}</TtPill>
+                  </div>
                 </div>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 6, marginBottom: activeWatch ? 8 : 0 }}>
+                <div style={{ display: 'grid', gridTemplateColumns: `repeat(${Math.min(4, Math.max(3, mtfRows.length))}, minmax(0, 1fr))`, gap: 6, marginBottom: 8 }}>
                   {mtfRows.slice(0, 4).map((m, idx) => (
                     <div key={idx} style={{ padding: '5px 7px', borderRadius: 6, background: 'var(--panel2)', border: '1px solid var(--border)', fontSize: 10.5 }}>
                       <div style={{ fontWeight: 700, color: 'var(--text)' }}>{String(m.tf || '').toUpperCase()}</div>
                       <div style={{ color: m.bias === 'BULLISH' || m.bias === 'HAUSSIER' ? '#34d399' : m.bias === 'BEARISH' || m.bias === 'BAISSIER' ? '#f87171' : 'var(--dim)', fontSize: 10 }}>
                         {m.bias || '—'}
                       </div>
+                      {m.role && <div style={{ fontSize: 9, color: 'var(--dim)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={m.role}>{m.role}</div>}
+                      {m.status && <div style={{ fontSize: 9, color: m.awaitingClose ? '#fbbf24' : '#93c5fd' }}>{m.status}</div>}
                     </div>
                   ))}
                 </div>
+                {marketIntel?.commentary?.summary && (
+                  <div style={{ fontSize: 11, color: 'var(--muted)', padding: '6px 8px', borderRadius: 6, background: 'rgba(15,23,42,.45)', border: '1px solid var(--border)', marginBottom: activeWatch ? 8 : 0 }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 3, gap: 6, flexWrap: 'wrap' }}>
+                      <span style={{ fontSize: 10, fontWeight: 700, color: '#c4b5fd' }}>Interprétation intelligente</span>
+                      <span style={{ fontSize: 9.5, color: 'var(--dim)' }}>
+                        {marketIntel.priceAction?.regime || '—'}{marketIntel.reversal ? ` · Retournement ${marketIntel.reversal.currentStep}/7` : ''}
+                      </span>
+                    </div>
+                    <div>{marketIntel.commentary.summary}</div>
+                  </div>
+                )}
                 {activeWatch ? (
                   <div style={{ fontSize: 11, color: 'var(--muted)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 6, paddingTop: 6, borderTop: '1px solid var(--border)' }}>
                     <span>Zone {activeWatch.direction}: <b style={{ color: 'var(--text)' }}>{ttFmt(activeWatch.zoneLow)} – {ttFmt(activeWatch.zoneHigh)}</b></span>
