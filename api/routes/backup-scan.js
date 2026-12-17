@@ -111,7 +111,9 @@ function createBackupScanRouter({
         decisionEngine,
         confluencesLive,
         tf,
-        strategies: profils,
+        // Un scan manuel sans sélection reste un diagnostic de marché explicite.
+        // Les sélections personnalisées ne peuvent jamais basculer en générique.
+        strategies: demandees.length ? profils : null,
         mode: scan.MODES_SCAN.TRADING_AUTORISE,
         radarRecherche: process.env.RADAR_RECHERCHE !== '0',
         calendar:filtreCalendrier,loadPatternState,
