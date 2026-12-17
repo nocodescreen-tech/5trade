@@ -17763,7 +17763,7 @@ const ROUTE_TO_TAB = {
   '/risk': 'risk',
   '/macro': 'macro',
   '/ai': 'pilote',
-  '/news': 'news',
+  '/news': 'macro',
   '/alerts': 'alerts',
   '/tools': 'outils',
   '/system': 'systeme',
@@ -17789,7 +17789,9 @@ function Dashboard({
   user,
   onLogout,
   pendingCommand,
-  onCommandConsumed
+  onCommandConsumed,
+  themeMode,
+  onToggleTheme
 }) {
   const [tab, setTab] = useState(() => ROUTE_TO_TAB[typeof window !== 'undefined' ? window.location.pathname : ''] || 'live');
   const [plusOuvert, setPlusOuvert] = useState(false);
@@ -18173,7 +18175,21 @@ function Dashboard({
     style: {
       marginRight: 4
     }
-  }), "Touches"), /*#__PURE__*/React.createElement("span", {
+  }), "Touches"), typeof onToggleTheme === 'function' && /*#__PURE__*/React.createElement("button", {
+    className: "btn ghost sm",
+    style: {
+      padding: '4px 8px',
+      fontSize: 11
+    },
+    onClick: onToggleTheme,
+    title: themeMode === 'light' ? 'Passer en mode sombre' : 'Passer en mode clair'
+  }, /*#__PURE__*/React.createElement("i", {
+    className: `fas ${themeMode === 'light' ? 'fa-moon' : 'fa-sun'}`,
+    style: {
+      marginRight: 4,
+      color: 'var(--accent)'
+    }
+  }), themeMode === 'light' ? 'Sombre' : 'Clair'), /*#__PURE__*/React.createElement("span", {
     style: {
       fontSize: 12.5,
       color: 'var(--muted)'
@@ -18506,7 +18522,9 @@ function App() {
     user: user,
     onLogout: logout,
     pendingCommand: pendingCommand,
-    onCommandConsumed: () => setPendingCommand(null)
+    onCommandConsumed: () => setPendingCommand(null),
+    themeMode: themeMode,
+    onToggleTheme: toggleTheme
   }) : /*#__PURE__*/React.createElement(Auth, {
     onLogin: setUser
   }));

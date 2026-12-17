@@ -115,30 +115,27 @@
 
 <style>
   :root{
-    /* 5trade — tokens de design (theme sombre institutionnel) */
-    --bg:#060911; --panel:#0c121e; --panel2:#101829; --border:#1c273b; --border2:#2b3a55;
-    --txt:#edf2f9; --muted:#93a4ba;
-    /* `--dim` était à #5d6b7d : 3,46:1 sur le fond, sous le minimum AA de 4,5:1
-       pour du texte normal — et il sert sur des badges de 9 à 11 px. Relevé à
-       #7d8b9f (5,3:1). Trouvé par l'audit axe-core, pas à l'œil. */
-    --dim:#7d8b9f;
-    --accent:#2563eb; --accent2:#3b82f6; --ok:#10b981; --green:#34d399; --warn:#f59e0b; --bad:#ef4444;
-    --radius:14px; --radius-sm:9px; --shadow:0 6px 22px -8px rgba(0,0,0,.62), inset 0 1px 0 rgba(255,255,255,.04);
-    --shadow-lg:0 16px 40px -12px rgba(0,0,0,.75), inset 0 1px 0 rgba(255,255,255,.06);
-    --focus-ring:0 0 0 3px rgba(59,130,246,.28);
-    --transition:.18s cubic-bezier(.2,.8,.2,1);
+    /* 5trade — Design Book (5DEV Graphite-Green + Orange) */
+    --bg:#0C1419; --panel:#142127; --panel2:#192A32; --border:#253740; --border2:#334A55;
+    --txt:#F1F5F6; --muted:#9DB0B8;
+    --dim:#7A8E96;
+    --accent:#FF824C; --accent2:#FF9A6E; --brand-ink:#0C1419;
+    --ok:#56D4AA; --green:#56D4AA; --warn:#F2C36F; --bad:#FF8C8F; --info:#88BFFC;
+    --radius:12px; --radius-sm:8px; --shadow:0 4px 16px -6px rgba(0,0,0,.55);
+    --shadow-lg:0 14px 34px -10px rgba(0,0,0,.68);
+    --focus-ring:0 0 0 3px rgba(255,130,76,.32);
+    --transition:.16s cubic-bezier(.2,.8,.2,1);
   }
   /* Thème clair — bascule via [data-theme="light"] sur <html> */
   [data-theme="light"]{
-    --bg:#f4f7fb; --panel:#ffffff; --panel2:#eef2f7; --border:#dde4ee; --border2:#cbd5e1;
-    --txt:#0f172a; --muted:#475569;
-    /* En clair, `--dim` à #94a3b8 donnait 2,56:1 sur blanc — pire que le thème
-       sombre. Aligné sur `--muted` (4,76:1). */
-    --dim:#475569;
-    --accent:#2563eb; --accent2:#3b82f6; --ok:#059669; --green:#059669; --warn:#d97706; --bad:#dc2626;
-    --shadow:0 6px 20px -8px rgba(15,23,42,.10), inset 0 1px 0 rgba(255,255,255,.8);
-    --shadow-lg:0 16px 36px -12px rgba(15,23,42,.16);
-    --focus-ring:0 0 0 3px rgba(37,99,235,.28);
+    --bg:#F5F6F4; --panel:#FFFFFF; --panel2:#EDF0EF; --border:#D5DCD9; --border2:#BAC4C0;
+    --txt:#0F171A; --muted:#465459;
+    --dim:#5A696F;
+    --accent:#C84D1B; --accent2:#EA580C; --brand-ink:#FFFFFF;
+    --ok:#0F7B58; --green:#0F7B58; --warn:#A16207; --bad:#C82333; --info:#1D4ED8;
+    --shadow:0 4px 14px -6px rgba(15,23,26,.10);
+    --shadow-lg:0 14px 32px -10px rgba(15,23,26,.16);
+    --focus-ring:0 0 0 3px rgba(200,77,27,.28);
   }
   *{margin:0;padding:0;box-sizing:border-box}
   html,body{height:100%}
@@ -164,7 +161,7 @@
   /* Boutons — un seul style, propre, net */
   .btn,.btn.primary{
     display:inline-flex;align-items:center;justify-content:center;gap:8px;
-    background:var(--accent); color:#fff; border:1px solid rgba(255,255,255,.08);
+    background:var(--accent); color:var(--brand-ink, #0C1419); border:1px solid rgba(255,255,255,.08);
     padding:10px 18px; border-radius:var(--radius-sm); cursor:pointer;
     font-weight:600; font-size:13.5px; font-family:inherit; letter-spacing:.01em;
     transition:background var(--transition), border-color var(--transition), box-shadow var(--transition), transform var(--transition);
@@ -294,7 +291,7 @@
       display:grid; grid-template-columns:repeat(5,1fr); gap:4px;
       position:fixed; bottom:0; left:0; right:0; z-index:60;
       padding:8px 10px calc(8px + env(safe-area-inset-bottom));
-      background:rgba(7,10,17,.96); backdrop-filter:blur(16px);
+      background:var(--panel); backdrop-filter:blur(12px);
       border-top:1px solid var(--border)
     }
     .mnav-btn{
@@ -304,14 +301,14 @@
       cursor:pointer; min-height:44px;
       transition:color var(--transition), background var(--transition)
     }
-    .mnav-btn.on{color:var(--accent); background:rgba(37,99,235,.12)}
-    .mnav-btn:active{background:rgba(37,99,235,.2)}
+    .mnav-btn.on{color:var(--accent); background:rgba(255,130,76,.14)}
+    .mnav-btn:active{background:rgba(255,130,76,.22)}
     .pad-mobile{padding-bottom:88px}
     .mobile-plus{
       position:fixed; left:10px; right:10px;
       bottom:calc(86px + env(safe-area-inset-bottom)); z-index:61;
       display:grid; grid-template-columns:1fr 1fr; gap:6px; padding:10px;
-      border-radius:14px; background:rgba(14,20,32,.98);
+      border-radius:12px; background:var(--panel);
       border:1px solid var(--border); box-shadow:var(--shadow-lg)
     }
     .mobile-plus button{
@@ -321,7 +318,7 @@
       transition:color var(--transition), background var(--transition)
     }
     .mobile-plus button.on,.mobile-plus button:active{
-      color:var(--accent); background:rgba(37,99,235,.12)
+      color:var(--accent); background:rgba(255,130,76,.14)
     }
   }
 
