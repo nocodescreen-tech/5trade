@@ -155,11 +155,16 @@ function detectCandlestickPatterns(closedCandles = []) {
     out.push({ name: c.c >= c.o ? 'MARTEAU' : 'PIN_BAR_HAUSSIER', direction: 'BULLISH', t: c.t });
   }
   if (upperWick >= body * 2.2 && lowerWick <= body * 0.6 && body / range >= 0.1) {
-    out.push({ name: 'PIN_BAR_BAISSIER', direction: 'BEARISH', t: c.t });
+    out.push({ name: c.c >= c.o ? 'MARTEAU_INVERSE' : 'PIN_BAR_BAISSIER', direction: c.c >= c.o ? 'BULLISH' : 'BEARISH', t: c.t });
   }
 
   if (closedCandles.length >= 2) {
     const p = closedCandles[closedCandles.length - 2];
+    if (c.h <= p.h && c.l >= p.l) {
+      out.push({ name: 'INSIDE_BAR', direction: 'NEUTRAL', t: c.t });
+    } else if (c.h > p.h && c.l < p.l) {
+      out.push({ name: 'OUTSIDE_BAR', direction: c.c >= c.o ? 'BULLISH' : 'BEARISH', t: c.t });
+    }
     if (p.c < p.o && c.c > c.o && c.o <= p.c && c.c >= p.o && body > Math.abs(p.c - p.o)) {
       out.push({ name: 'ENGLOUTISSEMENT_HAUSSIER', direction: 'BULLISH', t: c.t });
     } else if (p.c > p.o && c.c < c.o && c.o >= p.c && c.c <= p.o && body > Math.abs(p.c - p.o)) {
@@ -260,39 +265,49 @@ function analyzeMarketStructure(closedCandles = []) {
 
   const protectedHigh = ext.highs.length ? ext.highs[ext.highs.length - 1].price : null;
   const protectedLow = ext.lows.length ? ext.lows[ext.lows.length - 1].price : null;
-  const lastClose = closedCandles[closedCandles.length - 1].c;
+  const lastCandle = closedCandles[closedCandles.length - 1];
+  const lastClose = lastCandle.c;
   const prevClose = closedCandles[closedCandles.length - 2].c;
 
   const events = [];
+  const seenKeys = new Set();
+  const pushEvent = (ev) => {
+    const key = `${ev.type}:${ev.direction}:${ev.level}`;
+    if (seenKeys.has(key)) return;
+    seenKeys.add(key);
+    events.push(ev);
+  };
   let bosCount = 0;
   let chochCount = 0;
   let mssDetected = false;
   let falseReversal = false;
 
-  if (externalBias === 'BULLISH' && protectedHigh !== null && lastClose > protectedHigh) {
-    bosCount++;
-    events.push({ type: 'BOS', direction: 'BULLISH', level: protectedHigh, t: closedCandles[closedCandles.length - 1].t });
-  } else if (externalBias === 'BEARISH' && protectedLow !== null && lastClose < protectedLow) {
-    bosCount++;
-    events.push({ type: 'BOS', direction: 'BEARISH', level: protectedLow, t: closedCandles[closedCandles.length - 1].t });
+  if (externalBias === 'BULLISH' && protectedHigh !== null && (lastClose > protectedHigh || lastCandle.h > protectedHigh)) {
+    const breakType = lastClose > protectedHigh ? 'CLOSE' : 'WICK';
+    if (breakType === 'CLOSE') bosCount++;
+    pushEvent({ type: 'BOS', direction: 'BULLISH', level: protectedHigh, breakType, t: lastCandle.t });
+  } else if (externalBias === 'BEARISH' && protectedLow !== null && (lastClose < protectedLow || lastCandle.l < protectedLow)) {
+    const breakType = lastClose < protectedLow ? 'CLOSE' : 'WICK';
+    if (breakType === 'CLOSE') bosCount++;
+    pushEvent({ type: 'BOS', direction: 'BEARISH', level: protectedLow, breakType, t: lastCandle.t });
   }
 
   const intLastLow = intl.lows.length ? intl.lows[intl.lows.length - 1].price : null;
   const intLastHigh = intl.highs.length ? intl.highs[intl.highs.length - 1].price : null;
   if (externalBias === 'BULLISH' && intLastLow !== null && lastClose < intLastLow) {
     chochCount++;
-    events.push({ type: 'CHoCH', direction: 'BEARISH', level: intLastLow, confirmedReversal: false, t: closedCandles[closedCandles.length - 1].t });
+    pushEvent({ type: 'CHoCH', direction: 'BEARISH', level: intLastLow, breakType: 'CLOSE', confirmedReversal: false, t: lastCandle.t });
   } else if (externalBias === 'BEARISH' && intLastHigh !== null && lastClose > intLastHigh) {
     chochCount++;
-    events.push({ type: 'CHoCH', direction: 'BULLISH', level: intLastHigh, confirmedReversal: false, t: closedCandles[closedCandles.length - 1].t });
+    pushEvent({ type: 'CHoCH', direction: 'BULLISH', level: intLastHigh, breakType: 'CLOSE', confirmedReversal: false, t: lastCandle.t });
   }
 
   if (externalBias === 'BULLISH' && protectedLow !== null && lastClose < protectedLow && prevClose < protectedLow) {
     mssDetected = true;
-    events.push({ type: 'MSS', direction: 'BEARISH', level: protectedLow, t: closedCandles[closedCandles.length - 1].t });
+    pushEvent({ type: 'MSS', direction: 'BEARISH', level: protectedLow, breakType: 'CLOSE', t: lastCandle.t });
   } else if (externalBias === 'BEARISH' && protectedHigh !== null && lastClose > protectedHigh && prevClose > protectedHigh) {
     mssDetected = true;
-    events.push({ type: 'MSS', direction: 'BULLISH', level: protectedHigh, t: closedCandles[closedCandles.length - 1].t });
+    pushEvent({ type: 'MSS', direction: 'BULLISH', level: protectedHigh, breakType: 'CLOSE', t: lastCandle.t });
   }
 
   if (chochCount > 0 && !mssDetected && ((externalBias === 'BULLISH' && lastClose > prevClose) || (externalBias === 'BEARISH' && lastClose < prevClose))) {

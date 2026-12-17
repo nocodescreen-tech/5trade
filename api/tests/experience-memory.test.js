@@ -81,4 +81,48 @@ describe('5Trade Setup Experience Memory', () => {
       try { fs.unlinkSync(filePath); } catch {}
     }
   });
+
+  it('deduplicates identical experiences and summarizes beyond 200 records after filtering', async () => {
+    const filePath = path.join(os.tmpdir(), `5trade-exp-dedup-${Date.now()}.json`);
+    try {
+      const mem = createExperienceMemory({ filePath });
+      const e1 = await mem.recordExperience({
+        setupId: 'sw_dup',
+        symbol: 'frxXAUUSD',
+        provider: 'deriv',
+        tf: '15m',
+        outcome: 'INVALIDATED',
+        lesson: 'Same lesson',
+        meta: { tickAt: 999 }
+      });
+      const e2 = await mem.recordExperience({
+        setupId: 'sw_dup',
+        symbol: 'frxXAUUSD',
+        provider: 'deriv',
+        tf: '15m',
+        outcome: 'INVALIDATED',
+        lesson: 'Same lesson',
+        meta: { tickAt: 999 }
+      });
+      assert.equal(e1.id, e2.id);
+
+      // Add 210 EURUSD records after 1 XAUUSD record to verify summary doesn't truncate at 200
+      for (let i = 0; i < 210; i++) {
+        await mem.recordExperience({
+          setupId: `sw_eur_${i}`,
+          symbol: 'frxEURUSD',
+          provider: 'deriv',
+          tf: '15m',
+          outcome: 'OBSERVED',
+          lesson: `obs ${i}`
+        });
+      }
+      const xauSummary = await mem.summarizeExperiences({ symbol: 'frxXAUUSD' });
+      assert.equal(xauSummary.total, 1);
+      const eurSummary = await mem.summarizeExperiences({ symbol: 'frxEURUSD' });
+      assert.equal(eurSummary.total, 210);
+    } finally {
+      try { fs.unlinkSync(filePath); } catch {}
+    }
+  });
 });

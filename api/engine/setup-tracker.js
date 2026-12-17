@@ -13,10 +13,12 @@ const STATES = Object.freeze({
   CONFIRMED: 'CONFIRMED',
   PUBLISHED: 'PUBLISHED',
   INVALIDATED: 'INVALIDATED',
-  EXPIRED: 'EXPIRED'
+  EXPIRED: 'EXPIRED',
+  SUSPENDED: 'SUSPENDED',
+  DATA_UNAVAILABLE: 'DATA_UNAVAILABLE'
 });
 
-const TERMINAL_STATES = new Set([STATES.PUBLISHED, STATES.INVALIDATED, STATES.EXPIRED]);
+const TERMINAL_STATES = new Set([STATES.PUBLISHED, STATES.INVALIDATED, STATES.EXPIRED, STATES.SUSPENDED]);
 
 function canonicalKey({ provider, symbol, tf, direction, zoneLow, zoneHigh }) {
   return `${provider}:${symbol}:${tf}:${direction}:${Number(zoneLow)}:${Number(zoneHigh)}`;
@@ -393,13 +395,37 @@ function createSetupTracker({ sql = null, filePath = null, eventBus = EventBus, 
     return { evaluated: matching.length, transitions };
   }
 
+  async function expireStaleWatches(maxAgeMs = 86_400_000, nowMs = Date.now()) {
+    await init();
+    const active = await listWatches({ activeOnly: true });
+    let expiredCount = 0;
+    for (const w of active) {
+      const updatedMs = Date.parse(w.updatedAt || w.createdAt || 0);
+      if (Number.isFinite(updatedMs) && (nowMs - updatedMs) > maxAgeMs) {
+        if (sql) {
+          await sql`update setup_watches set state = ${STATES.EXPIRED}, updated_at = now() where id = ${w.id}`;
+        } else {
+          const rows = loadFile();
+          const idx = rows.findIndex((r) => r.id === w.id);
+          if (idx >= 0) {
+            rows[idx] = { ...rows[idx], state: STATES.EXPIRED, updatedAt: new Date(nowMs).toISOString() };
+            saveFile(rows);
+          }
+        }
+        expiredCount++;
+      }
+    }
+    return { expiredCount };
+  }
+
   return {
     STATES,
     init,
     listWatches,
     registerWatch,
     removeWatch,
-    evaluateTick
+    evaluateTick,
+    expireStaleWatches
   };
 }
 

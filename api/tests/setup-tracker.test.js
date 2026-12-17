@@ -217,4 +217,28 @@ describe('Persistent Server-Side SetupTracker (P1)', () => {
       try { fs.unlinkSync(filePath); } catch {}
     }
   });
+
+  it('supports SUSPENDED, DATA_UNAVAILABLE states and expireStaleWatches', async () => {
+    const filePath = path.join(os.tmpdir(), `5trade-expire-${Date.now()}.json`);
+    try {
+      assert.equal(STATES.SUSPENDED, 'SUSPENDED');
+      assert.equal(STATES.DATA_UNAVAILABLE, 'DATA_UNAVAILABLE');
+      const tracker = createSetupTracker({ filePath, eventBus: createEventBus() });
+      await tracker.registerWatch({
+        symbol: 'frxXAUUSD',
+        provider: 'deriv',
+        tf: '15m',
+        direction: 'BUY',
+        zoneLow: 2610,
+        zoneHigh: 2615,
+        approachDistance: 5
+      });
+      const res = await tracker.expireStaleWatches(1000, Date.now() + 5000);
+      assert.equal(res.expiredCount, 1);
+      const active = await tracker.listWatches({ activeOnly: true });
+      assert.equal(active.length, 0);
+    } finally {
+      try { fs.unlinkSync(filePath); } catch {}
+    }
+  });
 });
