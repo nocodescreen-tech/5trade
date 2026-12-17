@@ -1,6 +1,7 @@
 'use strict';
 
 const { MTF_PROFILES, analyzeMarketStructureIntelligence } = require('../engine/market-structure-intelligence');
+const { PRESET_PROFILES, createStrategyTimeframeProfile } = require('../engine/strategy-timeframe-profile');
 
 function registerMarketIntelligenceRoutes(app, { requireAuth, Market } = {}) {
   if (!app || typeof app.get !== 'function') {
@@ -13,10 +14,22 @@ function registerMarketIntelligenceRoutes(app, { requireAuth, Market } = {}) {
       const symbol = String(req.query?.symbol || '').trim();
       const provider = String(req.query?.provider || 'deriv').trim().toLowerCase();
       const profileKey = String(req.query?.profile || 'INTRADAY').trim().toUpperCase();
+      const requiredParam = String(req.query?.required || '').trim();
       if (!symbol || symbol.length > 40) {
         return res.status(400).json({ success: false, error: 'Paramètre symbol invalide ou manquant' });
       }
-      const profile = MTF_PROFILES[profileKey] || MTF_PROFILES.INTRADAY;
+      let strategyProfile = null;
+      let profile = MTF_PROFILES[profileKey] || MTF_PROFILES.INTRADAY;
+      if (requiredParam) {
+        strategyProfile = createStrategyTimeframeProfile({
+          id: profileKey || 'CUSTOM_QUERY',
+          required: requiredParam.split(',').map((s) => s.trim()).filter(Boolean)
+        });
+        profile = { id: strategyProfile.id, label: strategyProfile.label, roles: strategyProfile.profileRoles };
+      } else if (PRESET_PROFILES[profileKey]) {
+        strategyProfile = PRESET_PROFILES[profileKey];
+        profile = { id: strategyProfile.id, label: strategyProfile.label, roles: strategyProfile.profileRoles };
+      }
       const seriesByTf = {};
       const byTf = {};
 
@@ -59,6 +72,7 @@ function registerMarketIntelligenceRoutes(app, { requireAuth, Market } = {}) {
         symbol,
         provider,
         profile: profile.id,
+        strategyProfile,
         seriesByTf
       });
       intelligence.dataQuality = { status: overallQuality, byTf };
