@@ -793,3 +793,6 @@ html[data-theme="light"] .pad-mobile .tag{color:var(--info);border-color:#9DB8ED
 }
 
 .db-mobile-sheet-body button.on{color:var(--brand);border-color:var(--brand)}
+
+/* Radar: le pictogramme radar n’existe pas dans Font Awesome Free 6.5.1. */
+.fa-radar::before { content: "\f05b"; }

@@ -17,6 +17,19 @@ async function authenticated(browser){
       assert.equal(me.status(),200);assert.equal((await me.json()).user.username,'rcfixture');
       await page.goto(base,{waitUntil:'domcontentloaded'});
       await page.locator('#workspace-content').waitFor({state:'visible',timeout:30000});
+      // Local icon fonts must actually render with all external requests blocked.
+      const fonts = await page.evaluate(async()=>{
+        const free = await document.fonts.load('900 16px "Font Awesome 6 Free"','\uf080');
+        const brands = await document.fonts.load('400 16px "Font Awesome 6 Brands"','\uf2c6');
+        const icon = document.createElement('i');
+        icon.className = 'fas fa-radar'; document.body.appendChild(icon);
+        const content = getComputedStyle(icon,'::before').content;
+        const width = icon.getBoundingClientRect().width; icon.remove();
+        return {free:free.length,brands:brands.length,content,width};
+      });
+      assert.ok(fonts.free>0 && fonts.brands>0, 'Local Font Awesome fonts did not load');
+      assert.ok(fonts.content!=='none' && fonts.content!=='normal' && fonts.width>0, 'Radar icon did not render');
+
       if(name==='mobile'){
         const mobileNav=page.getByRole('navigation',{name:'Navigation mobile',exact:true});
         const buttons=mobileNav.getByRole('button');
