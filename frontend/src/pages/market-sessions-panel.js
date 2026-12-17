@@ -33,6 +33,7 @@
   const r=data.result;
   if(!r||r.mode!=='diagnostic_structurel_sessions'||r.macroPointInTime!==false||
    r.qualification!==false||r.publication!==false||r.ordres!==false||
+   Object.keys(body).some(k=>r[k]!==body[k])||
    !Array.isArray(r.perDay)||!Array.isArray(data.joursNonSynchronises)||
    !KEYS.every(([k])=>Number.isSafeInteger(r.summary?.[k])&&r.summary[k]>=0))
    throw Error('Réponse de diagnostic inattendue. Aucun résultat exploitable.');
@@ -70,7 +71,8 @@
       report.joursNonSynchronises.length>0&&e('p',null,'Horaires non synchronisés : '+report.joursNonSynchronises.join(', ')+'.'),
       r.perDay.length>0&&e('details',null,e('summary',null,'Consulter les jours contrôlés'),
        e('ul',null,...r.perDay.map(day=>e('li',{key:day.date},day.date+' · '+(dayLabels[day.etat]||'Horaire non vérifié')+
-        (Number.isSafeInteger(day.absentesPendantOuverture)?' · '+day.absentesPendantOuverture+' manquante(s) en séance':''))))),
+        (Number.isSafeInteger(day.absentesPendantOuverture)?' · '+day.absentesPendantOuverture+' manquante(s) en séance':'')+
+        (day.presentsHorsSeance>0?' · '+day.presentsHorsSeance+' hors séance':''))))),
       e('p',{className:'research-muted'},'Le calendrier macro historique reste distinct et n’est pas validé par ce diagnostic.'),
       exportProof&&e('button',{type:'button',className:'btn ghost sm',onClick:()=>exportProof(report,'seances-'+report.scope.symbol+'-'+report.scope.from)},'Exporter le diagnostic JSON')));
  }
