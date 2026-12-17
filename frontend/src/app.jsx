@@ -5682,6 +5682,16 @@ function LiveMarket({ onToJournal }) {
                       </span>
                     </div>
                     <div>{marketIntel.commentary.summary}</div>
+                    {((marketIntel.candlestick?.patterns?.length > 0) || (marketIntel.chartPatterns?.length > 0)) && (
+                      <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', marginTop: 5 }}>
+                        {(marketIntel.candlestick?.patterns || []).map((p, idx) => (
+                          <span key={`cp_${idx}`} className="badge" style={{ fontSize: 9, background: 'rgba(167,139,250,.15)', color: '#c4b5fd' }}>{p.name}</span>
+                        ))}
+                        {(marketIntel.chartPatterns || []).map((p, idx) => (
+                          <span key={`gp_${idx}`} className="badge" style={{ fontSize: 9, background: 'rgba(56,189,248,.14)', color: '#7dd3fc' }}>{p.kind}</span>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 )}
                 {activeWatch ? (

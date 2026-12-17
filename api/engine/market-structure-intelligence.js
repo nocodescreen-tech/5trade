@@ -129,14 +129,57 @@ function analyzeCandles(candles = [], tf = '15m', nowMs = Date.now()) {
 
   const latestClosed = closedCandles.length ? metricsFor(closedCandles[closedCandles.length - 1], false) : null;
   const openMetrics = openCandle ? metricsFor(openCandle, true) : null;
+  const patterns = detectCandlestickPatterns(closedCandles);
 
   return {
     closedCandles,
     openCandle: openMetrics,
     latestClosed,
+    patterns,
     atr14: Number(atr14.toFixed(6)),
     awaitingClose: Boolean(openMetrics)
   };
+}
+
+function detectCandlestickPatterns(closedCandles = []) {
+  if (!Array.isArray(closedCandles) || !closedCandles.length) return [];
+  const out = [];
+  const c = closedCandles[closedCandles.length - 1];
+  const range = Math.max(c.h - c.l, 1e-9);
+  const body = Math.abs(c.c - c.o);
+  const upperWick = c.h - Math.max(c.o, c.c);
+  const lowerWick = Math.min(c.o, c.c) - c.l;
+
+  if (body / range <= 0.12) out.push({ name: 'DOJI', direction: 'NEUTRAL', t: c.t });
+  if (lowerWick >= body * 2.2 && upperWick <= body * 0.6 && body / range >= 0.1) {
+    out.push({ name: c.c >= c.o ? 'MARTEAU' : 'PIN_BAR_HAUSSIER', direction: 'BULLISH', t: c.t });
+  }
+  if (upperWick >= body * 2.2 && lowerWick <= body * 0.6 && body / range >= 0.1) {
+    out.push({ name: 'PIN_BAR_BAISSIER', direction: 'BEARISH', t: c.t });
+  }
+
+  if (closedCandles.length >= 2) {
+    const p = closedCandles[closedCandles.length - 2];
+    if (p.c < p.o && c.c > c.o && c.o <= p.c && c.c >= p.o && body > Math.abs(p.c - p.o)) {
+      out.push({ name: 'ENGLOUTISSEMENT_HAUSSIER', direction: 'BULLISH', t: c.t });
+    } else if (p.c > p.o && c.c < c.o && c.o >= p.c && c.c <= p.o && body > Math.abs(p.c - p.o)) {
+      out.push({ name: 'ENGLOUTISSEMENT_BAISSIER', direction: 'BEARISH', t: c.t });
+    }
+  }
+
+  if (closedCandles.length >= 3) {
+    const a = closedCandles[closedCandles.length - 3];
+    const b = closedCandles[closedCandles.length - 2];
+    const aBody = Math.abs(a.c - a.o);
+    const bBody = Math.abs(b.c - b.o);
+    const bRange = Math.max(b.h - b.l, 1e-9);
+    if (a.c < a.o && aBody > bBody * 1.5 && bBody / bRange <= 0.35 && c.c > c.o && c.c > (a.o + a.c) / 2) {
+      out.push({ name: 'ETOILE_DU_MATIN', direction: 'BULLISH', t: c.t });
+    } else if (a.c > a.o && aBody > bBody * 1.5 && bBody / bRange <= 0.35 && c.c < c.o && c.c < (a.o + a.c) / 2) {
+      out.push({ name: 'ETOILE_DU_SOIR', direction: 'BEARISH', t: c.t });
+    }
+  }
+  return out;
 }
 
 function findSwings(candles, lookback = 2) {
@@ -382,6 +425,43 @@ function analyzeLiquidityAndSmc(closedCandles = [], structure = {}, atr = 0) {
     }
   }
 
+  // Mitigation Block: failed swing continuation broken without new extreme
+  const swings = Array.isArray(structure.swings) ? structure.swings : [];
+  if (swings.length >= 3) {
+    const sLast = swings[swings.length - 1];
+    const sPrev = swings[swings.length - 2];
+    if (sLast.type === 'LH' && last.c < sPrev.price) {
+      objects.push({
+        id: objId('mit', `bear:${sLast.t}`),
+        kind: 'MITIGATION_BLOCK',
+        direction: 'BEARISH',
+        low: sPrev.price,
+        high: sLast.price,
+        invalidation: sLast.price
+      });
+    } else if (sLast.type === 'HL' && last.c > sPrev.price) {
+      objects.push({
+        id: objId('mit', `bull:${sLast.t}`),
+        kind: 'MITIGATION_BLOCK',
+        direction: 'BULLISH',
+        low: sLast.price,
+        high: sPrev.price,
+        invalidation: sLast.price
+      });
+    }
+  }
+
+  // Inducement: internal swing sitting in front of an unmitigated OB/FVG
+  const intSwings = findSwings(recent, 1);
+  if (intSwings.lows.length && objects.some((o) => (o.kind === 'ORDER_BLOCK' || o.kind === 'FVG') && o.direction === 'BULLISH' && o.high < intSwings.lows[intSwings.lows.length - 1].price)) {
+    const ind = intSwings.lows[intSwings.lows.length - 1];
+    objects.push({ id: objId('ind', `ssl:${ind.t}`), kind: 'INDUCEMENT', side: 'SSL', level: ind.price, invalidation: ind.price });
+  }
+  if (intSwings.highs.length && objects.some((o) => (o.kind === 'ORDER_BLOCK' || o.kind === 'FVG') && o.direction === 'BEARISH' && o.low > intSwings.highs[intSwings.highs.length - 1].price)) {
+    const ind = intSwings.highs[intSwings.highs.length - 1];
+    objects.push({ id: objId('ind', `bsl:${ind.t}`), kind: 'INDUCEMENT', side: 'BSL', level: ind.price, invalidation: ind.price });
+  }
+
   return {
     objects: objects.slice(-16),
     bsl: structure.protectedHigh ?? highest,
@@ -392,6 +472,50 @@ function analyzeLiquidityAndSmc(closedCandles = [], structure = {}, atr = 0) {
     equilibrium,
     zone
   };
+}
+
+/**
+ * Chart Pattern Engine: detects Double Top/Bottom, Triangle, Channel, and Rectangle.
+ */
+function analyzeChartPatterns(closedCandles = [], atr = 0) {
+  if (!Array.isArray(closedCandles) || closedCandles.length < 12) return [];
+  const patterns = [];
+  const recent = closedCandles.slice(-40);
+  const sw = findSwings(recent, 2);
+  const tol = Math.max(atr * 0.35, 1e-6);
+
+  if (sw.highs.length >= 2) {
+    const h1 = sw.highs[sw.highs.length - 2];
+    const h2 = sw.highs[sw.highs.length - 1];
+    if (Math.abs(h1.price - h2.price) <= tol && h2.index - h1.index >= 3) {
+      const midLows = recent.slice(h1.index, h2.index + 1).map((c) => c.l);
+      const neckline = Math.min(...midLows);
+      patterns.push({ id: objId('pat', `dt:${h2.t}`), kind: 'DOUBLE_SOMMET', direction: 'BEARISH', resistance: Number(((h1.price + h2.price) / 2).toFixed(6)), neckline, invalidation: Math.max(h1.price, h2.price) });
+    }
+  }
+  if (sw.lows.length >= 2) {
+    const l1 = sw.lows[sw.lows.length - 2];
+    const l2 = sw.lows[sw.lows.length - 1];
+    if (Math.abs(l1.price - l2.price) <= tol && l2.index - l1.index >= 3) {
+      const midHighs = recent.slice(l1.index, l2.index + 1).map((c) => c.h);
+      const neckline = Math.max(...midHighs);
+      patterns.push({ id: objId('pat', `db:${l2.t}`), kind: 'DOUBLE_CREUX', direction: 'BULLISH', support: Number(((l1.price + l2.price) / 2).toFixed(6)), neckline, invalidation: Math.min(l1.price, l2.price) });
+    }
+  }
+  if (sw.highs.length >= 2 && sw.lows.length >= 2) {
+    const h1 = sw.highs[sw.highs.length - 2].price;
+    const h2 = sw.highs[sw.highs.length - 1].price;
+    const l1 = sw.lows[sw.lows.length - 2].price;
+    const l2 = sw.lows[sw.lows.length - 1].price;
+    if (h2 < h1 && l2 > l1) {
+      patterns.push({ id: objId('pat', `tri:${recent[recent.length - 1].t}`), kind: 'TRIANGLE', direction: 'NEUTRAL', upper: h2, lower: l2 });
+    } else if (Math.abs(h2 - h1) <= tol && Math.abs(l2 - l1) <= tol) {
+      patterns.push({ id: objId('pat', `rect:${recent[recent.length - 1].t}`), kind: 'RECTANGLE', direction: 'NEUTRAL', upper: Math.max(h1, h2), lower: Math.min(l1, l2) });
+    } else if ((h2 > h1 && l2 > l1) || (h2 < h1 && l2 < l1)) {
+      patterns.push({ id: objId('pat', `chan:${recent[recent.length - 1].t}`), kind: 'CANAL', direction: h2 > h1 ? 'BULLISH' : 'BEARISH', upper: h2, lower: l2 });
+    }
+  }
+  return patterns.slice(-5);
 }
 
 /**
@@ -472,10 +596,11 @@ function analyzeMarketStructureIntelligence({
     const candleAnalysis = analyzeCandles(raw, r.tf, nowMs);
     const structure = analyzeMarketStructure(candleAnalysis.closedCandles);
     const liquiditySmc = analyzeLiquidityAndSmc(candleAnalysis.closedCandles, structure, candleAnalysis.atr14);
+    const chartPatterns = analyzeChartPatterns(candleAnalysis.closedCandles, candleAnalysis.atr14);
     const priceAction = classifyPriceAction(candleAnalysis.closedCandles, structure, liquiditySmc, candleAnalysis.atr14);
     const reversal = evaluateReversal({ structure, candlestick: candleAnalysis, liquidity: liquiditySmc, priceAction });
 
-    perTf[r.tf] = { candleAnalysis, structure, liquiditySmc, priceAction, reversal };
+    perTf[r.tf] = { candleAnalysis, structure, liquiditySmc, chartPatterns, priceAction, reversal };
 
     let statusLabel = 'En attente';
     if (!candleAnalysis.closedCandles.length) statusLabel = 'Données insuffisantes';
@@ -528,11 +653,13 @@ function analyzeMarketStructureIntelligence({
     candlestick: exec.candleAnalysis ? {
       latestClosed: exec.candleAnalysis.latestClosed,
       openCandle: exec.candleAnalysis.openCandle,
+      patterns: exec.candleAnalysis.patterns || [],
       atr14: exec.candleAnalysis.atr14,
       awaitingClose: exec.candleAnalysis.awaitingClose
     } : null,
     structure: exec.structure || null,
     liquiditySmc: exec.liquiditySmc || null,
+    chartPatterns: exec.chartPatterns || [],
     priceAction: exec.priceAction || null,
     reversal: exec.reversal || null
   };
@@ -541,8 +668,10 @@ function analyzeMarketStructureIntelligence({
 module.exports = {
   MTF_PROFILES,
   analyzeCandles,
+  detectCandlestickPatterns,
   analyzeMarketStructure,
   analyzeLiquidityAndSmc,
+  analyzeChartPatterns,
   classifyPriceAction,
   evaluateReversal,
   analyzeMarketStructureIntelligence

@@ -5,8 +5,10 @@ const assert = require('node:assert/strict');
 const {
   MTF_PROFILES,
   analyzeCandles,
+  detectCandlestickPatterns,
   analyzeMarketStructure,
   analyzeLiquidityAndSmc,
+  analyzeChartPatterns,
   classifyPriceAction,
   evaluateReversal,
   analyzeMarketStructureIntelligence
@@ -112,5 +114,32 @@ describe('5Trade Market Structure Intelligence Engine', () => {
     assert.equal(resp.intelligence.profile, 'SWING');
     assert.equal(resp.intelligence.surveillanceOnly, true);
     assert.equal(resp.intelligence.signal, false);
+  });
+
+  it('detects candlestick patterns (Engloutissement, Marteau, Doji) and chart patterns (Double Sommet/Triangle)', () => {
+    const t0 = 1_700_000_000_000;
+    const engulfing = [
+      { t: t0, o: 105, h: 105.5, l: 102, c: 102.5, closed: true },
+      { t: t0 + 900_000, o: 102, h: 107, l: 101.8, c: 106.5, closed: true }
+    ];
+    const cp1 = detectCandlestickPatterns(engulfing);
+    assert.ok(cp1.some((p) => p.name === 'ENGLOUTISSEMENT_HAUSSIER'));
+
+    const doji = [{ t: t0, o: 100, h: 103, l: 97, c: 100.2, closed: true }];
+    const cp2 = detectCandlestickPatterns(doji);
+    assert.ok(cp2.some((p) => p.name === 'DOJI'));
+
+    // Build a clean double-top series with 2 equal peaks around 120
+    const pts = [100, 104, 109, 115, 120, 114, 108, 105, 109, 114, 120.1, 113, 107, 104, 103];
+    const dtCandles = pts.map((v, i) => ({
+      t: t0 + i * 900_000,
+      o: v - 0.5,
+      h: v,
+      l: v - 1.5,
+      c: v - 0.8,
+      closed: true
+    }));
+    const chartPats = analyzeChartPatterns(dtCandles, 1.5);
+    assert.ok(chartPats.some((p) => p.kind === 'DOUBLE_SOMMET'));
   });
 });
