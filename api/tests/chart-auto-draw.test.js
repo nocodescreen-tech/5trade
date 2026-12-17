@@ -11,13 +11,14 @@ function fixture(){
 }
 test('local chart annotates observed closed pivots and sweep prices in the selected timeframe',()=>{
  const b=fixture(),r=analyze(b,'5m');
- assert.deepEqual(r.levels.map(x=>x.label),['Support M5','Résistance M5']);
+ assert.deepEqual(r.levels.map(x=>[x.label,x.price]),[['Support M5',98],['Support M5',96],['Résistance M5',102],['Résistance M5',104],['Résistance M5',105]]);
+ assert.ok(r.zones.every(x=>['supply','demand'].includes(x.kind)));
  assert.deepEqual([r.sweeps[0].at,r.sweeps[0].level,r.sweeps[0].price],[37*300,104,105]);
  assert.equal(r.sweeps[0].label,'Liquidité haute prise M5');
  assert.equal(r.closedAt,44*step);
  assert.deepEqual(analyze([...b,{...mk(44,100,999,1,500),closed:false}],'5m'),r);
  const h4=analyze(b.map(x=>({...x,t:x.t*48})),'4h');
- assert.deepEqual(h4.levels.map(x=>x.label),['Support H4','Résistance H4']);
+ assert.deepEqual(h4.levels.map(x=>x.label),r.levels.map(x=>x.label.replace('M5','H4')));
  assert.equal(h4.sweeps[0].label,'Liquidité haute prise H4');
 });
 test('insufficient or non-chronological bars never produce drawings',()=>{

@@ -1,11 +1,12 @@
 'use strict';
 (function(root){
- const steps={'1m':60000,'5m':300000,'15m':900000,'30m':1800000,'1h':3600000,'4h':14400000,'1d':86400000};
- const labels={'1m':'M1','5m':'M5','15m':'M15','30m':'M30','1h':'H1','4h':'H4','1d':'D1'};
+ const steps={'1m':60000,'5m':300000,'15m':900000,'30m':1800000,'1h':3600000,'4h':14400000,'1d':86400000,'1w':604800000};
+ const labels={'1m':'M1','5m':'M5','15m':'M15','30m':'M30','1h':'H1','4h':'H4','1d':'D1','1w':'W1'};
  const valid=b=>b&&b.closed===true&&Number.isSafeInteger(b.t)&&[b.o,b.h,b.l,b.c].every(x=>Number.isFinite(x)&&x>0)&&b.h>=Math.max(b.o,b.l,b.c)&&b.l<=Math.min(b.o,b.h,b.c);
  const sec=b=>b.t/1000;
- function analyze(raw,tf){
-  const label=labels[tf],empty={tf,label,levels:[],zones:[],sweeps:[],segments:[],reason:'Historique clôturé insuffisant ou non chronologique'};
+ const dep=(path,name)=>typeof module==="object"&&module.exports?require(path):root[name];
+ function analyze(raw,tf,scope={}){
+  const label=labels[tf],empty={tf,label,levels:[],zones:[],sweeps:[],segments:[],fibonacci:[],fibZones:[],trendlines:[],crt:[],reason:'Historique clôturé insuffisant ou non chronologique'};
   if(!label||!Array.isArray(raw))return empty;
   const b=raw.filter(x=>x?.closed===true).slice(-240);
   if(b.length<30||b.some((x,i)=>!valid(x)||(i&&x.t<=b[i-1].t)))return empty;
@@ -14,10 +15,11 @@
   // A pivot is available only after two closed bars on its right.
   for(let i=2;i<b.length-2;i++){
    const x=b[i],neighbors=[b[i-2],b[i-1],b[i+1],b[i+2]];
+   if(neighbors.some((y,j)=>y.t!==x.t+[-2,-1,1,2][j]*steps[tf]))continue;
    if(neighbors.every(y=>x.h>y.h))pivots.push({kind:'high',i,price:x.h,at:sec(x),confirmed:i+2});
    if(neighbors.every(y=>x.l<y.l))pivots.push({kind:'low',i,price:x.l,at:sec(x),confirmed:i+2});
   }
-  const nearest=kind=>pivots.filter(p=>p.kind===kind&&(kind==='low'?p.price<end.c:p.price>end.c)&&!b.slice(p.confirmed+1).some(x=>kind==='low'?x.c<p.price:x.c>p.price)).sort((x,y)=>Math.abs(x.price-end.c)-Math.abs(y.price-end.c)).slice(0,1);
+  const nearest=kind=>pivots.filter(p=>p.kind===kind&&(kind==='low'?p.price<end.c:p.price>end.c)&&!b.slice(p.confirmed+1).some(x=>kind==='low'?x.c<p.price:x.c>p.price)).sort((x,y)=>Math.abs(x.price-end.c)-Math.abs(y.price-end.c)).filter((p,i,all)=>!all.slice(0,i).some(q=>Math.abs(q.price-p.price)<.35*a)).slice(0,3);
   const levels=[...nearest('low'),...nearest('high')].map(p=>({...p,label:(p.kind==='low'?'Support ':'Résistance ')+label,from:p.at,to:sec(end),color:p.kind==='low'?'#2dd4bf':'#fb7185'}));
   // Local supply/demand approximation: compact preceding candle, displacement
   // >= 1.5 previous ATR and close beyond a previously confirmed swing.
@@ -58,8 +60,21 @@
     segments.push({from:sec(b[start]),to:sec(b[last]),p1:hy(start),p2:hy(last),label:'Triangle possible '+label},{from:sec(b[start]),to:sec(b[last]),p1:ly(start),p2:ly(last),label:''});
    }
   }
-  return {tf,label,levels,zones:zones.slice(-2),sweeps:sweeps.slice(-3),segments,reason:null,closedAt:end.t+steps[tf]};
+  const fib=dep('./chart-fibonacci','FiveTradeChartFibonacci').analyze({bars:b,pivots,tf,label,atr:a,config:scope.fibonacci,scope});
+  const trendlines=dep('./chart-trendlines','FiveTradeChartTrendlines').analyze({bars:b,pivots,tf,label,atr:a,scope});
+  const crtEngine=dep('./chart-crt','FiveTradeChartCRT');
+  const crtInput={referenceBars:b,triggerBars:b,referenceTf:tf,triggerTf:tf,instrument:scope.symbol,provider:scope.provider,nowMs:end.t+steps[tf]};
+  const latest=crtEngine.analyze(crtInput);
+  let crtStudy=latest;
+  // Local browsing keeps a recent swept reference long enough for a later
+  // confirmation. This is a chart observation, not a strategy profile.
+  for(const ref of b.slice(-9,-1).reverse()){
+   const observed=crtEngine.analyze({...crtInput,config:{referenceOpenMs:ref.t,maxTriggerBars:8}});
+   if(observed.sweep){crtStudy=observed;break;}
+  }
+  return {tf,label,fibonacci:[...fib.levels,...fib.projections],fibZones:fib.zones,trendlines,
+   crt:crtStudy.levels,crtStudy,levels,zones:zones.slice(-2),sweeps:sweeps.slice(-3),segments,reason:null,closedAt:end.t+steps[tf]};
  }
- const methods={analyze,labels};
+ const methods={analyze,labels,steps};
  if(typeof module==='object'&&module.exports)module.exports=methods;else root.FiveTradeAutoDraw=methods;
 })(typeof window!=='undefined'?window:globalThis);
