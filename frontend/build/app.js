@@ -16,7 +16,7 @@ const API_BASE = window.location.port === '5173' || window.location.protocol ===
 
 // Version de l'interface (affichée en en-tête) : permet de voir d'un coup d'œil
 // si la page ouverte est bien la dernière, ou une version restée en cache.
-const UI_VERSION = 'r2026-12-16-chart-mtf';
+const UI_VERSION = 'r2026-12-17-design-book-2';
 const api = (path, opts = {}) => fetch(`${API_BASE}${path}`, {
   credentials: 'include',
   ...opts
@@ -756,6 +756,65 @@ function Auth({
   }, /*#__PURE__*/React.createElement("div", {
     className: "pro-kicker"
   }, "RECHERCHE \xB7 DISCIPLINE \xB7 EX\xC9CUTION"), /*#__PURE__*/React.createElement("h1", null, "Comprendre le march\xE9.", /*#__PURE__*/React.createElement("br", null), /*#__PURE__*/React.createElement("span", null, "Ma\xEEtriser le risque.")), /*#__PURE__*/React.createElement("p", null, "Un espace de travail pour r\xE9unir l'analyse des march\xE9s, les strat\xE9gies, les observations et la gestion du risque."), /*#__PURE__*/React.createElement("div", {
+    className: "pro-auth-chart"
+  }, /*#__PURE__*/React.createElement("svg", {
+    viewBox: "0 0 420 190",
+    role: "img",
+    "aria-label": "Exemple de chandeliers, sans cotations r\xE9elles"
+  }, /*#__PURE__*/React.createElement("g", {
+    stroke: "var(--border)",
+    strokeWidth: "1"
+  }, [35, 70, 105, 140, 175].map(y => /*#__PURE__*/React.createElement("line", {
+    key: y,
+    x1: "12",
+    x2: "408",
+    y1: y,
+    y2: y
+  }))), /*#__PURE__*/React.createElement("rect", {
+    x: "12",
+    y: "126",
+    width: "396",
+    height: "22",
+    fill: "var(--ok)",
+    opacity: ".12"
+  }), /*#__PURE__*/React.createElement("line", {
+    x1: "12",
+    x2: "408",
+    y1: "43",
+    y2: "43",
+    stroke: "var(--bad)",
+    strokeDasharray: "5 4"
+  }), [135, 120, 128, 100, 90, 107, 77, 60, 84, 72, 100, 115, 132, 105, 91, 112, 98, 80, 93].map((v, i, a) => {
+    const o = i ? a[i - 1] : 145,
+      c = v,
+      col = c < o ? "var(--ok)" : "var(--bad)",
+      x = 22 + i * 20;
+    return /*#__PURE__*/React.createElement("g", {
+      key: i,
+      stroke: col,
+      fill: col
+    }, /*#__PURE__*/React.createElement("line", {
+      x1: x,
+      x2: x,
+      y1: Math.min(o, c) - 8,
+      y2: Math.max(o, c) + 8
+    }), /*#__PURE__*/React.createElement("rect", {
+      x: x - 4,
+      y: Math.min(o, c),
+      width: "8",
+      height: Math.max(2, Math.abs(o - c))
+    }));
+  }), /*#__PURE__*/React.createElement("text", {
+    x: "16",
+    y: "35",
+    fill: "var(--bad)",
+    fontSize: "9"
+  }, "R\xC9SISTANCE"), /*#__PURE__*/React.createElement("text", {
+    x: "16",
+    y: "143",
+    fill: "var(--ok)",
+    fontSize: "9"
+  }, "DEMANDE")), /*#__PURE__*/React.createElement("small", null, "Illustration \xB7 aucune cotation r\xE9elle")), /*#__PURE__*/React.createElement("div", {
     className: "pro-auth-features"
   }, [['fa-chart-line', 'Analyse multi-timeframe', 'Structure et données de marché'], ['fa-book-open', 'Recherche stratégique', 'Règles, preuves et historique'], ['fa-shield-halved', 'Contrôle du risque', 'Décisions documentées, sans promesse de rendement']].map(([icon, title, detail]) => /*#__PURE__*/React.createElement("div", {
     key: title
@@ -805,14 +864,14 @@ function Auth({
       color: 'var(--txt)',
       lineHeight: 1.15
     }
-  }, "5trade"), /*#__PURE__*/React.createElement("div", {
+  }, step === "otp" ? "Vérification" : mode === "login" ? "Bienvenue" : "Créer un compte"), /*#__PURE__*/React.createElement("div", {
     style: {
       marginTop: 6,
       fontSize: 12.5,
       color: 'var(--muted)',
       lineHeight: 1.45
     }
-  }, "Plateforme d'analyse de trading assist\xE9e par IA")), /*#__PURE__*/React.createElement("div", {
+  }, "Acc\xE9dez \xE0 votre espace s\xE9curis\xE9")), /*#__PURE__*/React.createElement("div", {
     className: "pro-auth-step"
   }, /*#__PURE__*/React.createElement("i", {
     className: "fas fa-lock",
@@ -3566,9 +3625,9 @@ function PriceChart({
       layout: {
         background: {
           type: 'solid',
-          color: '#080c14'
+          color: '#0C1419'
         },
-        textColor: '#cbd5e1',
+        textColor: '#9DB0B8',
         fontSize: 11,
         fontFamily: 'ui-sans-serif, system-ui, sans-serif'
       },
@@ -3615,12 +3674,12 @@ function PriceChart({
       handleScale: true
     });
     const series = chart.addCandlestickSeries({
-      upColor: '#22d38a',
-      downColor: '#f2545b',
-      borderUpColor: '#22d38a',
-      borderDownColor: '#f2545b',
-      wickUpColor: '#22d38a',
-      wickDownColor: '#f2545b',
+      upColor: '#56D4AA',
+      downColor: '#FF8C8F',
+      borderUpColor: '#56D4AA',
+      borderDownColor: '#FF8C8F',
+      wickUpColor: '#56D4AA',
+      wickDownColor: '#FF8C8F',
       priceLineVisible: true,
       priceLineColor: 'rgba(255,255,255,.4)',
       priceLineStyle: LC.LineStyle.Dashed
@@ -3914,9 +3973,18 @@ function PriceChart({
         const width = ctx.measureText(text).width + 10;
         if (width > plotW) return;
         const left = Math.max(2, Math.min(x, plotW - width - 2)),
-          top = Math.max(2, Math.min(y, plotH - 16));
-        if (labelBoxes.some(q => left < q.x + q.w && left + width > q.x && top < q.y + 16 && top + 16 > q.y)) return;
-        ctx.fillStyle = 'rgba(8,12,20,.94)';
+          base = Math.max(2, Math.min(y, plotH - 17));
+        const top = [base, base - 19, base + 19, base - 38, base + 38].find(v => v >= 2 && v + 16 <= plotH && !labelBoxes.some(q => left < q.x + q.w + 3 && left + width + 3 > q.x && v < q.y + 19 && v + 19 > q.y));
+        if (top === undefined) return;
+        if (top !== base) {
+          ctx.strokeStyle = color;
+          ctx.lineWidth = .7;
+          ctx.beginPath();
+          ctx.moveTo(left + 4, base + 8);
+          ctx.lineTo(left + 4, top + 8);
+          ctx.stroke();
+        }
+        ctx.fillStyle = 'rgba(12,20,25,.96)';
         ctx.fillRect(left, top, width, 16);
         ctx.fillStyle = color;
         ctx.fillText(text, left + 5, top + 11);
@@ -3994,12 +4062,7 @@ function PriceChart({
           ctx.stroke();
           ctx.setLineDash([]);
         }
-        if (etiquette && bs - ht > 12 && peutEtiqueter()) {
-          ctx.font = '10px ui-sans-serif, system-ui, sans-serif';
-          ctx.fillStyle = bord || 'rgba(226,232,240,.7)';
-          ctx.fillText(etiquette, 6, ht + 11);
-          compte.labels++;
-        }
+        if (etiquette && bs - ht > 12) drawLabel(etiquette + ' ' + utLabel, 6, ht + 2, bord || '#e2e8f0');
       };
 
       // Tracés locaux, calculés exclusivement à partir des clôtures de cette unité.
@@ -4305,6 +4368,8 @@ function PriceChart({
     } catch (e) {}
   };
   return /*#__PURE__*/React.createElement("div", {
+    className: "workspace-chart"
+  }, /*#__PURE__*/React.createElement("div", {
     className: "chart-mobile",
     style: {
       position: 'relative'
@@ -4329,27 +4394,7 @@ function PriceChart({
       borderRadius: 10,
       zIndex: 3
     }
-  }), zonesTracees && /*#__PURE__*/React.createElement("div", {
-    style: {
-      position: 'absolute',
-      left: 10,
-      bottom: 8,
-      zIndex: 4,
-      pointerEvents: 'none',
-      fontSize: 11,
-      color: '#94a3b8',
-      background: 'rgba(8,12,20,.78)',
-      padding: '3px 9px',
-      borderRadius: 6,
-      border: '1px solid rgba(148,163,184,.2)'
-    }
-  }, /*#__PURE__*/React.createElement("i", {
-    className: "fas fa-layer-group",
-    style: {
-      marginRight: 6,
-      color: '#60a5fa'
-    }
-  }), "zones trac\xE9es : ", utLabel, " \xB7 ", zonesTracees.sr, " S/R \xB7 ", zonesTracees.sd, " Offre/Demande \xB7 ", zonesTracees.ob, " OB \xB7 ", zonesTracees.fvg, " FVG \xB7", ' ', zonesTracees.liq, " liquidit\xE9 \xB7 ", zonesTracees.sweep, " balayage(s)"), libMissing && /*#__PURE__*/React.createElement("div", {
+  }), libMissing && /*#__PURE__*/React.createElement("div", {
     style: {
       position: 'absolute',
       inset: 0,
@@ -4386,7 +4431,17 @@ function PriceChart({
     }
   }, /*#__PURE__*/React.createElement("i", {
     className: "fas fa-crosshairs"
-  })));
+  }))), /*#__PURE__*/React.createElement("div", {
+    className: "workspace-chart-legend",
+    "aria-label": "L\xE9gende des trac\xE9s"
+  }, /*#__PURE__*/React.createElement("span", null, /*#__PURE__*/React.createElement("b", null, utLabel), " \xB7 Trac\xE9s de cette unit\xE9"), candles?.length > 0 && zonesTracees && [['S/R', zonesTracees.sr, '#2dd4bf'], ['Offre / demande', zonesTracees.sd, '#56D4AA'], ['OB', zonesTracees.ob, '#FF8C8F'], ['FVG', zonesTracees.fvg, '#88BFFC'], ['Liquidité', zonesTracees.liq, '#F2C36F'], ['Balayages', zonesTracees.sweep, '#c084fc'], ['Triangles', zonesTracees.triangle, '#88BFFC']].map(([label, count, color]) => /*#__PURE__*/React.createElement("span", {
+    key: label
+  }, /*#__PURE__*/React.createElement("i", {
+    style: {
+      background: color
+    },
+    "aria-hidden": "true"
+  }), label, " ", /*#__PURE__*/React.createElement("b", null, count))), (!candles?.length || !zonesTracees) && /*#__PURE__*/React.createElement("span", null, "Trac\xE9s non calcul\xE9s")));
 }
 
 /* ══════════════════════════════════════════════════════════════════════════
@@ -8708,9 +8763,44 @@ function StrategyAlignmentPanel({
     }
   }, "Contexte indicatif : ne remplace jamais les contr\xF4les du moteur.")));
 }
+function WorkspaceTabs({
+  items,
+  value,
+  onChange,
+  label
+}) {
+  return /*#__PURE__*/React.createElement("nav", {
+    className: "workspace-tabs",
+    "aria-label": label
+  }, items.map(([id, text, icon]) => /*#__PURE__*/React.createElement("button", {
+    key: id,
+    type: "button",
+    className: value === id ? 'is-active' : '',
+    "aria-pressed": value === id,
+    onClick: () => onChange(id)
+  }, icon && /*#__PURE__*/React.createElement("i", {
+    className: 'fas ' + icon,
+    "aria-hidden": "true"
+  }), text)));
+}
+const workspaceRoot = id => ({
+  news: 'macro',
+  history: 'analyze',
+  termes: 'patterns',
+  add: 'strategies',
+  outils: 'systeme'
+})[id] || id;
+const workspaceGroups = {
+  macro: [['macro', 'Contexte macro', 'fa-earth-africa'], ['news', 'Actualités', 'fa-newspaper']],
+  analyze: [['analyze', 'Nouvelle analyse', 'fa-crosshairs'], ['history', 'Historique', 'fa-clock-rotate-left']],
+  patterns: [['patterns', 'Motifs', 'fa-shapes'], ['termes', 'Glossaire', 'fa-book-open']],
+  strategies: [['strategies', 'Bibliothèque', 'fa-book'], ['add', 'Ajouter une stratégie', 'fa-plus']],
+  systeme: [['systeme', 'Services & santé', 'fa-shield-halved'], ['outils', 'Outils', 'fa-toolbox']]
+};
 function LiveMarket({
   onToJournal
 }) {
+  const [workspaceView, setWorkspaceView] = useState('chart');
   const [decisionSnapshot, setDecisionSnapshot] = useState(null);
   const [aiAnnotations, setAiAnnotations] = useState(null);
   const [aiPrompt, setAiPrompt] = useState('');
@@ -8725,12 +8815,17 @@ function LiveMarket({
   const [liveWatches, setLiveWatches] = useState([]);
   const [liveEvents, setLiveEvents] = useState([]);
   const [mtfProfile, setMtfProfile] = useState('INTRADAY');
-  const [marketIntel, setMarketIntel] = useState(null);
+  const [marketIntelResponse, setMarketIntel] = useState(null);
+  const intelScope = JSON.stringify([symbol, provider, mtfProfile]);
+  const marketIntel = marketIntelResponse?.scope === intelScope ? marketIntelResponse.data : null;
   const [intelRefreshKey, setIntelRefreshKey] = useState(0);
   useEffect(() => {
     let active = true;
     api(`/market/intelligence?symbol=${encodeURIComponent(symbol)}&provider=${encodeURIComponent(provider)}&profile=${encodeURIComponent(mtfProfile)}`).then(r => r.ok ? r.json().catch(() => null) : null).then(d => {
-      if (active && d?.success) setMarketIntel(d.intelligence || null);
+      if (active && d?.success) setMarketIntel({
+        scope: intelScope,
+        data: d.intelligence || null
+      });
     }).catch(() => {});
     return () => {
       active = false;
@@ -9275,15 +9370,9 @@ function LiveMarket({
       }
     } : s;
   })();
-  return /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement(WorkstationMetrics, {
-    activeCount: actifs.length,
-    price: prix,
-    live: live,
-    offline: offline,
-    tickRate: tickRate,
-    decision: decision,
-    symbol: symbol
-  }), /*#__PURE__*/React.createElement(MarketScreenerBar, {
+  return /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("details", {
+    className: "workspace-market-list"
+  }, /*#__PURE__*/React.createElement("summary", null, "March\xE9s surveill\xE9s \xB7 ", actifs.length), /*#__PURE__*/React.createElement(MarketScreenerBar, {
     actifs: actifs,
     currentSymbol: symbol,
     onSelect: (sym, prov, timeframe) => {
@@ -9397,7 +9486,7 @@ function LiveMarket({
     style: {
       marginRight: 5
     }
-  }), derivStatut && derivStatut.connecte ? `Deriv : ${derivStatut.account ? derivStatut.account.loginid : 'Connecté'} ($${Number(derivStatut.account ? derivStatut.account.balance : 0).toFixed(0)})` : 'Broker Deriv (Token)')), /*#__PURE__*/React.createElement(DerivModal, {
+  }), derivStatut && derivStatut.connecte ? `Deriv : ${derivStatut.account ? derivStatut.account.loginid : 'Connecté'} ($${Number(derivStatut.account ? derivStatut.account.balance : 0).toFixed(0)})` : 'Broker Deriv (Token)'))), /*#__PURE__*/React.createElement(DerivModal, {
     ouvert: derivModalOuvert,
     onClose: () => setDerivModalOuvert(false),
     onRefresh: st => setDerivStatut(st)
@@ -9607,15 +9696,11 @@ function LiveMarket({
     className: "btn ghost sm",
     onClick: () => setCatalogueOuvert(false)
   }, "Fermer")))), /*#__PURE__*/React.createElement("div", {
-    className: "panel",
+    className: "panel workspace-instrument",
     style: {
       padding: '11px 14px',
       marginBottom: 12,
-      position: 'sticky',
-      top: 0,
-      zIndex: 40,
-      background: 'var(--panel)',
-      boxShadow: '0 6px 18px -12px rgba(0,0,0,.9)'
+      background: 'var(--panel)'
     }
   }, /*#__PURE__*/React.createElement("div", {
     style: {
@@ -9700,6 +9785,13 @@ function LiveMarket({
     onRefresh: load,
     busy: busy
   }), /*#__PURE__*/React.createElement("button", {
+    className: "btn ghost sm",
+    type: "button",
+    onClick: () => setCatalogueOuvert(true)
+  }, /*#__PURE__*/React.createElement("i", {
+    className: "fas fa-layer-group",
+    "aria-hidden": "true"
+  }), " March\xE9s"), /*#__PURE__*/React.createElement("button", {
     className: "btn ghost sm",
     style: {
       padding: '5px 9px'
@@ -9911,10 +10003,18 @@ function LiveMarket({
     style: {
       marginRight: 8
     }
-  }), /Pas assez de bougies/i.test(err) ? `${err} — marché probablement fermé. Les indices synthétiques (Volatility) et les cryptos cotent 24 h/24.` : err), /*#__PURE__*/React.createElement("div", {
-    className: "workstation-grid"
+  }), /Pas assez de bougies/i.test(err) ? `${err} — marché probablement fermé. Les indices synthétiques (Volatility) et les cryptos cotent 24 h/24.` : err), /*#__PURE__*/React.createElement(WorkspaceTabs, {
+    label: "Vue du terminal",
+    value: workspaceView,
+    onChange: setWorkspaceView,
+    items: [['chart', 'Graphique', 'fa-chart-simple'], ['structure', 'Structure', 'fa-diagram-project'], ['strategies', 'Stratégies', 'fa-book'], ['positions', 'Positions', 'fa-wallet']]
+  }), /*#__PURE__*/React.createElement("div", {
+    className: "workstation-grid workspace-live-grid"
   }, /*#__PURE__*/React.createElement("div", {
     className: "workstation-left"
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "workspace-pane",
+    hidden: workspaceView !== 'chart'
   }, /*#__PURE__*/React.createElement(MultiTimeframeBar, {
     currentTf: tf,
     onSelectTf: t => changerTf(t),
@@ -9922,6 +10022,16 @@ function LiveMarket({
   }), /*#__PURE__*/React.createElement("div", {
     className: "chart-pro-panel"
   }, /*#__PURE__*/React.createElement("div", {
+    className: "workspace-chart-heading"
+  }, /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("h2", null, symbol, " \xB7 ", window.FiveTradeAutoDraw?.labels[tf] || String(tf).toUpperCase()), /*#__PURE__*/React.createElement("p", null, providerLabel, " \xB7 ", offline ? 'Données en cache' : live ? 'Flux connecté' : 'En attente du flux')), /*#__PURE__*/React.createElement("button", {
+    className: "btn ghost sm",
+    type: "button",
+    onClick: load,
+    disabled: busy
+  }, /*#__PURE__*/React.createElement("i", {
+    className: "fas fa-rotate",
+    "aria-hidden": "true"
+  }), " Actualiser")), /*#__PURE__*/React.createElement("div", {
     className: "smc-layers-bar"
   }, /*#__PURE__*/React.createElement("span", {
     className: "smc-layers-title"
@@ -10255,7 +10365,15 @@ function LiveMarket({
       fontSize: 11,
       color: 'var(--dim)'
     }
-  }, "Aucun \xE9v\xE9nement de transition re\xE7u sur cette session."))), /*#__PURE__*/React.createElement(PositionsGestion, null), /*#__PURE__*/React.createElement(LiveIntelligencePanel, {
+  }, "Aucun \xE9v\xE9nement de transition re\xE7u sur cette session.")))), /*#__PURE__*/React.createElement("div", {
+    className: "workspace-pane",
+    hidden: workspaceView !== 'positions'
+  }, /*#__PURE__*/React.createElement(PositionsGestion, null), /*#__PURE__*/React.createElement(PlansAttente, {
+    symbol: symbol
+  })), /*#__PURE__*/React.createElement("div", {
+    className: "workspace-pane",
+    hidden: workspaceView !== 'structure'
+  }, /*#__PURE__*/React.createElement(LiveIntelligencePanel, {
     key: chartScope + ':' + paramsCommuns(),
     symbol: symbol,
     tf: tf,
@@ -10264,11 +10382,6 @@ function LiveMarket({
     tick: tick,
     snapshot: decisionSnapshot?.requestKey === paramsCommuns() ? decisionSnapshot : null,
     offline: offline || observedChartScope !== chartScope
-  }), /*#__PURE__*/React.createElement(StrategyAlignmentPanel, {
-    snapshot: decisionSnapshot?.requestKey === paramsCommuns() ? decisionSnapshot : null,
-    symbol: symbol,
-    tf: tf,
-    provider: provider
   }), /*#__PURE__*/React.createElement(MultiTimeframeMatrix, {
     confluence: confluence
   }), /*#__PURE__*/React.createElement(MarketStructurePanel, {
@@ -10276,9 +10389,25 @@ function LiveMarket({
     report: report
   }), /*#__PURE__*/React.createElement(OrderFlowPanel, {
     report: report
-  }), /*#__PURE__*/React.createElement(PlansAttente, {
-    symbol: symbol
   })), /*#__PURE__*/React.createElement("div", {
+    className: "workspace-pane",
+    hidden: workspaceView !== 'strategies'
+  }, /*#__PURE__*/React.createElement(StrategyAlignmentPanel, {
+    snapshot: decisionSnapshot?.requestKey === paramsCommuns() ? decisionSnapshot : null,
+    symbol: symbol,
+    tf: tf,
+    provider: provider
+  }), /*#__PURE__*/React.createElement(StrategyMonitor, {
+    playbooks: playbooks,
+    signaux: decision && decision.signaux || [],
+    statuts: statuts,
+    filtre: filtre,
+    setFiltre: setFiltre,
+    typeTrade: typeTrade,
+    setTypeTrade: setTypeTrade
+  }), /*#__PURE__*/React.createElement(SignalHistory, {
+    journal: journal
+  }))), /*#__PURE__*/React.createElement("div", {
     className: "workstation-right"
   }, (() => {
     const activeWatch = liveWatches[0] || null;
@@ -10320,26 +10449,19 @@ function LiveMarket({
       txt: activeWatch.state,
       tone: 'info'
     } : meilleurSetup ? {
-      txt: 'Confirmé',
-      tone: 'ok'
+      txt: 'Configuration détectée',
+      tone: 'info'
     } : {
       txt: 'En observation',
       tone: 'neutral'
     };
-    const mtfRows = marketIntel?.roles && marketIntel.roles.length ? marketIntel.roles : aiAnnotations?.mtf?.timeframes && aiAnnotations.mtf.timeframes.length ? aiAnnotations.mtf.timeframes : ['H4', 'H1', 'M15', 'M5'].map(u => {
-      const key = u.toLowerCase();
-      const c = confluence && (confluence[key] || confluence[u]);
-      return {
-        tf: u,
-        bias: c?.bias || c?.tendance || 'NEUTRE',
-        rsi14: c?.rsi14 ?? null
-      };
-    });
+    const mtfRows = Array.isArray(marketIntel?.roles) ? marketIntel.roles : [];
+    // Aucune unité ni direction ne doit être inventée lorsque le profil
+    // du moteur n'a pas encore répondu.
     return /*#__PURE__*/React.createElement("div", {
-      className: "panel",
+      className: "panel workspace-situation",
       style: {
-        padding: '12px 14px',
-        borderColor: 'rgba(56,189,248,.28)'
+        padding: '16px'
       }
     }, /*#__PURE__*/React.createElement("div", {
       style: {
@@ -10388,21 +10510,12 @@ function LiveMarket({
       tone: st.tone,
       title: "\xC9tat du cycle de surveillance (distinct d\u2019un signal publi\xE9)"
     }, st.txt))), /*#__PURE__*/React.createElement("div", {
-      style: {
-        display: 'grid',
-        gridTemplateColumns: `repeat(${Math.min(4, Math.max(3, mtfRows.length))}, minmax(0, 1fr))`,
-        gap: 6,
-        marginBottom: 8
-      }
-    }, mtfRows.slice(0, 4).map((m, idx) => /*#__PURE__*/React.createElement("div", {
+      className: "workspace-mtf-rows"
+    }, !mtfRows.length && /*#__PURE__*/React.createElement("p", {
+      className: "research-muted"
+    }, "Alignement du profil non disponible."), mtfRows.map((m, idx) => /*#__PURE__*/React.createElement("div", {
       key: idx,
-      style: {
-        padding: '5px 7px',
-        borderRadius: 6,
-        background: 'var(--panel2)',
-        border: '1px solid var(--border)',
-        fontSize: 10.5
-      }
+      className: "workspace-mtf-row"
     }, /*#__PURE__*/React.createElement("div", {
       style: {
         fontWeight: 700,
@@ -10414,14 +10527,7 @@ function LiveMarket({
         fontSize: 10
       }
     }, m.bias || '—'), m.role && /*#__PURE__*/React.createElement("div", {
-      style: {
-        fontSize: 9,
-        color: 'var(--dim)',
-        overflow: 'hidden',
-        textOverflow: 'ellipsis',
-        whiteSpace: 'nowrap'
-      },
-      title: m.role
+      className: "workspace-mtf-role"
     }, m.role), m.status && /*#__PURE__*/React.createElement("div", {
       style: {
         fontSize: 9,
@@ -10645,7 +10751,10 @@ function LiveMarket({
     tf: tf,
     providerLabel: providerLabel,
     confluence: confluence
-  }), /*#__PURE__*/React.createElement(LiquidityRadar, {
+  }), /*#__PURE__*/React.createElement("div", {
+    className: "workspace-pane",
+    hidden: workspaceView !== 'structure'
+  }, /*#__PURE__*/React.createElement(LiquidityRadar, {
     report: report,
     price: prix,
     symbol: symbol,
@@ -10666,7 +10775,10 @@ function LiveMarket({
     price: prix,
     symbol: symbol,
     tf: tf
-  }), /*#__PURE__*/React.createElement(TradeSetupCard, {
+  })), /*#__PURE__*/React.createElement("div", {
+    className: "workspace-pane",
+    hidden: !['chart', 'positions'].includes(workspaceView)
+  }, /*#__PURE__*/React.createElement(TradeSetupCard, {
     signal: meilleurSetup,
     decision: decision || (sse && sse.decision ? sse : null),
     sens: sensAffiche,
@@ -10675,21 +10787,22 @@ function LiveMarket({
     tf: tf,
     provider: provider,
     providerLabel: providerLabel
-  }), /*#__PURE__*/React.createElement(SignalExplanation, {
+  })), /*#__PURE__*/React.createElement("div", {
+    className: "workspace-pane",
+    hidden: workspaceView !== 'strategies'
+  }, /*#__PURE__*/React.createElement(SignalExplanation, {
     trace: decision && decision.trace || sse && sse.trace,
     decision: decision,
     signal: verdict
-  }), /*#__PURE__*/React.createElement(StrategyMonitor, {
-    playbooks: playbooks,
-    signaux: decision && decision.signaux || [],
-    statuts: statuts,
-    filtre: filtre,
-    setFiltre: setFiltre,
-    typeTrade: typeTrade,
-    setTypeTrade: setTypeTrade
-  }), /*#__PURE__*/React.createElement(SignalHistory, {
-    journal: journal
-  }))), vocabulaire && vocabulaire.length > 0 && /*#__PURE__*/React.createElement("details", {
+  })))), /*#__PURE__*/React.createElement(WorkstationMetrics, {
+    activeCount: actifs.length,
+    price: prix,
+    live: live,
+    offline: offline,
+    tickRate: tickRate,
+    decision: decision,
+    symbol: symbol
+  }), vocabulaire && vocabulaire.length > 0 && /*#__PURE__*/React.createElement("details", {
     className: "panel",
     style: {
       padding: '12px 15px',
@@ -17763,13 +17876,17 @@ const ROUTE_TO_TAB = {
   '/risk': 'risk',
   '/macro': 'macro',
   '/ai': 'pilote',
-  '/news': 'macro',
+  '/news': 'news',
   '/alerts': 'alerts',
   '/tools': 'outils',
   '/system': 'systeme',
   '/patterns': 'patterns'
 };
 const TAB_TO_ROUTE = {
+  analyze: '/terminal#analyse',
+  history: '/terminal#historique',
+  add: '/strategies#ajouter',
+  termes: '/patterns#glossaire',
   live: '/terminal',
   radar: '/radar',
   signals: '/signals',
@@ -17793,7 +17910,17 @@ function Dashboard({
   themeMode,
   onToggleTheme
 }) {
-  const [tab, setTab] = useState(() => ROUTE_TO_TAB[typeof window !== 'undefined' ? window.location.pathname : ''] || 'live');
+  const [tab, setTab] = useState(() => {
+    if (typeof window === 'undefined') return 'live';
+    const root = ROUTE_TO_TAB[window.location.pathname] || 'live';
+    const local = {
+      'live#analyse': 'analyze',
+      'live#historique': 'history',
+      'strategies#ajouter': 'add',
+      'patterns#glossaire': 'termes'
+    };
+    return local[root + window.location.hash] || root;
+  });
   const [plusOuvert, setPlusOuvert] = useState(false);
   const [workspaceCompact, setWorkspaceCompact] = useState(() => {
     try {
@@ -17813,7 +17940,7 @@ function Dashboard({
     setPlusOuvert(false);
     try {
       const targetPath = TAB_TO_ROUTE[nextTab];
-      if (targetPath && window.location.pathname !== targetPath) {
+      if (targetPath && window.location.pathname + window.location.hash !== targetPath) {
         window.history.replaceState(null, '', targetPath);
       }
     } catch {}
@@ -17974,7 +18101,7 @@ function Dashboard({
 
   // Onglets toujours visibles sur mobile, et ceux ranges dans « Plus ».
   const NAV_PRINCIPAL = ['live', 'analyze', 'strategies', 'journal'];
-  const NAV_SECONDAIRE = ['radar', 'signals', 'macro', 'patterns', 'quant', 'risk', 'pilote', 'add', 'history', 'news', 'termes', 'alerts', 'outils', 'systeme'];
+  const NAV_SECONDAIRE = ['radar', 'signals', 'macro', 'patterns', 'quant', 'risk', 'pilote', 'alerts', 'systeme'];
   const NAV = [{
     id: 'live',
     label: 'Terminal',
@@ -18064,6 +18191,7 @@ function Dashboard({
     label: 'Système',
     icon: 'fa-shield-halved'
   }];
+  const rootTab = workspaceRoot(tab);
   return /*#__PURE__*/React.createElement("div", {
     style: {
       minHeight: '100vh'
@@ -18103,7 +18231,7 @@ function Dashboard({
     className: "workspace-page-title"
   }, /*#__PURE__*/React.createElement("span", {
     className: "workspace-mobile-brand"
-  }, "5TRADE"), /*#__PURE__*/React.createElement("h1", null, tab === 'live' ? 'Centre de trading' : NAV.find(n => n.id === tab)?.label), /*#__PURE__*/React.createElement("p", null, "Analyse de march\xE9 \xB7 Recherche \xB7 Gestion du risque")), /*#__PURE__*/React.createElement("span", {
+  }, "5TRADE"), /*#__PURE__*/React.createElement("h1", null, NAV.find(n => n.id === rootTab)?.label)), /*#__PURE__*/React.createElement("span", {
     className: "badge",
     style: {
       background: 'rgba(16,185,129,.12)',
@@ -18214,10 +18342,15 @@ function Dashboard({
     tabIndex: -1
   }, /*#__PURE__*/React.createElement(WorkstationNav, {
     items: NAV,
-    current: tab,
+    current: rootTab,
     onNavigate: navigateTab,
     compact: workspaceCompact,
     onToggle: toggleWorkspace
+  }), workspaceGroups[rootTab] && /*#__PURE__*/React.createElement(WorkspaceTabs, {
+    label: "Sections de la page",
+    items: workspaceGroups[rootTab],
+    value: tab,
+    onChange: navigateTab
   }), loadErrors.length > 0 && /*#__PURE__*/React.createElement("div", {
     className: "workspace-notice",
     role: "status"
@@ -18365,8 +18498,8 @@ function Dashboard({
     "aria-label": "Navigation mobile"
   }, NAV.filter(n => NAV_PRINCIPAL.includes(n.id)).map(n => /*#__PURE__*/React.createElement("button", {
     key: n.id,
-    className: `mnav-btn ${tab === n.id ? 'on' : ''}`,
-    "aria-current": tab === n.id ? 'page' : undefined,
+    className: `mnav-btn ${rootTab === n.id ? 'on' : ''}`,
+    "aria-current": rootTab === n.id ? 'page' : undefined,
     onClick: () => navigateTab(n.id)
   }, /*#__PURE__*/React.createElement("i", {
     className: `fas ${n.icon}`,
@@ -18374,7 +18507,7 @@ function Dashboard({
       fontSize: 16
     }
   }), n.label)), /*#__PURE__*/React.createElement("button", {
-    className: `mnav-btn ${plusOuvert || NAV_SECONDAIRE.includes(tab) ? 'on' : ''}`,
+    className: `mnav-btn ${plusOuvert || NAV_SECONDAIRE.includes(rootTab) ? 'on' : ''}`,
     "aria-expanded": plusOuvert,
     "aria-controls": "workspace-mobile-menu",
     onClick: () => setPlusOuvert(o => !o)
@@ -18386,9 +18519,9 @@ function Dashboard({
   }), plusOuvert ? 'Fermer' : 'Plus')), plusOuvert && /*#__PURE__*/React.createElement("div", {
     className: "mobile-plus",
     id: "workspace-mobile-menu"
-  }, NAV.filter(n => !n.hidden && NAV_SECONDAIRE.includes(n.id)).map(n => /*#__PURE__*/React.createElement("button", {
+  }, NAV.filter(n => NAV_SECONDAIRE.includes(n.id) && n.id !== 'add').map(n => /*#__PURE__*/React.createElement("button", {
     key: n.id,
-    className: tab === n.id ? 'on' : '',
+    className: rootTab === n.id ? 'on' : '',
     onClick: () => navigateTab(n.id)
   }, /*#__PURE__*/React.createElement("i", {
     className: `fas ${n.icon}`
@@ -18459,6 +18592,7 @@ function App() {
     api('/preferences').then(r => r.ok ? r.json() : null).then(d => {
       if (d?.preferences) {
         window.__5tradePrefs = d.preferences;
+        if (d.preferences.theme === 'light' || d.preferences.theme === 'dark') setThemeMode(d.preferences.theme);
         if (d.preferences.theme === 'light') document.documentElement.setAttribute('data-theme', 'light');else if (d.preferences.theme === 'dark') document.documentElement.removeAttribute('data-theme');
       }
     }).catch(() => {});

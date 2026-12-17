@@ -88,11 +88,10 @@
         : e('p', { className: 'research-muted' }, 'Aucun événement vérifiable dans cette catégorie.')
     );
 
-    return e('div', { style: { display: 'grid', gap: 16 } },
+    return e('div', { className:'workspace-page macro-workspace' },
       e('section', { className: 'panel', style: { padding: 18 } },
         e('div', { className: 'research-head' },
           e('div', null,
-            e('div', { className: 'research-eyebrow' }, 'MACRO ENGINE · AFRICA/KINSHASA'),
             e('h2', null, 'Macro Center (Kinshasa)'),
             e('p', null, `Horloge locale : ${kinshasaNow}. Événements selon le dernier calendrier fournisseur vérifiable.`)
           ),
@@ -116,8 +115,9 @@
         ),
         error && e('p', { role: 'alert', className: 'research-error', style: { marginTop: 10 } }, error)
       ),
-      !loading && policy?.dataAvailable && renderEvents('Événements actifs dans la fenêtre de restriction', policy.activeEvents || []),
-      !loading && policy?.dataAvailable && renderEvents('Prochains événements vérifiables', policy.upcomingEvents || []),
+      !loading && policy?.dataAvailable && e('div',{className:'workspace-peer-grid'},
+        renderEvents('Événements actifs dans la fenêtre de restriction', policy.activeEvents || []),
+        renderEvents('Prochains événements vérifiables', policy.upcomingEvents || [])),
       !loading && policy && !policy.dataAvailable && e('p',{className:'research-muted'},'Impossible de vérifier les annonces pour le moment. Ce statut ne confirme pas une fenêtre macro libre.'),
       cot && e('section', { className: 'panel', style: { padding: 18 } },
         e('h3', { style: { marginTop: 0, fontSize: 15, color: 'var(--txt)' } }, 'Positionnement COT (/api/cot)'),

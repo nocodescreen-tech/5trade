@@ -221,7 +221,7 @@
     const etat = risque?.etat || {};
     const plafonds = etat.plafonds || {};
 
-    return e('div', { style: { display: 'grid', gap: 16 } },
+    return e('div', { className:'workspace-page risk-workspace' },
       e('section', { className: 'panel', style: { padding: 18 } },
         e('div', { className: 'research-head' },
           e('div', null,
@@ -235,7 +235,6 @@
         ),
         error && e('p', { role: 'alert', className: 'research-error', style: { marginTop: 10 } }, error)
       ),
-      e(DerivOrdersPanel, { api, connected: derivStatus?.connecte === true }),
       !loading && e('section', { className: 'panel', style: { padding: 18 } },
         e('h3', { style: { marginTop: 0, fontSize: 15, color: 'var(--txt)' } }, 'Plafonds et état du moteur de risque (/api/risque)'),
         e('div', { className: 'research-metrics' },
@@ -248,6 +247,8 @@
           `Risque dynamique XAUUSD (1h) : ${dynamicRisk.ajustement?.detail || (dynamicRisk.conditions?.score !== undefined ? `Score conditions ${dynamicRisk.conditions.score}` : 'Disponible')}`
         )
       ),
+      e(DerivOrdersPanel, { api, connected: derivStatus?.connecte === true }),
+      e('div',{className:'workspace-peer-grid'},
       e('section', { className: 'panel', style: { padding: 18 } },
         e('h3', { style: { marginTop: 0, fontSize: 15, color: 'var(--txt)' } }, 'Calculateur déterministe de taille de position'),
         e('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10 } },
@@ -284,7 +285,7 @@
               )
             )
           : e('p', { className: 'research-muted' }, 'Aucun compte configuré dans /api/accounts.')
-      )
+      ))
     );
   }
 

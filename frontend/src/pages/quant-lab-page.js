@@ -114,18 +114,18 @@
     for(const x of r.dataMtf||[])evidence.push(e('p',{key:x.timeframe,style:{overflowWrap:'anywhere'}},x.timeframe+' · '+x.count+' bougies · SHA-256 '+x.sha256));
     const exportButton=label=>exportProof&&e('button',{type:'button',className:'btn ghost sm',onClick:()=>exportProof(r,evidenceId)},label);
     const reasons=r.qualificationRecherche?.motifs||[];
-    return e('article',{'aria-label':'Rapport de backtest',style:{display:'grid',gap:14,marginTop:14,minWidth:0}},
-      e('header',{style:{...card,borderLeft:'4px solid '+(qualified?'var(--ok)':'var(--dim)'),padding:16}},
+    return e('article',{'aria-label':'Rapport de backtest',className:'workspace-backtest-report',style:{display:'grid',gap:14,marginTop:14,minWidth:0}},
+      e('header',{className:'workspace-report-verdict',style:{...card,borderLeft:'4px solid '+(qualified?'var(--ok)':'var(--warn)'),padding:16}},
         paragraph('Résultat du backtest · '+(r.mode==='variante_recherche'?'Variante expérimentale':r.mode==='fiche_exacte_recherche'?'Fiche exacte':'Recherche')),
         e('h3',{style:{fontSize:20,margin:'8px 0'}},title),
         r.candidates?.[0]&&e('strong',{style:{overflowWrap:'anywhere'}},nameFor(r.candidates[0].id)),
         paragraph([r.instrument?.symbol,r.instrument?.provider,r.instrument?.timeframe].filter(Boolean).join(' / ')||'Périmètre non documenté'),
         e('p',{style:{lineHeight:1.6}},explanation),paragraph('Aucun signal ni ordre autorisé par ce test. '+(r.persistence?.persisted===true?'Preuve enregistrée.':r.persistence?'Enregistrement non confirmé.':'Persistance non documentée.')),exportButton('Exporter les preuves JSON')),
-      section('01 · Les étapes du test',tiles(steps),paragraph('Les fenêtres d’entraînement peuvent se chevaucher. Les validations sont distinctes.')),
-      section('02 · Performances hors entraînement',tiles(financial),!has&&paragraph('Aucun trade clôturé : la rentabilité est non mesurable, et non égale à zéro.'),paragraph('1 R = le risque initial d’une opération, pas le solde du compte.')),
-      section('03 · Couverture des données',tiles(coverage),bar,paragraph('Entraînement : '+reportNum(c.train??r.evidence?.train,0)+' bougies par fenêtre · Validation : '+reportNum(c.test??r.evidence?.test,0)+' · '+folds.length+' cycle(s) planifié(s).')),
-      section('04 · Pourquoi la stratégie est retenue ou refusée',Number.isFinite(minimum)&&paragraph('Sélection : au moins '+minimum+' trades clôturés en entraînement et une espérance nette positive.'),reasons.length>0&&e('ul',null,...reasons.map((x,i)=>e('li',{key:i},x))),...cycleCards),
-      section('05 · Prochaine étape',e('p',{style:{lineHeight:1.6}},next),paragraph(r.limite||'Recherche historique uniquement. Aucun gain futur garanti.')),
+      section('Déroulement du test',tiles(steps),paragraph('Les fenêtres d’entraînement peuvent se chevaucher. Les validations sont distinctes.')),
+      section('Performances hors entraînement',tiles(financial),!has&&paragraph('Aucun trade clôturé : la rentabilité est non mesurable, et non égale à zéro.'),paragraph('1 R = le risque initial d’une opération, pas le solde du compte.')),
+      section('Couverture des données',tiles(coverage),bar,paragraph('Entraînement : '+reportNum(c.train??r.evidence?.train,0)+' bougies par fenêtre · Validation : '+reportNum(c.test??r.evidence?.test,0)+' · '+folds.length+' cycle(s) planifié(s).')),
+      section('Motifs par cycle',Number.isFinite(minimum)&&paragraph('Sélection : au moins '+minimum+' trades clôturés en entraînement et une espérance nette positive.'),reasons.length>0&&e('ul',null,...reasons.map((x,i)=>e('li',{key:i},x))),...cycleCards),
+      section('Prochaine étape',e('p',{style:{lineHeight:1.6}},next),paragraph(r.limite||'Recherche historique uniquement. Aucun gain futur garanti.')),
       e('details',{style:card},e('summary',{style:{cursor:'pointer',fontWeight:650}},'Détails techniques et preuves du rejeu versionné'),...evidence,exportButton('Exporter JSON complet')));
   }
 
@@ -247,6 +247,7 @@
     const { useState, useEffect, useCallback } = React;
     const e = React.createElement;
 
+    const [section,setSection]=useState('qualification');
     const [quant, setQuant] = useState(null);
     const [simulation, setSimulation] = useState(null);
     const [simulationError, setSimulationError] = useState('');
@@ -508,13 +509,14 @@
     const byMarketEntries = Object.entries(metrics.byMarket || {});
     const bySessionEntries = Object.entries(metrics.bySession || {});
 
-    return e('div', { style: { display: 'grid', gap: 16 } },
+    const tabs=[['qualification','Qualification','fa-flask'],['batch','Multi-instruments','fa-layer-group'],['models','Modèles intégrés','fa-chart-simple'],['reports','Performances','fa-chart-line'],['tools','Simulations et outils','fa-toolbox']];
+    const pane=(id,...children)=>e('div',{className:'workspace-pane quant-pane',hidden:section!==id},...children);
+    return e('div', { className:'workspace-page quant-workspace' },
       e('section', { className: 'panel', style: { padding: 18 } },
         e('div', { className: 'research-head' },
           e('div', null,
-            e('div', { className: 'research-eyebrow' }, 'QUANT LAB V2 · BACKTEST & ANALYTICS'),
-            e('h2', null, 'Métriques quantitatives & séparation des registres'),
-            e('p', null, 'Aucune métrique n\'est fabriquée : tout ratio sans échantillon minimal ou sans perte réalisée reste explicitement null.')
+            e('h2', null, 'Recherche & validation des stratégies'),
+            e('p', null, 'Tester les règles historiques, comparer les résultats après frais et consulter les preuves. Aucun ordre ni activation.')
           ),
           e('button', { type: 'button', className: 'btn ghost sm', disabled: loading, onClick: load },
             loading ? 'Chargement…' : 'Actualiser'
@@ -522,6 +524,10 @@
         ),
         error && e('p', { role: 'alert', className: 'research-error', style: { marginTop: 10 } }, error)
       ),
+      e('nav',{className:'workspace-tabs','aria-label':'Sections Quant Lab'},...tabs.map(([id,label,icon])=>e('button',{type:'button',key:id,className:section===id?'is-active':'','aria-pressed':section===id,onClick:()=>setSection(id)},e('i',{className:'fas '+icon,'aria-hidden':true}),label))),
+      pane('reports',
+      loading&&e('p',{role:'status',className:'research-muted'},'Chargement des performances…'),
+      !loading&&!quant&&e('p',{className:'research-muted'},'Indicateurs du journal indisponibles.'),
       !loading && quant && e('section', { className: 'panel', style: { padding: 18 } },
         e('h3', { style: { marginTop: 0, fontSize: 15, color: 'var(--txt)' } }, 'Journal de trades · indicateurs calculés'),
         e('p', {className:'research-muted'}, 'Drawdown : '+drawdownLabel(metrics.drawdownBasis)+(Number.isFinite(metrics.initialCapital)?' · capital de référence du calcul : '+metrics.initialCapital+' (pas un solde courtier).':'.')),
@@ -534,7 +540,7 @@
       ),
       !loading && quant && e('section', { className: 'panel', style: { padding: 18 } },
         e('h3', { style: { marginTop: 0, fontSize: 15, color: 'var(--txt)' } }, 'Courbe d\'équité & Drawdown du journal'),
-        e('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 14 } },
+        e('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%,300px), 1fr))', gap: 14 } },
           renderSvgCurve(e, metrics.equityCurve, {
             title: 'Courbe d\'équité (PnL cumulé)',
             color: 'var(--ok)',
@@ -550,9 +556,9 @@
           })
         )
       ),
-      !loading && SimulatedPerformance(e, simulation, simulationError),
-      e(InstrumentBatchPanel,{api,exportProof,onBusy:v=>{setBatchBusy(v);if(!v)setProofRefresh(n=>n+1);},locked:wfRunning||wfSyncing||qualifying||loopRunning}),
-      e('section', { className: 'panel', style: { padding: 18 } },
+      !loading && SimulatedPerformance(e, simulation, simulationError)),
+      pane('batch',e(InstrumentBatchPanel,{api,exportProof,onBusy:v=>{setBatchBusy(v);if(!v)setProofRefresh(n=>n+1);},locked:wfRunning||wfSyncing||qualifying||loopRunning})),
+      pane('qualification',e('section', { className: 'panel', style: { padding: 18 } },
         e('h3', { style: { marginTop: 0, fontSize: 15, color: 'var(--txt)' } }, 'Qualification d’une stratégie enregistrée'),
         e('p', { className: 'research-muted', style: { marginTop: 0, marginBottom: 12, fontSize: 12 } },
           'Sélectionne une fiche de ta bibliothèque. Le Walk-Forward rejoue ses règles après frais sur des périodes distinctes. Les modèles intégrés sont testés à part. Aucun ordre ni activation.'
@@ -742,6 +748,7 @@
           e('summary', null, 'Fiches non admissibles (' + blocked.length + ')'),
           e('ul', null, ...blocked.map(p=>e('li',{key:p.id},e('strong',null,p.titre||p.id), ' : ' + (p.motif || 'contrat incomplet'))))),
         wfError && e('p', { role: 'alert', className: 'research-error', style: { marginTop: 10 } }, wfError),
+        wfResult && WalkForwardReport(e,wfResult,{nameFor:id=>fiches.find(p=>p.id===id)?.titre||id,exportProof}),
         proofScope && proofHistory?.id===proofScope && e('details',{style:{marginTop:12}},
           e('summary',null,'Historique des preuves de recherche'),
           e('p',{className:'research-muted'},'Les 20 dernières preuves de cette fiche, tous instruments confondus. Résultats historiques uniquement, pas une autorisation de publication.'),
@@ -757,18 +764,21 @@
               e('p',null,r.qualificationRecherche?.statut==='criteres_atteints'?'Critères historiques atteints · recherche uniquement':'Qualification historique non établie'),
               e('details',null,e('summary',null,'Lire le rapport enregistré'),WalkForwardReport(e,r,{nameFor:id=>fiches.find(p=>p.id===id)?.titre||id,exportProof})),
               e('button',{type:'button',className:'btn ghost sm',onClick:()=>exportProof(r,p.id)},'Exporter JSON'));
-          })),
-        wfResult && WalkForwardReport(e,wfResult,{nameFor:id=>fiches.find(p=>p.id===id)?.titre||id,exportProof})
-      ),
-      typeof global.StrategyResearchPanel==='function'&&e(global.StrategyResearchPanel,{
-        key:'strategy-research:'+scope,api,symbol:wfSymbol.trim(),provider:wfProvider,tf:wfTf}),
+          }))
+      )),
+      pane('models',
+        e('div',{className:'workspace-scope'},e('span',null,'Périmètre sélectionné : '+[wfSymbol,wfProvider,wfTf].filter(Boolean).join(' · ')),e('button',{type:'button',className:'btn ghost sm',onClick:()=>setSection('qualification')},'Modifier le périmètre')),
+        typeof global.StrategyResearchPanel==='function'&&e(global.StrategyResearchPanel,{
+        key:'strategy-research:'+scope,api,symbol:wfSymbol.trim(),provider:wfProvider,tf:wfTf})),
+      pane('tools',
+        e('div',{className:'workspace-scope'},e('span',null,'Périmètre sélectionné : '+[wfSymbol,wfProvider,wfTf].filter(Boolean).join(' · ')),e('button',{type:'button',className:'btn ghost sm',onClick:()=>setSection('qualification')},'Modifier le périmètre')),
       typeof global.PaperTicketPanel==='function'&&e(global.PaperTicketPanel,{
         key:'paper-ticket:'+scope,api,symbol:wfSymbol.trim(),provider:wfProvider,tf:wfTf}),
       typeof global.SupplyDemandResearchPanel==='function'&&e(global.SupplyDemandResearchPanel,{
         key:'supply-demand:'+scope,api,symbol:wfSymbol.trim(),provider:wfProvider}),
       typeof global.ObFiveReplayPanel==='function'&&e(global.ObFiveReplayPanel,{
-        key:JSON.stringify([wfSymbol.trim(),wfProvider]),api,symbol:wfSymbol.trim(),provider:wfProvider}),
-      !loading && quant && e('section', { className: 'panel', style: { padding: 18 } },
+        key:JSON.stringify([wfSymbol.trim(),wfProvider]),api,symbol:wfSymbol.trim(),provider:wfProvider})),
+      pane('reports',!loading && quant && e('section', { className: 'panel', style: { padding: 18 } },
         e('h3', { style: { marginTop: 0, fontSize: 15, color: 'var(--txt)' } }, 'Séparation stricte des registres & discipline'),
         e('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12 } },
           Object.entries(ledgers).map(([k, count]) => e('span', {
@@ -808,7 +818,7 @@
         e('p', { className: 'research-muted', style: { margin: 0 } },
           `Arbres : ${modele.modele.arbres ?? '—'} · Features mesurées : ${modele.modele.features ?? '—'}`
         )
-      )
+      ))
     );
   }
 

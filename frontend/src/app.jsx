@@ -7,7 +7,7 @@ const API_BASE = (window.location.port === '5173' || window.location.protocol ==
 
 // Version de l'interface (affichée en en-tête) : permet de voir d'un coup d'œil
 // si la page ouverte est bien la dernière, ou une version restée en cache.
-const UI_VERSION = 'r2026-12-17-design-book';
+const UI_VERSION = 'r2026-12-17-design-book-2';
 const api = (path, opts = {}) =>
   fetch(`${API_BASE}${path}`, { credentials: 'include', ...opts });
 async function lireJsonApi(response, contexte = 'Requête API') {
@@ -1841,7 +1841,7 @@ function PriceChart({ candles, levels, signal, height, symbol, tf, provider, rep
     if (!box || !LC) { setLibMissing(true); return; }
     setLibMissing(false);
     const chart = LC.createChart(box, {
-      layout: { background: { type: 'solid', color: '#080c14' }, textColor: '#cbd5e1', fontSize: 11,
+      layout: { background: { type: 'solid', color: '#0C1419' }, textColor: '#9DB0B8', fontSize: 11,
         fontFamily: 'ui-sans-serif, system-ui, sans-serif' },
       grid: { vertLines: { color: 'rgba(148,163,184,.07)' }, horzLines: { color: 'rgba(148,163,184,.07)' } },
       crosshair: {
@@ -1855,9 +1855,9 @@ function PriceChart({ candles, levels, signal, height, symbol, tf, provider, rep
       handleScroll: true, handleScale: true
     });
     const series = chart.addCandlestickSeries({
-      upColor: '#22d38a', downColor: '#f2545b',
-      borderUpColor: '#22d38a', borderDownColor: '#f2545b',
-      wickUpColor: '#22d38a', wickDownColor: '#f2545b',
+      upColor: '#56D4AA', downColor: '#FF8C8F',
+      borderUpColor: '#56D4AA', borderDownColor: '#FF8C8F',
+      wickUpColor: '#56D4AA', wickDownColor: '#FF8C8F',
       priceLineVisible: true, priceLineColor: 'rgba(255,255,255,.4)', priceLineStyle: LC.LineStyle.Dashed
     });
     const vol = chart.addHistogramSeries({ priceFormat: { type: 'volume' }, priceScaleId: 'vol',
@@ -2034,9 +2034,11 @@ function PriceChart({ candles, levels, signal, height, symbol, tf, provider, rep
         if(!text||!peutEtiqueter())return;
         ctx.font='600 10px ui-sans-serif, system-ui, sans-serif';
         const width=ctx.measureText(text).width+10;if(width>plotW)return;
-        const left=Math.max(2,Math.min(x,plotW-width-2)),top=Math.max(2,Math.min(y,plotH-16));
-        if(labelBoxes.some(q=>left<q.x+q.w&&left+width>q.x&&top<q.y+16&&top+16>q.y))return;
-        ctx.fillStyle='rgba(8,12,20,.94)';ctx.fillRect(left,top,width,16);
+        const left=Math.max(2,Math.min(x,plotW-width-2)),base=Math.max(2,Math.min(y,plotH-17));
+        const top=[base,base-19,base+19,base-38,base+38].find(v=>v>=2&&v+16<=plotH&&!labelBoxes.some(q=>left<q.x+q.w+3&&left+width+3>q.x&&v<q.y+19&&v+19>q.y));
+        if(top===undefined)return;
+        if(top!==base){ctx.strokeStyle=color;ctx.lineWidth=.7;ctx.beginPath();ctx.moveTo(left+4,base+8);ctx.lineTo(left+4,top+8);ctx.stroke();}
+        ctx.fillStyle='rgba(12,20,25,.96)';ctx.fillRect(left,top,width,16);
         ctx.fillStyle=color;ctx.fillText(text,left+5,top+11);
         labelBoxes.push({x:left,y:top,w:width});compte.labels++;
       };
@@ -2071,12 +2073,7 @@ function PriceChart({ candles, levels, signal, height, symbol, tf, provider, rep
           ctx.beginPath(); ctx.moveTo(0, ht + .5); ctx.lineTo(w, ht + .5);
           ctx.moveTo(0, bs - .5); ctx.lineTo(w, bs - .5); ctx.stroke(); ctx.setLineDash([]);
         }
-        if (etiquette && bs - ht > 12 && peutEtiqueter()) {
-          ctx.font = '10px ui-sans-serif, system-ui, sans-serif';
-          ctx.fillStyle = bord || 'rgba(226,232,240,.7)';
-          ctx.fillText(etiquette, 6, ht + 11);
-          compte.labels++;
-        }
+        if (etiquette && bs - ht > 12) drawLabel(etiquette+' '+utLabel,6,ht+2,bord||'#e2e8f0');
       };
 
       // Tracés locaux, calculés exclusivement à partir des clôtures de cette unité.
@@ -2303,6 +2300,7 @@ function PriceChart({ candles, levels, signal, height, symbol, tf, provider, rep
   const reset = () => { try { api.current.chart.timeScale().fitContent(); } catch (e) {} };
 
   return (
+    <div className="workspace-chart">
     <div className="chart-mobile" style={{ position: 'relative' }}>
       <div ref={boxRef} className="chart-mobile" style={{ width: '100%', height, borderRadius: 10, overflow: 'hidden' }} />
       {/* Calque de ZONES par-dessus les bougies : order blocks, FVG, premium /
@@ -2315,15 +2313,6 @@ function PriceChart({ candles, levels, signal, height, symbol, tf, provider, rep
       {/* Preuve visible que le calque tourne : si ce compteur est absent, le
           navigateur affiche encore l'ancienne page (cache). S'il affiche 0
           partout, les données ne sont pas arrivées. */}
-      {zonesTracees && (
-        <div style={{ position:'absolute', left:10, bottom:8, zIndex:4, pointerEvents:'none',
-          fontSize:11, color:'#94a3b8', background:'rgba(8,12,20,.78)',
-          padding:'3px 9px', borderRadius:6, border:'1px solid rgba(148,163,184,.2)' }}>
-          <i className="fas fa-layer-group" style={{ marginRight:6, color:'#60a5fa' }}></i>
-          zones tracées : {utLabel} · {zonesTracees.sr} S/R · {zonesTracees.sd} Offre/Demande · {zonesTracees.ob} OB · {zonesTracees.fvg} FVG ·
-          {' '}{zonesTracees.liq} liquidité · {zonesTracees.sweep} balayage(s)
-        </div>
-      )}
       {libMissing && (
         <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column',
           alignItems: 'center', justifyContent: 'center', gap: 8, textAlign: 'center',
@@ -2340,6 +2329,12 @@ function PriceChart({ candles, levels, signal, height, symbol, tf, provider, rep
         style={{ position: 'absolute', top: 8, right: 92, zIndex: 5 }}>
         <i className="fas fa-crosshairs"></i>
       </button>
+    </div>
+    <div className="workspace-chart-legend" aria-label="Légende des tracés">
+      <span><b>{utLabel}</b> · Tracés de cette unité</span>
+      {candles?.length>0 && zonesTracees && [['S/R',zonesTracees.sr,'#2dd4bf'],['Offre / demande',zonesTracees.sd,'#56D4AA'],['OB',zonesTracees.ob,'#FF8C8F'],['FVG',zonesTracees.fvg,'#88BFFC'],['Liquidité',zonesTracees.liq,'#F2C36F'],['Balayages',zonesTracees.sweep,'#c084fc'],['Triangles',zonesTracees.triangle,'#88BFFC']].map(([label,count,color])=><span key={label}><i style={{background:color}} aria-hidden="true"/>{label} <b>{count}</b></span>)}
+      {(!candles?.length||!zonesTracees)&&<span>Tracés non calculés</span>}
+    </div>
     </div>
   );
 }
@@ -4633,7 +4628,24 @@ function StrategyAlignmentPanel({snapshot,symbol,tf,provider}){
   </section>;
 }
 
+function WorkspaceTabs({items, value, onChange, label}) {
+  return <nav className="workspace-tabs" aria-label={label}>
+    {items.map(([id, text, icon]) => <button key={id} type="button"
+      className={value===id?'is-active':''} aria-pressed={value===id} onClick={()=>onChange(id)}>
+      {icon && <i className={'fas '+icon} aria-hidden="true"/>}{text}
+    </button>)}
+  </nav>;
+}
+const workspaceRoot = id => ({news:'macro',history:'analyze',termes:'patterns',add:'strategies',outils:'systeme'}[id] || id);
+const workspaceGroups = {
+  macro:[['macro','Contexte macro','fa-earth-africa'],['news','Actualités','fa-newspaper']],
+  analyze:[['analyze','Nouvelle analyse','fa-crosshairs'],['history','Historique','fa-clock-rotate-left']],
+  patterns:[['patterns','Motifs','fa-shapes'],['termes','Glossaire','fa-book-open']],
+  strategies:[['strategies','Bibliothèque','fa-book'],['add','Ajouter une stratégie','fa-plus']],
+  systeme:[['systeme','Services & santé','fa-shield-halved'],['outils','Outils','fa-toolbox']]
+};
 function LiveMarket({ onToJournal }) {
+  const [workspaceView, setWorkspaceView] = useState('chart');
   const [decisionSnapshot,setDecisionSnapshot]=useState(null);
   const [aiAnnotations, setAiAnnotations] = useState(null);
   const [aiPrompt, setAiPrompt] = useState('');
@@ -4645,13 +4657,15 @@ function LiveMarket({ onToJournal }) {
   const [liveWatches, setLiveWatches] = useState([]);
   const [liveEvents, setLiveEvents] = useState([]);
   const [mtfProfile, setMtfProfile] = useState('INTRADAY');
-  const [marketIntel, setMarketIntel] = useState(null);
+  const [marketIntelResponse, setMarketIntel] = useState(null);
+  const intelScope=JSON.stringify([symbol,provider,mtfProfile]);
+  const marketIntel=marketIntelResponse?.scope===intelScope?marketIntelResponse.data:null;
   const [intelRefreshKey, setIntelRefreshKey] = useState(0);
   useEffect(() => {
     let active = true;
     api(`/market/intelligence?symbol=${encodeURIComponent(symbol)}&provider=${encodeURIComponent(provider)}&profile=${encodeURIComponent(mtfProfile)}`)
       .then(r => r.ok ? r.json().catch(() => null) : null)
-      .then(d => { if (active && d?.success) setMarketIntel(d.intelligence || null); })
+      .then(d => { if (active && d?.success) setMarketIntel({scope:intelScope,data:d.intelligence || null}); })
       .catch(() => {});
     return () => { active = false; };
   }, [symbol, provider, mtfProfile, intelRefreshKey]);
@@ -5077,9 +5091,8 @@ function LiveMarket({ onToJournal }) {
 
   return (
     <>
-      <WorkstationMetrics activeCount={actifs.length} price={prix} live={live} offline={offline} tickRate={tickRate} decision={decision} symbol={symbol} />
-
       {/* ── Ruban Screener Multi-Marchés en direct ── */}
+      <details className="workspace-market-list"><summary>Marchés surveillés · {actifs.length}</summary>
       <MarketScreenerBar actifs={actifs} currentSymbol={symbol}
         onSelect={(sym, prov, timeframe) => {
           setSymbol(sym);
@@ -5136,6 +5149,7 @@ function LiveMarket({ onToJournal }) {
         </button>
       </div>
 
+      </details>
       <DerivModal ouvert={derivModalOuvert} onClose={() => setDerivModalOuvert(false)} onRefresh={st => setDerivStatut(st)} />
 
       {actifs.length === 0 && (
@@ -5231,9 +5245,7 @@ function LiveMarket({ onToJournal }) {
       )}
 
       {/* ── En-tête instrument (collant) ── */}
-      <div className="panel" style={{ padding: '11px 14px', marginBottom: 12,
-        position: 'sticky', top: 0, zIndex: 40, background: 'var(--panel)',
-        boxShadow: '0 6px 18px -12px rgba(0,0,0,.9)' }}>
+      <div className="panel workspace-instrument" style={{ padding: '11px 14px', marginBottom: 12, background: 'var(--panel)' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
           <div style={{ minWidth: 0 }}>
             <div style={{ fontSize: 9.5, fontWeight: 800, letterSpacing: '.1em',
@@ -5281,6 +5293,7 @@ function LiveMarket({ onToJournal }) {
           </div>
           <LiveStatusIndicator live={live} offline={offline} ticks={ticks}
             lastUpdate={lastUpdate} onRefresh={load} busy={busy} />
+          <button className="btn ghost sm" type="button" onClick={()=>setCatalogueOuvert(true)}><i className="fas fa-layer-group" aria-hidden="true"/> Marchés</button>
           <button className="btn ghost sm" style={{ padding: '5px 9px' }}
             onClick={() => setReglages(r => !r)}
             title="Marché, unité de temps, stratégie">
@@ -5402,14 +5415,21 @@ function LiveMarket({ onToJournal }) {
       )}
 
       {/* DISPOSITION WORKSTATION PRO : 2 COLONNES (GRAPHIQUE INTERACTIF + COCKPIT DÉCISIONNEL) */}
-      <div className="workstation-grid">
+      <WorkspaceTabs label="Vue du terminal" value={workspaceView} onChange={setWorkspaceView}
+        items={ [['chart','Graphique','fa-chart-simple'],['structure','Structure','fa-diagram-project'],['strategies','Stratégies','fa-book'],['positions','Positions','fa-wallet']] }/>
+      <div className="workstation-grid workspace-live-grid">
         {/* COLONNE GAUCHE : Grand Graphique Pro avec calques SMC & cartographie technique */}
         <div className="workstation-left">
           {/* Matrice de Confluence Multi-Timeframe */}
+          <div className="workspace-pane" hidden={workspaceView!=='chart'}>
           <MultiTimeframeBar currentTf={tf} onSelectTf={t => changerTf(t)} confluence={confluence} />
 
           {/* Panneau Graphique Pro & Calques SMC */}
           <div className="chart-pro-panel">
+            <div className="workspace-chart-heading">
+              <div><h2>{symbol} · {window.FiveTradeAutoDraw?.labels[tf]||String(tf).toUpperCase()}</h2><p>{providerLabel} · {offline?'Données en cache':live?'Flux connecté':'En attente du flux'}</p></div>
+              <button className="btn ghost sm" type="button" onClick={load} disabled={busy}><i className="fas fa-rotate" aria-hidden="true"/> Actualiser</button>
+            </div>
             {/* Barre de calques interactifs de Structure, Flux & Outils */}
             <div className="smc-layers-bar">
               <span className="smc-layers-title">
@@ -5605,15 +5625,18 @@ function LiveMarket({ onToJournal }) {
             </div>
           </div>
 
-          {/* L6 — Gestion des positions ouvertes */}
-          <PositionsGestion />
+          </div>
+          <div className="workspace-pane" hidden={workspaceView!=='positions'}>
+            <PositionsGestion />
+            <PlansAttente symbol={symbol} />
+          </div>
 
+          <div className="workspace-pane" hidden={workspaceView!=='structure'}>
           {/* Alignement MTF multi-temporel */}
           <LiveIntelligencePanel key={chartScope+':'+paramsCommuns()} symbol={symbol} tf={tf} provider={provider}
             candles={observedChartScope===chartScope?candles:[]} tick={tick}
             snapshot={decisionSnapshot?.requestKey===paramsCommuns()?decisionSnapshot:null}
             offline={offline||observedChartScope!==chartScope} />
-          <StrategyAlignmentPanel snapshot={decisionSnapshot?.requestKey===paramsCommuns()?decisionSnapshot:null} symbol={symbol} tf={tf} provider={provider} />
           <MultiTimeframeMatrix confluence={confluence} />
 
           {/* 01 — Cartographie de structure de marché */}
@@ -5622,8 +5645,13 @@ function LiveMarket({ onToJournal }) {
           {/* Module Order Flow institutionnel (Delta, Imbalances, Absorptions, POC) */}
           <OrderFlowPanel report={report} />
 
-          {/* Plans d'attente institutionnels */}
-          <PlansAttente symbol={symbol} />
+          </div>
+          <div className="workspace-pane" hidden={workspaceView!=='strategies'}>
+            <StrategyAlignmentPanel snapshot={decisionSnapshot?.requestKey===paramsCommuns()?decisionSnapshot:null} symbol={symbol} tf={tf} provider={provider} />
+            <StrategyMonitor playbooks={playbooks} signaux={(decision && decision.signaux) || []}
+              statuts={statuts} filtre={filtre} setFiltre={setFiltre} typeTrade={typeTrade} setTypeTrade={setTypeTrade} />
+            <SignalHistory journal={journal} />
+          </div>
         </div>
 
         {/* COLONNE DROITE : Cockpit Décisionnel Institutionnel Sticky */}
@@ -5641,18 +5669,12 @@ function LiveMarket({ onToJournal }) {
               INVALIDATED: { txt: 'Invalidé', tone: 'bad' },
               EXPIRED: { txt: 'Expiré', tone: 'neutral' }
             };
-            const st = activeWatch ? (stateLabels[activeWatch.state] || { txt: activeWatch.state, tone: 'info' }) : (meilleurSetup ? { txt: 'Confirmé', tone: 'ok' } : { txt: 'En observation', tone: 'neutral' });
-            const mtfRows = (marketIntel?.roles && marketIntel.roles.length)
-              ? marketIntel.roles
-              : (aiAnnotations?.mtf?.timeframes && aiAnnotations.mtf.timeframes.length)
-                ? aiAnnotations.mtf.timeframes
-                : ['H4', 'H1', 'M15', 'M5'].map(u => {
-                    const key = u.toLowerCase();
-                    const c = confluence && (confluence[key] || confluence[u]);
-                    return { tf: u, bias: c?.bias || c?.tendance || 'NEUTRE', rsi14: c?.rsi14 ?? null };
-                  });
+            const st = activeWatch ? (stateLabels[activeWatch.state] || { txt: activeWatch.state, tone: 'info' }) : (meilleurSetup ? { txt: 'Configuration détectée', tone: 'info' } : { txt: 'En observation', tone: 'neutral' });
+            const mtfRows = Array.isArray(marketIntel?.roles) ? marketIntel.roles : [];
+            // Aucune unité ni direction ne doit être inventée lorsque le profil
+            // du moteur n'a pas encore répondu.
             return (
-              <div className="panel" style={{ padding: '12px 14px', borderColor: 'rgba(56,189,248,.28)' }}>
+              <div className="panel workspace-situation" style={{ padding: '16px' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8, gap: 6, flexWrap: 'wrap' }}>
                   <span style={{ fontSize: 11, fontWeight: 800, letterSpacing: '.08em', color: '#38bdf8', textTransform: 'uppercase' }}>
                     <i className="fas fa-satellite-dish" style={{ marginRight: 6 }}></i>Situation Live
@@ -5670,14 +5692,15 @@ function LiveMarket({ onToJournal }) {
                     <TtPill tone={st.tone} title="État du cycle de surveillance (distinct d’un signal publié)">{st.txt}</TtPill>
                   </div>
                 </div>
-                <div style={{ display: 'grid', gridTemplateColumns: `repeat(${Math.min(4, Math.max(3, mtfRows.length))}, minmax(0, 1fr))`, gap: 6, marginBottom: 8 }}>
-                  {mtfRows.slice(0, 4).map((m, idx) => (
-                    <div key={idx} style={{ padding: '5px 7px', borderRadius: 6, background: 'var(--panel2)', border: '1px solid var(--border)', fontSize: 10.5 }}>
+                <div className="workspace-mtf-rows">
+                  {!mtfRows.length && <p className="research-muted">Alignement du profil non disponible.</p>}
+                  {mtfRows.map((m, idx) => (
+                    <div key={idx} className="workspace-mtf-row">
                       <div style={{ fontWeight: 700, color: 'var(--text)' }}>{String(m.tf || '').toUpperCase()}</div>
                       <div style={{ color: m.bias === 'BULLISH' || m.bias === 'HAUSSIER' ? '#34d399' : m.bias === 'BEARISH' || m.bias === 'BAISSIER' ? '#f87171' : 'var(--dim)', fontSize: 10 }}>
                         {m.bias || '—'}
                       </div>
-                      {m.role && <div style={{ fontSize: 9, color: 'var(--dim)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={m.role}>{m.role}</div>}
+                      {m.role && <div className="workspace-mtf-role">{m.role}</div>}
                       {m.status && <div style={{ fontSize: 9, color: m.awaitingClose ? '#fbbf24' : '#93c5fd' }}>{m.status}</div>}
                     </div>
                   ))}
@@ -5779,31 +5802,31 @@ function LiveMarket({ onToJournal }) {
             at={(decision && decision.at) || (last && last.t)} symbol={symbol} tf={tf}
             providerLabel={providerLabel} confluence={confluence} />
 
+          <div className="workspace-pane" hidden={workspaceView!=='structure'}>
           {/* Validation de Structure & Flux (Épuisement -> Cassure -> Retest) */}
           <LiquidityRadar report={report} price={prix} symbol={symbol} tf={tf} offline={offline}/>
           <OpportunityRadar statuts={statuts} actifs={actifs} onSelect={(sym,prov,unit)=>{setSymbol(sym);setProvider(prov);setTf(unit);}}/>
           <MarketStructureCard decision={decision} signal={meilleurSetup} report={report} price={prix}
             symbol={symbol} tf={tf} />
 
+          </div>
+          <div className="workspace-pane" hidden={!['chart','positions'].includes(workspaceView)}>
           {/* Setup chiffré & simulation paper-trading en 1 clic */}
           <TradeSetupCard signal={meilleurSetup} decision={decision || (sse && sse.decision ? sse : null)}
             sens={sensAffiche} onToJournal={onToJournal} symbol={symbol} tf={tf}
             provider={provider} providerLabel={providerLabel} />
 
+          </div>
+          <div className="workspace-pane" hidden={workspaceView!=='strategies'}>
           {/* Analyse approfondie du verdict et entonnoir */}
           <SignalExplanation trace={(decision && decision.trace) || (sse && sse.trace)}
             decision={decision} signal={verdict} />
 
-          {/* 02 — Suivi des Playbooks et stratégies */}
-          <StrategyMonitor playbooks={playbooks}
-            signaux={(decision && decision.signaux) || []}
-            statuts={statuts} filtre={filtre} setFiltre={setFiltre}
-            typeTrade={typeTrade} setTypeTrade={setTypeTrade} />
-
-          {/* Historique des signaux et alertes */}
-          <SignalHistory journal={journal} />
+          </div>
         </div>
       </div>
+
+      <WorkstationMetrics activeCount={actifs.length} price={prix} live={live} offline={offline} tickRate={tickRate} decision={decision} symbol={symbol} />
 
       {vocabulaire && vocabulaire.length > 0 && (
         <details className="panel" style={{ padding: '12px 15px', marginBottom: 12 }}>
@@ -9427,7 +9450,7 @@ const ROUTE_TO_TAB = {
   '/risk': 'risk',
   '/macro': 'macro',
   '/ai': 'pilote',
-  '/news': 'macro',
+  '/news': 'news',
   '/alerts': 'alerts',
   '/tools': 'outils',
   '/system': 'systeme',
@@ -9435,6 +9458,10 @@ const ROUTE_TO_TAB = {
 };
 
 const TAB_TO_ROUTE = {
+  analyze: '/terminal#analyse',
+  history: '/terminal#historique',
+  add: '/strategies#ajouter',
+  termes: '/patterns#glossaire',
   live: '/terminal',
   radar: '/radar',
   signals: '/signals',
@@ -9452,7 +9479,12 @@ const TAB_TO_ROUTE = {
 };
 
 function Dashboard({ user, onLogout, pendingCommand, onCommandConsumed, themeMode, onToggleTheme }) {
-  const [tab, setTab] = useState(() => ROUTE_TO_TAB[typeof window !== 'undefined' ? window.location.pathname : ''] || 'live');
+  const [tab, setTab] = useState(() => {
+    if(typeof window==='undefined')return 'live';
+    const root=ROUTE_TO_TAB[window.location.pathname]||'live';
+    const local={'live#analyse':'analyze','live#historique':'history','strategies#ajouter':'add','patterns#glossaire':'termes'};
+    return local[root+window.location.hash]||root;
+  });
   const [plusOuvert, setPlusOuvert] = useState(false);
   const [workspaceCompact,setWorkspaceCompact] = useState(()=>{try{return localStorage.getItem('5trade_sidebar_compact')==='1';}catch{return false;}});
   const toggleWorkspace = ()=>setWorkspaceCompact(v=>{try{localStorage.setItem('5trade_sidebar_compact',v?'0':'1');}catch{}return !v;});
@@ -9461,7 +9493,7 @@ function Dashboard({ user, onLogout, pendingCommand, onCommandConsumed, themeMod
     setPlusOuvert(false);
     try {
       const targetPath = TAB_TO_ROUTE[nextTab];
-      if (targetPath && window.location.pathname !== targetPath) {
+      if (targetPath && window.location.pathname+window.location.hash !== targetPath) {
         window.history.replaceState(null, '', targetPath);
       }
     } catch {}
@@ -9587,7 +9619,7 @@ function Dashboard({ user, onLogout, pendingCommand, onCommandConsumed, themeMod
 
   // Onglets toujours visibles sur mobile, et ceux ranges dans « Plus ».
   const NAV_PRINCIPAL = ['live', 'analyze', 'strategies', 'journal'];
-  const NAV_SECONDAIRE = ['radar', 'signals', 'macro', 'patterns', 'quant', 'risk', 'pilote', 'add', 'history', 'news', 'termes', 'alerts', 'outils', 'systeme'];
+  const NAV_SECONDAIRE = ['radar', 'signals', 'macro', 'patterns', 'quant', 'risk', 'pilote', 'alerts', 'systeme'];
 
   const NAV = [
     { id:'live',       label:'Terminal',      icon:'fa-satellite-dish' },
@@ -9618,6 +9650,7 @@ function Dashboard({ user, onLogout, pendingCommand, onCommandConsumed, themeMod
     { id:'systeme',    label:'Système',    icon:'fa-shield-halved' }
   ];
 
+  const rootTab=workspaceRoot(tab);
   return (
     <div style={{ minHeight:'100vh' }} className={`pad-mobile${workspaceCompact?" workspace-compact":""}`}>
       <a className="workspace-skip" href="#workspace-content">Aller au contenu principal</a>
@@ -9628,7 +9661,7 @@ function Dashboard({ user, onLogout, pendingCommand, onCommandConsumed, themeMod
                 justifyContent:'space-between', alignItems:'center', gap:14, flexWrap:'wrap' }}>
                 <div style={{ display:'flex', alignItems:'center', gap:14 }}>
                   {/* Logo 5trade : le mot en toutes lettres, rien à côté */}
-                  <div className="workspace-page-title"><span className="workspace-mobile-brand">5TRADE</span><h1>{tab==='live'?'Centre de trading':NAV.find(n=>n.id===tab)?.label}</h1><p>Analyse de marché · Recherche · Gestion du risque</p></div>
+                  <div className="workspace-page-title"><span className="workspace-mobile-brand">5TRADE</span><h1>{NAV.find(n=>n.id===rootTab)?.label}</h1></div>
                   <span className="badge" style={{ background:'rgba(16,185,129,.12)', color:'#34d399' }}>
                     Espace de travail
                   </span>
@@ -9683,8 +9716,9 @@ function Dashboard({ user, onLogout, pendingCommand, onCommandConsumed, themeMod
             </header>
 
       <main className="wrap" id="workspace-content" tabIndex={-1}>
-              <WorkstationNav items={NAV} current={tab} onNavigate={navigateTab} compact={workspaceCompact} onToggle={toggleWorkspace} />
+              <WorkstationNav items={NAV} current={rootTab} onNavigate={navigateTab} compact={workspaceCompact} onToggle={toggleWorkspace} />
 
+        {workspaceGroups[rootTab] && <WorkspaceTabs label="Sections de la page" items={workspaceGroups[rootTab]} value={tab} onChange={navigateTab}/>}
         {loadErrors.length > 0 && <div className="workspace-notice" role="status"><i className="fas fa-triangle-exclamation" aria-hidden="true"></i><div><strong>Chargement partiel</strong><small>{loadErrors.join(' · ')} : données non actualisées.</small></div><button type="button" className="btn ghost sm" disabled={refreshing} onClick={load}>{refreshing?'Actualisation…':'Réessayer'}</button></div>}
         {loading ? (
           <div style={{ display:'grid', gap:14 }}>
@@ -9736,12 +9770,12 @@ function Dashboard({ user, onLogout, pendingCommand, onCommandConsumed, themeMod
           Les onglets secondaires vivent dans « Plus » au lieu de s'entasser. */}
       <nav className="mobile-nav" aria-label="Navigation mobile">
         {NAV.filter(n => NAV_PRINCIPAL.includes(n.id)).map(n => (
-          <button key={n.id} className={`mnav-btn ${tab===n.id?'on':''}`} aria-current={tab===n.id?'page':undefined}
+          <button key={n.id} className={`mnav-btn ${rootTab===n.id?'on':''}`} aria-current={rootTab===n.id?'page':undefined}
             onClick={()=>navigateTab(n.id)}>
             <i className={`fas ${n.icon}`} style={{ fontSize:16 }}></i>{n.label}
           </button>
         ))}
-        <button className={`mnav-btn ${plusOuvert || NAV_SECONDAIRE.includes(tab) ? 'on' : ''}`}
+        <button className={`mnav-btn ${plusOuvert || NAV_SECONDAIRE.includes(rootTab) ? 'on' : ''}`}
           aria-expanded={plusOuvert} aria-controls="workspace-mobile-menu" onClick={()=>setPlusOuvert(o=>!o)}>
           <i className={`fas ${plusOuvert ? 'fa-xmark' : 'fa-ellipsis'}`} style={{ fontSize:16 }}></i>
           {plusOuvert ? 'Fermer' : 'Plus'}
@@ -9750,7 +9784,7 @@ function Dashboard({ user, onLogout, pendingCommand, onCommandConsumed, themeMod
       {plusOuvert && (
         <div className="mobile-plus" id="workspace-mobile-menu">
           {NAV.filter(n => NAV_SECONDAIRE.includes(n.id) && n.id !== 'add').map(n => (
-            <button key={n.id} className={tab===n.id?'on':''}
+            <button key={n.id} className={rootTab===n.id?'on':''}
               onClick={()=>navigateTab(n.id)}>
               <i className={`fas ${n.icon}`}></i>{n.label}
             </button>
