@@ -1,5 +1,5 @@
 'use strict';
-const {inputScope,evidenceScopes}=require('../strategy-engine/operational-qualification');
+const {inputScope,evidenceScopes,marketContext}=require('../strategy-engine/operational-qualification');
 
 function registerQualificationV4Routes(app, { requireAuth, market, service, repository, feesFor, riskFor, limit } = {}) {
  if(typeof requireAuth!=='function')throw Error('Authentification requise pour la qualification V4');
@@ -20,7 +20,7 @@ function registerQualificationV4Routes(app, { requireAuth, market, service, repo
    const db=await repository(),proof=await db.latest(scope);
    if(!proof)return res.status(404).json({success:false,error:'Aucune preuve serveur pour ce marché et cette unité'});
    const current=await service.binding(scope).catch(()=>null);
-   const monitor=current&&evidenceScopes([{proof_id:proof.id,evidence:proof}],{id:scope.id,executable:true,monitoringEnabled:true,version:current.version,ficheHash:current.hash},feesFor(),riskFor()).length>0;
+   const monitor=current&&marketContext(scope,market)&&evidenceScopes([{proof_id:proof.id,evidence:proof}],{id:scope.id,executable:true,monitoringEnabled:true,version:current.version,ficheHash:current.hash},feesFor(),riskFor()).length>0;
    return res.json({success:true,record:{...proof,operationalQualified:Boolean(monitor),monitoringState:monitor?'MONITORING_ACTIVE':proof.qualified?'SUSPENDED':'RESEARCH_ONLY',publicationAuthorized:false,noRealOrders:true}});
   }catch(e){return res.status(e.status||503).json({success:false,error:e.status?e.message:'Preuve serveur indisponible'});}
  });

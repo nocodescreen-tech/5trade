@@ -36,11 +36,34 @@ function bindingKey({ strategyId, version = '1.0.0', ruleHash, symbol, provider,
   return [strategyId, version, ruleHash, symbol, provider, timeframeProfileHash].map((x) => String(x || '')).join('::');
 }
 
+// This retired prototype accepted caller-supplied metrics and flags. Neither
+// those values nor any already persisted record can be an operational proof.
+const asResearch = rec => ({
+  ...rec,
+  state: rec.manualDisabled ? 'SUSPENDED' : rec.compilationState === 'REJECTED' ? 'REJECTED' : 'COMPILED',
+  preliminaryQualified: false,
+  operationalQualified: false,
+  monitoringState: rec.manualDisabled ? 'SUSPENDED' : 'INACTIVE',
+  publicationState: 'BLOCKED',
+  publicationAuthorized: false,
+  qualificationProgress: 0,
+  profitFactor: null,
+  winRate: null,
+  expectancy: null,
+  drawdown: null,
+  trades: 0,
+  oosResults: null,
+  robustness: null,
+  nextRequalificationAt: null,
+  noRealOrders: true,
+  researchOnly: true,
+  blockingReasons: ['Prototype de recherche retiré : utiliser la qualification serveur avec preuve vérifiée.']
+});
+
 class QualificationLifecycleEngineV4 {
-  constructor({ storePath = DEFAULT_STORE_PATH, compiler = null, eventBus = null } = {}) {
+  constructor({ storePath = DEFAULT_STORE_PATH, compiler = null } = {}) {
     this.storePath = storePath;
     this.compiler = compiler || new AdaptiveCompiler();
-    this.eventBus = eventBus;
     this.records = {};
     this.queueCursor = 0;
     this.load();
@@ -51,7 +74,8 @@ class QualificationLifecycleEngineV4 {
       if (this.storePath && fs.existsSync(this.storePath)) {
         const parsed = JSON.parse(fs.readFileSync(this.storePath, 'utf8'));
         if (parsed && typeof parsed === 'object') {
-          this.records = parsed.records || {};
+          this.records = Object.fromEntries(Object.entries(parsed.records || {})
+            .filter(([,rec])=>rec && typeof rec === 'object').map(([key,rec])=>[key,asResearch(rec)]));
           this.queueCursor = Number(parsed.queueCursor || 0);
         }
       }
@@ -68,12 +92,6 @@ class QualificationLifecycleEngineV4 {
     fs.writeFileSync(tmp, JSON.stringify({ records: this.records, queueCursor: this.queueCursor }, null, 2), 'utf8');
     fs.renameSync(tmp, this.storePath);
     return true;
-  }
-
-  _emit(event, payload) {
-    if (this.eventBus && typeof this.eventBus.emit === 'function') {
-      this.eventBus.emit(event, payload);
-    }
   }
 
   /**
@@ -93,164 +111,37 @@ class QualificationLifecycleEngineV4 {
   }
 
   setManualMonitoring(key, enabled) {
-    const rec = this.records[key];
-    if (!rec) return null;
-    rec.manualDisabled = !enabled;
-    rec.monitoringState = enabled && rec.compilationState === 'COMPILED' ? 'MONITORING_ACTIVE' : 'SUSPENDED';
-    if (!enabled) rec.state = 'SUSPENDED';
-    else if (rec.operationalQualified) rec.state = rec.publicationAuthorized ? 'PUBLICATION_READY' : 'MONITORING_ACTIVE';
+    if (!Object.hasOwn(this.records, key)) return null;
+    const rec = asResearch({ ...this.records[key], manualDisabled: !enabled });
+    this.records[key] = rec;
     this.save();
     return rec;
   }
 
-  /**
-   * Full V4 pipeline: IMPORTED -> COMPILING -> COMPILED -> SYNCING_DATA -> BACKTESTING
-   * -> WALK_FORWARD -> ROBUSTNESS_TESTING -> QUALIFIED -> MONITORING_ACTIVE -> PUBLICATION_READY (or REJECTED).
-   */
-  runPipeline({
-    strategy,
-    symbol,
-    provider = 'deriv',
-    assetClass = 'synthetique',
-    style = 'intraday',
-    candlesCount = 2400,
-    oosMetrics = null,
-    robustness = null,
-    publicationAuthorized = false,
-    manualDisabled = null
-  }) {
-    const styleCfg = STYLE_CONFIGS[String(style || 'intraday').toLowerCase()] || STYLE_CONFIGS.intraday;
+  // Retained for inspection of old records and queue rotation only; never
+  // evaluates certification, monitoring or publication from caller claims.
+  runPipeline({ strategy, symbol, provider = 'deriv', assetClass = 'synthetique', style = 'intraday', manualDisabled = null }) {
     const compiled = this.compiler.compile(strategy, { provider });
     const ruleHash = compiled.plan?.planHash || crypto.createHash('sha256').update(JSON.stringify(strategy || {})).digest('hex').slice(0, 16);
     const version = String(strategy?.version || '1.0.0');
     const timeframeProfileHash = compiled.plan?.timeframeProfile?.profileHash || 'default';
-    const key = bindingKey({
-      strategyId: compiled.plan?.strategyId || strategy?.id || 'unknown',
-      version,
-      ruleHash,
-      symbol,
-      provider,
-      timeframeProfileHash
-    });
+    const strategyId = compiled.plan?.strategyId || strategy?.id || 'unknown';
+    const key = bindingKey({ strategyId, version, ruleHash, symbol, provider, timeframeProfileHash });
+    const previousDisabled = Object.hasOwn(this.records, key) && Boolean(this.records[key].manualDisabled);
 
-    const prev = this.records[key];
-    const isManualDisabled = manualDisabled !== null ? Boolean(manualDisabled) : Boolean(prev?.manualDisabled);
-    const ruleChanged = Boolean(prev && prev.ruleHash !== ruleHash);
-
-    const rec = {
-      key,
-      strategyId: compiled.plan?.strategyId || strategy?.id,
-      version,
-      ruleHash,
-      symbol,
-      provider,
-      assetClass,
-      timeframeProfileHash,
+    const rec = asResearch({ key, strategyId, version, ruleHash, symbol, provider, assetClass, timeframeProfileHash,
       style: String(style || 'intraday').toLowerCase(),
-      state: ruleChanged ? 'REQUALIFYING' : 'IMPORTED',
-      compilationState: compiled.executable ? 'COMPILED' : 'REJECTED',
-      qualificationProgress: 0,
-      preliminaryQualified: false,
-      operationalQualified: false,
-      monitoringState: 'INACTIVE',
-      publicationState: 'BLOCKED',
-      publicationAuthorized: Boolean(publicationAuthorized),
-      manualDisabled: isManualDisabled,
-      noRealOrders: true,
-      profitFactor: oosMetrics?.profitFactor ?? null,
-      winRate: oosMetrics?.winRate ?? null,
-      expectancy: oosMetrics?.expectancy ?? null,
-      drawdown: oosMetrics?.drawdown ?? null,
-      trades: oosMetrics?.trades ?? 0,
-      oosResults: oosMetrics || null,
-      robustness: robustness || null,
-      lastEvaluatedAt: new Date().toISOString(),
-      nextRequalificationAt: new Date(Date.now() + 6 * 3600_000).toISOString(),
-      blockingReasons: []
-    };
-
-    if (!compiled.executable) {
-      rec.state = 'REJECTED';
-      rec.blockingReasons.push('Compilation adaptative échouée ou conditions inconnues');
-      this.records[key] = rec;
-      this.save();
-      return rec;
-    }
-
-    // Auto-start research surveillance for compilable strategies unless manually disabled
-    if (!isManualDisabled) {
-      rec.monitoringState = 'MONITORING_ACTIVE';
-    } else {
-      rec.monitoringState = 'SUSPENDED';
-    }
-
-    if (candlesCount < styleCfg.minBars) {
-      rec.state = 'SYNCING_DATA';
-      rec.qualificationProgress = 30;
-      rec.blockingReasons.push(`Historique insuffisant (${candlesCount} < ${styleCfg.minBars} bougies requises pour ${rec.style})`);
-      this.records[key] = rec;
-      this.save();
-      return rec;
-    }
-
-    rec.qualificationProgress = 60;
-    const trades = Number(oosMetrics?.trades || 0);
-    const pf = Number(oosMetrics?.profitFactor || 0);
-    const netR = Number(oosMetrics?.netR ?? oosMetrics?.expectancy ?? 0);
-    const dd = Number(oosMetrics?.drawdown ?? 999);
-
-    const prelimOk = trades >= styleCfg.minTrades && pf >= styleCfg.minPf && netR > 0 && dd <= styleCfg.maxDdR;
-    rec.preliminaryQualified = prelimOk;
-
-    if (!prelimOk) {
-      rec.state = 'REJECTED';
-      rec.qualificationProgress = 75;
-      rec.blockingReasons.push(`Critères OOS non atteints (trades=${trades}/${styleCfg.minTrades}, PF=${pf}/${styleCfg.minPf}, DD=${dd}/${styleCfg.maxDdR}R)`);
-      this.records[key] = rec;
-      this.save();
-      return rec;
-    }
-
-    rec.qualificationProgress = 85;
-    const robustOk = Boolean(
-      robustness &&
-      robustness.monteCarloPassed === true &&
-      robustness.stabilityPassed === true &&
-      robustness.costStressPassed === true
-    );
-    rec.operationalQualified = prelimOk && robustOk;
-
-    if (!rec.operationalQualified) {
-      rec.state = 'QUALIFIED'; // Preliminary historical qualification only
-      rec.blockingReasons.push('Robustesse complète (Monte-Carlo / Stabilité / Stress coûts) requise pour qualification opérationnelle');
-      this.records[key] = rec;
-      this.save();
-      return rec;
-    }
-
-    rec.qualificationProgress = 100;
-    if (isManualDisabled) {
-      rec.state = 'SUSPENDED';
-      rec.monitoringState = 'SUSPENDED';
-      rec.blockingReasons.push('Surveillance désactivée manuellement par l’utilisateur');
-    } else if (rec.publicationAuthorized) {
-      rec.state = 'PUBLICATION_READY';
-      rec.monitoringState = 'MONITORING_ACTIVE';
-      rec.publicationState = 'READY';
-    } else {
-      rec.state = 'MONITORING_ACTIVE';
-      rec.monitoringState = 'MONITORING_ACTIVE';
-      rec.publicationState = 'AWAITING_AUTHORIZATION';
-    }
-
+      manualDisabled: manualDisabled === null ? previousDisabled : Boolean(manualDisabled),
+      compilationState: compiled.researchExecutable ? 'COMPILED' : 'REJECTED',
+      lastEvaluatedAt: new Date().toISOString() });
+    if (!compiled.researchExecutable) rec.blockingReasons.push('Recherche non compilable ou conditions source non couvertes.');
     this.records[key] = rec;
     this.save();
-    this._emit('STRATEGY_QUALIFIED_V4', rec);
     return rec;
   }
 
   getByKey(key) {
-    return this.records[key] || null;
+    return Object.hasOwn(this.records,key) ? this.records[key] : null;
   }
 
   list() {

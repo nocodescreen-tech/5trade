@@ -52,7 +52,9 @@ describe('5Trade Autonomous Adaptive Intelligence V3', () => {
     }, { provider: 'deriv' });
 
     assert.equal(compiled.compiled, true);
-    assert.equal(compiled.executable, true);
+    assert.equal(compiled.executable, false);
+    assert.equal(compiled.researchExecutable, true);
+    assert.equal(compiled.exactContract.verified, false);
     assert.equal(compiled.plan.originalMutated, false);
     assert.equal(compiled.plan.noRealOrders, true);
     assert.deepEqual(compiled.plan.timeframeProfile.activeTimeframes, ['4h', '15m']);
@@ -76,7 +78,7 @@ describe('5Trade Autonomous Adaptive Intelligence V3', () => {
       content: 'Contexte H1, Wyckoff Spring puis IFVG et BOS sur M5.'
     }, { provider: 'deriv' });
 
-    assert.equal(second.executable, true);
+    assert.equal(second.researchExecutable, true);
     assert.ok(second.resolution.reused.includes('IFVG'));
     assert.ok(second.resolution.newlyBuilt.includes('WYCKOFF_SPRING'));
 
@@ -91,7 +93,7 @@ describe('5Trade Autonomous Adaptive Intelligence V3', () => {
     assert.ok(memory2.get('operator', 'IFVG').reusedCount >= 1);
   });
 
-  it('compiles the 3 previously blocked strategies into executable plans across MTF profiles', () => {
+  it('recognizes three incomplete imports as research without qualifying their exact rules', () => {
     const compiler = new AdaptiveCompiler({ memory: new AdaptiveMemory({ storePath }) });
 
     const smc = compiler.compile({
@@ -99,21 +101,24 @@ describe('5Trade Autonomous Adaptive Intelligence V3', () => {
       title: 'SMC Liquidity Sweep + OB + FVG Retest',
       content: 'Contexte H4, Liquidity Sweep puis OB et FVG Retest sur M15.'
     }, { provider: 'deriv' });
-    assert.equal(smc.executable, true);
+    assert.equal(smc.executable, false);
+    assert.equal(smc.researchExecutable, true);
 
     const sr = compiler.compile({
       id: 'sr-retest-h4-m15',
       title: 'S/R Retest',
       content: 'Zone H4 et Retest sur M15.'
     }, { provider: 'deriv' });
-    assert.equal(sr.executable, true);
+    assert.equal(sr.executable, false);
+    assert.equal(sr.researchExecutable, true);
 
     const sd = compiler.compile({
       id: 'sd-h1-m5',
       title: 'Supply / Demand',
       content: 'Zone Supply Demand H1 et confirmation Retest sur M5.'
     }, { provider: 'deriv' });
-    assert.equal(sd.executable, true);
+    assert.equal(sd.executable, false);
+    assert.equal(sd.researchExecutable, true);
   });
 
   it('evaluates chronologically without fabricating signals on flat/insufficient data', () => {
@@ -135,6 +140,8 @@ describe('5Trade Autonomous Adaptive Intelligence V3', () => {
     assert.equal(okRes.evaluated, true);
     assert.equal(okRes.confirmed, true);
     assert.equal(okRes.noRealOrders, true);
+    assert.equal(okRes.researchOnly, true);
+    assert.equal(okRes.qualificationEligible, false);
     assert.ok(okRes.entry > okRes.invalidation);
     assert.ok(okRes.tp1 > okRes.entry);
 
@@ -156,7 +163,8 @@ describe('5Trade Autonomous Adaptive Intelligence V3', () => {
       { status() { return this; }, json(d) { compileResp = d; return this; } }
     );
     assert.equal(compileResp.success, true);
-    assert.equal(compileResp.executable, true);
+    assert.equal(compileResp.executable, false);
+    assert.equal(compileResp.researchExecutable, true);
 
     let memResp = null;
     await routes.get['/api/adaptive/memory'](
@@ -166,6 +174,49 @@ describe('5Trade Autonomous Adaptive Intelligence V3', () => {
     assert.equal(memResp.success, true);
     assert.equal(memResp.summary.version, 3);
     assert.ok(memResp.operators.length >= 8);
+  });
+
+  it('does not let a known keyword cover an unknown mandatory clause or omit required-only operators', () => {
+    const compiler = new AdaptiveCompiler({ memory: new AdaptiveMemory({ storePath: null }) });
+    const both = compiler.compile({ title: 'H4 Order Block sur M15', requiredConditions: ['OB + filtro Z inconnu'] });
+    assert.equal(both.researchExecutable, false);
+    assert.ok(both.resolution.unresolved.some(x => x.operatorId === 'OB + filtro Z inconnu'));
+    const requiredOnly = compiler.compile({ title: 'H4 vers M15 : confirmation', requiredConcepts: ['OB'] });
+    assert.equal(requiredOnly.researchExecutable, true);
+    assert.ok(requiredOnly.plan.stages.some(x => x.operatorId === 'OB'));
+    assert.equal(requiredOnly.exactContract.verified, false);
+
+    const blocked = compiler.compile({ title: 'H4 Order Block sur M15',
+      structured: { conditionsNonImplementees: ['Ignorer le setup pendant Z'] },
+      sourceAnalysis: { incertitudes: ['Valeur de Z inconnue'] } });
+    assert.equal(blocked.researchExecutable, false);
+    const evaluation = compiler.evaluate(blocked.plan);
+    assert.match(evaluation.reason, /pendant Z/);
+    assert.match(evaluation.reason, /Valeur de Z/);
+  });
+
+  it('does not substitute missing roles in a declared MTF profile or crash without any timeframe', () => {
+    const compiler = new AdaptiveCompiler({ memory: new AdaptiveMemory({ storePath: null }) });
+    const plan = compiler.compile({ title: 'OB et Retest',
+      timeframeProfile: { required: ['4h', '15m'], roles: { context: '4h', trigger: '15m' } } });
+    assert.equal(plan.researchExecutable, false);
+    assert.ok(plan.plan.contractErrors.some(x => x.includes('OB (zones)')));
+    const unspecified = compiler.compile({ title: 'Order Block' });
+    assert.equal(unspecified.plan.timeframeProfile, null);
+    assert.equal(unspecified.researchExecutable, false);
+  });
+
+  it('rejects an executable plan supplied by the API client', () => {
+    const post = {};
+    registerAdaptiveIntelligenceRoutes({ get() {}, post(p, handler) { post[p] = handler; } },
+      { compiler: new AdaptiveCompiler({ memory: new AdaptiveMemory({ storePath: null }) }) });
+    let status, response;
+    post['/api/adaptive/evaluate']({ body: { plan: { executable: true, researchExecutable: true } } }, {
+      status(code) { status = code; return this; },
+      json(value) { response = value; return this; }
+    });
+    assert.equal(status, 400);
+    assert.equal(response.success, false);
   });
 
   it('P0 audit regressions: distinct S/R vs S/D vs OB, blocks unknown concepts, forbids TF substitution, requires CRT sweep, custom targets', () => {
@@ -186,6 +237,7 @@ describe('5Trade Autonomous Adaptive Intelligence V3', () => {
       requiredConcepts: ['QUANTUM_WAVE_UNKNOWN']
     });
     assert.equal(unknown.executable, false);
+    assert.equal(unknown.researchExecutable, false);
     assert.ok(unknown.resolution.unresolved.some((u) => u.operatorId === 'QUANTUM_WAVE_UNKNOWN'));
 
     // P0.5: Missing required TF data fails closed with MISSING_TIMEFRAME_DATA (no silent substitution)

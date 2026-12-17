@@ -19,14 +19,17 @@ function registerAdaptiveIntelligenceRoutes(app, { requireAuth, compiler = null 
   app.post('/api/adaptive/evaluate', ...auth, (req, res) => {
     try {
       const body = req.body || {};
-      const plan = body.plan || engine.compile(body.strategy || body, { provider: body.provider || '' }).plan;
+      if (Object.hasOwn(body, 'plan')) {
+        return res.status(400).json({ success: false, error: 'Transmettre la fiche de recherche, pas un plan fourni par le client.' });
+      }
+      const plan = engine.compile(body.strategy || body, { provider: body.provider || '' }).plan;
       const evaluation = engine.evaluate(plan, {
         seriesByTf: body.seriesByTf || {},
         symbol: body.symbol || '',
         provider: body.provider || '',
         nowMs: body.nowMs || Date.now()
       });
-      return res.json({ success: true, planHash: plan?.planHash || null, evaluation });
+      return res.json({ success: true, researchOnly: true, qualificationEligible: false, planHash: plan?.planHash || null, evaluation });
     } catch (err) {
       return res.status(400).json({ success: false, error: err.message });
     }

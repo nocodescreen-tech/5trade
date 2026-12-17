@@ -2,6 +2,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
+const { volumeProfile } = require('./volumeProfile');
 const { analyzeCandles, analyzeMarketStructure, analyzeLiquidityAndSmc } = require('./market-structure-intelligence');
 
 const TF_MS = Object.freeze({
@@ -12,87 +13,69 @@ const TF_MS = Object.freeze({
 const DEFAULT_STORE_PATH = path.join(__dirname, '..', '..', 'data', 'continuous-surveillance.json');
 
 function computeVolumeProfile(candles = [], bins = 20) {
-  const valid = (candles || []).filter((c) => c && Number.isFinite(c.h) && Number.isFinite(c.l) && Number.isFinite(c.c));
-  const hasRealVolume = valid.some((c) => Number.isFinite(c.v || c.volume) && (c.v || c.volume) > 0);
-  if (!valid.length || !hasRealVolume) {
-    return { available: false, reason: 'Volume réel indisponible sur ce flux', poc: null, vah: null, val: null, hvn: [], lvn: [], developingPoc: null, nakedPoc: null };
-  }
-  const minP = Math.min(...valid.map((c) => c.l));
-  const maxP = Math.max(...valid.map((c) => c.h));
-  const span = Math.max(maxP - minP, 1e-9);
-  const step = span / bins;
-  const buckets = Array.from({ length: bins }, (_, i) => ({
-    price: Number((minP + (i + 0.5) * step).toFixed(5)),
-    low: minP + i * step,
-    high: minP + (i + 1) * step,
-    vol: 0
-  }));
-  for (const c of valid) {
-    const v = Number(c.v || c.volume || 0);
-    const idx = Math.min(bins - 1, Math.max(0, Math.floor((c.c - minP) / step)));
-    buckets[idx].vol += v;
-  }
-  const totalVol = buckets.reduce((s, b) => s + b.vol, 0);
-  if (!(totalVol > 0)) return { available: false, reason: 'Volume nul', poc: null, vah: null, val: null, hvn: [], lvn: [] };
-
-  let pocIdx = 0;
-  for (let i = 1; i < buckets.length; i++) {
-    if (buckets[i].vol > buckets[pocIdx].vol) pocIdx = i;
-  }
-  const poc = buckets[pocIdx].price;
-  let acc = buckets[pocIdx].vol;
-  let lo = pocIdx;
-  let hi = pocIdx;
-  while (acc < totalVol * 0.7 && (lo > 0 || hi < bins - 1)) {
-    const leftVol = lo > 0 ? buckets[lo - 1].vol : -1;
-    const rightVol = hi < bins - 1 ? buckets[hi + 1].vol : -1;
-    if (rightVol >= leftVol && hi < bins - 1) { hi++; acc += buckets[hi].vol; }
-    else if (lo > 0) { lo--; acc += buckets[lo].vol; }
-    else break;
-  }
-  const avgVol = totalVol / bins;
-  const hvn = buckets.filter((b) => b.vol >= avgVol * 1.4).map((b) => b.price);
-  const lvn = buckets.filter((b) => b.vol > 0 && b.vol <= avgVol * 0.5).map((b) => b.price);
-  const lastPrice = valid[valid.length - 1].c;
-  const nakedPoc = valid.slice(0, -1).every((c) => c.l > poc || c.h < poc) ? poc : null;
-
+  const unavailable = reason => ({ available: false, reason, poc: null, vah: null, val: null, hvn: [], lvn: [], developingPoc: null, nakedPoc: null });
+  if (!Array.isArray(candles)) return unavailable('Série indisponible');
+  // Both the standalone endpoint and surveillance use the same OHLCV estimator.
+  // A provider's numerical volume does not by itself prove executed trade volume.
+  const profile = volumeProfile(candles.map(c => ({ ...c, v: c?.v ?? c?.volume })), { nbBuckets: bins });
+  if (!profile.disponible) return unavailable(profile.raison);
+  const total = profile.profile.reduce((sum, b) => sum + b.volume, 0);
+  const avg = total / profile.profile.length;
+  const price = b => b.low + (b.high - b.low) / 2;
   return {
-    available: true,
-    poc,
-    vah: Number(buckets[hi].high.toFixed(5)),
-    val: Number(buckets[lo].low.toFixed(5)),
-    hvn,
-    lvn,
-    developingPoc: poc,
-    nakedPoc,
-    lastPrice
+    available: true, poc: profile.poc, vah: profile.vah, val: profile.val,
+    hvn: profile.profile.filter(b => b.volume >= avg * 1.4).map(price),
+    lvn: profile.profile.filter(b => b.volume > 0 && b.volume <= avg * 0.5).map(price),
+    developingPoc: profile.poc,
+    nakedPoc: null, // Requires a completed earlier session and separate revisit tracking.
+    lastPrice: candles.at(-1)?.c ?? null,
+    method: profile.methode, note: profile.note
   };
 }
 
 function computeTpoProfile(candles = [], bins = 16) {
-  const valid = (candles || []).filter((c) => c && Number.isFinite(c.h) && Number.isFinite(c.l));
-  if (valid.length < 4) return { available: false, poc: null, vah: null, val: null };
-  const minP = Math.min(...valid.map((c) => c.l));
-  const maxP = Math.max(...valid.map((c) => c.h));
-  const step = Math.max((maxP - minP) / bins, 1e-9);
-  const counts = Array.from({ length: bins }, (_, i) => ({
-    price: Number((minP + (i + 0.5) * step).toFixed(5)),
+  const unavailable = reason => ({ available: false, reason, poc: null, vah: null, val: null });
+  if (!Array.isArray(candles) || candles.length < 4) return unavailable('Historique insuffisant');
+  if (!candles.every(c => c?.closed === true && Number.isSafeInteger(c.t) &&
+      Number.isFinite(c.h) && Number.isFinite(c.l) && c.h >= c.l)) {
+    return unavailable('Clôtures ou prix invalides');
+  }
+  if (candles.some((c, i) => i && c.t <= candles[i - 1].t)) return unavailable('Clôtures en double ou désordonnées');
+  if (!Number.isInteger(bins) || bins < 2 || bins > 200) return unavailable('Découpage invalide');
+  const minP = Math.min(...candles.map(c => c.l));
+  const maxP = Math.max(...candles.map(c => c.h));
+  const span = maxP - minP;
+  if (!(span > 0) || !Number.isFinite(span)) return unavailable('Amplitude nulle ou invalide');
+  const step = span / bins;
+  const buckets = Array.from({ length: bins }, (_, i) => ({
+    low: minP + i * step,
+    high: i === bins - 1 ? maxP : minP + (i + 1) * step,
     count: 0
   }));
-  for (const c of valid) {
-    const i0 = Math.max(0, Math.floor((c.l - minP) / step));
-    const i1 = Math.min(bins - 1, Math.floor((c.h - minP) / step));
-    for (let i = i0; i <= i1; i++) counts[i].count++;
+  if (buckets.some(b => !(b.high > b.low))) return unavailable('Précision insuffisante pour ce découpage');
+  // One presence per covered price bin per closed bar. This is a temporal
+  // OHLC approximation, not a tick-by-tick reconstruction or traded volume.
+  for (const c of candles) {
+    for (let i = 0; i < bins; i++) {
+      const b = buckets[i];
+      if (c.h >= b.low && (c.l < b.high || (i === bins - 1 && c.l === b.high))) b.count++;
+    }
   }
   let pocIdx = 0;
-  for (let i = 1; i < counts.length; i++) {
-    if (counts[i].count > counts[pocIdx].count) pocIdx = i;
+  for (let i = 1; i < bins; i++) if (buckets[i].count > buckets[pocIdx].count) pocIdx = i;
+  const total = buckets.reduce((sum, b) => sum + b.count, 0);
+  let lo = pocIdx, hi = pocIdx, covered = buckets[pocIdx].count;
+  while (covered < Math.ceil(total * 0.7) && (lo > 0 || hi < bins - 1)) {
+    const below = lo > 0 ? buckets[lo - 1].count : -1;
+    const above = hi < bins - 1 ? buckets[hi + 1].count : -1;
+    if (above >= below) covered += buckets[++hi].count;
+    else covered += buckets[--lo].count;
   }
+  const peak = buckets[pocIdx];
   return {
-    available: true,
-    poc: counts[pocIdx].price,
-    vah: Number((minP + Math.min(bins, pocIdx + 3) * step).toFixed(5)),
-    val: Number((minP + Math.max(0, pocIdx - 2) * step).toFixed(5))
+    available: true, method: 'time_at_price_ohlc_estimate', sampleCandles: candles.length,
+    poc: peak.low + (peak.high - peak.low) / 2, vah: buckets[hi].high, val: buckets[lo].low,
+    targetCoverage: 0.7, actualCoverage: covered / total, totalOccurrences: total, buckets
   };
 }
 

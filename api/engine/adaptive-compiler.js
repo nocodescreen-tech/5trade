@@ -10,8 +10,8 @@ const { analyzeCandles } = require('./market-structure-intelligence');
 
 /**
  * 5Trade Adaptive Strategy Compiler & Executor (V3).
- * Compiles any strategy (including unseen combinations like CRT + Turtle Soup + IFVG + Fibonacci OTE + Retest)
- * into a deterministic chronological pipeline without mutating original rules or lowering risk thresholds.
+ * Produces a deterministic research approximation without modifying the source.
+ * Free-text recognition cannot prove an exact strategy contract.
  */
 class AdaptiveCompiler {
   constructor({ memory = null, registry = null } = {}) {
@@ -43,7 +43,7 @@ class AdaptiveCompiler {
         originalMutated: false
       };
     } else {
-      tfInfo = extractTimeframesFromSource(rawText, { fallbackPreset: doc.fallbackPreset || 'CRT_H4_M15' });
+      tfInfo = extractTimeframesFromSource(rawText);
     }
 
     const contract = fromStrategyTimeframeProfile(tfInfo.profile, { provider });
@@ -58,22 +58,29 @@ class AdaptiveCompiler {
       researchHypotheses.push('Objectif non précisé dans la fiche : hypothèse de recherche 1.5R / 2.5R séparée de la fiche originale.');
     }
 
-    const executable = Boolean(resolution.ok && contract.valid);
+    const roleTf = tfInfo.profile?.roles ?? {};
+    const stages = resolution.operators.map((op, index) => {
+      const role = op.role === 'execution' ? 'trigger' : op.role;
+      // An explicit profile cannot silently borrow the execution timeframe.
+      // For free text, an inferred role is shown as a research assumption.
+      const inferred = !doc.timeframeProfile && !roleTf[role] ? roleTf.trigger : null;
+      if (inferred) researchHypotheses.push(`${op.operatorId} : rôle ${role} non explicite, unité ${inferred} testée en recherche uniquement.`);
+      return { order: index + 1, operatorId: op.operatorId, primitive: op.primitive, role: op.role,
+        timeframe: roleTf[role] ?? inferred ?? null, source: op.source, reused: op.reused };
+    });
+    const contractErrors = [...contract.erreurs, ...stages.filter(stage => !stage.timeframe)
+      .map(stage => `Unité non renseignée pour ${stage.operatorId} (${stage.role})`)];
+    const researchExecutable = Boolean(resolution.ok && contractErrors.length === 0 && roleTf.trigger);
+    const exactContract = { verified: false, reason: 'La couverture intégrale de la fiche doit être vérifiée via un contrat versionné.' };
     const planCore = {
       strategyId: doc.id || crypto.createHash('sha256').update(rawText || 'empty').digest('hex').slice(0, 12),
       title: doc.title || 'Stratégie adaptative V3',
       provider: provider || null,
       timeframeProfile: tfInfo.profile,
       contractValid: contract.valid,
-      contractErrors: contract.erreurs,
-      stages: resolution.operators.map((op, index) => ({
-        order: index + 1,
-        operatorId: op.operatorId,
-        primitive: op.primitive,
-        role: op.role,
-        source: op.source,
-        reused: op.reused
-      })),
+      contractErrors,
+      stages,
+      unresolvedConditions: resolution.unresolved,
       autoCompleted,
       researchHypotheses,
       targets: Array.isArray(doc.targets) && doc.targets.length >= 2
@@ -81,21 +88,23 @@ class AdaptiveCompiler {
         : [1.5, 2.5],
       originalMutated: false,
       noRealOrders: true,
-      executable
+      executable: false,
+      researchExecutable,
+      exactContract
     };
 
     const planHash = crypto.createHash('sha256').update(JSON.stringify(planCore)).digest('hex').slice(0, 16);
     const compiledPlan = { ...planCore, planHash, compiledAt: new Date().toISOString() };
 
     if (this.memory) {
-      this.memory.put('strategy', compiledPlan.strategyId, compiledPlan, { validated: executable });
-      this.memory.put('timeframe', tfInfo.profile.profileHash, tfInfo.profile, { validated: contract.valid });
+      this.memory.put('strategy', compiledPlan.strategyId, compiledPlan, { validated: false });
+      if (tfInfo.profile) this.memory.put('timeframe', tfInfo.profile.profileHash, tfInfo.profile, { validated: contract.valid });
       if (researchHypotheses.length) {
         this.memory.put('research', `hypotheses:${compiledPlan.strategyId}`, { researchHypotheses, autoCompleted }, { validated: false });
       }
-      if (!executable) {
+      if (!researchExecutable) {
         this.memory.put('error', `compile:${compiledPlan.strategyId}`, {
-          contractErrors: contract.erreurs,
+          contractErrors,
           unresolved: resolution.unresolved,
           clarificationQuestions: resolution.clarificationQuestions
         }, { validated: false });
@@ -104,7 +113,9 @@ class AdaptiveCompiler {
 
     return {
       compiled: true,
-      executable,
+      executable: false,
+      researchExecutable,
+      exactContract,
       plan: compiledPlan,
       resolution,
       contract
@@ -112,18 +123,20 @@ class AdaptiveCompiler {
   }
 
   evaluate(compiledPlan, { seriesByTf = {}, symbol = '', provider = '', nowMs = Date.now() } = {}) {
-    if (!compiledPlan || !compiledPlan.executable) {
+    if (!compiledPlan || compiledPlan.researchExecutable !== true) {
       return {
         evaluated: false,
         confirmed: false,
         status: 'NOT_EXECUTABLE',
-        reason: compiledPlan?.contractErrors?.join(' ; ') || 'Plan non exécutable',
+        reason: [...(compiledPlan?.contractErrors || []), ...(compiledPlan?.unresolvedConditions || []).map(x=>x.reason)].join(' ; ')
+          || 'Plan non exécutable en recherche',
+        researchOnly: true,
         noRealOrders: true
       };
     }
 
-    const activeTfs = compiledPlan.timeframeProfile?.activeTimeframes || ['15m'];
-    const execTf = compiledPlan.timeframeProfile?.roles?.execution || compiledPlan.timeframeProfile?.roles?.confirmation || activeTfs[activeTfs.length - 1];
+    const execTf = compiledPlan.timeframeProfile?.roles?.trigger;
+    if (!execTf) return { evaluated: false, confirmed: false, status: 'MISSING_EXECUTION_TIMEFRAME', researchOnly: true, noRealOrders: true };
     const execAnalysis = analyzeCandles(seriesByTf[execTf] || seriesByTf[execTf.toUpperCase()] || [], execTf, nowMs);
     const execClosed = execAnalysis.closedCandles || [];
     if (execClosed.length < 10) {
@@ -153,7 +166,8 @@ class AdaptiveCompiler {
           noRealOrders: true
         };
       }
-      const roleTf = compiledPlan.timeframeProfile?.roles?.[stage.role] || execTf;
+      const roleTf = stage.timeframe;
+      if (!roleTf) return { evaluated: false, confirmed: false, status: 'MISSING_STAGE_TIMEFRAME', failedStage: stage.operatorId, researchOnly: true, noRealOrders: true };
       const rawSeries = seriesByTf[roleTf] || seriesByTf[roleTf.toUpperCase()] || null;
       if (!Array.isArray(rawSeries) || !rawSeries.length) {
         return {
@@ -242,11 +256,13 @@ class AdaptiveCompiler {
       tp2: Number(tp2.toFixed(5)),
       stageResults,
       chronologyStrict: true,
+      researchOnly: true,
+      qualificationEligible: false,
       noRealOrders: true
     };
 
     if (this.memory) {
-      this.memory.put('experience', `${compiledPlan.strategyId}:${symbol || 'SYM'}:${lastClosed.t}`, outcome, { validated: true });
+      this.memory.put('experience', `${compiledPlan.strategyId}:${symbol || 'SYM'}:${lastClosed.t}`, outcome, { validated: false });
     }
     return outcome;
   }

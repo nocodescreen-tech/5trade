@@ -26,7 +26,7 @@ function volumeProfile(candles, { nbBuckets = 30, valueAreaPct = 70 } = {}) {
   const high = Math.max(...candles.map(c => c.h));
   const low = Math.min(...candles.map(c => c.l));
   const range = high - low;
-  if (range === 0) return unavailable('Amplitude nulle');
+  if (!(range > 0) || !Number.isFinite(range)) return unavailable('Amplitude nulle ou invalide');
 
   const bucketSize = range / nbBuckets;
   const buckets = [];
@@ -34,11 +34,15 @@ function volumeProfile(candles, { nbBuckets = 30, valueAreaPct = 70 } = {}) {
   // Initialiser les buckets
   for (let i = 0; i < nbBuckets; i++) {
     buckets.push({
-      low: +(low + i * bucketSize).toFixed(6),
-      high: +(low + (i + 1) * bucketSize).toFixed(6),
+      low: low + i * bucketSize,
+      high: i === nbBuckets - 1 ? high : low + (i + 1) * bucketSize,
       volume: 0
     });
   }
+
+  // Ne pas arrondir ici : les bandes d’un instrument à plus de six décimales
+  // peuvent sinon s’effondrer sur un niveau identique.
+  if (buckets.some(b => !(b.high > b.low))) return unavailable('Précision insuffisante pour ce découpage');
 
   // Répartir le volume dans les buckets.
   // Le volume d'une bougie ne vient pas de son PLUS BAS : il s'est échangé sur
@@ -75,7 +79,7 @@ function volumeProfile(candles, { nbBuckets = 30, valueAreaPct = 70 } = {}) {
     if (buckets[i].volume > maxVolume) {
       maxVolume = buckets[i].volume;
       pocIndex = i;
-      poc = (buckets[i].low + buckets[i].high) / 2;
+      poc = buckets[i].low + (buckets[i].high - buckets[i].low) / 2;
     }
   }
 
@@ -113,9 +117,7 @@ function volumeProfile(candles, { nbBuckets = 30, valueAreaPct = 70 } = {}) {
   }
 
   return {
-    poc: +poc.toFixed(6),
-    vah: +vah.toFixed(6),
-    val: +val.toFixed(6),
+    poc, vah, val,
     profile: buckets,
     maxVolume, disponible: true, methode: 'estimation_ohlcv',
     note: 'Répartition estimée du volume sur les amplitudes, pas un profil transaction par transaction.'
@@ -138,7 +140,7 @@ function niveauxVolume(vp, seuilPct = 70) {
   for (const b of vp.profile) {
     if (b.volume >= seuil) {
       niveaux.push({
-        prix: +((b.low + b.high) / 2).toFixed(6),
+        prix: b.low + (b.high - b.low) / 2,
         volume: b.volume,
         type: 'high'
       });
