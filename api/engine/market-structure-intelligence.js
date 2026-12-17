@@ -380,32 +380,45 @@ function analyzeLiquidityAndSmc(closedCandles = [], structure = {}, atr = 0) {
     objects.push({ id: objId('swp', `ssl:${last.t}`), kind: 'SWEEP', side: 'SSL', level: structure.protectedLow, invalidation: last.l });
   }
 
-  // FVG & IFVG detection
+  // FVG & IFVG detection with explicit fill tracking (FRESH / PARTIAL_FILL / FILLED)
   for (let i = 2; i < closedCandles.length; i++) {
     const c1 = closedCandles[i - 2];
     const c3 = closedCandles[i];
+    const after = closedCandles.slice(i + 1);
     if (c3.l > c1.h) {
       const fvgLow = c1.h;
       const fvgHigh = c3.l;
-      const broken = closedCandles.slice(i + 1).some((x) => x.c < fvgLow);
+      const gap = Math.max(fvgHigh - fvgLow, 1e-9);
+      const minAfterLow = after.length ? Math.min(...after.map((x) => x.l)) : fvgHigh;
+      const fillPct = after.length ? Math.max(0, Math.min(100, Math.round(((fvgHigh - minAfterLow) / gap) * 100))) : 0;
+      const fillState = fillPct >= 100 ? 'FILLED' : (fillPct > 0 ? 'PARTIAL_FILL' : 'FRESH');
+      const broken = after.some((x) => x.c < fvgLow);
       objects.push({
         id: objId(broken ? 'ifvg' : 'fvg', `bull:${c3.t}`),
         kind: broken ? 'IFVG' : 'FVG',
         direction: broken ? 'BEARISH' : 'BULLISH',
         low: fvgLow,
         high: fvgHigh,
+        fillState,
+        fillPct,
         invalidation: broken ? fvgHigh : fvgLow
       });
     } else if (c3.h < c1.l) {
       const fvgLow = c3.h;
       const fvgHigh = c1.l;
-      const broken = closedCandles.slice(i + 1).some((x) => x.c > fvgHigh);
+      const gap = Math.max(fvgHigh - fvgLow, 1e-9);
+      const maxAfterHigh = after.length ? Math.max(...after.map((x) => x.h)) : fvgLow;
+      const fillPct = after.length ? Math.max(0, Math.min(100, Math.round(((maxAfterHigh - fvgLow) / gap) * 100))) : 0;
+      const fillState = fillPct >= 100 ? 'FILLED' : (fillPct > 0 ? 'PARTIAL_FILL' : 'FRESH');
+      const broken = after.some((x) => x.c > fvgHigh);
       objects.push({
         id: objId(broken ? 'ifvg' : 'fvg', `bear:${c3.t}`),
         kind: broken ? 'IFVG' : 'FVG',
         direction: broken ? 'BULLISH' : 'BEARISH',
         low: fvgLow,
         high: fvgHigh,
+        fillState,
+        fillPct,
         invalidation: broken ? fvgLow : fvgHigh
       });
     }
@@ -490,14 +503,38 @@ function analyzeLiquidityAndSmc(closedCandles = [], structure = {}, atr = 0) {
 }
 
 /**
- * Chart Pattern Engine: detects Double Top/Bottom, Triangle, Channel, and Rectangle.
+ * Chart Pattern Engine: detects Double/Triple Top & Bottom, Head & Shoulders,
+ * Triangles, Channels, Wedges (Biseaux), Flags/Pennants, and Rectangles.
+ * Never marks a pattern confirmed without a breakout close beyond its boundary/neckline.
  */
 function analyzeChartPatterns(closedCandles = [], atr = 0) {
   if (!Array.isArray(closedCandles) || closedCandles.length < 12) return [];
   const patterns = [];
-  const recent = closedCandles.slice(-40);
+  const recent = closedCandles.slice(-45);
   const sw = findSwings(recent, 2);
   const tol = Math.max(atr * 0.35, 1e-6);
+  const lastClose = recent[recent.length - 1].c;
+
+  if (sw.highs.length >= 3) {
+    const [h1, h2, h3] = sw.highs.slice(-3);
+    if (Math.abs(h1.price - h2.price) <= tol && Math.abs(h2.price - h3.price) <= tol) {
+      const neckline = Math.min(...recent.slice(h1.index, h3.index + 1).map((c) => c.l));
+      patterns.push({ id: objId('pat', `tt:${h3.t}`), kind: 'TRIPLE_SOMMET', direction: 'BEARISH', resistance: Number(((h1.price + h2.price + h3.price) / 3).toFixed(6)), neckline, confirmed: lastClose < neckline, invalidation: Math.max(h1.price, h2.price, h3.price) });
+    } else if (h2.price > h1.price + tol && h2.price > h3.price + tol && Math.abs(h1.price - h3.price) <= tol * 1.4) {
+      const neckline = Math.min(...recent.slice(h1.index, h3.index + 1).map((c) => c.l));
+      patterns.push({ id: objId('pat', `hs:${h3.t}`), kind: 'EPAULE_TETE_EPAULE', direction: 'BEARISH', head: h2.price, neckline, confirmed: lastClose < neckline, invalidation: h2.price });
+    }
+  }
+  if (sw.lows.length >= 3) {
+    const [l1, l2, l3] = sw.lows.slice(-3);
+    if (Math.abs(l1.price - l2.price) <= tol && Math.abs(l2.price - l3.price) <= tol) {
+      const neckline = Math.max(...recent.slice(l1.index, l3.index + 1).map((c) => c.h));
+      patterns.push({ id: objId('pat', `tb:${l3.t}`), kind: 'TRIPLE_CREUX', direction: 'BULLISH', support: Number(((l1.price + l2.price + l3.price) / 3).toFixed(6)), neckline, confirmed: lastClose > neckline, invalidation: Math.min(l1.price, l2.price, l3.price) });
+    } else if (l2.price < l1.price - tol && l2.price < l3.price - tol && Math.abs(l1.price - l3.price) <= tol * 1.4) {
+      const neckline = Math.max(...recent.slice(l1.index, l3.index + 1).map((c) => c.h));
+      patterns.push({ id: objId('pat', `ihs:${l3.t}`), kind: 'EPAULE_TETE_EPAULE_INVERSEE', direction: 'BULLISH', head: l2.price, neckline, confirmed: lastClose > neckline, invalidation: l2.price });
+    }
+  }
 
   if (sw.highs.length >= 2) {
     const h1 = sw.highs[sw.highs.length - 2];
@@ -505,7 +542,7 @@ function analyzeChartPatterns(closedCandles = [], atr = 0) {
     if (Math.abs(h1.price - h2.price) <= tol && h2.index - h1.index >= 3) {
       const midLows = recent.slice(h1.index, h2.index + 1).map((c) => c.l);
       const neckline = Math.min(...midLows);
-      patterns.push({ id: objId('pat', `dt:${h2.t}`), kind: 'DOUBLE_SOMMET', direction: 'BEARISH', resistance: Number(((h1.price + h2.price) / 2).toFixed(6)), neckline, invalidation: Math.max(h1.price, h2.price) });
+      patterns.push({ id: objId('pat', `dt:${h2.t}`), kind: 'DOUBLE_SOMMET', direction: 'BEARISH', resistance: Number(((h1.price + h2.price) / 2).toFixed(6)), neckline, confirmed: lastClose < neckline, invalidation: Math.max(h1.price, h2.price) });
     }
   }
   if (sw.lows.length >= 2) {
@@ -514,7 +551,7 @@ function analyzeChartPatterns(closedCandles = [], atr = 0) {
     if (Math.abs(l1.price - l2.price) <= tol && l2.index - l1.index >= 3) {
       const midHighs = recent.slice(l1.index, l2.index + 1).map((c) => c.h);
       const neckline = Math.max(...midHighs);
-      patterns.push({ id: objId('pat', `db:${l2.t}`), kind: 'DOUBLE_CREUX', direction: 'BULLISH', support: Number(((l1.price + l2.price) / 2).toFixed(6)), neckline, invalidation: Math.min(l1.price, l2.price) });
+      patterns.push({ id: objId('pat', `db:${l2.t}`), kind: 'DOUBLE_CREUX', direction: 'BULLISH', support: Number(((l1.price + l2.price) / 2).toFixed(6)), neckline, confirmed: lastClose > neckline, invalidation: Math.min(l1.price, l2.price) });
     }
   }
   if (sw.highs.length >= 2 && sw.lows.length >= 2) {
@@ -523,14 +560,24 @@ function analyzeChartPatterns(closedCandles = [], atr = 0) {
     const l1 = sw.lows[sw.lows.length - 2].price;
     const l2 = sw.lows[sw.lows.length - 1].price;
     if (h2 < h1 && l2 > l1) {
-      patterns.push({ id: objId('pat', `tri:${recent[recent.length - 1].t}`), kind: 'TRIANGLE', direction: 'NEUTRAL', upper: h2, lower: l2 });
+      const spanRatio = (h2 - l2) / Math.max(h1 - l1, 1e-9);
+      const kind = spanRatio < 0.55 ? 'FANION' : 'TRIANGLE';
+      patterns.push({ id: objId('pat', `${kind}:${recent[recent.length - 1].t}`), kind, direction: 'NEUTRAL', upper: h2, lower: l2, confirmed: lastClose > h2 || lastClose < l2, invalidation: l2 });
+    } else if (h2 > h1 && l2 > l1 && (l2 - l1) > (h2 - h1) * 1.25) {
+      patterns.push({ id: objId('pat', `basc:${recent[recent.length - 1].t}`), kind: 'BISEAU_ASCENDANT', direction: 'BEARISH', upper: h2, lower: l2, confirmed: lastClose < l2, invalidation: h2 });
+    } else if (h2 < h1 && l2 < l1 && (h1 - h2) > (l1 - l2) * 1.25) {
+      patterns.push({ id: objId('pat', `bdesc:${recent[recent.length - 1].t}`), kind: 'BISEAU_DESCENDANT', direction: 'BULLISH', upper: h2, lower: l2, confirmed: lastClose > h2, invalidation: l2 });
     } else if (Math.abs(h2 - h1) <= tol && Math.abs(l2 - l1) <= tol) {
-      patterns.push({ id: objId('pat', `rect:${recent[recent.length - 1].t}`), kind: 'RECTANGLE', direction: 'NEUTRAL', upper: Math.max(h1, h2), lower: Math.min(l1, l2) });
+      patterns.push({ id: objId('pat', `rect:${recent[recent.length - 1].t}`), kind: 'RECTANGLE', direction: 'NEUTRAL', upper: Math.max(h1, h2), lower: Math.min(l1, l2), confirmed: lastClose > Math.max(h1, h2) || lastClose < Math.min(l1, l2), invalidation: Math.min(l1, l2) });
     } else if ((h2 > h1 && l2 > l1) || (h2 < h1 && l2 < l1)) {
-      patterns.push({ id: objId('pat', `chan:${recent[recent.length - 1].t}`), kind: 'CANAL', direction: h2 > h1 ? 'BULLISH' : 'BEARISH', upper: h2, lower: l2 });
+      const pole = recent.slice(0, Math.min(8, recent.length));
+      const poleMove = Math.abs(pole[pole.length - 1].c - pole[0].o);
+      const isFlag = atr > 0 && poleMove > atr * 2.2 && ((h2 < h1 && pole[pole.length - 1].c > pole[0].o) || (h2 > h1 && pole[pole.length - 1].c < pole[0].o));
+      const kind = isFlag ? 'DRAPEAU' : 'CANAL';
+      patterns.push({ id: objId('pat', `${kind}:${recent[recent.length - 1].t}`), kind, direction: isFlag ? (h2 < h1 ? 'BULLISH' : 'BEARISH') : (h2 > h1 ? 'BULLISH' : 'BEARISH'), upper: h2, lower: l2, confirmed: isFlag ? (h2 < h1 ? lastClose > h2 : lastClose < l2) : false, invalidation: l2 });
     }
   }
-  return patterns.slice(-5);
+  return patterns.slice(-6);
 }
 
 /**
@@ -740,6 +787,8 @@ function analyzeMarketStructureIntelligence({
   if (execRole?.awaitingClose) commentaryParts.push(`Attente de clôture ${execRole.tf} — aucun signal confirmé pour le moment.`);
 
   const reasoning = buildReasoningChain({ roles, exec, profileSpec, symbol });
+  const marketRegime = classifyMarketRegime(exec.candleAnalysis?.closedCandles, exec.structure, exec.candleAnalysis?.atr14 || 0);
+  const nestedMtfZones = findNestedMtfZones(perTf, profileSpec.roles.map((r) => r.tf));
 
   return {
     engine: '5Trade Market Structure Intelligence',
@@ -752,6 +801,8 @@ function analyzeMarketStructureIntelligence({
     evaluatedAt: new Date(nowMs).toISOString(),
     roles,
     reasoning,
+    marketRegime,
+    nestedMtfZones,
     commentary: {
       headline: `${symbol || 'Marché'} · Surveillance active (${profileSpec.label})`,
       summary: commentaryParts.join(' '),
@@ -774,6 +825,61 @@ function analyzeMarketStructureIntelligence({
   };
 }
 
+/**
+ * Dedicated Market Regime Intelligence Engine.
+ */
+function classifyMarketRegime(closedCandles = [], structure = {}, atr = 0) {
+  if (!Array.isArray(closedCandles) || closedCandles.length < 10) {
+    return { regime: 'DONNEES_INSUFFISANTES', volatility: 'UNKNOWN', atrRatio: null };
+  }
+  const recent = closedCandles.slice(-8);
+  const avgRange = recent.reduce((acc, c) => acc + (c.h - c.l), 0) / recent.length;
+  const atrRatio = atr > 0 ? Number((avgRange / atr).toFixed(2)) : 1;
+  let volatility = 'NORMAL';
+  if (atrRatio >= 1.45) volatility = 'HIGH';
+  else if (atrRatio <= 0.65) volatility = 'LOW';
+
+  let regime = 'RANGE';
+  if (structure?.mssDetected) regime = 'TRANSITION';
+  else if (atrRatio <= 0.65) regime = 'COMPRESSION';
+  else if (atrRatio >= 1.5) regime = 'EXPANSION';
+  else if (structure?.dominantTrend === 'BULLISH' || structure?.dominantTrend === 'BEARISH') regime = 'DIRECTIONNEL';
+
+  return { regime, volatility, atrRatio };
+}
+
+function checkStrategyRegimeCompatibility(marketRegime = {}, declaredRegimes = []) {
+  const current = marketRegime?.regime || 'DONNEES_INSUFFISANTES';
+  if (current === 'DONNEES_INSUFFISANTES') return { compatible: false, reason: 'Données insuffisantes' };
+  if (!Array.isArray(declaredRegimes) || !declaredRegimes.length) return { compatible: true, reason: 'Aucun régime restrictif déclaré' };
+  const normalized = declaredRegimes.map((r) => String(r).toUpperCase());
+  const compatible = normalized.includes(current);
+  return {
+    compatible,
+    regime: current,
+    reason: compatible ? `Régime ${current} compatible` : `Stratégie non adaptée au régime ${current}`
+  };
+}
+
+function findNestedMtfZones(perTf = {}, tfs = []) {
+  if (!Array.isArray(tfs) || tfs.length < 2) return [];
+  const nested = [];
+  const htf = tfs[0];
+  const ltf = tfs[tfs.length - 1];
+  const htfObjs = perTf[htf]?.liquiditySmc?.objects || [];
+  const ltfObjs = perTf[ltf]?.liquiditySmc?.objects || [];
+  for (const h of htfObjs) {
+    if (!Number.isFinite(h.low) || !Number.isFinite(h.high)) continue;
+    for (const l of ltfObjs) {
+      if (!Number.isFinite(l.low) || !Number.isFinite(l.high)) continue;
+      if (l.low >= h.low && l.high <= h.high) {
+        nested.push({ htf: htf.toUpperCase(), htfObjectId: h.id, ltf: ltf.toUpperCase(), ltfObjectId: l.id, low: l.low, high: l.high });
+      }
+    }
+  }
+  return nested.slice(-6);
+}
+
 module.exports = {
   MTF_PROFILES,
   analyzeCandles,
@@ -784,5 +890,8 @@ module.exports = {
   classifyPriceAction,
   evaluateReversal,
   buildReasoningChain,
+  classifyMarketRegime,
+  checkStrategyRegimeCompatibility,
+  findNestedMtfZones,
   analyzeMarketStructureIntelligence
 };

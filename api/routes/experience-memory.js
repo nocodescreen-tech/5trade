@@ -11,12 +11,13 @@ function registerExperienceMemoryRoutes(app, { requireAuth, memory = null } = {}
 
   app.get('/api/intelligence/experiences', auth, async (req, res) => {
     try {
+      const userId = String(req.user?.id || req.user?.email || '').trim();
       const symbol = String(req.query?.symbol || '').trim();
       const strategyId = String(req.query?.strategyId || '').trim();
       const limit = Number(req.query?.limit || 50);
       const [experiences, summary] = await Promise.all([
-        svc().listExperiences({ symbol, strategyId, limit }),
-        svc().summarizeExperiences({ symbol, strategyId })
+        svc().listExperiences({ userId, symbol, strategyId, limit }),
+        svc().summarizeExperiences({ userId, symbol, strategyId })
       ]);
       return res.json({ success: true, experiences, summary });
     } catch (e) {
@@ -26,7 +27,8 @@ function registerExperienceMemoryRoutes(app, { requireAuth, memory = null } = {}
 
   app.post('/api/intelligence/experiences', auth, async (req, res) => {
     try {
-      const experience = await svc().recordExperience(req.body || {});
+      const userId = String(req.user?.id || req.user?.email || req.body?.userId || 'default').trim();
+      const experience = await svc().recordExperience({ ...(req.body || {}), userId });
       return res.status(201).json({ success: true, experience });
     } catch (e) {
       return res.status(400).json({ success: false, error: String(e?.message || e).slice(0, 200) });
