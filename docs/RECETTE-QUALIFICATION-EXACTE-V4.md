@@ -44,3 +44,9 @@ QUAL_FIXTURE_DATABASE_URL=postgres://postgres@127.0.0.1:55512/fixture node api/t
 ```
 
 Le programme refuse une adresse non locale ou une base non vide. La fiche et toutes les bougies sont fabriquées ; le symbole du catalogue ne désigne que le contrat technique testé. Aucun accès au réseau de données, au courtier ni aux notifications. Il écrit les bougies et la fiche en PostgreSQL, exécute les vrais workers nominal et stress 150 %, relit la preuve du stockage, puis vérifie le prochain cycle du vrai minuteur serveur, l’absence d’activation manuelle et la désactivation manuelle. Le registre reste brouillon, aucune publication n’est autorisée et aucun ordre n’est passé. Les résultats de cette fixture ne valident aucune stratégie réelle ni aucun déploiement.
+
+## File automatique : vérifier avant de réserver
+
+Avant de réserver un tour, le planificateur relit en bloc les dernières versions et applique le même contrôle de contrat que la qualification manuelle. Une fiche incomplète, une version retirée ou incompatible, un marché hors périmètre ou des coûts non vérifiables ne prennent pas le créneau d'une fiche réellement testable. Cette étape n'écrit ni fiche ni preuve. Un registre indisponible suspend le tour plutôt que de remplacer le contrat.
+
+La réservation garde le délai et la rotation PostgreSQL, mais distingue contrat, version, coûts et risque. Après modification dûment enregistrée, la nouvelle identité peut être évaluée au prochain passage du minuteur ; elle n'hérite pas du délai de l'ancienne. Cela ne détermine ni rentabilité, ni publication, ni ordre.

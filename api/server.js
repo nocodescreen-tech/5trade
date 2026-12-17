@@ -4727,8 +4727,8 @@ async function start() {
       qualificationCycleRunning=true;
       try{
         const db=await qualificationProofRepository();
-        const scopes=OperationalQualification.targets(await loadAllStrategies(),InstrumentsActifs.obtenirActifs(),Market);
-        const scope=await db.claim(scopes.map(scope=>({scope,key:OperationalQualification.digest(scope)})),Date.now());
+        const candidates=await operationalQualification.scheduleCandidates();
+        const scope=await db.claim(candidates,Date.now());
         if(scope)await operationalQualification.evaluate(scope);
       }catch(e){console.warn('[Qualification exacte]',e.status?e.message:'Cycle indisponible');}
       finally{qualificationCycleRunning=false;}

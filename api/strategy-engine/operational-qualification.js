@@ -156,7 +156,41 @@ function create({loadDocs,registry,profileFor,market,activeMarkets,archiveFor,sy
    return {...proof,id};
   }finally{busy=false;}
  }
- return {evaluate,binding};
+ // The timer must not spend one full slot on a document that the HTTP
+ // evaluator would immediately refuse. Read the latest versions in one
+ // batch; this preflight neither registers a fiche nor starts a replay.
+ const scheduleCandidates=async()=>{
+  const docs=await loadDocs();
+  const scopes=targets(docs,await activeMarkets(),market);
+  if(!scopes.length)return [];
+  const ids=[...new Set(scopes.map(x=>x.id))];
+  const versions=await registry.dernieres(ids);
+  const byId=new Map();
+  for(const doc of docs)if(!byId.has(doc.id))byId.set(doc.id,doc);
+  const feeConfig=feesFor(),riskConfig=riskFor();
+  const feesHash=digest(feeConfig),riskHash=digest(riskConfig);
+  const result=[];
+  for(const scope of scopes){
+   const doc=byId.get(scope.id),record=versions.get(scope.id)||null;
+   const p=inspecter(doc,scope,profileFor,record);
+   if(!p.ok)continue;
+   const candidate=record??prospectiveRecord(doc);
+   const exact=registry.verifierProfil(candidate,doc,p.profil);
+   if(!exact?.ok)continue;
+   try{stressFees(feeConfig,scope.symbol);}catch(e){if(e?.status!==422)throw e;continue;}
+   // A newly edited contract or a meaningful cost/risk revision can be
+   // considered on the next normal tick, not held behind its old cooldown.
+   // Keep the same configuration identity as evidenceScopes.
+   const key=digest([POLICY,scope,exact.version,exact.hash,feesHash,riskHash]);
+   result.push({scope,key});
+  }
+  return result;
+ };
+ function prospectiveRecord(doc){
+  const contract=require('./strategy-contract').valider(registry.ficheDepuisDocument(doc,{empreinteRuntime:true}));
+  return contract.ok?{fiche:contract.fiche,version:contract.fiche.version,etat:'brouillon',hash:registry.empreinte(contract.fiche)}:null;
+ }
+ return {evaluate,binding,scheduleCandidates};
 }
 const summary=f=>({trainTo:f.trainTo,testFrom:f.testFrom,testTo:f.testTo,selected:f.selected,trainingIntegrity:f.trainingIntegrity,validationIntegrity:f.validationIntegrity,validation:f.validation,reason:f.reason});
 module.exports={create,inputScope,robustVerdict,stressFees,POLICY,digest};

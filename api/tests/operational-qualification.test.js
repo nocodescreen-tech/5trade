@@ -27,10 +27,11 @@ function fixture(options={}){
   return {ok:true};
  }};
  const bars=Array.from({length:2400},(_,i)=>({t:now-(2400-i)*300_000,o:100+i/100,h:100.4+i/100,l:99.9+i/100,c:100.1+i/100,closed:true,provider:scope.provider})).filter((_b,i)=>!options.baseGap||i!==100);
- registry.dernieres=async()=>new Map([[scope.id,record]]);
+ let reads=0;
+ registry.dernieres=async()=>{reads++;if(options.registryUnavailable)throw Error('Registre indisponible');return new Map([[scope.id,record]]);};
  const step=market.TF_MS['1h'];
  const higher=Array.from({length:250},(_x,i)=>({...bars[0],t:now-(250-i)*step})).filter((_b,i)=>!options.mtfGap||i!==100);
- const s=O.create({loadDocs:async()=>[current],registry,profileFor:Signals.profilDepuisStrategie,market,
+ const s=O.create({loadDocs:async()=>[current,...(options.extraDocs||[])],registry,profileFor:Signals.profilDepuisStrategie,market,
   activeMarkets:async()=>[scope],archiveFor:async()=>({read:async(s,tf,p)=>{
    assert.deepEqual([s,tf,p],[scope.symbol,scope.tf,scope.provider]);return bars;
   }}),quality:Quality,signals:Signals,prepare:async()=>({series:{'1h':{provider:scope.provider,candles:higher}},dataMtf:options.noMtf?[]:[{timeframe:'1h',count:higher.length}]}),
@@ -39,8 +40,8 @@ function fixture(options={}){
     if(options.afterRun)current=options.afterRun(current);
     return {...quote,candidates:[{id:options.wrongId||p.id,version:p.version,sha256:O.digest(p)}],
       ...(options.stressFails&&evaluations.length===2?{outOfSample:{...m,rTotal:-3}}:{})};
-  },feesFor:()=>fees,riskFor:()=>risk,repository:async()=>({save:async(id,proof)=>{writes.push({id,proof});return true;}}),clock:()=>now});
- return {s,writes,evaluations,bars,registry,fees,getDoc:()=>current,edit:fn=>{current=fn(current);}};
+  },feesFor:()=>fees,riskFor:()=>options.riskRef?.value??risk,repository:async()=>({save:async(id,proof)=>{writes.push({id,proof});return true;}}),clock:()=>now});
+ return {s,writes,evaluations,bars,registry,fees,getDoc:()=>current,registryReads:()=>reads,edit:fn=>{current=fn(current);}};
 }
 test('exact imported strategy runs baseline and stressed profiles; verified proof enables scanner observation status only',async()=>{
  const {s,writes,evaluations}=fixture();
@@ -68,6 +69,43 @@ test('missing MTF, contract mismatch or stress failure never appear qualified',a
 test('scheduler selects compatible execution units and respects manual disable',()=>{
  assert.deepEqual(O.targets([doc,{...doc,id:'paused',actif:false,activationManuelle:true}],
   [scope,{symbol:'R_100',provider:'deriv'}],market),[scope]);
+});
+test('preflight skips unverified imports without reserving replay time or writing a draft',async()=>{
+ const f=fixture({extraDocs:[
+  {...doc,id:'incomplete',structured:{conditionsNonImplementees:['confirmation non implémentée']}},
+  {...doc,id:'needs-review',knowledgeReview:{statut:'a_verifier'}},
+  {...doc,id:'not-a-strategy',type:'note'}
+ ]});
+ const first=await f.s.scheduleCandidates();
+ assert.equal(f.registryReads(),1);
+ assert.deepEqual(first.map(x=>x.scope),[scope]);
+ assert.match(first[0].key,/^[a-f0-9]{64}$/);
+ assert.equal(await f.registry.derniere(),null);
+ assert.equal(f.evaluations.length,0);
+ assert.equal(f.writes.length,0);
+ await f.s.evaluate(scope);
+ assert.deepEqual(await f.s.scheduleCandidates(),first);
+ f.edit(d=>({...d,moteur:{...d.moteur,seuilForce:.65}}));
+ assert.deepEqual(await f.s.scheduleCandidates(),[]);
+ const missing=fixture({fees:{parSymbole:{}}});
+ assert.deepEqual(await missing.s.scheduleCandidates(),[]);
+ const down=fixture({registryUnavailable:true});
+ await assert.rejects(down.s.scheduleCandidates(),/Registre indisponible/);
+ assert.equal(down.evaluations.length,0);
+});
+test('scheduler identity distinguishes cost and risk revisions without changing replay eligibility',async()=>{
+ const input={parSymbole:{R_75:{spread:.8,glissement:.02}}},riskRef={value:risk};
+ const f=fixture({fees:input,riskRef});
+ const first=(await f.s.scheduleCandidates())[0];
+ input.parSymbole.R_75.spread=.9;
+ const second=(await f.s.scheduleCandidates())[0];
+ assert.deepEqual(first.scope,second.scope);
+ assert.notEqual(first.key,second.key);
+ riskRef.value={...risk,capital:11000};
+ const third=(await f.s.scheduleCandidates())[0];
+ assert.deepEqual(second.scope,third.scope);
+ assert.notEqual(second.key,third.key);
+ assert.equal(await f.registry.derniere(),null);
 });
 test('only catalogued native Binance spot joins the exact qualification queue',async()=>{
  const btc={...scope,symbol:'BTCUSDT',provider:'binance'};
@@ -196,6 +234,7 @@ test('PostgreSQL persists proofs, prefers newest result and rotates durable clai
  const sql=require('postgres')(process.env.TEST_DATABASE_URL,{max:1});
  const n=require('node:crypto').randomUUID();
  const a={...scope,id:n},b={...scope,id:n+'-2'},keyA=O.digest(a),keyB=O.digest(b);
+ const revisedKey=O.digest([a,'validated-new-costs']);
  const repository=require('../data-engine/operational-qualifications').repository;
  try{
   const first=repository(sql);await first.init();
@@ -208,9 +247,11 @@ test('PostgreSQL persists proofs, prefers newest result and rotates durable clai
   const two=await restored.claim(queue,now+1);
   assert.deepEqual(new Set([one.id,two.id]),new Set([a.id,b.id]));
   assert.equal(await restored.claim(queue,now+2),null);
+  assert.deepEqual(await restored.claim([{scope:a,key:revisedKey}],now+3),a);
+  assert.equal(await restored.claim([{scope:a,key:revisedKey}],now+4),null);
  }finally{
   await sql`delete from operational_qualifications_v4 where strategy_id=${a.id}`.catch(()=>{});
-  await sql`delete from operational_qualification_attempts_v4 where scope_hash in (${keyA},${keyB})`.catch(()=>{});
+  await sql`delete from operational_qualification_attempts_v4 where scope_hash in (${keyA},${keyB},${revisedKey})`.catch(()=>{});
   await sql.end();
  }
 });
