@@ -1,15 +1,9 @@
 /**
- * 5trade — thème + raccourcis clavier.
+ * 5trade — thème (clair / sombre / système) + raccourcis clavier.
  *
- * DÉCISION : l'application est verrouillée en thème SOMBRE.
- * Le thème clair rendait une partie de l'interface illisible (couleurs
- * codées en dur pour le sombre dans des centaines d'endroits) : plutôt
- * qu'un thème à moitié cassé, il n'y en a qu'un seul qui marche.
- * Un vrai thème clair demanderait de revoir toutes les couleurs — chantier
- * séparé, pas un interrupteur.
- *
- * L'API est conservée (appliquer/basculer/actuel) pour ne rien casser chez
- * les appelants, mais tout appel mène au sombre.
+ * Persiste le choix utilisateur dans localStorage ('5trade-theme') sans jamais
+ * écraser une préférence explicite au rechargement, et écoute prefers-color-scheme
+ * lorsque le mode 'system' est sélectionné.
  *
  * Raccourcis restants :
  *   1..5  → onglets principaux
@@ -20,31 +14,79 @@
 (function () {
   const CLE = '5trade-theme';
 
+  function normaliser(valeur) {
+    if (valeur === 'light' || valeur === 'clair') return 'light';
+    if (valeur === 'system' || valeur === 'systeme') return 'system';
+    if (valeur === 'dark' || valeur === 'sombre') return 'dark';
+    return 'dark';
+  }
+
+  function effectif(mode) {
+    const m = normaliser(mode);
+    if (m === 'system') {
+      try {
+        return window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+      } catch {
+        return 'dark';
+      }
+    }
+    return m;
+  }
+
   const ThemeManager = {
-    /** Thème actuellement appliqué : toujours 'sombre'. */
+    /** Mode configuré ('light' | 'dark' | 'system'). */
+    mode() {
+      try {
+        const saved = localStorage.getItem(CLE);
+        return saved ? normaliser(saved) : 'dark';
+      } catch {
+        return 'dark';
+      }
+    },
+
+    /** Thème effectif actuellement appliqué ('light' | 'dark'). */
     actuel() {
-      return 'sombre';
+      return document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark';
     },
 
-    /** Applique le thème sombre et le mémorise (tout autre choix est ignoré). */
-    appliquer() {
-      document.documentElement.removeAttribute('data-theme');
-      try { localStorage.setItem(CLE, 'sombre'); } catch {}
-      try { localStorage.removeItem('theme'); } catch {}
+    /** Applique le thème ('light' | 'dark' | 'system') et le persiste par défaut. */
+    appliquer(valeur, options = {}) {
+      const persist = options.persist !== false;
+      const m = normaliser(valeur);
+      const eff = effectif(m);
+      if (eff === 'light') {
+        document.documentElement.setAttribute('data-theme', 'light');
+      } else {
+        document.documentElement.removeAttribute('data-theme');
+      }
+      if (persist) {
+        try { localStorage.setItem(CLE, m); } catch {}
+      }
       const meta = document.querySelector('meta[name="theme-color"]');
-      if (meta) meta.setAttribute('content', '#070a11');
-      window.dispatchEvent(new CustomEvent('5trade-theme', { detail: 'sombre' }));
-      return 'sombre';
+      if (meta) meta.setAttribute('content', eff === 'light' ? '#F5F6F4' : '#0C1419');
+      window.dispatchEvent(new CustomEvent('5trade-theme', { detail: { mode: m, effective: eff } }));
+      return eff;
     },
 
-    /** Bascule désactivée : renvoie 'sombre' sans rien changer. */
+    /** Bascule entre clair et sombre et persiste le choix. */
     basculer() {
-      return ThemeManager.appliquer();
+      const next = ThemeManager.actuel() === 'light' ? 'dark' : 'light';
+      return ThemeManager.appliquer(next, { persist: true });
     },
 
-    /** Force le sombre au démarrage (répare les navigateurs restés en clair). */
+    /** Applique le thème sauvegardé au démarrage avant le premier rendu React. */
     init() {
-      ThemeManager.appliquer();
+      ThemeManager.appliquer(ThemeManager.mode(), { persist: false });
+      try {
+        const mq = window.matchMedia && window.matchMedia('(prefers-color-scheme: light)');
+        if (mq && typeof mq.addEventListener === 'function') {
+          mq.addEventListener('change', () => {
+            if (ThemeManager.mode() === 'system') {
+              ThemeManager.appliquer('system', { persist: false });
+            }
+          });
+        }
+      } catch {}
     }
   };
 

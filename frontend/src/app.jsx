@@ -9908,7 +9908,8 @@ function App() {
   const [checking, setChecking] = useState(true);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [pendingCommand, setPendingCommand] = useState(null);
-  const [themeMode, setThemeMode] = useState(() => document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark');
+  const themeSeqRef = useRef(0);
+  const [themeMode, setThemeMode] = useState(() => (window.ThemeManager?.actuel?.() || (document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark')));
   const [lang, setLang] = useState(() => {
     try {
       const saved = localStorage.getItem('5trade_lang');
@@ -9921,16 +9922,30 @@ function App() {
     setLang(next);
     document.documentElement.lang = next;
     try { localStorage.setItem('5trade_lang', next); } catch (_) {}
-    api('/preferences', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ language: next }) }).catch(() => {});
+    api('/preferences', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ locale: next }) }).catch(() => {});
   };
 
   const toggleTheme = () => {
     const next = themeMode === 'light' ? 'dark' : 'light';
-    setThemeMode(next);
-    if (next === 'light') document.documentElement.setAttribute('data-theme', 'light');
-    else document.documentElement.removeAttribute('data-theme');
+    themeSeqRef.current += 1;
+    const effective = window.ThemeManager?.appliquer ? window.ThemeManager.appliquer(next) : next;
+    if (!window.ThemeManager?.appliquer) {
+      if (effective === 'light') document.documentElement.setAttribute('data-theme', 'light');
+      else document.documentElement.removeAttribute('data-theme');
+      try { localStorage.setItem('5trade-theme', next); } catch (_) {}
+    }
+    setThemeMode(effective);
     api('/preferences', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ theme: next }) }).catch(() => {});
   };
+
+  useEffect(() => {
+    const onTheme = (e) => {
+      const eff = e?.detail?.effective || (document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark');
+      setThemeMode(eff);
+    };
+    window.addEventListener('5trade-theme', onTheme);
+    return () => window.removeEventListener('5trade-theme', onTheme);
+  }, []);
 
   useEffect(() => {
     api('/me')
@@ -9942,14 +9957,25 @@ function App() {
 
   useEffect(() => {
     if (!user) return;
+    const seqAtStart = themeSeqRef.current;
     api('/preferences')
       .then(r => r.ok ? r.json() : null)
       .then(d => {
         if (d?.preferences) {
           window.__5tradePrefs = d.preferences;
-          if (d.preferences.theme === 'light' || d.preferences.theme === 'dark') setThemeMode(d.preferences.theme);
-          if (d.preferences.theme === 'light') document.documentElement.setAttribute('data-theme', 'light');
-          else if (d.preferences.theme === 'dark') document.documentElement.removeAttribute('data-theme');
+          if (themeSeqRef.current !== seqAtStart) return;
+          const prefTheme = d.preferences.theme;
+          if (prefTheme === 'light' || prefTheme === 'dark' || prefTheme === 'system') {
+            const effective = window.ThemeManager?.appliquer
+              ? window.ThemeManager.appliquer(prefTheme)
+              : (prefTheme === 'light' ? 'light' : 'dark');
+            if (!window.ThemeManager?.appliquer) {
+              if (effective === 'light') document.documentElement.setAttribute('data-theme', 'light');
+              else document.documentElement.removeAttribute('data-theme');
+              try { localStorage.setItem('5trade-theme', prefTheme); } catch (_) {}
+            }
+            setThemeMode(effective);
+          }
         }
       })
       .catch(() => {});
