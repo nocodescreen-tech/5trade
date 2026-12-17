@@ -150,12 +150,11 @@
 
     const dirColor = (dir) => dir === 'BUY' ? 'var(--ok)' : dir === 'SELL' ? 'var(--bad)' : 'var(--muted)';
 
-    return e('div', { style: { display: 'grid', gap: 16 } },
+    return e('div', { className:'workspace-page patterns-workspace' },
       e('section', { className: 'panel', style: { padding: 18 } },
         e('div', { className: 'research-head' },
           e('div', null,
-            e('div', { className: 'research-eyebrow' }, 'MOTEUR DE MOTIFS & PATTERNS'),
-            e('h2', null, 'Motifs & Patterns (Natifs + Personnalisés)'),
+            e('h2', null, 'Bibliothèque des motifs'),
             e('p', null, 'Les motifs sont des observations, pas des signaux exécutables. Un motif personnalisé n’est détecté que s’il définit une condition mesurable : le texte libre reste documentaire.')
           ),
           e('div', { style: { display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' } },
@@ -193,8 +192,8 @@
             )
           : e('p', { className: 'research-muted', style: { margin: 0 } }, loading?'Lecture des bougies clôturées…':'Aucun motif observé sur la dernière bougie clôturée.')
       ),
-      e('section', { className: 'panel', style: { padding: 18 } },
-        e('h3', { style: { marginTop: 0, fontSize: 15, color: 'var(--txt)' } }, 'Ajouter une fiche de motif personnalisée'),
+      e('details', { className: 'panel workspace-pattern-form', style: { padding: 18 } },
+        e('summary', null, 'Ajouter une fiche de motif personnalisée'),
         e('form', { onSubmit: addCustom, style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 10 } },
           e('label', { style: { fontSize: 12, color: 'var(--muted)' } }, 'Nom du motif *',
             e('input', { className: 'fld', required: true, minLength: 2, placeholder: 'ex: Engulfing sur OB H1', value: form.name, onChange: ev => setForm(f => ({ ...f, name: ev.target.value })) })
@@ -262,37 +261,19 @@
           })
         ),
         filtered.length
-          ? e('div', { className: 'research-table-wrap' },
-              e('table', { className: 'research-table' },
-                e('thead', null, e('tr', null, e('th', null, 'Motif'), e('th', null, 'Catégorie'), e('th', null, 'Biais'), e('th', null, 'Origine'), e('th', null, 'État'), e('th', null, 'Actions'))),
-                e('tbody', null, filtered.map(p => e('tr', { key: p.id },
-                  e('td', null,
-                    e('strong', { style: { color: 'var(--txt)' } }, p.name),
-                    p.description && e('div', { style: { fontSize: 12, color: 'var(--muted)' } }, p.description),
-                    p.rules && e('div', { style: { fontSize: 11.5, color: 'var(--brand)' } }, `Notes : ${p.rules}`),
-                    p.declarative?.conditions?.map((c,i)=>e('div',{key:i,style:{fontSize:11.5}},`${declarative?.metrics[c.metric]?.label || c.metric} ${declarative?.operators[c.op] || c.op} ${c.value}`))
-                  ),
-                  e('td', null, p.category),
-                  e('td', { style: { color: dirColor(p.direction), fontWeight: 600 } }, p.direction),
-                  e('td', null, p.native ? (p.scope==='graphique'?'Natif · page Motifs':'Natif · diagnostic') : (p.supportsDetection?'Personnalisé · diagnostic':'Documentation · non détecté')),
-                  e('td', { style: { color: p.enabled ? 'var(--ok)' : 'var(--muted)', fontWeight: 600 } }, p.enabled ? (p.supportsDetection?'Détection active':'Fiche active') : 'En pause'),
-                  e('td', null,
-                    e('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap' } },
-                      e('button', { type: 'button', className: 'btn ghost sm', disabled: busy, onClick: () => togglePattern(p.id) },
-                        p.enabled ? 'Désactiver' : 'Activer'
-                      ),
-                      !p.native && e('button', {
-                        type: 'button',
-                        className: 'btn ghost sm',
-                        style: { color: 'var(--bad)' },
-                        disabled: busy,
-                        onClick: () => deleteCustom(p.id, p.name)
-                      }, 'Supprimer')
-                    )
-                  )
-                )))
-              )
-            )
+          ? e('div', {className:'workspace-pattern-grid'},...filtered.map(p=>e('article',{key:p.id,className:'workspace-pattern-card'},
+              e('div',{className:'workspace-pattern-header'},
+                e('span',{className:'workspace-pattern-icon','aria-hidden':true},e('i',{className:'fas '+(p.category==='chandelier'?'fa-chart-column':p.category==='graphique'?'fa-chart-line':'fa-diagram-project')})),
+                e('span',{className:'workspace-pattern-state',style:{color:p.enabled?'var(--ok)':'var(--muted)'}},p.enabled?(p.supportsDetection?'Détection active':'Fiche active'):'En pause')),
+              e('h3',null,p.name),
+              e('div',{className:'workspace-pattern-meta'},e('span',null,p.category),e('strong',{style:{color:dirColor(p.direction)}},p.direction||'—')),
+              e('p',{className:'research-muted'},p.native?(p.scope==='graphique'?'Natif · page Motifs':'Natif · diagnostic'):(p.supportsDetection?'Personnalisé · diagnostic':'Documentation · non détecté')),
+              p.description&&e('p',null,p.description),
+              (p.rules||p.declarative?.conditions?.length>0)&&e('details',null,e('summary',null,'Règles et conditions'),
+                p.rules&&e('p',null,p.rules),
+                ...(p.declarative?.conditions||[]).map((c,i)=>e('p',{key:i},`${declarative?.metrics[c.metric]?.label || c.metric} ${declarative?.operators[c.op] || c.op} ${c.value}`))),
+              e('div',{className:'workspace-pattern-actions'},e('button',{type:'button',className:'btn ghost sm',disabled:busy,onClick:()=>togglePattern(p.id)},p.enabled?'Désactiver':'Activer'),
+                !p.native&&e('button',{type:'button',className:'btn ghost sm',disabled:busy,style:{color:'var(--bad)'},onClick:()=>deleteCustom(p.id,p.name)},'Supprimer')))))
           : e('p', { className: 'research-muted' }, 'Aucun motif ne correspond au filtre.')
       )
     );

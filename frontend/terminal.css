@@ -521,3 +521,15 @@ html[data-theme="light"] { --brand:#C84D1B; --brand-secondary:#A83C13; --brand-b
 .signals-workspace .workspace-section>h3{font-size:17px;margin-top:0}
 .signals-workspace .workspace-section label{display:grid;gap:5px;color:var(--muted);font-size:12px;min-width:0}
 .signals-workspace .workspace-section .fld{max-width:100%;min-width:0}
+.workspace-pattern-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:12px}
+.workspace-pattern-card{display:flex;flex-direction:column;gap:8px;border-radius:9px;border:1px solid var(--border);background:var(--bg);padding:14px;min-width:0;overflow-wrap:anywhere}
+.workspace-pattern-card h3{margin:0!important;color:var(--txt);font-size:16px!important}
+.workspace-pattern-card>p{font-size:12px;line-height:1.5;margin:0;color:var(--muted)}
+.workspace-pattern-header,.workspace-pattern-meta,.workspace-pattern-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:space-between}
+.workspace-pattern-icon{display:grid;place-items:center;width:36px;height:36px;border:1px solid var(--border);border-radius:7px;background:var(--panel2);color:var(--brand)}
+.workspace-pattern-state,.workspace-pattern-meta{font-size:11px}
+.workspace-pattern-meta span{color:var(--muted)}
+.workspace-pattern-actions{margin-top:auto;justify-content:flex-start;padding-top:8px}
+.workspace-pattern-card details{font-size:12px;color:var(--muted);border-top:1px solid var(--border);padding-top:8px}
+.workspace-pattern-card summary,.workspace-pattern-form summary{cursor:pointer;font-weight:650}
+.workspace-pattern-form[open]>summary{margin-bottom:14px}
