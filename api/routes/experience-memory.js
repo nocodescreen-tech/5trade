@@ -15,8 +15,9 @@ function registerExperienceMemoryRoutes(app, { requireAuth, memory = null } = {}
       const symbol = String(req.query?.symbol || '').trim();
       const strategyId = String(req.query?.strategyId || '').trim();
       const limit = Number(req.query?.limit || 50);
+      const offset = Number(req.query?.offset || 0);
       const [experiences, summary] = await Promise.all([
-        svc().listExperiences({ userId, symbol, strategyId, limit }),
+        svc().listExperiences({ userId, symbol, strategyId, limit, offset }),
         svc().summarizeExperiences({ userId, symbol, strategyId })
       ]);
       return res.json({ success: true, experiences, summary });
@@ -27,8 +28,11 @@ function registerExperienceMemoryRoutes(app, { requireAuth, memory = null } = {}
 
   app.post('/api/intelligence/experiences', auth, async (req, res) => {
     try {
+      if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) {
+        return res.status(400).json({ success: false, error: 'Corps JSON objet requis' });
+      }
       const userId = String(req.user?.id || req.user?.email || req.body?.userId || 'default').trim();
-      const experience = await svc().recordExperience({ ...(req.body || {}), userId });
+      const experience = await svc().recordExperience({ ...req.body, userId });
       return res.status(201).json({ success: true, experience });
     } catch (e) {
       return res.status(400).json({ success: false, error: String(e?.message || e).slice(0, 200) });

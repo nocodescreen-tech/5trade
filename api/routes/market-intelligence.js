@@ -13,22 +13,47 @@ function registerMarketIntelligenceRoutes(app, { requireAuth, Market } = {}) {
       const symbol = String(req.query?.symbol || '').trim();
       const provider = String(req.query?.provider || 'deriv').trim().toLowerCase();
       const profileKey = String(req.query?.profile || 'INTRADAY').trim().toUpperCase();
-      if (!symbol) {
-        return res.status(400).json({ success: false, error: 'Paramètre symbol requis' });
+      if (!symbol || symbol.length > 40) {
+        return res.status(400).json({ success: false, error: 'Paramètre symbol invalide ou manquant' });
       }
       const profile = MTF_PROFILES[profileKey] || MTF_PROFILES.INTRADAY;
       const seriesByTf = {};
+      const byTf = {};
 
       if (Market && typeof Market.getCandles === 'function') {
         await Promise.all(profile.roles.map(async (r) => {
           try {
             const data = await Market.getCandles(symbol, r.tf, 120, provider);
-            seriesByTf[r.tf] = Array.isArray(data?.candles) ? data.candles : [];
-          } catch {
+            const candles = Array.isArray(data?.candles) ? data.candles : [];
+            seriesByTf[r.tf] = candles;
+            const offline = Boolean(data?.offline);
+            byTf[r.tf] = {
+              count: candles.length,
+              offline,
+              source: data?.source || null,
+              status: !candles.length ? 'UNAVAILABLE' : offline ? 'STALE_OFFLINE' : 'OK'
+            };
+          } catch (err) {
             seriesByTf[r.tf] = [];
+            byTf[r.tf] = {
+              count: 0,
+              offline: true,
+              source: null,
+              status: 'ERROR',
+              error: String(err?.message || err).slice(0, 120)
+            };
           }
         }));
       }
+
+      const statuses = Object.values(byTf).map((q) => q.status);
+      const overallQuality = !statuses.length || statuses.every((s) => s === 'UNAVAILABLE' || s === 'ERROR')
+        ? 'UNAVAILABLE'
+        : statuses.some((s) => s === 'STALE_OFFLINE' || s === 'ERROR')
+          ? 'DEGRADED'
+          : statuses.some((s) => s === 'UNAVAILABLE')
+            ? 'PARTIAL'
+            : 'OK';
 
       const intelligence = analyzeMarketStructureIntelligence({
         symbol,
@@ -36,6 +61,7 @@ function registerMarketIntelligenceRoutes(app, { requireAuth, Market } = {}) {
         profile: profile.id,
         seriesByTf
       });
+      intelligence.dataQuality = { status: overallQuality, byTf };
 
       return res.json({ success: true, intelligence });
     } catch (e) {
