@@ -467,13 +467,7 @@ function Auth({ onLogin }) {
         <div className="pro-auth-copy"><div className="pro-kicker">RECHERCHE · DISCIPLINE · EXÉCUTION</div>
           <h1>Comprendre le marché.<br/><span>Maîtriser le risque.</span></h1>
           <p>Un espace de travail pour réunir l'analyse des marchés, les stratégies, les observations et la gestion du risque.</p>
-          <div className="pro-auth-features">
-            {[
-              ['fa-chart-line','Analyse multi-timeframe','Structure et données de marché'],
-              ['fa-book-open','Recherche stratégique','Règles, preuves et historique'],
-              ['fa-shield-halved','Contrôle du risque','Décisions documentées, sans promesse de rendement']
-            ].map(([icon,title,detail])=><div key={title}><i className={'fas '+icon} aria-hidden="true"></i><div><strong>{title}</strong><small>{detail}</small></div></div>)}
-          </div>
+          {typeof window !== 'undefined' && window.DesignBook && window.DesignBook.AuthChartPreview ? React.createElement(window.DesignBook.AuthChartPreview) : null}
         </div>
         <footer>5TRADE · Observation et recherche de marché</footer>
       </aside>
@@ -491,13 +485,13 @@ function Auth({ onLogin }) {
                   </div>
                 )}
 
-                <div style={{ textAlign:'center', marginBottom:18 }}>
-                  <div className="auth-title" style={{ fontSize:26, fontWeight:800, letterSpacing:'-.6px',
+                <div style={{ textAlign:'left', marginBottom:18 }}>
+                  <div className="auth-title" style={{ fontSize:24, fontWeight:800, letterSpacing:'-.4px',
                     color:'var(--txt)', lineHeight:1.15 }}>
-                    5trade
+                    {step==='otp'?'Vérifier votre email':mode==='login'?'Bienvenue':'Créer votre compte'}
                   </div>
-                  <div style={{ marginTop:6, fontSize:12.5, color:'var(--muted)', lineHeight:1.45 }}>
-                    Plateforme d'analyse de trading assistée par IA
+                  <div style={{ marginTop:6, fontSize:13, color:'var(--muted)', lineHeight:1.45 }}>
+                    {step==='otp'?'Saisissez le code envoyé à votre adresse vérifiée.':mode==='login'?'Accédez à votre espace sécurisé.':'Créez votre espace 5Trade.'}
                   </div>
                 </div>
 
@@ -4725,6 +4719,9 @@ function LiveMarket({ onToJournal }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const [result, setResult] = useState(null);
+  const [analyzeSubTab, setAnalyzeSubTab] = useState('new');
+  const [strategiesSubTab, setStrategiesSubTab] = useState('library');
+  const [systemSubTab, setSystemSubTab] = useState('health');
   const [big, setBig] = useState(false);
   const [vue, setVue] = useState('app');
   const [filtre, setFiltre] = useState('all');
@@ -9385,9 +9382,9 @@ function WorkstationNav({ items, current, onNavigate, compact, onToggle }) {
   const h = React.createElement;
   const norm = s => String(s).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
   const groups = [
-    ['MARCHÉS',['live','radar','signals','macro','analyze','news']],
-    ['RECHERCHE',['strategies','patterns','quant','add','history','termes']],
-    ['PILOTAGE',['pilote','risk','journal','alerts','outils','systeme']]
+    ['MARCHÉS',['live','radar','signals','macro','analyze','patterns']],
+    ['RECHERCHE',['strategies','quant','journal','risk']],
+    ['ESPACE',['pilote','alerts','systeme']]
   ];
   const filtered = items.filter(n => (!n.hidden || query.trim()) && (!query.trim() || norm(n.label).includes(norm(query.trim()))));
   const navButton = n => h('button',{key:n.id,type:'button',title:n.label,'aria-label':n.label,className:'workspace-nav-link'+(current===n.id?' is-active':''),'aria-current':current===n.id?'page':undefined,onClick:()=>{onNavigate(n.id);setQuery('');}},h('i',{className:'fas '+n.icon,'aria-hidden':true}),h('span',null,n.label));
@@ -9428,8 +9425,11 @@ const ROUTE_TO_TAB = {
   '/macro': 'macro',
   '/ai': 'pilote',
   '/news': 'macro',
+  '/history': 'analyze',
+  '/terms': 'strategies',
+  '/glossary': 'strategies',
   '/alerts': 'alerts',
-  '/tools': 'outils',
+  '/tools': 'systeme',
   '/system': 'systeme',
   '/patterns': 'patterns'
 };
@@ -9486,6 +9486,9 @@ function Dashboard({ user, onLogout, pendingCommand, onCommandConsumed, themeMod
   }, [pendingCommand, applyCommand, onCommandConsumed]);
   // Sur mobile, la barre du bas ne garde que l'essentiel ; le reste s'ouvre ici.
   const [result, setResult] = useState(null);
+  const [analyzeSubTab, setAnalyzeSubTab] = useState('new');
+  const [strategiesSubTab, setStrategiesSubTab] = useState('library');
+  const [systemSubTab, setSystemSubTab] = useState('health');
   const [strategies, setStrategies] = useState([]);
   const [history, setHistory] = useState([]);
   const [stats, setStats] = useState(null);
@@ -9699,35 +9702,62 @@ function Dashboard({ user, onLogout, pendingCommand, onCommandConsumed, themeMod
             </div>
           </div>
         ) : (<>
-          {tab === 'analyze' && (<>
-            <div className="stat-grid" style={{ marginBottom:18 }}>
-              <StatTile icon="fa-database" label="Stratégies" value={stats?.total || 0} color="#60a5fa" delay={0} />
-              <StatTile icon="fa-globe" label="Scrapées du web" value={(stats?.bySource?.search||0)+(stats?.bySource?.scrape||0)}
-                color="var(--accent2)" delay={70} />
-              <StatTile icon="fa-clock-rotate-left" label="Analyses" value={history.length} color="#34d399" delay={140} />
-            </div>
-            <Analyzer onDone={setResult} />
-            {result && <Result result={result} onToJournal={sendToJournal} />}
+          {(tab === 'analyze' || tab === 'history') && (<>
+            {window.DesignBook && window.DesignBook.Tabs ? React.createElement(window.DesignBook.Tabs, {
+              ariaLabel: 'Sous-vues Analyse',
+              active: tab === 'history' ? 'history' : analyzeSubTab,
+              onChange: (id) => { setAnalyzeSubTab(id); if (tab === 'history') navigateTab('analyze'); },
+              items: [{ id: 'new', label: 'Nouvelle analyse' }, { id: 'history', label: `Historique (${history.length})` }]
+            }) : null}
+            {(tab === 'history' || analyzeSubTab === 'history') ? (
+              <History history={history} />
+            ) : (<>
+              <div className="stat-grid" style={{ marginBottom:18 }}>
+                <StatTile icon="fa-database" label="Stratégies" value={stats?.total || 0} color="#60a5fa" delay={0} />
+                <StatTile icon="fa-globe" label="Scrapées du web" value={(stats?.bySource?.search||0)+(stats?.bySource?.scrape||0)}
+                  color="var(--accent2)" delay={70} />
+                <StatTile icon="fa-clock-rotate-left" label="Analyses" value={history.length} color="#34d399" delay={140} />
+              </div>
+              <Analyzer onDone={setResult} />
+              {result && <Result result={result} onToJournal={sendToJournal} />}
+            </>)}
           </>)}
 
           <Garde>
             {tab === 'live' && <LiveMarket onToJournal={sendToJournal} />}
             {tab === 'radar' && (typeof MarketRadarPage === 'function' ? <MarketRadarPage api={api} onOpenTerminal={() => navigateTab('live')} /> : <div className="panel" style={{padding:18}}>Module Market Radar non chargé — rechargez avec Ctrl+Maj+R.</div>)}
             {tab === 'signals' && (typeof SignalsCenterPage === 'function' ? <SignalsCenterPage api={api} onToJournal={sendToJournal} onOpenTerminal={() => navigateTab('live')} /> : <div className="panel" style={{padding:18}}>Module Signaux non chargé — rechargez avec Ctrl+Maj+R.</div>)}
-            {tab === 'macro' && (typeof MacroCenterPage === 'function' ? <MacroCenterPage api={api} onOpenNews={() => navigateTab('news')} /> : <div className="panel" style={{padding:18}}>Module Macro Kinshasa non chargé — rechargez avec Ctrl+Maj+R.</div>)}
+            {(tab === 'macro' || tab === 'news') && (typeof MacroCenterPage === 'function' ? <MacroCenterPage api={api} initialSubTab={tab === 'news' ? 'news' : 'calendar'} renderNews={() => <NewsPage />} onOpenNews={() => navigateTab('macro')} /> : <div className="panel" style={{padding:18}}>Module Macro Kinshasa non chargé — rechargez avec Ctrl+Maj+R.</div>)}
             {tab === 'quant' && (typeof QuantLabPage === 'function' ? <QuantLabPage api={api} /> : <div className="panel" style={{padding:18}}>Module Quant Lab non chargé — rechargez avec Ctrl+Maj+R.</div>)}
             {tab === 'risk' && (typeof RiskCenterPage === 'function' ? <RiskCenterPage api={api} /> : <div className="panel" style={{padding:18}}>Module Risk Center non chargé — rechargez avec Ctrl+Maj+R.</div>)}
             {tab === 'patterns' && (typeof PatternsPage === 'function' ? <PatternsPage api={api} /> : <div className="panel" style={{padding:18}}>Module Motifs non chargé — rechargez avec Ctrl+Maj+R.</div>)}
             {tab === 'pilote' && <Pilote />}
             {tab === 'add' && <AddKnowledge refresh={load} />}
-            {tab === 'strategies' && <Strategies strategies={strategies} onDelete={del} onSaved={load} onAdd={() => navigateTab('add')} />}
+            {(tab === 'strategies' || tab === 'termes') && (<>
+              {window.DesignBook && window.DesignBook.Tabs ? React.createElement(window.DesignBook.Tabs, {
+                ariaLabel: 'Sous-vues Stratégies',
+                active: tab === 'termes' ? 'glossary' : strategiesSubTab,
+                onChange: (id) => { setStrategiesSubTab(id); if (tab === 'termes') navigateTab('strategies'); },
+                items: [{ id: 'library', label: 'Bibliothèque' }, { id: 'glossary', label: 'Glossaire' }]
+              }) : null}
+              {(tab === 'termes' || strategiesSubTab === 'glossary')
+                ? <Termes />
+                : <Strategies strategies={strategies} onDelete={del} onSaved={load} onAdd={() => navigateTab('add')} />}
+            </>)}
             {tab === 'journal' && <Journal prefill={prefill} onPrefillUsed={()=>setPrefill(null)} strategies={strategies} />}
-            {tab === 'history' && <History history={history} />}
-            {tab === 'termes' && <Termes />}
-            {tab === 'news' && <NewsPage />}
             {tab === 'alerts' && <><OperationsCenter notificationsOnly/><Alertes /></>}
             {tab === 'outils' && <Outils />}
-            {tab === 'systeme' && <><OperationsCenter/><Systeme /></>}
+            {tab === 'systeme' && (<>
+              {window.DesignBook && window.DesignBook.Tabs ? React.createElement(window.DesignBook.Tabs, {
+                ariaLabel: 'Sous-vues Système',
+                active: systemSubTab,
+                onChange: setSystemSubTab,
+                items: [{ id: 'health', label: 'Santé & Télémétrie' }, { id: 'tools', label: 'Outils' }]
+              }) : null}
+              {systemSubTab === 'tools'
+                ? <Outils />
+                : <><OperationsCenter/><Systeme /></>}
+            </>)}
           </Garde>
         </>)}
       </main>
@@ -9747,7 +9777,16 @@ function Dashboard({ user, onLogout, pendingCommand, onCommandConsumed, themeMod
           {plusOuvert ? 'Fermer' : 'Plus'}
         </button>
       </nav>
-      {plusOuvert && (
+      {window.DesignBook && window.DesignBook.MobileSheet ? React.createElement(
+        window.DesignBook.MobileSheet,
+        { open: plusOuvert, title: 'Modules & Navigation', onClose: () => setPlusOuvert(false) },
+        NAV.filter(n => !n.hidden && NAV_SECONDAIRE.includes(n.id)).map(n => (
+          <button key={n.id} type="button" className={`btn ghost ${tab===n.id?'on':''}`}
+            onClick={()=>navigateTab(n.id)}>
+            <i className={`fas ${n.icon}`} aria-hidden="true"></i>{n.label}
+          </button>
+        ))
+      ) : (plusOuvert && (
         <div className="mobile-plus" id="workspace-mobile-menu">
           {NAV.filter(n => !n.hidden && NAV_SECONDAIRE.includes(n.id)).map(n => (
             <button key={n.id} className={tab===n.id?'on':''}
@@ -9756,7 +9795,7 @@ function Dashboard({ user, onLogout, pendingCommand, onCommandConsumed, themeMod
             </button>
           ))}
         </div>
-      )}
+      ))}
 
       <DerivModal ouvert={derivModalGlobal} onClose={() => setDerivModalGlobal(false)} onRefresh={st => setDerivStatutGlobal(st)} />
       <RaccourcisModal ouvert={raccourcisModal} onClose={() => setRaccourcisModal(false)} />
