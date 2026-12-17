@@ -16,7 +16,7 @@ const API_BASE = window.location.port === '5173' || window.location.protocol ===
 
 // Version de l'interface (affichée en en-tête) : permet de voir d'un coup d'œil
 // si la page ouverte est bien la dernière, ou une version restée en cache.
-const UI_VERSION = 'r2026-12-17-design-book-4';
+const UI_VERSION = 'r2026-12-17-design-book-5';
 const api = (path, opts = {}) => fetch(`${API_BASE}${path}`, {
   credentials: 'include',
   ...opts
@@ -17903,7 +17903,8 @@ function Dashboard({
   pendingCommand,
   onCommandConsumed,
   themeMode,
-  onToggleTheme
+  onToggleTheme,
+  quickActions
 }) {
   const [tab, setTab] = useState(() => {
     if (typeof window === 'undefined') return 'live';
@@ -18186,6 +18187,7 @@ function Dashboard({
     label: 'Système',
     icon: 'fa-shield-halved'
   }];
+  const [headerOpen, setHeaderOpen] = useState(false);
   const rootTab = workspaceRoot(tab);
   return /*#__PURE__*/React.createElement("div", {
     style: {
@@ -18217,6 +18219,7 @@ function Dashboard({
       flexWrap: 'wrap'
     }
   }, /*#__PURE__*/React.createElement("div", {
+    className: "workspace-header-title",
     style: {
       display: 'flex',
       alignItems: 'center',
@@ -18227,27 +18230,35 @@ function Dashboard({
   }, /*#__PURE__*/React.createElement("span", {
     className: "workspace-mobile-brand"
   }, "5TRADE"), /*#__PURE__*/React.createElement("h1", null, tab === 'live' ? 'Centre de trading' : NAV.find(n => n.id === tab)?.label)), /*#__PURE__*/React.createElement("span", {
-    className: "badge",
+    className: "badge workspace-header-meta",
     style: {
       background: 'rgba(16,185,129,.12)',
       color: '#34d399'
     }
   }, "Espace de travail"), /*#__PURE__*/React.createElement("span", {
-    className: "badge",
+    className: "badge workspace-header-meta",
     style: {
       background: 'rgba(148,163,184,.1)',
       color: 'var(--dim)'
     },
     title: "Version de l'interface. Si elle ne correspond pas \xE0 la derni\xE8re livr\xE9e, rechargez avec Ctrl+Maj+R."
   }, UI_VERSION), stats && /*#__PURE__*/React.createElement("span", {
-    className: "badge",
+    className: "badge workspace-header-meta",
     style: {
       background: 'rgba(148,163,184,.1)',
       color: 'var(--muted)'
     }
   }, /*#__PURE__*/React.createElement("i", {
     className: "fas fa-database"
-  }), stats.total, " strat\xE9gies")), /*#__PURE__*/React.createElement("div", {
+  }), stats.total, " strat\xE9gies")), /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    className: "btn ghost sm workspace-header-toggle",
+    "aria-expanded": headerOpen,
+    "aria-controls": "workspace-header-controls",
+    onClick: () => setHeaderOpen(v => !v)
+  }, "Options"), /*#__PURE__*/React.createElement("div", {
+    id: "workspace-header-controls",
+    className: 'workspace-header-controls' + (headerOpen ? ' is-open' : ''),
     style: {
       display: 'flex',
       alignItems: 'center',
@@ -18331,7 +18342,9 @@ function Dashboard({
     onClick: onLogout
   }, /*#__PURE__*/React.createElement("i", {
     className: "fas fa-right-from-bracket"
-  }), "D\xE9connexion")))), /*#__PURE__*/React.createElement("main", {
+  }), "D\xE9connexion"), /*#__PURE__*/React.createElement("small", {
+    className: "workspace-mobile-version"
+  }, UI_VERSION)), quickActions)), /*#__PURE__*/React.createElement("main", {
     className: "wrap",
     id: "workspace-content",
     tabIndex: -1
@@ -18641,19 +18654,20 @@ function App() {
       ...cmd,
       _ts: Date.now()
     })
-  }), user && typeof V2FloatingBar === 'function' && /*#__PURE__*/React.createElement(V2FloatingBar, {
-    onOpenPalette: () => setPaletteOpen(true),
-    themeMode: themeMode,
-    onToggleTheme: toggleTheme,
-    lang: lang,
-    onToggleLang: toggleLang
   }), user ? /*#__PURE__*/React.createElement(Dashboard, {
     user: user,
     onLogout: logout,
     pendingCommand: pendingCommand,
     onCommandConsumed: () => setPendingCommand(null),
     themeMode: themeMode,
-    onToggleTheme: toggleTheme
+    onToggleTheme: toggleTheme,
+    quickActions: typeof V2FloatingBar === 'function' ? /*#__PURE__*/React.createElement(V2FloatingBar, {
+      onOpenPalette: () => setPaletteOpen(true),
+      themeMode: themeMode,
+      onToggleTheme: toggleTheme,
+      lang: lang,
+      onToggleLang: toggleLang
+    }) : null
   }) : /*#__PURE__*/React.createElement(Auth, {
     onLogin: setUser
   }));

@@ -17,6 +17,28 @@ async function authenticated(browser){
       assert.equal(me.status(),200);assert.equal((await me.json()).user.username,'rcfixture');
       await page.goto(base,{waitUntil:'domcontentloaded'});
       await page.locator('#workspace-content').waitFor({state:'visible',timeout:30000});
+      if(name==='mobile'){
+        const mobileNav=page.getByRole('navigation',{name:'Navigation mobile',exact:true});
+        const buttons=mobileNav.getByRole('button');
+        assert.equal(await buttons.count(),5);
+        for(const button of await buttons.all()){
+          assert.equal(await button.evaluate(el=>{
+            const r=el.getBoundingClientRect(),hit=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);
+            return el===hit||el.contains(hit);
+          }),true,'A mobile navigation button is obscured');
+        }
+        await mobileNav.getByRole('button',{name:'Journal',exact:true}).click();
+        await page.locator('.workspace-page-title h1').filter({hasText:'Journal'}).waitFor({state:'visible'});
+        await mobileNav.getByRole('button',{name:'Plus',exact:true}).click();
+        await page.locator('#workspace-mobile-menu').getByRole('button',{name:'Market Radar',exact:true}).click();
+        await page.locator('.workspace-page-title h1').filter({hasText:'Market Radar'}).waitFor({state:'visible'});
+        const options=page.getByRole('button',{name:'Options',exact:true});
+        await options.click();
+        await page.getByRole('button',{name:'Déconnexion',exact:true}).waitFor({state:'visible'});
+        await options.click();
+        await page.getByRole('button',{name:'Déconnexion',exact:true}).waitFor({state:'hidden'});
+        await page.getByRole('group',{name:'Accès rapides',exact:true}).getByRole('button',{name:'Recherche',exact:true}).waitFor({state:'visible'});
+      }
       for(const [id,label] of [['live','Centre de trading'],['radar','Market Radar'],['signals','Signaux'],['macro','Macro Kinshasa'],['analyze','Analyse'],['news','News'],['strategies','Stratégies'],['patterns','Motifs'],['quant','Quant Lab'],['add','Ajouter'],['history','Historique'],['termes','Termes'],['pilote','Pilote IA'],['risk','Risk Center'],['journal','Journal'],['alerts','Alertes'],['outils','Outils'],['systeme','Système']]){
         // Exercise the application's navigation event (shared with its keyboard shortcuts).
         await page.evaluate(id=>window.dispatchEvent(new CustomEvent('5trade-nav',{detail:id})),id);

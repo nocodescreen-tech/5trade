@@ -7,7 +7,7 @@ const API_BASE = (window.location.port === '5173' || window.location.protocol ==
 
 // Version de l'interface (affichée en en-tête) : permet de voir d'un coup d'œil
 // si la page ouverte est bien la dernière, ou une version restée en cache.
-const UI_VERSION = 'r2026-12-17-design-book-4';
+const UI_VERSION = 'r2026-12-17-design-book-5';
 const api = (path, opts = {}) =>
   fetch(`${API_BASE}${path}`, { credentials: 'include', ...opts });
 async function lireJsonApi(response, contexte = 'Requête API') {
@@ -9482,7 +9482,7 @@ const TAB_TO_ROUTE = {
   systeme: '/system'
 };
 
-function Dashboard({ user, onLogout, pendingCommand, onCommandConsumed, themeMode, onToggleTheme }) {
+function Dashboard({ user, onLogout, pendingCommand, onCommandConsumed, themeMode, onToggleTheme, quickActions }) {
   const [tab, setTab] = useState(() => {
     if(typeof window==='undefined')return 'live';
     const root=ROUTE_TO_TAB[window.location.pathname]||'live';
@@ -9654,6 +9654,7 @@ function Dashboard({ user, onLogout, pendingCommand, onCommandConsumed, themeMod
     { id:'systeme',    label:'Système',    icon:'fa-shield-halved' }
   ];
 
+  const [headerOpen,setHeaderOpen]=useState(false);
   const rootTab=workspaceRoot(tab);
   return (
     <div style={{ minHeight:'100vh' }} className={`pad-mobile${workspaceCompact?" workspace-compact":""}`}>
@@ -9663,23 +9664,24 @@ function Dashboard({ user, onLogout, pendingCommand, onCommandConsumed, themeMod
               background:'rgba(9,13,20,.82)', backdropFilter:'blur(16px)' }}>
               <div className="hdr" style={{ maxWidth:1240, margin:'0 auto', padding:'12px 20px', display:'flex',
                 justifyContent:'space-between', alignItems:'center', gap:14, flexWrap:'wrap' }}>
-                <div style={{ display:'flex', alignItems:'center', gap:14 }}>
+                <div className="workspace-header-title" style={{ display:'flex', alignItems:'center', gap:14 }}>
                   {/* Logo 5trade : le mot en toutes lettres, rien à côté */}
                   <div className="workspace-page-title"><span className="workspace-mobile-brand">5TRADE</span><h1>{tab==='live'?'Centre de trading':NAV.find(n=>n.id===tab)?.label}</h1></div>
-                  <span className="badge" style={{ background:'rgba(16,185,129,.12)', color:'#34d399' }}>
+                  <span className="badge workspace-header-meta" style={{ background:'rgba(16,185,129,.12)', color:'#34d399' }}>
                     Espace de travail
                   </span>
-                  <span className="badge" style={{ background:'rgba(148,163,184,.1)', color:'var(--dim)' }}
+                  <span className="badge workspace-header-meta" style={{ background:'rgba(148,163,184,.1)', color:'var(--dim)' }}
                     title="Version de l'interface. Si elle ne correspond pas à la dernière livrée, rechargez avec Ctrl+Maj+R.">
                     {UI_VERSION}
                   </span>
                   {stats && (
-                    <span className="badge" style={{ background:'rgba(148,163,184,.1)', color:'var(--muted)' }}>
+                    <span className="badge workspace-header-meta" style={{ background:'rgba(148,163,184,.1)', color:'var(--muted)' }}>
                       <i className="fas fa-database"></i>{stats.total} stratégies
                     </span>
                   )}
                 </div>
-                <div style={{ display:'flex', alignItems:'center', gap:10 }}>
+                <button type="button" className="btn ghost sm workspace-header-toggle" aria-expanded={headerOpen} aria-controls="workspace-header-controls" onClick={()=>setHeaderOpen(v=>!v)}>Options</button>
+                <div id="workspace-header-controls" className={'workspace-header-controls'+(headerOpen?' is-open':'')} style={{ display:'flex', alignItems:'center', gap:10 }}>
                   <button className="btn sm" style={{
                     padding: '4px 10px', fontSize: 11,
                     background: derivStatutGlobal && derivStatutGlobal.connecte ? 'rgba(34,211,138,0.18)' : 'rgba(239,68,68,0.15)',
@@ -9715,7 +9717,9 @@ function Dashboard({ user, onLogout, pendingCommand, onCommandConsumed, themeMod
                   <button className="btn ghost sm" onClick={onLogout}>
                     <i className="fas fa-right-from-bracket"></i>Déconnexion
                   </button>
+                  <small className="workspace-mobile-version">{UI_VERSION}</small>
                 </div>
+                {quickActions}
               </div>
             </header>
 
@@ -9890,10 +9894,8 @@ function App() {
   return (
     <>
       <CommandPaletteOverlay open={paletteOpen && !!user} onClose={() => setPaletteOpen(false)} onSelect={cmd => setPendingCommand({ ...cmd, _ts: Date.now() })} />
-      {user && typeof V2FloatingBar === 'function' && (
-        <V2FloatingBar onOpenPalette={() => setPaletteOpen(true)} themeMode={themeMode} onToggleTheme={toggleTheme} lang={lang} onToggleLang={toggleLang} />
-      )}
-      {user ? <Dashboard user={user} onLogout={logout} pendingCommand={pendingCommand} onCommandConsumed={() => setPendingCommand(null)} themeMode={themeMode} onToggleTheme={toggleTheme} /> : <Auth onLogin={setUser} />}
+      {user ? <Dashboard user={user} onLogout={logout} pendingCommand={pendingCommand} onCommandConsumed={() => setPendingCommand(null)} themeMode={themeMode} onToggleTheme={toggleTheme}
+        quickActions={typeof V2FloatingBar==='function'?<V2FloatingBar onOpenPalette={() => setPaletteOpen(true)} themeMode={themeMode} onToggleTheme={toggleTheme} lang={lang} onToggleLang={toggleLang}/>:null}/> : <Auth onLogin={setUser} />}
     </>
   );
 }
