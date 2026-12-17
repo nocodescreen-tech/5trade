@@ -103,7 +103,7 @@
       catch(ex){if(id===analysisId.current)setError(ex.message||'Décision indisponible');}
       finally{if(id===analysisId.current)setBusy(false);}
     };
-    const groups={overview:['Surveillance automatique · état de publication','Surveillance persistante des setups (côté serveur)','Dernier scan · repérage sans ordre'],analysis:['Analyser un instrument actif','Six stratégies · observation du flux','OB 5 étoiles · diagnostic','Fiches à compléter avant test'],delivery:['Historique des signaux notifiés','Livraison des alertes'],observations:['Observations prospectives · paper']};
+    const groups={overview:['Surveillance automatique · état de publication','Surveillance persistante des setups (côté serveur)','Dernier scan · repérage sans ordre'],analysis:['Analyser un instrument actif','Six stratégies · observation du flux','OB 5 étoiles · diagnostic','Fiches à compléter avant test'],delivery:['Historique des signaux consignés','Livraison des alertes'],observations:['Observations prospectives · paper']};
     const panel=(title,...children)=>e('section',{className:'panel workspace-section',hidden:!groups[section].includes(title),style:{padding:16,minWidth:0}},e('h3',null,title),...children);
     const table=(headers,rows,empty)=>rows.length?e('div',{className:'research-table-wrap',style:{maxWidth:'100%',overflowX:'auto'}},e('table',{className:'research-table'},
       e('thead',null,e('tr',null,...headers.map(x=>e('th',{key:x,scope:'col'},x)))),
@@ -222,17 +222,17 @@
         e('p',null,scan?.at?displayTime(scan.at)+' · UT : '+((scan.tfs||[]).join(', ')||scan.tf||'non indiquée'):'Aucun cycle terminé disponible.'),
         table(['Instrument/provider','UT','État','Fiche','Raison'],(scan?.resultats||[]).slice(0,25).map(x=>[x.symbole+' · '+value(x.provider),x.tf,x.decision||x.status,x.strategie,x.raison]),'Aucune opportunité dans ce cycle.'),
         !!scan?.erreurs?.length&&e('details',null,e('summary',null,'Refus et données indisponibles'),e('ul',null,...scan.erreurs.map((x,i)=>e('li',{key:i},x))))),
-      panel('Historique des signaux notifiés',
-        e('p',null,'Issues simulées sur cotations, distinctes des trades réellement exécutés.'),
+      panel('Historique des signaux consignés',
+        e('p',null,'Issues simulées sur cotations, distinctes des ordres et des accusés de livraison.'),
         table(['Heure','Instrument/provider','UT','Stratégie','Issue','R simulé'],(feeds.journal?.signaux||[]).map(x=>[displayTime(x.at),x.symbol+' · '+value(x.provider),x.timeframe,x.strategie||x.nom,x.resultat,x.r]),'Aucune entrée disponible.')),
       panel('Livraison des alertes',
         e('p',{className:'research-muted'},'Acceptation par le service ≠ réception confirmée par le destinataire. Aucun accusé utilisateur n’est déduit.'),
-        table(['Clôture','Instrument / fournisseur','Fiche','Identifiant','Évaluation','État','Canaux acceptés','Délai registre'],(feeds.publications?.publications||[]).map(x=>{
+        table(['Clôture','Instrument / fournisseur','Fiche','Référence externe / identifiant','Évaluation','État','Canaux acceptés','Délai registre'],(feeds.publications?.publications||[]).map(x=>{
           const s=x.signal||{},fin=Date.parse(x.finished_at||''),debut=Date.parse(x.created_at||'');
           const elapsed=Number.isFinite(fin)&&Number.isFinite(debut)&&fin>=debut?((fin-debut)/1000).toFixed(1)+' s':'Non mesuré';
           return [displayTime(s.atClose),s.symbol+' · '+value(s.provider),[s.strategieId,s.version].filter(Boolean).join(' · '),
-            x.publication_key||'Non disponible',x.evaluation_id==null?'Non disponible':String(x.evaluation_id),
-            {sending:'Envoi réservé',sent:'Acceptée par un service',uncertain:'Acceptation non confirmée'}[x.state]||x.state,
+            [x.reference,x.publication_key].filter(Boolean).join(' · ')||'Non disponible',x.evaluation_id==null?'Non disponible':String(x.evaluation_id),
+            {sending:'Envoi réservé',blocked:'Non envoyée · Journal non confirmé',sent:'Acceptée par un service',uncertain:'Acceptation non confirmée'}[x.state]||x.state,
             Object.keys(x.channels||{}).filter(k=>x.channels[k]===true).join(', ')||'Aucun confirmé',elapsed];
         }),'Aucune livraison enregistrée.')),
       panel('Observations prospectives · paper',

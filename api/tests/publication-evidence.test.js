@@ -28,6 +28,7 @@ test('SignalPublications.recent SQL query exposes publication_key alongside eval
   assert.match(capturedSql, /\bpublication_key\b/);
   assert.equal(rows[0].publication_key, 'deriv:frxXAUUSD:15m:strat1:1.0.0:BUY:1700000000000');
   assert.equal(rows[0].evaluation_id, 77);
+  assert.equal(rows[0].reference,SignalPublications.reference(rows[0].publication_key));
 });
 
 test('SignalsCenterPage distinguishes service acceptance from recipient receipt and renders publication_key', async () => {
@@ -72,6 +73,7 @@ test('SignalsCenterPage distinguishes service acceptance from recipient receipt 
           success: true,
           publications: [{
             publication_key: 'pub-key-001',
+            reference: '8d259b4b4752d1bdd803c5d7',
             evaluation_id: 91,
             state: 'sent',
             channels: { telegram: true },
@@ -97,7 +99,7 @@ test('SignalsCenterPage distinguishes service acceptance from recipient receipt 
 
   assert.match(tree, /Acceptation par le service ≠ réception confirmée par le destinataire/);
   assert.match(tree, /Acceptée par un service/);
-  assert.match(tree, /pub-key-001/);
+  assert.match(tree, /8d259b4b4752d1bdd803c5d7 · pub-key-001/);
   assert.match(tree, /1\.2 s/);
   assert.match(tree,/Publication bloquée ou prérequis incomplets/);
   assert.match(tree,/Indice synthétique · recherche uniquement/);

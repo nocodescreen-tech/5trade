@@ -125,6 +125,7 @@ function enregistrer(signaux, meta = {}, options = {}) {
   const data = charger();
   const existants = new Set(data.signaux.map(s => s.cle));
   let ajoutes = 0, ignores = 0, fusionnes = 0, publicationsLiees=0;
+  const publicationsConfirmees = [];
   const refusesRisque = [];
 
   // État du compte AVANT la fournée. Les plafonds sont vérifiés ICI, à la prise,
@@ -179,6 +180,7 @@ function enregistrer(signaux, meta = {}, options = {}) {
       if(publication&&!memeTrade.publications?.some(p=>p.key===publication.key)){
         memeTrade.publications=[...(memeTrade.publications||[]),publication];publicationsLiees++;
       }
+      if(publication&&memeTrade.publications?.some(p=>p.key===publication.key&&p.evaluationId===publication.evaluationId))publicationsConfirmees.push(publication);
       const detections = Array.isArray(memeTrade.detections) ? memeTrade.detections
         : [{id:ancienId(memeTrade),version:versionDe(memeTrade),nom:memeTrade.nom || null}];
       if (!detections.some(d=>d.id===s.id && d.version===version)) {
@@ -302,6 +304,7 @@ function enregistrer(signaux, meta = {}, options = {}) {
       r: null
     });
     existants.add(cle);
+    if(publication)publicationsConfirmees.push(publication);
     ajoutes++;
   }
 
@@ -311,7 +314,7 @@ function enregistrer(signaux, meta = {}, options = {}) {
     }
     sauver(data);
   }
-  return { ajoutes, ignores, fusionnes, refusesRisque };
+  return { ajoutes, ignores, fusionnes, refusesRisque, publicationsConfirmees };
 }
 
 // ─── Évaluation ──────────────────────────────────────────────────────────

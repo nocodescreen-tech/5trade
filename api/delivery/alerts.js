@@ -1091,35 +1091,28 @@ async function verifierBrut(force = false) {
       // Avant, le chemin de repli enregistrait la position AVANT ces filtres —
       // une position jamais annoncée restait ouverte au journal, consommait un
       // slot de `maxSimultanes` et faussait `Risque.verifierPrise` au cycle suivant.
+      const metaJournal={symbol:m.symbol,timeframe:m.tf,provider:m.provider,at:closes.at(-1).t};
+      let refPublication=null;
       if(deps.strictPublication){
-        if (deps.journal?.stockage?.().synchronise!==true) {
-          dire({verdict:'Non envoyé — journal durable indisponible'});
-          continue;
-        }
-        try{
-          const s=autorisationPublication;
-          const claimed=await deps.publications?.claim(cle,traceEvaluation.id,{
-            symbol:m.symbol,provider:m.provider,timeframe:m.tf,atClose:closes.at(-1).t+step,
+        const s=autorisationPublication;
+        const prepared=await require('./signal-publications').preparer({
+          publications:deps.publications,journal:deps.journal,key:cle,evaluationId:traceEvaluation.id,
+          snapshot:{symbol:m.symbol,provider:m.provider,timeframe:m.tf,atClose:closes.at(-1).t+step,
             strategieId:profil.id,version:profil.version,ficheHash:profil.ficheHash??null,
-            direction:s.direction,levels:s.levels,rr,snapshotVersion:'signal-publication-v1'
-          });
-          if(claimed!==true){dire({verdict:'Non envoyé — déjà réservé ou registre de livraison indisponible'});continue;}
-        }catch{dire({verdict:'Non envoyé — registre de livraison indisponible'});continue;}
+            direction:s.direction,levels:s.levels,rr,snapshotVersion:'signal-publication-v1'},
+          plan:{...SignalPolicy.planJournal(s),at:metaJournal.at,strategieId:profil.id,strategieVersion:profil.version},
+          meta:metaJournal
+        });
+        if(!prepared.ok){dire({verdict:'Non envoyé — '+prepared.reason});continue;}
+        refPublication=prepared.reference;
+      }else{
+        const retenus=(decision?.signauxRetenus||[]).filter(x=>x.executable===true);
+        if(retenus.length){
+          try{deps.journal?.enregistrer?.(retenus,metaJournal);}
+          catch{dire({verdict:'Alerte validée mais journal indisponible'});}
+        }
       }
-      const journaliser=()=>{
-        if(!deps.journal||typeof deps.journal.enregistrer!=='function')return;
-        const retenus=autorisationPublication?.ok?[{...SignalPolicy.planJournal(autorisationPublication),
-          at:closes.at(-1).t,
-          strategieId:profil.id,strategieVersion:profil.version,publicationKey:cle,evaluationId:String(traceEvaluation.id)}]:
-          (decision?.signauxRetenus||[]).filter(x=>x.executable===true);
-        if(!retenus.length)return;
-        try{
-          deps.journal.enregistrer(retenus,{symbol:m.symbol,timeframe:m.tf,provider:m.provider,at:closes.at(-1).t});
-        }catch{dire({verdict:'Alerte validée mais journal indisponible'});}
-      };
-      if(!deps.strictPublication)journaliser();
 
-      const refPublication=deps.strictPublication?require('node:crypto').createHash('sha256').update(cle).digest('hex').slice(0,24):null;
       const msg = compose(v, m, r.candles[r.candles.length - 1].c, { confluence: decision?.confluence, rr: rr, multi: decision ? { signaux: decision.signaux, synthese: decision.synthese, carte: decision.carte } : multi });
       if(refPublication){msg.subject+=' · Réf. '+refPublication;msg.html+='<p>Référence de publication : '+refPublication+'</p>';}
       let emailOk = false;
@@ -1153,10 +1146,6 @@ async function verifierBrut(force = false) {
       if (!emailOk && !pushOk && !telegramOk) {
         dire({verdict:deps.strictPublication?'Livraison non confirmée — aucune relance automatique':'aucune livraison confirmée — nouvelle tentative possible'});
         continue;
-      }
-      if(deps.strictPublication){
-        journaliser();
-        if(typeof deps.journal?.viderStockage==='function'&&!await deps.journal.viderStockage())dire({verdict:'Livraison confirmée ; sauvegarde du journal non confirmée'});
       }
       c.deja.push(cle);
       c.dejaAt = { ...(c.dejaAt || {}), [cle]: Date.now() };

@@ -6955,7 +6955,10 @@ function tinyPng(W = 64, H = 40) {
     ok('le journal n\'enregistre qu\'après tous les filtres',
       (() => {
         const a = fs.readFileSync(path.join(__dirname, 'delivery', 'alerts.js'), 'utf8');
-        const iJournal = a.indexOf('deps.journal.enregistrer(');
+        const iStrict = a.indexOf("require('./signal-publications').preparer(");
+        const iLegacy = a.indexOf('deps.journal?.enregistrer?.(');
+        const iTransport = a.indexOf('deps.sendMail({to:c.email');
+        const iJournal = Math.min(iStrict,iLegacy);
         const avant = [
           ['filtre économique', 'deps.filtreNews(m.symbol)'],
           ['désaccord', 'c.refuserDesaccord && v.contradiction'],
@@ -6966,7 +6969,7 @@ function tinyPng(W = 64, H = 40) {
           const i = a.indexOf(marqueur);
           return i < 0 || i > iJournal;
         }).map(([nom]) => nom);
-        return iJournal > 0 && fautifs.length === 0;
+        return iJournal > 0 && fautifs.length === 0 && iTransport > Math.max(iStrict,iLegacy);
       })());
     ok('le journal n enregistre que les signaux RETENUS et execuctables',
       (() => {

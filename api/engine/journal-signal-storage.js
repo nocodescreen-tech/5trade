@@ -11,9 +11,15 @@ function fusionLigne(remote, local) {
   if (!remote) return local;
   if (!local) return remote;
   const tr = terminal(remote), tl = terminal(local);
+  // Le suivi d'une issue ne doit jamais effacer la preuve d'une publication.
+  const publications = new Map();
+  for (const row of [remote,local]) for (const proof of (Array.isArray(row.publications)?row.publications:[])) {
+    if (typeof proof?.key==='string' && !publications.has(proof.key))publications.set(proof.key,proof);
+  }
+  const preuves=publications.size?{publications:[...publications.values()]}:{};
   // Une clôture divergente n'est pas remplacée en silence ni transformée en R.
   if (tr && tl && remote.resultat !== local.resultat) return {
-    ...remote, conflitHistorique:true,
+    ...remote, ...preuves, conflitHistorique:true,
     issueAlternative:{resultat:local.resultat,leveLe:local.leveLe ?? null,r:local.r ?? null}
   };
   const winner = tr !== tl ? (tr ? remote : local) :
@@ -23,7 +29,7 @@ function fusionLigne(remote, local) {
     ...(Array.isArray(local.concepts)?local.concepts:[])])];
   const detections = new Map([...((Array.isArray(remote.detections)?remote.detections:[])),
     ...((Array.isArray(local.detections)?local.detections:[]))].filter(Boolean).map(d=>[JSON.stringify([d.id,d.version]),d]));
-  return {...winner,...((remote.conflitHistorique || local.conflitHistorique) ? {conflitHistorique:true,issueAlternative:remote.issueAlternative ?? local.issueAlternative ?? null} : {}),...(concepts.length?{concepts}:{}),...(detections.size?{detections:[...detections.values()]}:{})};
+  return {...winner,...preuves,...((remote.conflitHistorique || local.conflitHistorique) ? {conflitHistorique:true,issueAlternative:remote.issueAlternative ?? local.issueAlternative ?? null} : {}),...(concepts.length?{concepts}:{}),...(detections.size?{detections:[...detections.values()]}:{})};
 }
 function fusionDonnees(remote, local) {
   const lignes = new Map((remote.signaux || []).filter(sensible).map(s=>[s.cle,s]));
