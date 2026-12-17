@@ -1,94 +1,96 @@
 /* ═══════════════════════════════════════════════════════════════
-   5TRADE PRO V2.0 — DESIGN SYSTEM INSTITUTIONNEL
-   Zéro dégradé. Que des aplats, des traits nets, des ombres sobres.
-   Deux thèmes strictement symétriques : mêmes rôles, teintes inversées.
+   5TRADE — UI / UX DESIGN BOOK (5DEV GRAPHITE-GREEN + ORANGE)
+   Zéro dégradé. Aplats nets, traits sobres, chiffres tabulaires.
+   Deux thèmes fonctionnels : sombre (#0C1419) et clair (#F5F6F4).
    ═══════════════════════════════════════════════════════════════ */
 
-/* ── Thème SOMBRE (défaut : aucun attribut data-theme) ──────── */
 :root {
-  /* Surfaces — palette institutionnelle 5TRADE PRO V2.0 */
-  --bg:        #0B0E12;
-  --panel:     #13171D;
-  --panel2:    #1C232C;
-  --panel3:    #242D38;
-  --panel-soft:#1C232C;
+  --bg:        #0C1419;
+  --panel:     #142127;
+  --panel2:    #192A32;
+  --panel3:    #20343E;
+  --panel-soft:#192A32;
 
-  /* Traits */
-  --border:    #29323D;
-  --border2:   #374252;
+  --border:    #253740;
+  --border2:   #334A55;
 
-  /* Texte */
-  --txt:       #F1F5F9;
-  --txt-muted: #94A3B8;
-  --txt-dim:   #64748B;
+  --txt:       #F1F5F6;
+  --txt-muted: #9DB0B8;
+  --txt-dim:   #7A8E96;
 
-  /* Couleurs de sens */
-  --brand:     #F97316;
-  --brand-secondary: #FB923C;
-  --brand-ink: #FFFFFF;
-  --brand-bg:  #2B180B;
-  --ai-purple: #7C3AED;
-  --ai-purple-bg: #1E1333;
-  --ok:        #10B981;
-  --warn:      #F59E0B;
-  --bad:       #EF4444;
-  --info:      #3B82F6;
-  --ok-bg:     #0B2A20;
-  --warn-bg:   #2C1F08;
-  --bad-bg:    #2D1114;
-  --info-bg:   #10203A;
+  /* Sémantique 5DEV Design Book */
+  --brand:     #FF824C;
+  --brand-secondary: #FF9A6E;
+  --brand-ink: #0C1419;
+  --brand-bg:  #2B1B15;
+  --ai-purple: #A78BFA;
+  --ai-purple-bg: #1F1836;
+  --ok:        #56D4AA;
+  --green:     #56D4AA;
+  --warn:      #F2C36F;
+  --bad:       #FF8C8F;
+  --info:      #88BFFC;
+  --ok-bg:     #0E2B24;
+  --warn-bg:   #2D2412;
+  --bad-bg:    #31181C;
+  --info-bg:   #12263A;
 
-  /* Élévations */
-  --shadow:    0 1px 2px rgba(0,0,0,.40);
-  --shadow-lg: 0 8px 24px rgba(0,0,0,.50);
-
-  /* Barre d'en-tête */
-  --hdr-bg:    rgba(11,14,18,.92);
+  --shadow:    0 1px 2px rgba(0,0,0,.38);
+  --shadow-lg: 0 8px 24px rgba(0,0,0,.48);
+  --hdr-bg:    rgba(12,20,25,.94);
 
   color-scheme: dark;
 }
 
-/* ── Thème CLAIR — mêmes rôles, teintes inversées ──────────── */
 html[data-theme="light"] {
-  --bg:        #F6F7F9;
+  --bg:        #F5F6F4;
   --panel:     #FFFFFF;
-  --panel2:    #F1F3F6;
-  --panel3:    #E5E8EE;
-  --panel-soft:#F1F3F6;
+  --panel2:    #EDF0EF;
+  --panel3:    #E1E6E4;
+  --panel-soft:#EDF0EF;
 
-  --border:    #DCE1E8;
-  --border2:   #C3CBD6;
+  --border:    #D5DCD9;
+  --border2:   #BAC4C0;
 
-  --txt:       #111827;
-  --txt-muted: #4B5563;
-  --txt-dim:   #6B7280;
+  --txt:       #0F171A;
+  --txt-muted: #465459;
+  --txt-dim:   #5A696F;
 
-  --brand:     #EA580C;
-  --brand-secondary: #F97316;
+  --brand:     #C84D1B;
+  --brand-secondary: #EA580C;
   --brand-ink: #FFFFFF;
-  --brand-bg:  #FFF1E6;
+  --brand-bg:  #FFF0E8;
   --ai-purple: #6D28D9;
   --ai-purple-bg: #F1EAFE;
-  --ok:        #059669;
-  --warn:      #D97706;
-  --bad:       #DC2626;
-  --info:      #2563EB;
+  --ok:        #0F7B58;
+  --green:     #0F7B58;
+  --warn:      #A16207;
+  --bad:       #C82333;
+  --info:      #1D4ED8;
   --ok-bg:     #E6F7F1;
   --warn-bg:   #FDF3E3;
   --bad-bg:    #FDECEC;
   --info-bg:   #EAF1FE;
 
-  --shadow:    0 1px 2px rgba(17,24,39,.06);
-  --shadow-lg: 0 8px 24px rgba(17,24,39,.10);
-
-  --hdr-bg:    rgba(255,255,255,.94);
+  --shadow:    0 1px 2px rgba(15,23,26,.06);
+  --shadow-lg: 0 8px 24px rgba(15,23,26,.10);
+  --hdr-bg:    rgba(255,255,255,.95);
 
   color-scheme: light;
 }
 
-/* Alias de compatibilité pour les composants JSX existants */
 :root {
   --muted: var(--txt-muted);
   --dim:   var(--txt-dim);
   --accent: var(--brand);
+  --accent2: var(--brand-secondary);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

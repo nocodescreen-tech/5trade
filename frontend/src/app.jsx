@@ -9427,7 +9427,7 @@ const ROUTE_TO_TAB = {
   '/risk': 'risk',
   '/macro': 'macro',
   '/ai': 'pilote',
-  '/news': 'news',
+  '/news': 'macro',
   '/alerts': 'alerts',
   '/tools': 'outils',
   '/system': 'systeme',
@@ -9451,7 +9451,7 @@ const TAB_TO_ROUTE = {
   systeme: '/system'
 };
 
-function Dashboard({ user, onLogout, pendingCommand, onCommandConsumed }) {
+function Dashboard({ user, onLogout, pendingCommand, onCommandConsumed, themeMode, onToggleTheme }) {
   const [tab, setTab] = useState(() => ROUTE_TO_TAB[typeof window !== 'undefined' ? window.location.pathname : ''] || 'live');
   const [plusOuvert, setPlusOuvert] = useState(false);
   const [workspaceCompact,setWorkspaceCompact] = useState(()=>{try{return localStorage.getItem('5trade_sidebar_compact')==='1';}catch{return false;}});
@@ -9663,6 +9663,13 @@ function Dashboard({ user, onLogout, pendingCommand, onCommandConsumed }) {
                     onClick={() => setRaccourcisModal(true)} title="Raccourcis clavier pro">
                     <i className="fas fa-keyboard" style={{ marginRight: 4 }}></i>Touches
                   </button>
+                  {typeof onToggleTheme === 'function' && (
+                    <button className="btn ghost sm" style={{ padding: '4px 8px', fontSize: 11 }}
+                      onClick={onToggleTheme} title={themeMode === 'light' ? 'Passer en mode sombre' : 'Passer en mode clair'}>
+                      <i className={`fas ${themeMode === 'light' ? 'fa-moon' : 'fa-sun'}`} style={{ marginRight: 4, color: 'var(--accent)' }}></i>
+                      {themeMode === 'light' ? 'Sombre' : 'Clair'}
+                    </button>
+                  )}
                   <span style={{ fontSize:12.5, color:'var(--muted)' }}>
                     <i className="fas fa-user-astronaut" style={{ marginRight:6 }}></i>
                     {user.username}
@@ -9847,7 +9854,7 @@ function App() {
       {user && typeof V2FloatingBar === 'function' && (
         <V2FloatingBar onOpenPalette={() => setPaletteOpen(true)} themeMode={themeMode} onToggleTheme={toggleTheme} lang={lang} onToggleLang={toggleLang} />
       )}
-      {user ? <Dashboard user={user} onLogout={logout} pendingCommand={pendingCommand} onCommandConsumed={() => setPendingCommand(null)} /> : <Auth onLogin={setUser} />}
+      {user ? <Dashboard user={user} onLogout={logout} pendingCommand={pendingCommand} onCommandConsumed={() => setPendingCommand(null)} themeMode={themeMode} onToggleTheme={toggleTheme} /> : <Auth onLogin={setUser} />}
     </>
   );
 }
