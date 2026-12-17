@@ -124,4 +124,115 @@ describe('Strategy Timeframe Profile Engine', () => {
     assert.deepEqual(parseResp.profile.required, ['4h', '15m']);
     assert.deepEqual(parseResp.profile.excluded, ['5m']);
   });
+
+  it('unifies StrategyTimeframeProfile with StrategyContract and OrchestrateurTF (W1 check & shared roles)', () => {
+    const Contract = require('../strategy-engine/strategy-contract');
+    const Orch = require('../strategy-engine/orchestrateur-tf');
+
+    assert.equal(Contract.checkProviderTfSupport('1w', 'deriv').supported, false);
+    assert.equal(Contract.checkProviderTfSupport('1w', 'binance').supported, true);
+
+    const crtH4M15 = Contract.fromStrategyTimeframeProfile(PRESET_PROFILES.CRT_H4_M15, { provider: 'deriv' });
+    assert.equal(crtH4M15.valid, true);
+    assert.deepEqual(crtH4M15.timeframes.context, ['4h']);
+    assert.deepEqual(crtH4M15.timeframes.confirmation, ['15m']);
+    assert.deepEqual(crtH4M15.timeframes.execution, ['15m']);
+
+    const crtD1H1 = Contract.fromStrategyTimeframeProfile(PRESET_PROFILES.CRT_D1_H1, { provider: 'deriv' });
+    assert.equal(crtD1H1.valid, true);
+
+    const smcIntraday = Contract.fromStrategyTimeframeProfile(PRESET_PROFILES.SMC_INTRADAY, { provider: 'deriv' });
+    assert.equal(smcIntraday.valid, true);
+
+    const monoM15 = Contract.fromStrategyTimeframeProfile(createStrategyTimeframeProfile({
+      id: 'MONO_M15',
+      required: ['15m'],
+      roles: { context: '15m', execution: '15m' }
+    }), { provider: 'deriv' });
+    assert.equal(monoM15.valid, true);
+
+    const swingDeriv = Contract.fromStrategyTimeframeProfile(PRESET_PROFILES.SWING_W1_D1_H4, { provider: 'deriv' });
+    assert.equal(swingDeriv.valid, false);
+    assert.ok(swingDeriv.erreurs.some((e) => /1w/i.test(e)));
+
+    const swingBinance = Contract.fromStrategyTimeframeProfile(PRESET_PROFILES.SWING_W1_D1_H4, { provider: 'binance' });
+    assert.equal(swingBinance.valid, true);
+
+    const { unites } = Orch.unitesOrdonnees({ timeframes: crtH4M15.timeframes });
+    const tf15 = unites.find((x) => x.tf === '15m');
+    assert.ok(tf15);
+    assert.ok(tf15.roles.includes('confirmation'));
+    assert.ok(tf15.roles.includes('execution'));
+  });
+
+  it('enforces chronological SMC Liquidity Sweep + OB + FVG Retest sequence', () => {
+    const { evaluateSmcSweepObFvgRetest } = require('../engine/market-structure-intelligence');
+    const baseT = 1_700_000_000_000;
+    const step = 900_000;
+
+    // Case 1: Flat/no-sweep candles -> never CONFIRMED
+    const flat = makeCandles(25, 100);
+    const noSweep = evaluateSmcSweepObFvgRetest({ execCandles: flat, tf: '15m', nowMs: flat[flat.length - 1].t + step });
+    assert.equal(noSweep.confirmed, false);
+    assert.notEqual(noSweep.status, 'CONFIRMED');
+
+    // Case 2: Valid chronological SSL Sweep -> Bullish Displacement + OB/FVG -> Retest -> Bullish Confirmation
+    const candles = [];
+    // Build swing low around 100 at idx 6, then bounce to 105
+    for (let i = 0; i < 16; i++) {
+      const price = i === 6 ? 100 : (i < 6 ? 104 - i * 0.5 : 101 + (i - 6) * 0.4);
+      candles.push({ t: baseT + i * step, o: price, h: price + 0.8, l: price - 0.6, c: price + 0.2, closed: true });
+    }
+    // idx 16: Sweep below 100 (l=98.8) closing back above 100.3
+    candles.push({ t: baseT + 16 * step, o: 101.0, h: 101.2, l: 98.8, c: 100.4, closed: true });
+    // idx 17: Bearish/pre-displacement candle (OB origin)
+    candles.push({ t: baseT + 17 * step, o: 100.5, h: 100.8, l: 99.7, c: 99.9, closed: true });
+    // idx 18: Strong bullish displacement creating FVG (l=100.6, h=103.8)
+    candles.push({ t: baseT + 18 * step, o: 100.0, h: 103.8, l: 99.9, c: 103.5, closed: true });
+    // idx 19: Continuation up leaving gap above idx 17 high (100.8) -> l=102.0 > 100.8 -> FVG [100.8, 102.0]
+    candles.push({ t: baseT + 19 * step, o: 103.5, h: 104.5, l: 102.0, c: 104.2, closed: true });
+    // idx 20: Retest back into OB/FVG zone [99.7..102.0] and bullish rejection close
+    candles.push({ t: baseT + 20 * step, o: 102.2, h: 102.9, l: 100.4, c: 102.6, closed: true });
+
+    const confirmedRes = evaluateSmcSweepObFvgRetest({
+      execCandles: candles,
+      tf: '15m',
+      nowMs: candles[candles.length - 1].t + step
+    });
+    assert.equal(confirmedRes.confirmed, true);
+    assert.equal(confirmedRes.status, 'CONFIRMED');
+    assert.equal(confirmedRes.direction, 'BULLISH');
+    assert.equal(confirmedRes.chronology.strictlyOrdered, true);
+    assert.ok(confirmedRes.chronology.tSweep < confirmedRes.chronology.tZone);
+    assert.ok(confirmedRes.chronology.tZone < confirmedRes.chronology.tRetest);
+    assert.ok(confirmedRes.entry > confirmedRes.invalidation);
+    assert.ok(confirmedRes.tp1 > confirmedRes.entry);
+  });
+
+  it('supports generalized H4/M15 and H1/M5 variants for S/R Retest and Supply/Demand', () => {
+    const SR = require('../engine/sr-retest-research');
+    const SD = require('../engine/supply-demand-walk-forward');
+
+    const assets = [{ symbol: 'EURUSD', provider: 'deriv', actif: true }];
+    const srDocs = [{ id: 'sr-1', title: 'Support / Resistance Retest' }];
+    const sdDocs = [{ id: 'sd-1', title: 'Supply / Demand Institutional' }];
+
+    const srH4M15 = SR.candidatsPourProfil(srDocs, {
+      symbol: 'EURUSD',
+      provider: 'deriv',
+      tf: '15m',
+      profile: { contextTf: 'H4', confirmTf: 'M15', execTf: 'M15' }
+    }, assets);
+    assert.equal(srH4M15[0].eligible, true);
+    assert.equal(srH4M15[0].execTf, '15m');
+
+    const sdH1M5 = SD.candidatsPourProfil(sdDocs, {
+      symbol: 'EURUSD',
+      provider: 'deriv',
+      tf: '5m',
+      profile: { contextTf: 'H1', execTf: 'M5' }
+    }, assets);
+    assert.equal(sdH1M5[0].eligible, true);
+    assert.equal(sdH1M5[0].execTf, '5m');
+  });
 });

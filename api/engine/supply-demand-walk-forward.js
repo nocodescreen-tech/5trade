@@ -165,4 +165,21 @@ async function executer({series,symbol,doc,reglages,fees,train,test,maxFolds=3,i
   qualificationRecherche:result.ok?WF.qualificationRecherche(result.candidates,result.folds,result.outOfSample,{varianteFigee:true}):undefined};
 }
 
-module.exports={units,scope,correspond,configurer,version,avancer,rejouer,executer,hash,AUTOMATIQUE,preparer,candidats};
+function candidatsPourProfil(docs,{symbol,provider,tf,profile},actifs,fees,frais=F){
+ const execTf=String(profile?.execTf||tf||'5m').toLowerCase().replace(/^m(\d+)$/,'$1m').replace(/^h(\d+)$/,'$1h');
+ const available=(actifs||[]).filter(x=>x.actif!==false&&(!provider||x.provider===provider));
+ const eligible=Boolean(symbol)&&available.some(x=>x.symbol===symbol)&&(!tf||String(tf).toLowerCase()===execTf);
+ const matchSd=d=>correspond(d)||/supply.*demand|offre.*demande/i.test(String(d?.title||''));
+ return (docs||[]).filter(matchSd).map(d=>{
+  const diagnostic=SourcedRule.diagnostiquer(d);
+  return {id:d.id,titre:d.title,eligible,supplyDemand:true,execTf,profile:profile||null,
+   instrument:available[0]?.symbol||null,preparation:{id:AUTOMATIQUE.id,resume:AUTOMATIQUE.resume},
+   rechercheExecutable:diagnostic.regle,rechercheDiagnostic:diagnostic.etat,
+   motif:eligible?null:`Variante Supply/Demand paramétrable pour ${execTf} sur un instrument actif.`};
+ });
+}
+function preparerVariante(doc,{profile,reglages=AUTOMATIQUE}={}){
+ return {doc,profile:profile||{contextTf:'H4',zoneTf:'H1',confirmTf:'M15',execTf:'M5'},reglages,mode:'variante_recherche',publicationAutorisee:false};
+}
+
+module.exports={units,scope,correspond,configurer,version,avancer,rejouer,executer,hash,AUTOMATIQUE,preparer,preparerVariante,candidats,candidatsPourProfil};

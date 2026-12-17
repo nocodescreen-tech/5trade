@@ -12,15 +12,39 @@
 
 const CLASSES_CONNUES = ['forex', 'indices', 'metaux', 'energies', 'crypto', 'synthetique'];
 const REGIMES_CONNUS = ['trending', 'ranging', 'volatil', 'faible volatilite', 'reversal'];
-const TF_VALIDES = ['1m', '5m', '15m', '30m', '1h', '4h', '1d'];
+const TF_VALIDES = ['1m', '5m', '15m', '30m', '1h', '4h', '1d', '1w'];
+const PROVIDER_UNSUPPORTED_TFS = Object.freeze({
+  deriv: new Set(['1w']),
+  yahoo: new Set([])
+});
+function checkProviderTfSupport(tf, provider = '') {
+  const { tfCanonique } = require('./orchestrateur-tf');
+  const canon = tfCanonique(tf) || String(tf || '').toLowerCase();
+  const prov = String(provider || '').trim().toLowerCase();
+  if (!TF_VALIDES.includes(canon)) return { supported: false, reason: `Unité inconnue « ${tf} »` };
+  if (prov && PROVIDER_UNSUPPORTED_TFS[prov]?.has(canon)) {
+    return { supported: false, reason: `Unité ${canon.toUpperCase()} non disponible nativement sur ${prov}` };
+  }
+  return { supported: true, tf: canon, provider: prov || null };
+}
 const ROLE_ALIASES = {
-  context: ['context', 'contexte'], setup: ['setup'], confirmation: ['confirmation'],
-  execution: ['execution', 'entree'], refinement: ['refinement', 'affinement'],
-  surveillance: ['surveillance', 'veille'],
+  context: ['context', 'contexte'],
+  reference: ['reference', 'ref'],
+  structure: ['structure'],
+  zones: ['zones', 'zone'],
+  liquidity: ['liquidity', 'liquidite'],
+  setup: ['setup'],
+  confirmation: ['confirmation'],
+  execution: ['execution', 'entree', 'trigger', 'declenchement'],
+  refinement: ['refinement', 'affinement'],
+  surveillance: ['surveillance', 'veille', 'tracking', 'suivi']
 };
 
-function normaliserUnites(tfs) {
+function normaliserUnites(tfs, options = {}) {
   const { tfCanonique, minutes } = require('./orchestrateur-tf');
+  const isProfileObj = Boolean(tfs && typeof tfs === 'object' && !Array.isArray(tfs) && (tfs.profileHash || tfs.activeTimeframes || tfs.roles));
+  const allowSharedRoles = Boolean(options.allowSharedRoles || isProfileObj);
+  const srcTfs = isProfileObj && tfs.roles ? tfs.roles : tfs;
   const erreurs = [], timeframes = { context: [], confirmation: [], execution: [] };
   const seen = new Set();
   const nettoyer = (raw, role) => {
@@ -30,35 +54,70 @@ function normaliserUnites(tfs) {
       if (!tf || !TF_VALIDES.includes(tf)) {
         erreurs.push(`timeframes.${role} : unité inconnue « ${String(entry)} »`); return null;
       }
-      if (seen.has(tf)) erreurs.push(`timeframes : unité répétée « ${tf} »`);
+      if (!allowSharedRoles && seen.has(tf)) erreurs.push(`timeframes : unité répétée « ${tf} »`);
       seen.add(tf);
       return tf;
     }).filter(Boolean);
   };
-  if (Array.isArray(tfs)) {
-    const units = nettoyer(tfs, 'legacy').sort((a,b) => minutes(b)-minutes(a));
+  if (Array.isArray(srcTfs)) {
+    const units = nettoyer(srcTfs, 'legacy').sort((a,b) => minutes(b)-minutes(a));
     if (units.length >= 2) {
       timeframes.context = [units[0]];
       timeframes.confirmation = units.slice(1,-1);
     }
     timeframes.execution = units.length ? [units.at(-1)] : [];
-  } else if (tfs && typeof tfs === 'object') {
+  } else if (srcTfs && typeof srcTfs === 'object') {
     for (const [role,aliases] of Object.entries(ROLE_ALIASES)) {
-      const found = aliases.filter(k=>Object.hasOwn(tfs,k));
+      const found = aliases.filter(k=>Object.hasOwn(srcTfs,k));
       if (found.length > 1) erreurs.push(`timeframes.${role} : rôle déclaré plusieurs fois`);
-      if (found.length) timeframes[role] = nettoyer(tfs[found[0]],role);
+      if (found.length && srcTfs[found[0]] != null) timeframes[role] = nettoyer(srcTfs[found[0]],role);
     }
-    const unknown = Object.keys(tfs).filter(k=>!Object.values(ROLE_ALIASES).flat().includes(k));
+    const unknown = Object.keys(srcTfs).filter(k=>!Object.values(ROLE_ALIASES).flat().includes(k));
     if(unknown.length) erreurs.push(`timeframes : rôle(s) inconnu(s) ${unknown.join(', ')}`);
   }
-  const descending=['context','setup','confirmation','execution','refinement'].filter(role=>timeframes[role]?.length);
+  const descending=['context','reference','structure','zones','setup','liquidity','confirmation','execution','refinement'].filter(role=>timeframes[role]?.length);
   for(let i=1;i<descending.length;i++){
     const h=descending[i-1], l=descending[i];
-    if(Math.min(...timeframes[h].map(minutes))<=Math.max(...timeframes[l].map(minutes)))
+    const hMin = Math.min(...timeframes[h].map(minutes));
+    const lMax = Math.max(...timeframes[l].map(minutes));
+    if (allowSharedRoles ? hMin < lMax : hMin <= lMax)
       erreurs.push(`timeframes.${l} : doit utiliser des unités inférieures à ${h}`);
   }
-  if (!timeframes.execution.length) erreurs.push("aucune unité de temps d'exécution exploitable");
+  if (!timeframes.execution.length && allowSharedRoles) {
+    if (timeframes.confirmation?.length) {
+      timeframes.execution = [...timeframes.confirmation];
+    } else if (timeframes.context?.length) {
+      timeframes.execution = [timeframes.context[timeframes.context.length - 1]];
+    }
+  }
+  if (!timeframes.execution.length) {
+    erreurs.push("aucune unité de temps d'exécution exploitable");
+  }
   return { timeframes, erreurs };
+}
+
+function fromStrategyTimeframeProfile(profile, { provider = '' } = {}) {
+  if (!profile || typeof profile !== 'object') {
+    return { valid: false, erreurs: ['Profil temporel requis'] };
+  }
+  const { timeframes, erreurs } = normaliserUnites(profile, { allowSharedRoles: true });
+  const providerErrors = [];
+  if (provider) {
+    for (const tf of (profile.required || [])) {
+      const chk = checkProviderTfSupport(tf, provider);
+      if (!chk.supported) providerErrors.push(chk.reason);
+    }
+  }
+  const allErrors = [...erreurs, ...providerErrors];
+  return {
+    valid: allErrors.length === 0,
+    erreurs: allErrors,
+    timeframes,
+    required: profile.required || [],
+    optional: profile.optional || [],
+    excluded: profile.excluded || [],
+    profileHash: profile.profileHash || null
+  };
 }
 
 // Exact scopes are kept in the immutable market list instead of widening
@@ -293,4 +352,4 @@ function filtrerParClasse(matched, symbole, meta = {}) {
   return { instrument, compatibles, refusees, nonDeclarees };
 }
 
-module.exports = { valider, compatibilite, filtrerParClasse, CLASSES_CONNUES, REGIMES_CONNUS, TF_VALIDES, marchesDeclares, marcheConnu, marcheCompatible, normaliserUnites, normaliserEtapes };
+module.exports = { valider, compatibilite, filtrerParClasse, CLASSES_CONNUES, REGIMES_CONNUS, TF_VALIDES, marchesDeclares, marcheConnu, marcheCompatible, normaliserUnites, normaliserEtapes, checkProviderTfSupport, fromStrategyTimeframeProfile };

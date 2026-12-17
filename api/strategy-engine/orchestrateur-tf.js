@@ -53,13 +53,14 @@ function rolesDe(fiche) {
   const roles = { contexte: [], setup: [], confirmation: [], execution: [], refinement: [], surveillance: [] };
 
   if (tfs && !Array.isArray(tfs) && typeof tfs === 'object') {
+    const src = tfs.roles && typeof tfs.roles === 'object' ? tfs.roles : tfs;
     const prendre = v => (Array.isArray(v) ? v : (v ? [v] : [])).map(String);
-    roles.contexte = prendre(tfs.context || tfs.contexte);
-    roles.setup = prendre(tfs.setup ?? tfs.preparation);
-    roles.confirmation = prendre(tfs.confirmation);
-    roles.execution = prendre(tfs.execution || tfs.entree);
-    roles.refinement = prendre(tfs.refinement ?? tfs.affinement);
-    roles.surveillance = prendre(tfs.surveillance || tfs.veille);
+    roles.contexte = prendre(src.context || src.contexte || src.reference);
+    roles.setup = prendre(src.setup ?? src.preparation ?? src.zones ?? src.structure);
+    roles.confirmation = prendre(src.confirmation ?? src.liquidity);
+    roles.execution = prendre(src.execution || src.entree || src.trigger);
+    roles.refinement = prendre(src.refinement ?? src.affinement);
+    roles.surveillance = prendre(src.surveillance || src.veille || src.tracking);
     if (ORDRE_ROLES.some(role => roles[role].length)) {
       return { ...roles, source: 'declares' };
     }
@@ -89,7 +90,12 @@ function unitesOrdonnees(fiche) {
   const sortie = [];
   for (const role of ORDRE_ROLES) {
     for (const tf of [...roles[role]].sort((a,b)=>minutes(b)-minutes(a))) {
-      if (!sortie.some(x => x.tf === tf)) sortie.push({ tf, role });
+      const existing = sortie.find(x => x.tf === tf);
+      if (existing) {
+        if (!existing.roles.includes(role)) existing.roles.push(role);
+      } else {
+        sortie.push({ tf, role, roles: [role] });
+      }
     }
   }
   return { unites: sortie, roles };
@@ -244,7 +250,7 @@ function cloturesA(candles, tf, at) {
 }
 function tfCanonique(tf) {
   const m = minutes(tf);
-  return ({1:'1m',5:'5m',15:'15m',30:'30m',60:'1h',240:'4h',1440:'1d'})[m] || null;
+  return ({1:'1m',5:'5m',15:'15m',30:'30m',60:'1h',240:'4h',1440:'1d',10080:'1w'})[m] || null;
 }
 function contratParcours(fiche, tf) {
   const tfTravail=tfCanonique(tf);
