@@ -11,28 +11,49 @@ const error=(message,status=422)=>Object.assign(Error(message),{status});
 const POLICY='exact-wf-cost-stress-v1';
 const COST_MULTIPLIER=1.5;
 const VALID_ID=/^[a-z0-9][a-z0-9_.:-]{0,119}$/i;
-const VALID_MARKET=/^[a-z0-9][a-z0-9^=_.-]{0,63}$/i;
+const VALID_MARKET=/^[a-z0-9^][a-z0-9^=_.\/-]{0,63}$/i;
 
 function inputScope(value, market){
  const b=value||{};
  if(Object.keys(b).some(k=>!['strategyId','symbol','provider','tf'].includes(k))||
   typeof b.strategyId!=='string'||!VALID_ID.test(b.strategyId)||typeof b.symbol!=='string'||!VALID_MARKET.test(b.symbol)||
-  !['deriv','yahoo','binance'].includes(b.provider)||!Object.hasOwn(market.TF_MS,b.tf))throw error('Une fiche, un instrument, un fournisseur et une unité déclarée sont requis',400);
+  !['deriv','yahoo','binance','twelvedata'].includes(b.provider)||!Object.hasOwn(market.TF_MS,b.tf))throw error('Une fiche, un instrument, un fournisseur et une unité déclarée sont requis',400);
  return {id:b.strategyId,symbol:b.symbol,provider:b.provider,tf:b.tf};
 }
 
 // Admission is shared by manual qualification and the scheduler. Only native
 // continuous feeds are supported until we can replay closed sessions/news
 // without interpreting gaps as candles or guessing historic context.
-function marketContext({symbol,provider},market){
+function marketReadiness({symbol,provider},market){
  const classification=classifier(symbol,{provider});
+ let item;
+ try {
+  const source=market.providerById?.(provider);
+  if(source?.id===provider)item=source.symbols?.find(row=>row.symbol===symbol);
+ } catch { /* Yahoo history is a separate adapter, not a Radar provider. */ }
+ const blockers=[];
+ let context=null;
  if(provider==='deriv'&&classification.classe==='synthetique')
-  return {mode:'continuous',venue:'deriv-synthetic'};
- if(provider==='binance'&&classification.classe==='crypto'&&!classification.proxy&&
-  market.providerById?.('binance')?.symbols?.some(item=>item.symbol===symbol&&item.kind==='crypto'))
-  return {mode:'continuous',venue:'binance-spot'};
- return null;
+  context={mode:'continuous',venue:'deriv-synthetic'};
+ else if(provider==='binance'&&classification.classe==='crypto'&&!classification.proxy&&item?.kind==='crypto')
+  context={mode:'continuous',venue:'binance-spot'};
+ else if(classification.proxy)
+  blockers.push('PROXY_NON_ADMISSIBLE');
+ else {
+  if(provider==='twelvedata')blockers.push('ARCHIVE_FOURNISSEUR_NON_CONNECTEE');
+  if(provider==='yahoo')blockers.push('FOURNISSEUR_NON_SURVEILLABLE');
+  if(!item)blockers.push('INSTRUMENT_NON_CONFIRME_AU_CATALOGUE');
+  if(!classification.reconnu)blockers.push('CLASSE_INSTRUMENT_NON_VERIFIEE');
+  if(!classification.continu&&(classification.reconnu||item)){
+   blockers.push('SESSIONS_HISTORIQUES_NON_REJOUEES','MACRO_HISTORIQUE_NON_REJOUEE');
+  }
+  if(!blockers.length)blockers.push('CONTEXTE_HISTORIQUE_NON_SUPPORTE');
+ }
+ return {symbol,provider,classe:classification.classe,categorieCatalogue:item?.kind??null,
+  admissibleAuRejeu:Boolean(context),context,blockers};
 }
+
+function marketContext(scope,market){return marketReadiness(scope,market).context;}
 
 function strictSeries(bars,step,provider){
  return Array.isArray(bars)&&bars.length>0&&Number.isFinite(step)&&step>0&&bars.every((b,i)=>
@@ -83,8 +104,8 @@ function create({loadDocs,registry,profileFor,market,activeMarkets,archiveFor,sy
   if(signal?.aborted)throw error('Qualification annulée',409);
   busy=true;
   try{
-   const context=marketContext(scope,market);
-   if(!context)throw error('Contexte historique de sessions et de nouvelles non validé pour ce marché et ce fournisseur');
+   const readiness=marketReadiness(scope,market),context=readiness.context;
+   if(!context)throw Object.assign(error('Contexte historique non validé pour ce marché et ce fournisseur'),{readiness});
    const reference=await binding(scope,{register:true});
    const selectedStyle=String(reference.doc.moteur?.style||'intraday').toLowerCase();
    const style=Object.hasOwn(STYLE_CONFIGS,selectedStyle)?STYLE_CONFIGS[selectedStyle]:STYLE_CONFIGS.intraday;
@@ -176,4 +197,5 @@ function targets(docs,markets,market){
 module.exports.evidenceScopes=evidenceScopes;
 module.exports.targets=targets;
 module.exports.marketContext=marketContext;
+module.exports.marketReadiness=marketReadiness;
 module.exports.withEvidence=withEvidence;
