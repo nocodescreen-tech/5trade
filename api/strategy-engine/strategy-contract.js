@@ -269,16 +269,75 @@ function valider(brut) {
     fiche: ok ? {
       id: brut.id,
       name: brut.name,
+      ...(typeof brut.description === 'string' && brut.description.trim() ? { description: brut.description.trim() } : {}),
       version: String(brut.version),
+      ...(brut.ruleProvenance && typeof brut.ruleProvenance === 'object' ? { ruleProvenance: brut.ruleProvenance } : {}),
       supportedMarkets: [...new Set(marches)],
+      ...(Array.isArray(brut.supportedProviders) ? { supportedProviders: [...new Set(brut.supportedProviders.map(p => String(p).trim().toLowerCase()).filter(Boolean))] } : {}),
       supportedRegimes: regimes === null ? null : [...new Set(regimes)],
       timeframes: tf,
       ...(etapes.roleStages ? { roleStages: etapes.roleStages } : {}),
       requiredConditions: [...new Set(requises)],
       optionalConditions: [...new Set(optionnelles)],
-      riskModel: { stopLoss: risque.stopLoss || null, takeProfit: risque.takeProfit || null },
+      ...(Array.isArray(brut.chronologicalSequence) ? { chronologicalSequence: brut.chronologicalSequence.filter(Boolean) } : {}),
+      ...(Array.isArray(brut.entryConditions) ? { entryConditions: [...new Set(brut.entryConditions.filter(Boolean))] } : {}),
+      ...(Array.isArray(brut.invalidationConditions) ? { invalidationConditions: [...new Set(brut.invalidationConditions.filter(Boolean))] } : {}),
+      riskModel: { stopLoss: risque.stopLoss || null, takeProfit: risque.takeProfit || null, ...(Number.isFinite(risque.maxRiskPct) ? { maxRiskPct: risque.maxRiskPct } : {}) },
+      ...(brut.exitRules && typeof brut.exitRules === 'object' ? { exitRules: brut.exitRules } : {}),
+      ...(brut.executionAssumptions && typeof brut.executionAssumptions === 'object' ? { executionAssumptions: brut.executionAssumptions } : {}),
+      ...(brut.qualificationCriteria && typeof brut.qualificationCriteria === 'object' ? { qualificationCriteria: brut.qualificationCriteria } : {}),
       parameters: brut.parameters && typeof brut.parameters === 'object' ? brut.parameters : {}
     } : null
+  };
+}
+
+function canonicalSort(v) {
+  if (Array.isArray(v)) return v.map(canonicalSort);
+  if (v && typeof v === 'object') {
+    return Object.keys(v).sort().reduce((acc, k) => {
+      acc[k] = canonicalSort(v[k]);
+      return acc;
+    }, {});
+  }
+  return v;
+}
+
+function contractHash(fiche) {
+  const crypto = require('node:crypto');
+  return crypto.createHash('sha256').update(JSON.stringify(canonicalSort(fiche ?? null))).digest('hex');
+}
+
+function bumpPatchVersion(version = '1.0.0') {
+  const parts = String(version).split('.').map(Number);
+  if (parts.length !== 3 || parts.some(n => !Number.isInteger(n) || n < 0)) return '1.0.1';
+  return `${parts[0]}.${parts[1]}.${parts[2] + 1}`;
+}
+
+const SIGNIFICANT_FIELDS = [
+  'supportedMarkets', 'supportedProviders', 'supportedRegimes', 'timeframes',
+  'roleStages', 'requiredConditions', 'optionalConditions', 'chronologicalSequence',
+  'entryConditions', 'invalidationConditions', 'riskModel', 'exitRules',
+  'executionAssumptions', 'qualificationCriteria', 'parameters'
+];
+
+function detectSignificantChange(prevFiche, nextFiche) {
+  if (!prevFiche || !nextFiche) {
+    return { changed: true, requiresRequalification: true, changedFields: ['contract'], newVersionSuggested: bumpPatchVersion(prevFiche?.version) };
+  }
+  const changedFields = [];
+  for (const key of SIGNIFICANT_FIELDS) {
+    const a = JSON.stringify(canonicalSort(prevFiche[key] ?? null));
+    const b = JSON.stringify(canonicalSort(nextFiche[key] ?? null));
+    if (a !== b) changedFields.push(key);
+  }
+  const changed = changedFields.length > 0;
+  return {
+    changed,
+    requiresRequalification: changed,
+    changedFields,
+    newVersionSuggested: changed ? bumpPatchVersion(prevFiche.version) : String(prevFiche.version || '1.0.0'),
+    previousHash: contractHash(prevFiche),
+    nextHash: contractHash(nextFiche)
   };
 }
 
@@ -357,4 +416,4 @@ function filtrerParClasse(matched, symbole, meta = {}) {
   return { instrument, compatibles, refusees, nonDeclarees };
 }
 
-module.exports = { valider, compatibilite, filtrerParClasse, CLASSES_CONNUES, REGIMES_CONNUS, TF_VALIDES, marchesDeclares, marcheConnu, marcheCompatible, normaliserUnites, normaliserEtapes, checkProviderTfSupport, fromStrategyTimeframeProfile };
+module.exports = { valider, compatibilite, filtrerParClasse, contractHash, detectSignificantChange, CLASSES_CONNUES, REGIMES_CONNUS, TF_VALIDES, marchesDeclares, marcheConnu, marcheCompatible, normaliserUnites, normaliserEtapes, checkProviderTfSupport, fromStrategyTimeframeProfile };

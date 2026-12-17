@@ -14,6 +14,28 @@ const DEFAULT_MTF_PROFILE = Object.freeze({
   entry: '5m'
 });
 
+const TF_DURATION_MS = Object.freeze({
+  '1m': 60_000,
+  '5m': 300_000,
+  '15m': 900_000,
+  '30m': 1_800_000,
+  '1h': 3_600_000,
+  '4h': 14_400_000,
+  '1d': 86_400_000,
+  '1w': 604_800_000
+});
+
+const DEFAULT_MAX_AGE_BY_TF = Object.freeze({
+  '1w': 14 * 86_400_000,
+  '1d': 3 * 86_400_000,
+  '4h': 12 * 3_600_000,
+  '1h': 4 * 3_600_000,
+  '30m': 2 * 3_600_000,
+  '15m': 90 * 60_000,
+  '5m': 30 * 60_000,
+  '1m': 10 * 60_000
+});
+
 function evaluateMTFAlignment({
   profile = DEFAULT_MTF_PROFILE,
   analyses = {},
@@ -93,7 +115,148 @@ function evaluateMTFAlignment({
   };
 }
 
+/**
+ * Universal Multi-Timeframe Alignment Engine (Phase 04).
+ * Supports any strategy-specific ordered timeframe chain (e.g. D1->H4->H1, H4->H1->M15->M5,
+ * H4->M15, H1->M5, M15->M1) without imposing a single global profile.
+ * Enforces closed-candle synchronization and prevents look-ahead on unclosed HTF bars.
+ */
+function evaluateUniversalMTFAlignment({
+  chain = [
+    { role: 'bias', tf: '4h' },
+    { role: 'zone', tf: '1h' },
+    { role: 'confirmation', tf: '15m' },
+    { role: 'execution', tf: '5m' }
+  ],
+  analyses = {},
+  asOfMs = Date.now(),
+  maxAgeMs = {}
+} = {}) {
+  const normDir = (d) => {
+    const u = String(d || '').toUpperCase();
+    if (u === 'BUY' || u === 'BULLISH') return 'BULLISH';
+    if (u === 'SELL' || u === 'BEARISH') return 'BEARISH';
+    return null;
+  };
+
+  const stages = [];
+  const missingConditions = [];
+  const contradictions = [];
+  const lookAheadViolations = [];
+  const invalidations = [];
+  let primaryDir = null;
+
+  for (let i = 0; i < chain.length; i++) {
+    const step = chain[i];
+    const role = step.role;
+    const tf = String(step.tf || '').toLowerCase();
+    const tfMs = step.stepMs || TF_DURATION_MS[tf] || 0;
+    const item = analyses[role] || analyses[tf] || null;
+
+    if (!item || !item.direction) {
+      const reason = item?.reason || `Étape ${role} (${tf}) en attente de données ou de confirmation`;
+      missingConditions.push(reason);
+      stages.push({ role, tf, status: 'WAITING', direction: null, reason });
+      continue;
+    }
+
+    if (item.closed === false) {
+      const reason = `Bougie ${tf.toUpperCase()} non clôturée interdite (${role})`;
+      lookAheadViolations.push(reason);
+      stages.push({ role, tf, status: 'INVALIDATED', direction: normDir(item.direction), reason });
+      continue;
+    }
+
+    if (Number.isFinite(item.openTimeMs) && tfMs > 0 && item.openTimeMs + tfMs > asOfMs) {
+      const reason = `Utilisation anticipée d'une bougie ${tf.toUpperCase()} non clôturée (${role})`;
+      lookAheadViolations.push(reason);
+      stages.push({ role, tf, status: 'INVALIDATED', direction: normDir(item.direction), reason });
+      continue;
+    }
+
+    const ts = Number(item.timestamp);
+    if (!Number.isFinite(ts)) {
+      const reason = `Horodatage ${role} (${tf}) invalide`;
+      missingConditions.push(reason);
+      stages.push({ role, tf, status: 'UNAVAILABLE', direction: null, reason });
+      continue;
+    }
+
+    if (ts > asOfMs) {
+      const reason = `Bougie future détectée sur ${role} (${tf})`;
+      lookAheadViolations.push(reason);
+      stages.push({ role, tf, status: 'INVALIDATED', direction: normDir(item.direction), reason });
+      continue;
+    }
+
+    if (item.invalidated === true) {
+      const reason = item.reason || `Étape ${role} (${tf}) invalidée avant déclenchement`;
+      invalidations.push(reason);
+      stages.push({ role, tf, status: 'INVALIDATED', direction: normDir(item.direction), reason });
+      continue;
+    }
+
+    const ageLimit = maxAgeMs[role] ?? maxAgeMs[tf] ?? DEFAULT_MAX_AGE_BY_TF[tf] ?? 4 * 3_600_000;
+    if (asOfMs - ts > ageLimit) {
+      const reason = `Analyse ${role} (${tf}) périmée`;
+      missingConditions.push(reason);
+      stages.push({ role, tf, status: 'WAITING', direction: normDir(item.direction), reason });
+      continue;
+    }
+
+    const dir = normDir(item.direction);
+    if (!dir) {
+      const reason = `Direction non déterminée sur ${role} (${tf})`;
+      missingConditions.push(reason);
+      stages.push({ role, tf, status: 'WAITING', direction: null, reason });
+      continue;
+    }
+
+    if (i === 0) {
+      primaryDir = dir;
+    } else if (primaryDir && dir !== primaryDir) {
+      const reason = `Contradiction ${role} (${tf}) : ${dir} vs biais ${primaryDir}`;
+      contradictions.push(reason);
+      stages.push({ role, tf, status: 'CONTRADICTED', direction: dir, reason });
+      continue;
+    }
+
+    stages.push({
+      role,
+      tf,
+      status: 'VALIDATED',
+      direction: dir,
+      timestamp: ts,
+      reason: item.reason || `${role} (${tf.toUpperCase()}) validé (${dir})`
+    });
+  }
+
+  const alignedCount = stages.filter((s) => s.status === 'VALIDATED').length;
+  const aligned = chain.length > 0 &&
+    alignedCount === chain.length &&
+    lookAheadViolations.length === 0 &&
+    contradictions.length === 0 &&
+    invalidations.length === 0 &&
+    missingConditions.length === 0;
+
+  return {
+    chain,
+    alignedCount,
+    totalStages: chain.length,
+    alignmentLabel: `${alignedCount}/${chain.length}`,
+    aligned,
+    direction: aligned ? primaryDir : null,
+    stages,
+    contradictions,
+    missingConditions,
+    invalidations,
+    lookAheadViolations
+  };
+}
+
 module.exports = {
   DEFAULT_MTF_PROFILE,
-  evaluateMTFAlignment
+  TF_DURATION_MS,
+  evaluateMTFAlignment,
+  evaluateUniversalMTFAlignment
 };

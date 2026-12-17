@@ -1,6 +1,9 @@
 'use strict';
 
-const { analyzeCandles, analyzeMarketStructure } = require('./market-structure-intelligence');
+const { analyzeMarketStructure } = require('./market-structure-intelligence');
+const { atr: computeAtr } = require('../atr-unifie');
+const Indicators = require('./indicators');
+const { computeTpoProfile } = require('./continuous-surveillance');
 
 const PRIMITIVE_SPECS = Object.freeze({
   crt_range: {
@@ -222,6 +225,361 @@ const PRIMITIVE_SPECS = Object.freeze({
       if (ev) return { matched: true, direction: ev.direction, t: ev.t, level: ev.level, eventType: ev.type };
       return { matched: false, reason: 'Aucune cassure structurelle (BOS/CHoCH/MSS) confirmée' };
     }
+  },
+  breakout_retest: {
+    id: 'BREAKOUT_RETEST',
+    category: 'CONFIRMATION',
+    description: 'Cassure franche en clôture d’un niveau S/R confirmé suivie d’un retest sans réintégration.',
+    paramsSchema: { lookback: { type: 'number', default: 20 }, direction: { type: 'string', nullable: true } },
+    invalidationRule: 'Clôture franche de retour à l’intérieur du niveau cassé.',
+    evaluate(candles, { afterT = 0, direction = null, lookback = 20 } = {}) {
+      if (!Array.isArray(candles) || candles.length < 10) return { matched: false, reason: 'Bougies insuffisantes pour Breakout/Retest' };
+      const win = candles.slice(-Math.max(10, lookback));
+      const refEnd = win.length - 3;
+      const resLevel = Math.max(...win.slice(0, refEnd).map((c) => c.h));
+      const supLevel = Math.min(...win.slice(0, refEnd).map((c) => c.l));
+      const bo = win[refEnd];
+      const rt = win[win.length - 1];
+      if (!bo || !rt || rt.t <= afterT) return { matched: false, reason: 'Aucune bougie postérieure pour Breakout/Retest' };
+      if ((!direction || direction === 'BULLISH') && bo.c > resLevel && rt.l <= resLevel * 1.002 && rt.c > resLevel) {
+        return { matched: true, direction: 'BULLISH', t: rt.t, level: resLevel, invalidatedBy: 'close_below_level' };
+      }
+      if ((!direction || direction === 'BEARISH') && bo.c < supLevel && rt.h >= supLevel * 0.998 && rt.c < supLevel) {
+        return { matched: true, direction: 'BEARISH', t: rt.t, level: supLevel, invalidatedBy: 'close_above_level' };
+      }
+      return { matched: false, reason: 'Aucun breakout + retest validé' };
+    }
+  },
+  bsl_ssl_pool: {
+    id: 'BSL_SSL',
+    category: 'LIQUIDITY',
+    description: 'Pools de liquidité Buy-Side (BSL) et Sell-Side (SSL) sur sommets/creux confirmés.',
+    paramsSchema: { lookback: { type: 'number', default: 20 }, direction: { type: 'string', nullable: true } },
+    invalidationRule: 'Clôture nette au-delà du pool sans réintégration.',
+    evaluate(candles, { afterT = 0, direction = null, lookback = 20 } = {}) {
+      if (!Array.isArray(candles) || candles.length < 8) return { matched: false, reason: 'Bougies insuffisantes pour BSL/SSL' };
+      const end = candles[candles.length - 1];
+      if (!end || end.t <= afterT) return { matched: false, reason: 'Aucune bougie postérieure pour BSL/SSL' };
+      const win = candles.slice(-Math.max(8, lookback), -1);
+      const bsl = Math.max(...win.map((c) => c.h));
+      const ssl = Math.min(...win.map((c) => c.l));
+      const sweptBsl = end.h > bsl && end.c < bsl;
+      const sweptSsl = end.l < ssl && end.c > ssl;
+      if (direction === 'BEARISH' && !sweptBsl && end.c > bsl) return { matched: false, reason: 'BSL cassée sans rejet' };
+      if (direction === 'BULLISH' && !sweptSsl && end.c < ssl) return { matched: false, reason: 'SSL cassée sans rejet' };
+      if (sweptSsl || (!direction && end.c >= ssl)) {
+        return { matched: true, direction: 'BULLISH', t: end.t, bsl, ssl, swept: sweptSsl ? 'SSL' : null };
+      }
+      return { matched: true, direction: 'BEARISH', t: end.t, bsl, ssl, swept: sweptBsl ? 'BSL' : null };
+    }
+  },
+  change_of_character: {
+    id: 'CHOCH',
+    category: 'STRUCTURE',
+    description: 'Change of Character (CHoCH) : premier renversement structurel contre la tendance précédente.',
+    paramsSchema: { direction: { type: 'string', nullable: true } },
+    invalidationRule: 'Nouveau plus haut/bas dans le sens de la tendance initiale.',
+    evaluate(candles, { afterT = 0, direction = null } = {}) {
+      if (!Array.isArray(candles) || candles.length < 10) return { matched: false, reason: 'Bougies insuffisantes pour CHoCH' };
+      const st = analyzeMarketStructure(candles);
+      const ev = (st.events || []).find((e) => e.t > afterT && /choch/i.test(String(e.type || '')) && (!direction || e.direction === direction));
+      if (ev) return { matched: true, direction: ev.direction, t: ev.t, level: ev.level, eventType: 'CHoCH' };
+      return { matched: false, reason: 'Aucun CHoCH confirmé' };
+    }
+  },
+  market_structure_shift: {
+    id: 'MSS',
+    category: 'STRUCTURE',
+    description: 'Market Structure Shift (MSS) : cassure structurelle confirmée avec déplacement.',
+    paramsSchema: { direction: { type: 'string', nullable: true } },
+    invalidationRule: 'Clôture inverse au-delà du swing d’origine.',
+    evaluate(candles, { afterT = 0, direction = null } = {}) {
+      if (!Array.isArray(candles) || candles.length < 10) return { matched: false, reason: 'Bougies insuffisantes pour MSS' };
+      const st = analyzeMarketStructure(candles);
+      const ev = (st.events || []).find((e) => e.t > afterT && (!direction || e.direction === direction));
+      if (!ev) return { matched: false, reason: 'Aucun MSS confirmé' };
+      return { matched: true, direction: ev.direction, t: ev.t, level: ev.level, eventType: 'MSS' };
+    }
+  },
+  displacement: {
+    id: 'DISPLACEMENT',
+    category: 'MOMENTUM',
+    description: 'Déplacement impulsionnel fort (corps >= minBodyAtr * ATR et ratio corps/range >= 0.55).',
+    paramsSchema: { minBodyAtr: { type: 'number', default: 1.5 }, minBodyRatio: { type: 'number', default: 0.55 } },
+    invalidationRule: 'Clôture complète sous/sur le point d’origine de la bougie de déplacement.',
+    evaluate(candles, { afterT = 0, direction = null, minBodyAtr = 1.5, minBodyRatio = 0.55 } = {}) {
+      if (!Array.isArray(candles) || candles.length < 16) return { matched: false, reason: 'Bougies insuffisantes pour Displacement' };
+      const atrVal = computeAtr(candles.slice(0, -1), 14);
+      if (!(atrVal > 0)) return { matched: false, reason: 'ATR nul pour Displacement' };
+      const cur = candles[candles.length - 1];
+      if (!cur || cur.t <= afterT) return { matched: false, reason: 'Aucune bougie postérieure pour Displacement' };
+      const body = Math.abs(cur.c - cur.o);
+      const range = Math.max(cur.h - cur.l, 1e-9);
+      const isBull = cur.c > cur.o;
+      const dir = isBull ? 'BULLISH' : 'BEARISH';
+      if (direction && direction !== dir) return { matched: false, reason: `Displacement ${dir} != ${direction}` };
+      if (body >= atrVal * minBodyAtr && body / range >= minBodyRatio) {
+        return { matched: true, direction: dir, t: cur.t, atr: atrVal, bodyAtrRatio: Number((body / atrVal).toFixed(2)), zone: { low: cur.l, high: cur.h } };
+      }
+      return { matched: false, reason: 'Aucun déplacement impulsionnel suffisant' };
+    }
+  },
+  breaker_block: {
+    id: 'BREAKER_BLOCK',
+    category: 'SMC',
+    description: 'Breaker Block : Order Block cassé en clôture qui inverse sa polarité.',
+    paramsSchema: { direction: { type: 'string', nullable: true } },
+    invalidationRule: 'Clôture au-delà du corps du Breaker Block.',
+    evaluate(candles, { afterT = 0, direction = null } = {}) {
+      if (!Array.isArray(candles) || candles.length < 6) return { matched: false, reason: 'Bougies insuffisantes pour Breaker Block' };
+      for (let i = 1; i < candles.length - 1; i++) {
+        const ob = candles[i];
+        if (ob.t <= afterT) continue;
+        if (ob.c < ob.o && (!direction || direction === 'BULLISH')) {
+          const broken = candles.slice(i + 1).find((x) => x.c > ob.h);
+          if (broken) return { matched: true, direction: 'BULLISH', t: broken.t, zone: { low: ob.l, high: ob.h } };
+        }
+        if (ob.c > ob.o && (!direction || direction === 'BEARISH')) {
+          const broken = candles.slice(i + 1).find((x) => x.c < ob.l);
+          if (broken) return { matched: true, direction: 'BEARISH', t: broken.t, zone: { low: ob.l, high: ob.h } };
+        }
+      }
+      return { matched: false, reason: 'Aucun Breaker Block confirmé' };
+    }
+  },
+  mitigation_block: {
+    id: 'MITIGATION_BLOCK',
+    category: 'SMC',
+    description: 'Mitigation Block : zone d’échec de sommet/creux retestée après cassure.',
+    paramsSchema: { direction: { type: 'string', nullable: true } },
+    invalidationRule: 'Clôture au-delà de l’extrême du Mitigation Block.',
+    evaluate(candles, { afterT = 0, direction = null } = {}) {
+      if (!Array.isArray(candles) || candles.length < 6) return { matched: false, reason: 'Bougies insuffisantes pour Mitigation Block' };
+      const end = candles[candles.length - 1];
+      if (!end || end.t <= afterT) return { matched: false, reason: 'Aucune bougie postérieure pour Mitigation Block' };
+      for (let i = candles.length - 3; i >= 1; i--) {
+        const blk = candles[i];
+        if (blk.t <= afterT) break;
+        const touches = end.l <= blk.h && end.h >= blk.l;
+        if (touches && (!direction || direction === 'BULLISH') && end.c > blk.h) {
+          return { matched: true, direction: 'BULLISH', t: end.t, zone: { low: blk.l, high: blk.h } };
+        }
+        if (touches && (!direction || direction === 'BEARISH') && end.c < blk.l) {
+          return { matched: true, direction: 'BEARISH', t: end.t, zone: { low: blk.l, high: blk.h } };
+        }
+      }
+      return { matched: false, reason: 'Aucun Mitigation Block retesté' };
+    }
+  },
+  premium_discount: {
+    id: 'PREMIUM_DISCOUNT',
+    category: 'CONFLUENCE',
+    description: 'Position du prix dans la dealing range (Discount < 50%, Premium > 50%).',
+    paramsSchema: { lookback: { type: 'number', default: 20 }, zone: { type: 'string', nullable: true } },
+    invalidationRule: 'Cassure en clôture de la borne de dealing range.',
+    evaluate(candles, { afterT = 0, lookback = 20, zone = null } = {}) {
+      if (!Array.isArray(candles) || candles.length < 8) return { matched: false, reason: 'Bougies insuffisantes pour Premium/Discount' };
+      const win = candles.slice(-Math.max(8, lookback));
+      const end = win[win.length - 1];
+      if (!end || end.t <= afterT) return { matched: false, reason: 'Aucune bougie postérieure pour Premium/Discount' };
+      const high = Math.max(...win.map((c) => c.h));
+      const low = Math.min(...win.map((c) => c.l));
+      if (!(high > low)) return { matched: false, reason: 'Range nul pour Premium/Discount' };
+      const eq = (high + low) / 2;
+      const pct = (end.c - low) / (high - low);
+      const currentZone = end.c < eq ? 'DISCOUNT' : end.c > eq ? 'PREMIUM' : 'EQUILIBRIUM';
+      if (zone && currentZone !== String(zone).toUpperCase()) {
+        return { matched: false, reason: `Prix en zone ${currentZone}, attendu ${zone}` };
+      }
+      return { matched: true, direction: currentZone === 'DISCOUNT' ? 'BULLISH' : 'BEARISH', t: end.t, zone: currentZone, equilibrium: eq, ratio: Number(pct.toFixed(4)) };
+    }
+  },
+  inside_bar: {
+    id: 'INSIDE_BAR',
+    category: 'PATTERN',
+    description: 'Inside Bar : bougie intégralement contenue dans le range de la bougie mère précédente.',
+    paramsSchema: { direction: { type: 'string', nullable: true } },
+    invalidationRule: 'Clôture inverse hors de la bougie mère.',
+    evaluate(candles, { afterT = 0, direction = null } = {}) {
+      if (!Array.isArray(candles) || candles.length < 3) return { matched: false, reason: 'Bougies insuffisantes pour Inside Bar' };
+      const mother = candles[candles.length - 2];
+      const child = candles[candles.length - 1];
+      if (!mother || !child || child.t <= afterT) return { matched: false, reason: 'Aucune bougie postérieure pour Inside Bar' };
+      if (child.h <= mother.h && child.l >= mother.l) {
+        const dir = direction || (child.c >= child.o ? 'BULLISH' : 'BEARISH');
+        return { matched: true, direction: dir, t: child.t, motherRange: { low: mother.l, high: mother.h }, childRange: { low: child.l, high: child.h } };
+      }
+      return { matched: false, reason: 'Aucune Inside Bar sur la dernière clôture' };
+    }
+  },
+  ema_9_21: {
+    id: 'EMA_9_21',
+    category: 'INDICATOR',
+    description: 'Alignement ou croisement EMA 9 / EMA 21 sur bougies clôturées.',
+    paramsSchema: { fast: { type: 'number', default: 9 }, slow: { type: 'number', default: 21 }, direction: { type: 'string', nullable: true } },
+    invalidationRule: 'Croisement inverse EMA 9 / EMA 21 en clôture.',
+    evaluate(candles, { afterT = 0, fast = 9, slow = 21, direction = null } = {}) {
+      if (!Array.isArray(candles) || candles.length < slow + 2) return { matched: false, reason: 'Bougies insuffisantes pour EMA 9/21' };
+      const end = candles[candles.length - 1];
+      if (!end || end.t <= afterT) return { matched: false, reason: 'Aucune bougie postérieure pour EMA 9/21' };
+      const emaFast = Indicators.ema(candles, fast).at(-1);
+      const emaSlow = Indicators.ema(candles, slow).at(-1);
+      if (emaFast == null || emaSlow == null) return { matched: false, reason: 'EMA indisponible' };
+      const dir = emaFast > emaSlow ? 'BULLISH' : emaFast < emaSlow ? 'BEARISH' : null;
+      if (!dir || (direction && direction !== dir)) return { matched: false, reason: 'Alignement EMA 9/21 non conforme' };
+      return { matched: true, direction: dir, t: end.t, ema9: emaFast, ema21: emaSlow };
+    }
+  },
+  rsi_operator: {
+    id: 'RSI',
+    category: 'INDICATOR',
+    description: 'RSI de Wilder (14) sur bougies clôturées.',
+    paramsSchema: { period: { type: 'number', default: 14 }, regime: { type: 'string', nullable: true } },
+    invalidationRule: 'Passage sous/sur le seuil de 50 ou sortie de zone.',
+    evaluate(candles, { afterT = 0, period = 14, regime = null } = {}) {
+      if (!Array.isArray(candles) || candles.length < period + 2) return { matched: false, reason: 'Bougies insuffisantes pour RSI' };
+      const end = candles[candles.length - 1];
+      if (!end || end.t <= afterT) return { matched: false, reason: 'Aucune bougie postérieure pour RSI' };
+      const val = Indicators.rsi(candles, period).at(-1);
+      if (val == null) return { matched: false, reason: 'RSI indisponible' };
+      const dir = val >= 50 ? 'BULLISH' : 'BEARISH';
+      if (regime === 'OVERSOLD' && val > 30) return { matched: false, reason: `RSI ${val.toFixed(1)} > 30` };
+      if (regime === 'OVERBOUGHT' && val < 70) return { matched: false, reason: `RSI ${val.toFixed(1)} < 70` };
+      if (regime === 'BULLISH' && val < 50) return { matched: false, reason: `RSI ${val.toFixed(1)} < 50` };
+      if (regime === 'BEARISH' && val > 50) return { matched: false, reason: `RSI ${val.toFixed(1)} > 50` };
+      return { matched: true, direction: dir, t: end.t, rsi: val };
+    }
+  },
+  macd_operator: {
+    id: 'MACD',
+    category: 'INDICATOR',
+    description: 'MACD (12, 26, 9) sur bougies clôturées.',
+    paramsSchema: { direction: { type: 'string', nullable: true } },
+    invalidationRule: 'Croisement inverse de la ligne MACD et du signal.',
+    evaluate(candles, { afterT = 0, direction = null } = {}) {
+      if (!Array.isArray(candles) || candles.length < 35) return { matched: false, reason: 'Bougies insuffisantes pour MACD' };
+      const end = candles[candles.length - 1];
+      if (!end || end.t <= afterT) return { matched: false, reason: 'Aucune bougie postérieure pour MACD' };
+      const m = Indicators.macd(candles);
+      const macdVal = m?.macd?.at(-1);
+      const signalVal = m?.signal?.at(-1);
+      if (!Number.isFinite(macdVal) || !Number.isFinite(signalVal)) return { matched: false, reason: 'MACD indisponible' };
+      const histVal = +(macdVal - signalVal).toFixed(6);
+      const dir = histVal >= 0 ? 'BULLISH' : 'BEARISH';
+      if (direction && direction !== dir) return { matched: false, reason: `MACD ${dir} != ${direction}` };
+      return { matched: true, direction: dir, t: end.t, macd: macdVal, signal: signalVal, histogram: histVal };
+    }
+  },
+  atr_operator: {
+    id: 'ATR',
+    category: 'INDICATOR',
+    description: 'Average True Range (14) pour filtrage de volatilité.',
+    paramsSchema: { period: { type: 'number', default: 14 }, minAtr: { type: 'number', default: 0 } },
+    invalidationRule: 'Volatilité sous le seuil minAtr.',
+    evaluate(candles, { afterT = 0, period = 14, minAtr = 0 } = {}) {
+      if (!Array.isArray(candles) || candles.length < period + 2) return { matched: false, reason: 'Bougies insuffisantes pour ATR' };
+      const end = candles[candles.length - 1];
+      if (!end || end.t <= afterT) return { matched: false, reason: 'Aucune bougie postérieure pour ATR' };
+      const val = computeAtr(candles, period);
+      if (!(val > 0) || val < minAtr) return { matched: false, reason: `ATR ${val} inférieur au seuil ${minAtr}` };
+      return { matched: true, direction: end.c >= end.o ? 'BULLISH' : 'BEARISH', t: end.t, atr: val };
+    }
+  },
+  bollinger_bands: {
+    id: 'BOLLINGER_BANDS',
+    category: 'INDICATOR',
+    description: 'Bandes de Bollinger (20, 2) sur bougies clôturées.',
+    paramsSchema: { period: { type: 'number', default: 20 }, nbStd: { type: 'number', default: 2 } },
+    invalidationRule: 'Sortie du régime de bande attendu.',
+    evaluate(candles, { afterT = 0, period = 20, nbStd = 2 } = {}) {
+      if (!Array.isArray(candles) || candles.length < period + 1) return { matched: false, reason: 'Bougies insuffisantes pour Bollinger' };
+      const end = candles[candles.length - 1];
+      if (!end || end.t <= afterT) return { matched: false, reason: 'Aucune bougie postérieure pour Bollinger' };
+      const bb = Indicators.bollinger(candles, period, nbStd);
+      const middle = bb?.middle?.at(-1);
+      const upper = bb?.upper?.at(-1);
+      const lower = bb?.lower?.at(-1);
+      if (!Number.isFinite(middle)) return { matched: false, reason: 'Bollinger indisponible' };
+      return { matched: true, direction: end.c >= middle ? 'BULLISH' : 'BEARISH', t: end.t, middle, upper, lower };
+    }
+  },
+  donchian_channels: {
+    id: 'DONCHIAN_CHANNELS',
+    category: 'INDICATOR',
+    description: 'Canaux de Donchian (20) sur bougies clôturées.',
+    paramsSchema: { period: { type: 'number', default: 20 }, direction: { type: 'string', nullable: true } },
+    invalidationRule: 'Clôture inverse de la ligne médiane Donchian.',
+    evaluate(candles, { afterT = 0, period = 20, direction = null } = {}) {
+      if (!Array.isArray(candles) || candles.length < period + 1) return { matched: false, reason: 'Bougies insuffisantes pour Donchian' };
+      const end = candles[candles.length - 1];
+      if (!end || end.t <= afterT) return { matched: false, reason: 'Aucune bougie postérieure pour Donchian' };
+      const prevWin = candles.slice(-(period + 1), -1);
+      const upper = Math.max(...prevWin.map((c) => c.h));
+      const lower = Math.min(...prevWin.map((c) => c.l));
+      const middle = (upper + lower) / 2;
+      const dir = end.c > upper ? 'BULLISH' : end.c < lower ? 'BEARISH' : (end.c >= middle ? 'BULLISH' : 'BEARISH');
+      if (direction && direction !== dir) return { matched: false, reason: `Donchian ${dir} != ${direction}` };
+      return { matched: true, direction: dir, t: end.t, upper, lower, middle };
+    }
+  },
+  vwap_tick: {
+    id: 'VWAP',
+    category: 'INDICATOR',
+    description: 'VWAP calculé sur tick volume (approximation explicitement signalée, non volume réel négocié).',
+    paramsSchema: { direction: { type: 'string', nullable: true } },
+    invalidationRule: 'Clôture du côté opposé au VWAP.',
+    evaluate(candles, { afterT = 0, direction = null } = {}) {
+      if (!Array.isArray(candles) || candles.length < 5) return { matched: false, reason: 'Bougies insuffisantes pour VWAP' };
+      const end = candles[candles.length - 1];
+      if (!end || end.t <= afterT) return { matched: false, reason: 'Aucune bougie postérieure pour VWAP' };
+      const val = Indicators.vwap(candles);
+      if (val == null) return { matched: false, reason: 'VWAP indisponible' };
+      const dir = end.c >= val ? 'BULLISH' : 'BEARISH';
+      if (direction && direction !== dir) return { matched: false, reason: `VWAP ${dir} != ${direction}` };
+      return { matched: true, direction: dir, t: end.t, vwap: val, volumeIsTickApproximation: true };
+    }
+  },
+  tpo_value_area: {
+    id: 'POC_TPO_VAH_VAL',
+    category: 'PROFILE',
+    description: 'Profil TPO (POC, VAH, VAL) basé sur le temps passé par niveau de prix (distinct du Volume Profile).',
+    paramsSchema: { direction: { type: 'string', nullable: true } },
+    invalidationRule: 'Acceptation en clôture hors de la Value Area dans le sens opposé.',
+    evaluate(candles, { afterT = 0, direction = null } = {}) {
+      if (!Array.isArray(candles) || candles.length < 12) return { matched: false, reason: 'Bougies insuffisantes pour TPO' };
+      const end = candles[candles.length - 1];
+      if (!end || end.t <= afterT) return { matched: false, reason: 'Aucune bougie postérieure pour TPO' };
+      const tpo = computeTpoProfile(candles);
+      if (!tpo || !tpo.available) return { matched: false, reason: tpo?.reason || 'TPO indisponible' };
+      const dir = end.c >= tpo.poc ? 'BULLISH' : 'BEARISH';
+      if (direction && direction !== dir) return { matched: false, reason: `TPO ${dir} != ${direction}` };
+      return { matched: true, direction: dir, t: end.t, method: 'TPO', poc: tpo.poc, vah: tpo.vah, val: tpo.val };
+    }
+  },
+  swing_structure_sequence: {
+    id: 'HH_HL_LH_LL',
+    category: 'STRUCTURE',
+    description: 'Séquence de pivots confirmés HH/HL (haussier) ou LH/LL (baissier) sans look-ahead.',
+    paramsSchema: { direction: { type: 'string', nullable: true } },
+    invalidationRule: 'Cassure du dernier HL (en hausse) ou LH (en baisse).',
+    evaluate(candles, { afterT = 0, direction = null } = {}) {
+      if (!Array.isArray(candles) || candles.length < 10) return { matched: false, reason: 'Bougies insuffisantes pour HH/HL/LH/LL' };
+      const end = candles[candles.length - 1];
+      if (!end || end.t <= afterT) return { matched: false, reason: 'Aucune bougie postérieure pour HH/HL/LH/LL' };
+      const highs = [];
+      const lows = [];
+      for (let i = 2; i < candles.length - 2; i++) {
+        const x = candles[i];
+        if (candles[i - 2].h < x.h && candles[i - 1].h < x.h && candles[i + 1].h < x.h && candles[i + 2].h < x.h) highs.push(x.h);
+        if (candles[i - 2].l > x.l && candles[i - 1].l > x.l && candles[i + 1].l > x.l && candles[i + 2].l > x.l) lows.push(x.l);
+      }
+      if (highs.length < 2 || lows.length < 2) return { matched: false, reason: 'Pivots confirmés insuffisants pour HH/HL/LH/LL' };
+      const isBull = highs.at(-1) > highs.at(-2) && lows.at(-1) > lows.at(-2);
+      const isBear = highs.at(-1) < highs.at(-2) && lows.at(-1) < lows.at(-2);
+      const dir = isBull ? 'BULLISH' : isBear ? 'BEARISH' : null;
+      if (!dir || (direction && direction !== dir)) return { matched: false, reason: 'Séquence HH/HL ou LH/LL non confirmée' };
+      return { matched: true, direction: dir, t: end.t, pattern: isBull ? 'HH_HL' : 'LH_LL' };
+    }
   }
 });
 
@@ -248,7 +606,25 @@ class OperatorRegistry {
       ['SUPPLY_DEMAND', 'supply_demand', ['supply', 'demand', 'offre', 'demande']],
       ['FIB_OTE', 'fib_retracement_zone', ['fibonacci ote', 'ote', 'fibonacci', 'optimal trade entry']],
       ['RETEST', 'zone_retest', ['retest', 'rejet', 'rebond', 'confirmation']],
-      ['BOS', 'structure_break', ['bos', 'choch', 'mss', 'structure']]
+      ['BOS', 'structure_break', ['bos', 'structure']],
+      ['BREAKOUT_RETEST', 'breakout_retest', ['breakout', 'breakout retest', 'cassure retest']],
+      ['BSL_SSL', 'bsl_ssl_pool', ['bsl', 'ssl', 'buy side liquidity', 'sell side liquidity']],
+      ['CHOCH', 'change_of_character', ['choch', 'change of character']],
+      ['MSS', 'market_structure_shift', ['mss', 'market structure shift']],
+      ['DISPLACEMENT', 'displacement', ['displacement', 'deplacement', 'impulsion']],
+      ['BREAKER_BLOCK', 'breaker_block', ['breaker', 'breaker block']],
+      ['MITIGATION_BLOCK', 'mitigation_block', ['mitigation', 'mitigation block']],
+      ['PREMIUM_DISCOUNT', 'premium_discount', ['premium', 'discount', 'premium discount', 'equilibrium']],
+      ['INSIDE_BAR', 'inside_bar', ['inside bar', 'ib']],
+      ['EMA_9_21', 'ema_9_21', ['ema 9/21', 'ema9', 'ema21', 'ema']],
+      ['RSI', 'rsi_operator', ['rsi']],
+      ['MACD', 'macd_operator', ['macd']],
+      ['ATR', 'atr_operator', ['atr']],
+      ['BOLLINGER_BANDS', 'bollinger_bands', ['bollinger', 'bollinger bands', 'bb']],
+      ['DONCHIAN_CHANNELS', 'donchian_channels', ['donchian', 'donchian channels']],
+      ['VWAP', 'vwap_tick', ['vwap']],
+      ['POC_TPO_VAH_VAL', 'tpo_value_area', ['poc', 'tpo', 'vah', 'val', 'value area']],
+      ['HH_HL_LH_LL', 'swing_structure_sequence', ['hh', 'hl', 'lh', 'll', 'hh/hl', 'lh/ll']]
     ];
     for (const [id, primitive, aliases] of builtins) {
       const spec = PRIMITIVE_SPECS[primitive];
@@ -257,6 +633,8 @@ class OperatorRegistry {
         primitive,
         category: spec.category,
         description: spec.description,
+        paramsSchema: spec.paramsSchema || { afterT: { type: 'number', default: 0 }, direction: { type: 'string', nullable: true } },
+        invalidationRule: spec.invalidationRule || 'Clôture inverse invalidant la structure active.',
         aliases,
         builtin: true,
         validated: true,
