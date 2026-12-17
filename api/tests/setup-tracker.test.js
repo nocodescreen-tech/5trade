@@ -122,4 +122,69 @@ describe('Persistent Server-Side SetupTracker (P1)', () => {
       try { fs.unlinkSync(filePath); } catch {}
     }
   });
+
+  it('exposes minimal contract fields and opt-in surveillance alerts without generating signals', async () => {
+    const filePath = path.join(os.tmpdir(), `5trade-surveillance-${Date.now()}.json`);
+    const alerts = [];
+    try {
+      const bus = createEventBus();
+      const tracker = createSetupTracker({
+        filePath,
+        eventBus: bus,
+        onSurveillanceAlert: (alert) => alerts.push(alert)
+      });
+
+      const watch = await tracker.registerWatch({
+        symbol: 'frxXAUUSD',
+        provider: 'deriv',
+        tf: '15m',
+        direction: 'BUY',
+        zoneLow: 2620,
+        zoneHigh: 2625,
+        approachDistance: 5,
+        invalidation: 2615,
+        strategyId: 'ob-5-etoiles',
+        rulesVersion: '2.1.0',
+        timeframeProfile: ['H4', 'H1', 'M15', 'M5'],
+        sourceCandleIds: ['c_1001'],
+        objectIds: ['ob_1'],
+        reasons: ['H4 bullish structure', 'M15 demand zone'],
+        notifyOnApproach: true
+      });
+
+      assert.ok(watch.contract);
+      assert.equal(watch.contract.setup_id, watch.id);
+      assert.equal(watch.contract.instrument, 'frxXAUUSD');
+      assert.equal(watch.contract.fournisseur, 'deriv');
+      assert.equal(watch.contract.strategy_id, 'ob-5-etoiles');
+      assert.equal(watch.contract.rules_version, '2.1.0');
+      assert.deepEqual(watch.contract.timeframe_profile, ['H4', 'H1', 'M15', 'M5']);
+      assert.deepEqual(watch.contract.source_candle_ids, ['c_1001']);
+      assert.deepEqual(watch.contract.object_ids, ['ob_1']);
+      assert.equal(watch.contract.status, STATES.DETECTED);
+      assert.deepEqual(watch.contract.reasons, ['H4 bullish structure', 'M15 demand zone']);
+      assert.ok(watch.contract.evaluated_at);
+      assert.equal(watch.contract.quality_status, 'VALIDATED');
+      assert.equal(watch.contract.notification_status, 'SURVEILLANCE_OPT_IN');
+
+      const rApproach = await tracker.evaluateTick({ symbol: 'frxXAUUSD', provider: 'deriv', price: 2628, tickAt: 5000 });
+      assert.equal(rApproach.transitions.length, 1);
+      assert.equal(rApproach.transitions[0].contract.status, STATES.APPROACHING);
+      assert.equal(rApproach.transitions[0].contract.notification_status, 'SURVEILLANCE_SENT');
+      assert.equal(alerts.length, 1);
+      assert.equal(alerts[0].tag, '[SURVEILLANCE / approche]');
+      assert.equal(alerts[0].surveillanceOnly, true);
+      assert.equal(alerts[0].signal, false);
+
+      const rAwait = await tracker.evaluateTick({ symbol: 'frxXAUUSD', provider: 'deriv', price: 2622, tickAt: 6000, awaitingClose: true });
+      assert.equal(rAwait.transitions.length, 1);
+      assert.equal(rAwait.transitions[0].state, STATES.AWAITING_CONFIRMATION);
+      assert.equal(alerts.length, 2);
+      assert.equal(alerts[1].tag, '[ATTENTE / bougie ouverte]');
+      assert.equal(alerts[1].surveillanceOnly, true);
+      assert.equal(alerts[1].signal, false);
+    } finally {
+      try { fs.unlinkSync(filePath); } catch {}
+    }
+  });
 });
