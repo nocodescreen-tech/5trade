@@ -10448,7 +10448,30 @@ function LiveMarket({
         fontSize: 9.5,
         color: 'var(--dim)'
       }
-    }, marketIntel.priceAction?.regime || '—', marketIntel.reversal ? ` · Retournement ${marketIntel.reversal.currentStep}/7` : '')), /*#__PURE__*/React.createElement("div", null, marketIntel.commentary.summary)), activeWatch ? /*#__PURE__*/React.createElement("div", {
+    }, marketIntel.priceAction?.regime || '—', marketIntel.reversal ? ` · Retournement ${marketIntel.reversal.currentStep}/7` : '')), /*#__PURE__*/React.createElement("div", null, marketIntel.commentary.summary), (marketIntel.candlestick?.patterns?.length > 0 || marketIntel.chartPatterns?.length > 0) && /*#__PURE__*/React.createElement("div", {
+      style: {
+        display: 'flex',
+        gap: 4,
+        flexWrap: 'wrap',
+        marginTop: 5
+      }
+    }, (marketIntel.candlestick?.patterns || []).map((p, idx) => /*#__PURE__*/React.createElement("span", {
+      key: `cp_${idx}`,
+      className: "badge",
+      style: {
+        fontSize: 9,
+        background: 'rgba(167,139,250,.15)',
+        color: '#c4b5fd'
+      }
+    }, p.name)), (marketIntel.chartPatterns || []).map((p, idx) => /*#__PURE__*/React.createElement("span", {
+      key: `gp_${idx}`,
+      className: "badge",
+      style: {
+        fontSize: 9,
+        background: 'rgba(56,189,248,.14)',
+        color: '#7dd3fc'
+      }
+    }, p.kind)))), activeWatch ? /*#__PURE__*/React.createElement("div", {
       style: {
         fontSize: 11,
         color: 'var(--muted)',
