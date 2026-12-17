@@ -120,6 +120,20 @@ describe('5Trade Market Structure Intelligence Engine', () => {
     assert.equal(resp.intelligence.profile, 'SWING');
     assert.equal(resp.intelligence.surveillanceOnly, true);
     assert.equal(resp.intelligence.signal, false);
+    assert.equal(resp.intelligence.dataQuality.status, 'OK');
+
+    // Offline / degraded provider data must be flagged DEGRADED
+    const routesOffline = {};
+    registerMarketIntelligenceRoutes(
+      { get(p, ...h) { routesOffline[p] = h[h.length - 1]; } },
+      { Market: { async getCandles() { return { candles: bull, offline: true, source: 'cache' }; } } }
+    );
+    let respOff = null;
+    await routesOffline['/api/market/intelligence'](
+      { query: { symbol: 'frxXAUUSD', provider: 'deriv', profile: 'SWING' } },
+      { status() { return this; }, json(d) { respOff = d; return this; } }
+    );
+    assert.equal(respOff.intelligence.dataQuality.status, 'DEGRADED');
   });
 
   it('detects candlestick patterns (Engloutissement, Marteau, Doji) and chart patterns (Double Sommet/Triangle)', () => {
