@@ -25,9 +25,13 @@ PLAYWRIGHT_CHROMIUM_EXECUTABLE=/chemin/chromium python3 tools/test-chart-geometr
 
 Les captures Chromium au format desktop et mobile portent sur Fibonacci, Golden Zone et OTE sur chandeliers fictifs. Le test vérifie des tracés réellement peints sur le canvas, l'indépendance des boutons, le rechargement des préférences et l'absence de débordement horizontal. Les prix exacts et l'orientation sont vérifiés à part par les tests mathématiques. Ce n'est pas une validation de marché ou un test sur téléphone physique.
 
+## Contrôle distinct sur bougies historiques
+
+Lecture publique Deriv, sans connexion à un compte (17 décembre, UTC) : R_75, 209 clôtures M15 du 15 décembre 06:45 au 17 décembre 10:45 ; 209 clôtures H4 du 12 novembre 12:00 au 17 décembre 04:00 (horodatages d’ouverture). Le rejeu local a calculé 3 supports/résistances, 20 niveaux/projections Fibonacci et 2 trendlines. La référence CRT H4 ouverte à 04:00 a été correctement associée au M15, puis invalidée faute de réintégration sur la bougie de balayage. Ce contrôle du moteur ne prouve ni le rendu sur ces données ni la rentabilité.
+
 ## Restant à qualifier ou implémenter
 
-- Rejeu sur historique réel et vérification graphique des références HTF, du zoom, du déplacement, du comportement en thème clair, ainsi que des changements de marché et d'unité sur toute l'interface.
+- Recette navigateur sur historique réel et vérification graphique des références HTF, du zoom, du déplacement, du comportement en thème clair, ainsi que des changements de marché et d'unité sur toute l'interface.
 - Cycles persistants PostgreSQL, réconciliation après redémarrage, registre et inspection universels, réglages associés aux fiches, sessions CRT métier et tests live/backtest sur la même version.
 - Catalogue restant (structure interne/externe, canaux, SMC/ICT complet, chandeliers, indicateurs et figures restants), plus auto-compilation et qualification réellement unifiées. Les fonctionnalités déjà présentes ailleurs dans l'application n'ont pas été qualifiées par cet incrément.
 - Aucun statut commercial ou rendement ne découle de ces tests. Rester en brouillon jusqu'à la validation du commit exact et des contrôles requis, et ne pas déployer avant vérification de la sauvegarde.

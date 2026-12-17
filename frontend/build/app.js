@@ -4146,14 +4146,11 @@ function PriceChart({
           compte.fvg++;
           zone(t0, tFin, f.low, f.high, haussier ? 'rgba(96,165,250,.10)' : 'rgba(251,191,36,.10)', haussier ? 'rgba(96,165,250,.40)' : 'rgba(251,191,36,.40)', 'FVG ' + (haussier ? 'haussier' : 'baissier') + ' ' + utLabel);
         }
-        // Premium / discount et zone d'entrée optimale : bandes de fond.
+        // Les bandes de contexte premium/discount restent distinctes de l’OTE Fibonacci.
         const pd = rep.premiumDiscount;
         if (pd && Number.isFinite(pd.equilibrium) && Number.isFinite(pd.high) && Number.isFinite(pd.low)) {
           bande(pd.equilibrium, pd.high, 'rgba(242,84,91,.045)', 'rgba(242,84,91,.35)', 'PREMIUM');
           bande(pd.low, pd.equilibrium, 'rgba(34,211,138,.045)', 'rgba(34,211,138,.35)', 'DISCOUNT');
-          if (pd.ote && Number.isFinite(pd.ote.deep) && Number.isFinite(pd.ote.shallow)) {
-            bande(pd.ote.deep, pd.ote.shallow, 'rgba(245,158,11,.10)', 'rgba(245,158,11,.5)', 'OTE 0,618-0,786');
-          }
         }
       }
 
