@@ -1,11 +1,12 @@
 'use strict';
 (function(root){
- const steps={'1m':60000,'5m':300000,'15m':900000,'30m':1800000,'1h':3600000,'4h':14400000,'1d':86400000};
- const labels={'1m':'M1','5m':'M5','15m':'M15','30m':'M30','1h':'H1','4h':'H4','1d':'D1'};
+ const steps={'1m':60000,'5m':300000,'15m':900000,'30m':1800000,'1h':3600000,'4h':14400000,'1d':86400000,'1w':604800000};
+ const labels={'1m':'M1','5m':'M5','15m':'M15','30m':'M30','1h':'H1','4h':'H4','1d':'D1','1w':'W1'};
  const valid=b=>b&&b.closed===true&&Number.isSafeInteger(b.t)&&[b.o,b.h,b.l,b.c].every(x=>Number.isFinite(x)&&x>0)&&b.h>=Math.max(b.o,b.l,b.c)&&b.l<=Math.min(b.o,b.h,b.c);
  const sec=b=>b.t/1000;
- function analyze(raw,tf){
-  const label=labels[tf],empty={tf,label,levels:[],zones:[],sweeps:[],segments:[],reason:'Historique clôturé insuffisant ou non chronologique'};
+ const dep=(path,name)=>typeof module==="object"&&module.exports?require(path):root[name];
+ function analyze(raw,tf,scope={}){
+  const label=labels[tf],empty={tf,label,levels:[],zones:[],sweeps:[],segments:[],fibonacci:[],fibZones:[],trendlines:[],crt:[],reason:'Historique clôturé insuffisant ou non chronologique'};
   if(!label||!Array.isArray(raw))return empty;
   const b=raw.filter(x=>x?.closed===true).slice(-240);
   if(b.length<30||b.some((x,i)=>!valid(x)||(i&&x.t<=b[i-1].t)))return empty;
@@ -14,6 +15,7 @@
   // A pivot is available only after two closed bars on its right.
   for(let i=2;i<b.length-2;i++){
    const x=b[i],neighbors=[b[i-2],b[i-1],b[i+1],b[i+2]];
+   if(neighbors.some((y,j)=>y.t!==x.t+[-2,-1,1,2][j]*steps[tf]))continue;
    if(neighbors.every(y=>x.h>y.h))pivots.push({kind:'high',i,price:x.h,at:sec(x),confirmed:i+2});
    if(neighbors.every(y=>x.l<y.l))pivots.push({kind:'low',i,price:x.l,at:sec(x),confirmed:i+2});
   }
@@ -58,41 +60,21 @@
     segments.push({from:sec(b[start]),to:sec(b[last]),p1:hy(start),p2:hy(last),label:'Triangle possible '+label},{from:sec(b[start]),to:sec(b[last]),p1:ly(start),p2:ly(last),label:''});
    }
   }
-  // Geometry uses confirmed pivots and closed bars only.
-  const fibonacci=[],trendlines=[],crt=[];
-  const swing=pivots.filter((p,i,all)=>!all.some(q=>q.i===p.i&&q.kind!==p.kind));
-  const tip=swing.at(-1),origin=tip&&swing.slice(0,-1).filter(p=>p.kind!==tip.kind).at(-1);
-  if(origin&&tip&&Math.abs(tip.price-origin.price)>=a){
-   const price=r=>tip.price+(origin.price-tip.price)*r;
-   for(const r of [0,.236,.382,.5,.618,.65,.705,.786,1,-.272,-.618]){
-    const p=price(r);if(p<=0)continue;
-    const l={kind:'fibonacci',from:origin.at,to:sec(end),price:p,label:'Fib '+r+' '+label,color:'#d6a64f'};
-    fibonacci.push(l);levels.push(l);
-   }
-   for(const [name,r1,r2] of [['Golden Zone',.618,.65],['OTE',.62,.79]]){
-    const low=Math.min(price(r1),price(r2)),high=Math.max(price(r1),price(r2));
-    if(low>0)zones.push({kind:'fibonacci',from:origin.at,to:sec(end),low,high,label:name+' '+label,color:'#d6a64f',fill:'rgba(214,166,79,.10)'});
-   }
+  const fib=dep('./chart-fibonacci','FiveTradeChartFibonacci').analyze({bars:b,pivots,tf,label,atr:a,config:scope.fibonacci,scope});
+  const trendlines=dep('./chart-trendlines','FiveTradeChartTrendlines').analyze({bars:b,pivots,tf,label,atr:a,scope});
+  const crtEngine=dep('./chart-crt','FiveTradeChartCRT');
+  const crtInput={referenceBars:b,triggerBars:b,referenceTf:tf,triggerTf:tf,instrument:scope.symbol,provider:scope.provider,nowMs:end.t+steps[tf]};
+  const latest=crtEngine.analyze(crtInput);
+  let crtStudy=latest;
+  // Local browsing keeps a recent swept reference long enough for a later
+  // confirmation. This is a chart observation, not a strategy profile.
+  for(const ref of b.slice(-9,-1).reverse()){
+   const observed=crtEngine.analyze({...crtInput,config:{referenceOpenMs:ref.t,maxTriggerBars:8}});
+   if(observed.sweep){crtStudy=observed;break;}
   }
-  for(const kind of ['low','high']){
-   const ps=pivots.filter(p=>p.kind===kind).slice(-3);
-   if(ps.length!==3)continue;
-   const [p,q,r]=ps, slope=(r.price-p.price)/(r.at-p.at), y=t=>p.price+slope*(t-p.at);
-   if(Math.abs(q.price-y(q.at))>.35*a)continue;
-   if(b.slice(p.i,r.i+1).some(x=>kind==='low'?x.c<y(sec(x))-.35*a:x.c>y(sec(x))+.35*a))continue;
-   const line={kind:'trendline',from:p.at,to:r.at,p1:p.price,p2:r.price,label:'Trendline '+(kind==='low'?'support ':'résistance ')+label};
-   trendlines.push(line);segments.push(line);
-  }
-  // Local CRT observation: reference candle followed by a one-sided sweep and re-entry.
-  const ref=b.at(-2);
-  if(end.t-ref.t===steps[tf]&&end.c>ref.l&&end.c<ref.h&&((end.l<ref.l)!==(end.h>ref.h))){
-   for(const [name,price] of [['High',ref.h],['50%',(ref.h+ref.l)/2],['Low',ref.l]]){
-    const l={kind:'crt',from:sec(ref),to:sec(end),price,label:'CRT '+name+' '+label,color:'#a78bfa'};
-    crt.push(l);levels.push(l);
-   }
-  }
-  return {tf,label,fibonacci,trendlines,crt,levels,zones:[...zones.filter(z=>z.kind!=='fibonacci').slice(-2),...zones.filter(z=>z.kind==='fibonacci')],sweeps:sweeps.slice(-3),segments,reason:null,closedAt:end.t+steps[tf]};
+  return {tf,label,fibonacci:[...fib.levels,...fib.projections],fibZones:fib.zones,trendlines,
+   crt:crtStudy.levels,crtStudy,levels,zones:zones.slice(-2),sweeps:sweeps.slice(-3),segments,reason:null,closedAt:end.t+steps[tf]};
  }
- const methods={analyze,labels};
+ const methods={analyze,labels,steps};
  if(typeof module==='object'&&module.exports)module.exports=methods;else root.FiveTradeAutoDraw=methods;
 })(typeof window!=='undefined'?window:globalThis);
