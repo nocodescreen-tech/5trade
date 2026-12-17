@@ -416,3 +416,55 @@ td {
     scroll-behavior: auto !important;
   }
 }
+
+/* Design Book — page 3, 6 and workstation layouts. Presentation only. */
+:root { --brand:#FF824C; --brand-secondary:#FF9A6E; --brand-bg:rgba(255,130,76,.12); --hdr-bg:#0C1419; --txt-muted:var(--muted); }
+html[data-theme="light"] { --brand:#C84D1B; --brand-secondary:#A83C13; --brand-bg:#FCE9DF; --hdr-bg:#F5F6F4; }
+.pro-auth { --accent:#FF824C; --txt:#F1F5F6; --muted:#9DB0B8; --panel:#142127; --panel2:#192A32; --border:#253740; --bg:#0C1419; --ok:#56D4AA; --bad:#FF8C8F; grid-template-columns:minmax(0,1fr) minmax(0,1fr); }
+.pro-auth-editorial { background:var(--panel); padding:clamp(32px,5vw,72px); gap:32px; }
+.pro-auth-brand { color:var(--accent); font-size:25px; letter-spacing:-.04em; }
+.pro-auth-copy h1 { font-size:clamp(30px,3.2vw,48px); line-height:1.16; letter-spacing:-.04em; }
+.pro-auth-copy h1 span { color:var(--txt); }
+.pro-auth-chart { margin-top:28px; padding:14px; border:1px solid var(--border); border-radius:10px; background:var(--bg); }
+.pro-auth-chart svg { display:block; width:100%; height:auto; }
+.pro-auth-chart small { display:block; margin-top:8px; color:var(--muted); font-size:11px; }
+.pro-auth-features { display:none; } /* decorative repetition only; no controls */
+.pro-auth .pro-auth-panel { background:transparent; border:0; box-shadow:none; }
+.pro-auth .auth-card { padding:24px 0; }
+.pro-auth .auth-title { font-size:32px!important; letter-spacing:-.035em!important; }
+.pro-auth .auth-card > div:first-of-type { text-align:left!important; }
+.pro-auth .fld { border-color:var(--border2); min-height:48px; }
+.pro-auth .btn { min-height:44px; }
+.pad-mobile { --workspace-sidebar:216px; --radius:10px; --radius-sm:8px; }
+.pad-mobile > header .hdr { min-height:68px; }
+.workspace-sidebar { background:var(--bg); padding:20px 12px; }
+.workspace-nav-link { border:1px solid transparent; min-height:40px; }
+.workspace-nav-link.is-active { border-color:transparent; box-shadow:inset 3px 0 var(--brand); }
+.workspace-page-title h1 { font-size:24px; }
+.pad-mobile > main.wrap { padding:24px; }
+.pad-mobile .panel, .pad-mobile .chart-pro-panel, .workspace-metric { box-shadow:none; border-radius:10px; }
+.pad-mobile .btn.ghost:hover:not(:disabled) { background:var(--panel2); color:var(--txt); border-color:var(--border2); }
+.pad-mobile .layer-btn.active, .strategy-filter.selected { background:var(--brand-bg); color:var(--brand); border-color:var(--brand); }
+.pad-mobile .workstation-grid { grid-template-columns:minmax(0, 1fr) minmax(280px,340px); gap:16px; }
+.pad-mobile .workstation-left,.pad-mobile .workstation-right { gap:16px; }
+.pad-mobile .research-workbench,.pad-mobile .operations-center { padding:20px; }
+.pad-mobile .research-metrics strong { font-size:22px; }
+.pad-mobile .research-table th { color:var(--muted); }
+.pad-mobile .workspace-notice { background:var(--panel); color:var(--warn); border-color:var(--warn); }
+.pad-mobile .mobile-plus { grid-template-columns:repeat(2,minmax(0,1fr)); }
+.pad-mobile .mobile-plus button { min-width:0; overflow-wrap:anywhere; }
+@media (min-width:821px) and (max-width:1150px) { .pad-mobile { --workspace-sidebar:190px; } .pad-mobile .workstation-grid { grid-template-columns:minmax(0,1fr); } }
+@media (max-width:820px) {
+ .pro-auth { grid-template-columns:minmax(0,1fr); }
+ .pro-auth-editorial { padding:24px 20px 12px; background:var(--bg); border:0; }
+ .pro-auth-main { padding:12px 20px 32px; align-items:start; }
+ .pro-auth .auth-card { padding:12px 0!important; }
+ .pad-mobile > main.wrap { padding:12px 12px calc(100px + env(safe-area-inset-bottom)); }
+ .pad-mobile .workstation-grid { grid-template-columns:minmax(0,1fr); gap:12px; }
+ .pad-mobile .research-workbench,.pad-mobile .operations-center { padding:12px; }
+ .workspace-page-title h1 { font-size:20px; }
+ .pad-mobile .mobile-plus { max-height:60dvh; }
+ .pad-mobile .btn,.pad-mobile .layer-btn,.pad-mobile .mnav-btn { min-height:44px; }
+ .pad-mobile .research-controls { grid-template-columns:minmax(0,1fr); }
+ .pad-mobile .research-controls label:first-child { grid-column:auto; }
+}
