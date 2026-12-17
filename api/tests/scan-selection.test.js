@@ -136,3 +136,26 @@ test('scheduler records its own failure instead of promoting a manual result',as
   assert.deepEqual(out.erreurs,['fixture: scanner failed']);
  }finally{Scan.stop();}
 });
+
+test('explicit empty, disabled or unavailable strategy selections never invoke a generic decision',async()=>{
+ const symbol='EURUSD',provider='forex';
+ const market={TF_MS:{'15m':900000},listSymbols:()=>[{symbol,provider}],getCandles:async()=>({provider,candles:makeCandles()})};
+ for(const mode of [modes.SURVEILLANCE,modes.TRADING_AUTORISE,modes.EXPLORATION]){
+  for(const strategies of [[],[{id:'disabled',actif:false,monitoringEnabled:false,regles:['R1']}],async()=>[],async()=>null,async()=>({invalid:true})]){
+   let called=0;
+   const result=await Scan.scanComplet({market,signals:{decider:()=>{called++;return {decision:'NO_TRADE'};},detect:()=>{called++;return null;}},mode,strategies,tf:'15m',symbolesAutorises:[{symbol,provider}],tfsPour:()=>['15m']});
+   assert.equal(called,0);
+   assert.equal(result.signaux,0);
+   assert.deepEqual(result.resultats,[]);
+   assert.match(result.erreurs.join(' '),/aucune évaluation générique/);
+  }
+ }
+});
+test('omitted strategy selection still permits an explicitly generic market diagnostic',async()=>{
+ const symbol='EURUSD',provider='forex';
+ const market={listSymbols:()=>[{symbol,provider}],getCandles:async()=>({provider,candles:makeCandles()})};
+ let called=0;
+ const result=await Scan.scanComplet({market,signals:{decider:()=>{called++;return {decision:'NO_TRADE',raison:'diagnostic'};}},mode:modes.EXPLORATION,tf:'15m'});
+ assert.equal(called,1);
+ assert.equal(result.signaux,0);
+});
