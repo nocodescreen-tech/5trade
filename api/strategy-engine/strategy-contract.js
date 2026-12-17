@@ -133,8 +133,12 @@ function marcheCanonique(value) {
   const key=v.normalize('NFD').replace(/\p{M}/gu,'').replace(/\s+/g,' ');
   return MARKET_ALIASES.get(key) || (CLASSES_CONNUES.includes(key)?key:v);
 }
+function symboleSynthetiqueDeriv(v) {
+  const m=/^symbol:([a-z0-9_]{1,32}):deriv$/.exec(v);
+  return m&&require('../market-intelligence/instrument-classifier').classifier(m[1],{provider:'deriv'}).classe==='synthetique'?m[1]:null;
+}
 function marcheConnu(v) {
-  return v==='*'||CLASSES_CONNUES.includes(v)||v==='synthetique:deriv'||v==='symbol:xauusd'||v==='symbol:frxeurusd:deriv';
+  return v==='*'||CLASSES_CONNUES.includes(v)||v==='synthetique:deriv'||v==='symbol:xauusd'||v==='symbol:frxeurusd:deriv'||Boolean(symboleSynthetiqueDeriv(v));
 }
 function marcheCompatible(marches,{classe,symbol,symbole,provider,proxy}={}) {
   if (!Array.isArray(marches) || !marches.length || marches.some(m=>!marcheConnu(m))) return false;
@@ -142,6 +146,7 @@ function marcheCompatible(marches,{classe,symbol,symbole,provider,proxy}={}) {
   const source=String(provider??'').trim().toLowerCase();
   return marches.some(m=>m==='*'||m===classe||
     (m==='synthetique:deriv'&&classe==='synthetique'&&source==='deriv')||
+    (classe==='synthetique'&&!proxy&&source==='deriv'&&symboleSynthetiqueDeriv(m)===sym)||
     (m==='symbol:frxeurusd:deriv'&&classe==='forex'&&!proxy&&source==='deriv'&&sym==='frxeurusd')||
     (m==='symbol:xauusd'&&classe==='metaux'&&!proxy&&
        (sym==='xauusd'||sym==='xau/usd'||(source==='deriv'&&sym==='frxxauusd'))));

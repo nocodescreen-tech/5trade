@@ -123,7 +123,7 @@ async function scanComplet({ market, signals, tf = '15m', intervalleMin = INTERV
   // en cours de route, et un scan périodique doit relire les stratégies à jour.
   const liste = (typeof strategies === 'function') ? ((await strategies()) || []) : strategies;
   const demandees = (Array.isArray(liste) && liste.length) ? liste.filter(p=>p&&p.monitoringEnabled!==false&&(p.actif!==false||p.monitoringEnabled===true)) : [];
-  const diagnosticsStrategies=demandees.map(p=>({id:p.id,titre:p.titre||p.id,monitoringEnabled:true,executable:Monitoring.executable(p),publicationAutorisee:false,etat:Monitoring.executable(p)?'admissible_au_scan':'diagnostic_contrat',manquants:p.manquants||[],raison:p.motif||null}));
+  const diagnosticsStrategies=demandees.map(p=>({id:p.id,titre:p.titre||p.id,monitoringEnabled:true,executable:Monitoring.executable(p),publicationAutorisee:false,qualificationParMarche:p.qualifiedMonitoringScopes||[],etat:Monitoring.executable(p)?'admissible_au_scan':'diagnostic_contrat',manquants:p.manquants||[],raison:p.motif||null}));
   if (mode!==MODES_SCAN.SURVEILLANCE && demandees.length > MAX_STRATEGIES) {
     erreurs.push(`${demandees.length} stratégies demandées : ${MAX_STRATEGIES} évaluées au maximum`);
   }
@@ -344,6 +344,8 @@ async function scanComplet({ market, signals, tf = '15m', intervalleMin = INTERV
               faits: diagnostic.faits, statistiques: diagnostic.statistiques,manquants:diagnostic.manquants||[],mode:diagnostic.mode||null
             } : null
           };
+          const exactProof=profil?.qualifiedMonitoringScopes?.find(q=>q.symbol===symbole&&q.provider===(r.provider||provider)&&q.tf===unite);
+          ligne.surveillanceQualification=exactProof?{etat:'qualifiee',preuveId:exactProof.proofId}:{etat:'observation'};
           ligne.contrat = Contrat.normaliser(ligne, { source: 'scan' });
           signaux.push(ligne);
           // Observation statistique uniquement; aucun ordre ni validation du compte.

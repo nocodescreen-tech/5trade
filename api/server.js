@@ -3309,8 +3309,13 @@ async function alignementMtf(symbol, tfBase, provider, options = {}) {
  */
 async function profilsSurveillance() {
   const docs=await loadAllStrategies();
-  return require('./strategy-engine/surveillance').lire({config:Alerts.get(),docs,
+  const profiles=await require('./strategy-engine/surveillance').lire({config:Alerts.get(),docs,
     registry:Registry,profileFor:Signals.profilDepuisStrategie});
+  try{
+    const db=await qualificationProofRepository();
+    const rows=await db.listLatest(),fees=WFFrais.configuration(),risk=require('./risk/risque').configuration();
+    return profiles.map(p=>({...p,qualifiedMonitoringScopes:OperationalQualification.evidenceScopes(rows,p,fees,risk)}));
+  }catch{return profiles;}
 }
 
 /**
@@ -4104,6 +4109,28 @@ app.post('/api/backtest/validation', requireAuth, async (req,res) => {
   } finally {validationChronologiqueEnCours=false;}
 });
 
+const OperationalQualification=require('./strategy-engine/operational-qualification');
+let qualificationRepositoryReady;
+function qualificationProofRepository(){
+  if(!qualificationRepositoryReady)qualificationRepositoryReady=(async()=>{
+    const db=require('./data-engine/operational-qualifications').repository(DB.client());await db.init();return db;
+  })().catch(e=>{qualificationRepositoryReady=null;throw e;});
+  return qualificationRepositoryReady;
+}
+const qualificationFees=()=>WFFrais.configuration();
+const qualificationRisk=()=>require('./risk/risque').configuration();
+const operationalQualification=OperationalQualification.create({
+  loadDocs:loadAllStrategies,registry:Registry,profileFor:Signals.profilDepuisStrategie,market:Market,
+  activeMarkets:()=>require('./core/instruments-actifs').obtenirActifs(),archiveFor:async()=>{
+    const archive=require('./data-engine/provider-candles').repository();await archive.init();return archive;},
+  syncArchive:scope=>require('./strategy-engine/auto-qualifier').loadOrSyncCandles({...scope,autoSync:true}),
+  quality:Qualite,signals:Signals,prepare:require('./strategy-engine/mtf-history').prepare,
+  run:require('./engine/walk-forward-worker').runIsolated,feesFor:qualificationFees,
+  riskFor:qualificationRisk,repository:qualificationProofRepository
+});
+require('./routes/qualification-v4').registerQualificationV4Routes(app,{requireAuth,market:Market,
+  service:operationalQualification,repository:qualificationProofRepository,feesFor:qualificationFees,riskFor:qualificationRisk,limit:limiteBacktest});
+
 const WFCandidate=require('./strategy-engine/walk-forward-candidate');
 const WFFrais=require('./core/frais');
 const SDWalkForward=require('./engine/supply-demand-walk-forward');
@@ -4206,7 +4233,6 @@ require('./routes/experience-memory').registerExperienceMemoryRoutes(app,{requir
 require('./routes/timeframe-profile').registerTimeframeProfileRoutes(app,{requireAuth});
 require('./routes/adaptive-intelligence').registerAdaptiveIntelligenceRoutes(app,{requireAuth});
 require('./routes/surveillance').registerSurveillanceRoutes(app,{requireAuth});
-require('./routes/qualification-v4').registerQualificationV4Routes(app,{requireAuth});
 require('./routes/paper-ticket')(app,{requireAuth,Market});
 
 // Prototype mathématique isolé du moteur live : paramètres et coûts explicites.
@@ -4689,11 +4715,24 @@ async function start() {
   paperMonitorRuntime=paperMonitor;
   await paperMonitor.init();
   paperMonitor.start();
-  require('./strategy-engine/auto-qualifier').startAutoQualificationScheduler({
-    getTargets: async () => (await InstrumentsActifs.obtenirActifs()) || [{ symbol: 'frxXAUUSD', tf: '15m', provider: 'deriv' }],
-    loadStrategies: loadAllStrategies,
-    saveStrategy
-  });
+  // The integrated model catalogue remains an explicit research comparison.
+  // It must no longer publish generic qualification updates in the background.
+  if(process.env.QUALIFICATION_EXACTE_V4!=='0'&&DB.isPg()){
+    let qualificationCycleRunning=false;
+    const qualifyNext=async()=>{
+      if(qualificationCycleRunning||validationChronologiqueEnCours)return;
+      qualificationCycleRunning=true;
+      try{
+        const db=await qualificationProofRepository();
+        const scopes=OperationalQualification.targets(await loadAllStrategies(),InstrumentsActifs.obtenirActifs(),Market.TF_MS);
+        const scope=await db.claim(scopes.map(scope=>({scope,key:OperationalQualification.digest(scope)})),Date.now());
+        if(scope)await operationalQualification.evaluate(scope);
+      }catch(e){console.warn('[Qualification exacte]',e.status?e.message:'Cycle indisponible');}
+      finally{qualificationCycleRunning=false;}
+    };
+    lifecycle.timeout(qualifyNext,120_000);
+    lifecycle.interval(qualifyNext,600_000);
+  }
   Scan.start({
     confluencesLive,
     decisionEngine: DecisionEngine,
