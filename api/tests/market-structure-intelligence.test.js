@@ -1,0 +1,116 @@
+'use strict';
+
+const { describe, it } = require('node:test');
+const assert = require('node:assert/strict');
+const {
+  MTF_PROFILES,
+  analyzeCandles,
+  analyzeMarketStructure,
+  analyzeLiquidityAndSmc,
+  classifyPriceAction,
+  evaluateReversal,
+  analyzeMarketStructureIntelligence
+} = require('../engine/market-structure-intelligence');
+const { registerMarketIntelligenceRoutes } = require('../routes/market-intelligence');
+
+function makeBullishCandles(count = 35, startPrice = 100) {
+  const out = [];
+  const baseT = 1_700_000_000_000;
+  let price = startPrice;
+  for (let i = 0; i < count; i++) {
+    // Create clear swing highs and swing lows trending upward
+    const wave = Math.sin(i * 0.9) * 1.5 + i * 0.35;
+    const o = price;
+    const c = startPrice + wave;
+    const h = Math.max(o, c) + 0.6;
+    const l = Math.min(o, c) - 0.5;
+    out.push({ t: baseT + i * 900_000, o, h, l, c, closed: true });
+    price = c;
+  }
+  return out;
+}
+
+describe('5Trade Market Structure Intelligence Engine', () => {
+  it('separates open forming candle from definitively closed candles', () => {
+    const candles = makeBullishCandles(15, 200);
+    const lastClosedT = candles[candles.length - 1].t;
+    const openT = lastClosedT + 900_000;
+    candles.push({ t: openT, o: 205, h: 208, l: 204.5, c: 207.5, closed: false });
+
+    const res = analyzeCandles(candles, '15m', openT + 300_000);
+    assert.equal(res.closedCandles.length, 15);
+    assert.ok(res.openCandle);
+    assert.equal(res.openCandle.isOpen, true);
+    assert.equal(res.openCandle.remainingMs, 600_000);
+    assert.equal(res.awaitingClose, true);
+    assert.equal(res.latestClosed.isOpen, false);
+  });
+
+  it('detects HH/HL/LH/LL, protected levels, and enforces CHoCH != confirmed reversal', () => {
+    const candles = makeBullishCandles(35, 100);
+    const st = analyzeMarketStructure(candles);
+    assert.ok(st.swings.length >= 2);
+    assert.ok(st.protectedHigh !== null);
+    assert.ok(st.protectedLow !== null);
+    // Even if CHoCH occurs, chochIsConfirmedReversal stays false unless MSS confirms
+    if (st.chochCount > 0 && !st.mssDetected) {
+      assert.equal(st.chochIsConfirmedReversal, false);
+    }
+  });
+
+  it('detects SMC/ICT objects (FVG/IFVG, OB/Breaker, Premium/Discount) and 7-step Reversal Engine', () => {
+    const candles = makeBullishCandles(25, 100);
+    // Inject a strong bullish imbalance (FVG) then break it downward -> IFVG
+    const t0 = candles[candles.length - 1].t;
+    candles.push({ t: t0 + 900_000, o: 110, h: 111, l: 109.5, c: 110.8, closed: true });
+    candles.push({ t: t0 + 1_800_000, o: 110.8, h: 116, l: 110.7, c: 115.5, closed: true });
+    candles.push({ t: t0 + 2_700_000, o: 115.5, h: 117, l: 113.5, c: 116.5, closed: true });
+    candles.push({ t: t0 + 3_600_000, o: 116.5, h: 116.6, l: 108.0, c: 108.5, closed: true });
+
+    const ca = analyzeCandles(candles, '15m', t0 + 5_000_000);
+    const st = analyzeMarketStructure(ca.closedCandles);
+    const liq = analyzeLiquidityAndSmc(ca.closedCandles, st, ca.atr14);
+    assert.ok(liq.objects.some((o) => o.kind === 'IFVG' || o.kind === 'FVG'));
+    assert.ok(['PREMIUM', 'DISCOUNT'].includes(liq.zone));
+
+    const pa = classifyPriceAction(ca.closedCandles, st, liq, ca.atr14);
+    assert.ok(['IMPULSION', 'CORRECTION', 'CONSOLIDATION', 'COMPRESSION', 'EXPANSION', 'RETOURNEMENT'].includes(pa.regime));
+
+    const rev = evaluateReversal({ structure: st, candlestick: ca, liquidity: liq, priceAction: pa });
+    assert.equal(rev.totalSteps, 7);
+    assert.equal(rev.steps.length, 7);
+  });
+
+  it('produces MTF profile roles and surveillance-only commentary via /api/market/intelligence', async () => {
+    const bull = makeBullishCandles(35, 2600);
+    const intel = analyzeMarketStructureIntelligence({
+      symbol: 'frxXAUUSD',
+      provider: 'deriv',
+      profile: 'INTRADAY',
+      seriesByTf: { '4h': bull, '1h': bull, '15m': bull, '5m': bull },
+      nowMs: bull[bull.length - 1].t + 1_000_000
+    });
+    assert.equal(intel.profile, 'INTRADAY');
+    assert.equal(intel.roles.length, MTF_PROFILES.INTRADAY.roles.length);
+    assert.equal(intel.surveillanceOnly, true);
+    assert.equal(intel.signal, false);
+    assert.ok(intel.commentary.summary.length > 0);
+
+    const routes = {};
+    const app = { get(p, ...h) { routes[p] = h[h.length - 1]; } };
+    const Market = {
+      async getCandles() { return { candles: bull }; }
+    };
+    registerMarketIntelligenceRoutes(app, { Market });
+
+    let resp = null;
+    await routes['/api/market/intelligence'](
+      { query: { symbol: 'frxXAUUSD', provider: 'deriv', profile: 'SWING' } },
+      { status() { return this; }, json(d) { resp = d; return this; } }
+    );
+    assert.equal(resp.success, true);
+    assert.equal(resp.intelligence.profile, 'SWING');
+    assert.equal(resp.intelligence.surveillanceOnly, true);
+    assert.equal(resp.intelligence.signal, false);
+  });
+});
