@@ -101,3 +101,27 @@ describe('5Trade Continuous Market Surveillance Engine', () => {
     assert.equal(statusResp.surveillance.connectionState, 'CONNECTED');
   });
 });
+
+it('uses one Volume Profile estimator, conserving provider volume instead of placing it at closes', () => {
+  const calls = [{ l: 100, h: 110, c: 109, v: 100 }, { l: 100, h: 101, c: 101, v: 80 }];
+  const profile = computeVolumeProfile(calls, 10);
+  assert.equal(profile.poc, 100.5);
+  assert.equal(profile.method, 'estimation_ohlcv');
+  assert.equal(profile.nakedPoc, null);
+  assert.equal(computeVolumeProfile([...calls, { l: 100, h: 102, c: 101 }]).available, false);
+});
+
+it('expands the TPO value area to at least 70% of measured occurrences, without volume', () => {
+  const bars = Array.from({ length: 12 }, (_, i) => ({ t: i * 900000, l: 100, h: 116, closed: true }));
+  const profile = computeTpoProfile(bars);
+  assert.equal(profile.available, true);
+  assert.equal(profile.method, 'time_at_price_ohlc_estimate');
+  assert.equal(profile.totalOccurrences, 192);
+  assert.ok(profile.actualCoverage >= 0.7 && profile.actualCoverage < 0.7 + 1 / 16);
+  assert.equal(profile.val, 100);
+  assert.equal(profile.vah, 112);
+  assert.deepEqual(computeTpoProfile(bars.map(b => ({ ...b, v: 10000 }))), profile);
+  assert.equal(computeTpoProfile([...bars.slice(0, -1), { ...bars.at(-1), closed: false }]).available, false);
+  assert.equal(computeTpoProfile([...bars, bars.at(-1)]).available, false);
+  assert.equal(computeTpoProfile(bars, 10000).available, false);
+});
