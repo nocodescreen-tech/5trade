@@ -108,7 +108,7 @@ module.exports=function monter(app,{requireAuth,Market,actifs=Instruments.obteni
     evidence:{schema:1,ficheId:doc.id,ficheHash:W.hash([doc.id,doc.title,doc.content]),feeHash:W.hash(fees),train,test,maxFolds,publicationAutorisee:false},
     preparation:{origine,reglages,...(regle?{regle}:{})},
     dataMtf:Object.entries(W.units).map(([k,timeframe])=>({timeframe,count:series[k].length,from:series[k][0]?.t,to:series[k].at(-1)?.t+Research.UT[k],sha256:W.hash(series[k])})),
-    limite:'Variante de recherche. Entrée à l’ouverture M5 suivante, stop prioritaire sur une bougie ambiguë, sorties partielles et frais déclarés. Aucun accès au compte de trading.'};
+    limite:sr?'Variante S/R de recherche. Entrée à l’ouverture M5 suivante, stop prioritaire sur bougie ambiguë, sortie intégrale au TP2 (hypothèse, allocations non déclarées), frais déclarés. Aucun accès au compte de trading.':'Variante de recherche. Entrée à l’ouverture M5 suivante, stop prioritaire sur une bougie ambiguë, allocations de sortie selon les réglages et frais déclarés. Aucun accès au compte de trading.'};
    if(result.ok){
     report.persistence={persisted:false,reason:'Registre indisponible ou session non identifiée'};
     try{const store=loadProofs();if(store&&req.session?.username){await store.init();report.persistence=await store.save(req.session.username,report);}}catch{report.persistence={persisted:false,reason:'Écriture PostgreSQL non confirmée'};}

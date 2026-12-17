@@ -3,11 +3,12 @@ const {swings,atr}=require('./structure');
 const {eligiblePrefix,describeStructure}=require('./fractal-trend-research');
 const {UT,cassure}=require('./supply-demand-research');
 const PREFS=Object.freeze({
- id:'sr-reference-v1',pivot:2,h1Lookback:120,reactionSpacing:3,retestM15:8,m5Delay:6,rejectionWickRatio:1,
+ id:'sr-reference-v2',pivot:2,h1Lookback:120,reactionSpacing:3,retestM15:8,m5Delay:6,rejectionWickRatio:1,
  sorties:Object.freeze([0,100,0]),
- resume:'Hypothèses de recherche : pivots à deux bougies, 120 H1, réactions espacées de 3 H1, retest sous 8 M15, confirmation sous 6 M5, mèche ≥ corps, marge en ATR H1 et sortie au TP2. Le contexte H4 est indiqué, sans filtre directionnel nouveau.'
+ resume:'Hypothèses de recherche : pivots à deux bougies, 120 H1, réactions espacées de 3 H1, retest sous 8 M15, confirmation sous 6 M5, mèche ≥ corps, marge en ATR H1 et sortie au TP2. Un rebond exige un retournement M5 après rejet ; une cassure-retest exige une nouvelle cassure M5 dans le sens du flip. La tendance H4 est indiquée, sans filtre ajouté.'
 });
-const end=(bar,tf)=>bar.t+UT[tf];
+const CLOCKS=Object.freeze({...UT,D1:864e5,M30:18e5,M1:6e4});
+const end=(bar,tf)=>bar.t+CLOCKS[tf];
 const side=d=>d==='BUY'?1:-1;
 const touche=(b,z)=>b.l<=z.hi&&b.h>=z.lo;
 const dansSens=(b,d)=>(b.c-b.o)*side(d)>0;
@@ -68,6 +69,13 @@ function declenchements(m15,z,d,p=PREFS,tf='M15'){
  }
  return out;
 }
+// All pivots must already be confirmed before the new event bar.
+function confirmationStructure(pre,bar,d,configuration,p=PREFS){
+ const pivot=cassure(pre,bar,d,p.pivot);
+ if(!pivot)return null;
+ if(configuration==='rebond'&&describeStructure(swings(pre,p.pivot))!==(d==='BUY'?'baissiere':'haussiere'))return null;
+ return pivot;
+}
 function niveaux(z,d,prix,a,zones){
  const s=side(d),stop=back(z,d)-s*.25*a,r=(prix-stop)*s;
  if(!(stop>0&&r>0))return null;
@@ -97,7 +105,7 @@ function inspecter({series,asOf}={}){
      const seg=b.M5.filter(c=>c.t>=setup.at);
      if(!seg.length||seg[0].t!==setup.at||seg.length>p.m5Delay||seg.some(c=>dehors(c,z,d)))continue;
      // First M5 close through a confirmed swing after the M15 setup.
-     const conf=seg.find(c=>cassure(b.M5.filter(x=>x.t<c.t).slice(-120),c,d,p.pivot));
+     const conf=seg.find(c=>confirmationStructure(b.M5.filter(x=>x.t<c.t).slice(-120),c,d,setup.type,p));
      if(conf!==m5)continue;
      const plan=niveaux(z,d,m5.c,a,zones);
      if(!plan){confirmationWithoutPlan=true;continue;}
@@ -117,13 +125,13 @@ function candidats(docs,{symbol,provider,tf},actifs,fees,frais){
   motif:eligible?null:'Variante S/R testable sur les Volatility Deriv actifs en M5. Step Index et Range Break ne sont pas encore couverts.'}));
 }
 function inspecterVariante({series,asOf,profile={contextTf:'H4',zoneTf:'H1',confirmTf:'M15',execTf:'M5'}}={}){
- const normTf=(t)=>{const s=String(t||'').trim().toUpperCase();return s==='4H'?'H4':s==='1H'?'H1':s==='15M'?'M15':s==='5M'?'M5':s==='1D'?'D1':s;};
+ const normTf=(t)=>{const s=String(t||'').trim().toUpperCase();return s.replace(/^(\d+)([MHD])$/,'$2$1');};
  const contextTf=normTf(profile.contextTf||'H4');
  const zoneTf=normTf(profile.zoneTf||contextTf);
  const confirmTf=normTf(profile.confirmTf||profile.execTf||'M15');
  const execTf=normTf(profile.execTf||confirmTf);
  const requiredKeys=[...new Set([contextTf,zoneTf,confirmTf,execTf])];
- const stepMap={...UT,D1:864e5,M30:18e5,M1:6e4};
+ const stepMap=CLOCKS;
  const b={},etat={mode:'recherche',publication:false,ordres:false,candidat:null,profile:{contextTf,zoneTf,confirmTf,execTf}};
  try{
    for(const k of requiredKeys){
@@ -141,10 +149,10 @@ function inspecterVariante({series,asOf,profile={contextTf:'H4',zoneTf:'H1',conf
  for(const d of ['BUY','SELL'])for(const z of zones.slice().reverse()){
    const setups=declenchements(b[confirmTf],z,d,p,confirmTf);
    for(const setup of setups.reverse()){
-     const seg=b[execTf].filter(c=>c.t>=setup.at||(execTf===confirmTf&&end(c,execTf)===setup.at));
-     if(!seg.length)continue;
-     if(execTf!==confirmTf&&(seg[0].t!==setup.at||seg.length>p.m5Delay||seg.some(c=>dehors(c,z,d))))continue;
-     const conf=execTf===confirmTf?seg[seg.length-1]:seg.find(c=>cassure(b[execTf].filter(x=>x.t<c.t).slice(-120),c,d,p.pivot));
+     const seg=b[execTf].filter(c=>c.t>=setup.at);
+     // A signal candle cannot also serve as its own subsequent confirmation.
+     if(!seg.length||seg[0].t!==setup.at||seg.length>p.m5Delay||seg.some(c=>dehors(c,z,d)))continue;
+     const conf=seg.find(c=>confirmationStructure(b[execTf].filter(x=>x.t<c.t).slice(-120),c,d,setup.type,p));
      if(conf!==execLast)continue;
      const plan=niveaux(z,d,execLast.c,a,zones);
      if(!plan){confirmationWithoutPlan=true;continue;}
@@ -163,4 +171,4 @@ function candidatsPourProfil(docs,{symbol,provider,tf,profile},actifs,fees,frais
    instrument:available[0]?.symbol||null,execTf,profile:profile||null,
    motif:eligible?null:`Variante S/R paramétrable pour ${execTf} sur un instrument actif.`}));
 }
-module.exports={candidats,candidatsPourProfil,PREFS,scope,correspond,zonesH1,rejet,declenchements,niveaux,inspecter,inspecterVariante};
+module.exports={candidats,candidatsPourProfil,PREFS,scope,correspond,confirmationStructure,zonesH1,rejet,declenchements,niveaux,inspecter,inspecterVariante};

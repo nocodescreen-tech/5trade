@@ -90,8 +90,46 @@ test('the shared HTTP route runs the original S/R fiche on four clocks without a
  const r=await response(base);
  A.equal(r.status,200,r.error);
  A.deepEqual(new Set(reads),new Set(['5m','15m','1h','4h']));
- A.equal(r.preparation.origine,'sr-reference-v1');
+ A.equal(r.preparation.origine,'sr-reference-v2');
  A.equal(r.publicationAutorisee,false);
  A.equal(r.selectionAppliedToLive,false);
  A.equal(r.qualificationRecherche.statut,'non_etablie');
+});
+
+test('a bullish rebound requires a confirmed reversal, while a flip requires a new M5 break',()=>{
+ const bars=candles('M5',25);
+ // Confirmed lower highs and lows before a bullish close through the last high.
+ Object.assign(bars[4],{h:108});Object.assign(bars[8],{l:96});
+ Object.assign(bars[13],{h:105});Object.assign(bars[17],{l:94});
+ const candidate={...bars.at(-1),c:106,h:107};
+ const pre=bars.slice(0,-1);
+ A.equal(SR.confirmationStructure(pre,candidate,'BUY','rebond').price,105);
+ A.equal(SR.confirmationStructure(pre,{...candidate,c:104},'BUY','rebond'),null);
+ const mixed=pre.map(x=>({...x}));mixed[17].l=97;
+ A.equal(SR.confirmationStructure(mixed,candidate,'BUY','rebond'),null);
+ A.equal(SR.confirmationStructure(mixed,candidate,'BUY','cassure_retest').price,105);
+ const mirror=x=>({...x,o:200-x.o,l:200-x.h,h:200-x.l,c:200-x.c});
+ A.equal(SR.confirmationStructure(pre.map(mirror),mirror(candidate),'SELL','rebond').price,95);
+});
+test('profile variant really accepts M30 and D1 data without inventing a close',()=>{
+ const steps={D1:86400000,M30:1800000};
+ const asOf=24*steps.D1;
+ const series=Object.fromEntries(Object.entries(steps).map(([tf,ms])=>[tf,Array.from({length:asOf/ms},(_,i)=>({t:i*ms,o:100,c:100,h:101,l:99,closed:true}))]));
+ const profile={contextTf:'1d',zoneTf:'D1',confirmTf:'30m',execTf:'M30'};
+ const r=SR.inspecterVariante({series,profile,asOf});
+ A.equal(r.statut,'evalue');A.equal(r.candidat,null);
+ const missing={...series,M30:series.M30.slice(0,-1)};
+ A.equal(SR.inspecterVariante({series:missing,profile,asOf}).statut,'non_evalue');
+});
+test('a rebound on the last close of a same-timeframe variant cannot confirm itself',()=>{
+ const steps={H1:3600000,M15:900000};
+ const asOf=30*steps.H1+2*steps.M15;
+ const series={H1:candles('H1',30),M15:candles('M15',asOf/steps.M15)};
+ // Two confirmed level reactions in H1 and a bullish rejection on final M15.
+ series.H1[6].l=98;series.H1[24].l=97.9;
+ Object.assign(series.M15.at(-2),{o:100.2,c:100,h:100.4,l:99});
+ Object.assign(series.M15.at(-1),{o:98,c:99.2,h:101,l:96});
+ const profile={contextTf:'H1',zoneTf:'H1',confirmTf:'M15',execTf:'M15'};
+ const r=SR.inspecterVariante({series,profile,asOf});
+ A.equal(r.statut,'evalue');A.equal(r.candidat,null);
 });
