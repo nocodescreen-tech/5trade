@@ -157,6 +157,17 @@ async function authenticated(browser){
         await page.evaluate(id=>window.dispatchEvent(new CustomEvent('5trade-nav',{detail:id})),id);
         await page.locator('.workspace-page-title h1').filter({hasText:label}).waitFor({state:'visible'});
         await page.waitForTimeout(200);
+        if(id==='termes'){
+          const card=page.locator('.glossary-card').first();
+          await card.waitFor({state:'visible'});
+          const contrast=await card.locator('b').first().evaluate(el=>{
+            const rgb=s=>s.match(/\d+(?:\.\d+)?/g).slice(0,3).map(Number);
+            const luminance=s=>rgb(s).map(v=>v/255).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4).reduce((a,v,i)=>a+v*[.2126,.7152,.0722][i],0);
+            const a=luminance(getComputedStyle(el).color),b=luminance(getComputedStyle(el.closest('.glossary-card')).backgroundColor);
+            return (Math.max(a,b)+.05)/(Math.min(a,b)+.05);
+          });
+          assert.ok(contrast>=4.5,name+' glossary label contrast '+contrast);
+        }
         assert.deepEqual(errors,[],name+' '+id+' uncaught JavaScript errors');
         assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+2),false,name+' '+id+' horizontal overflow');
         await page.screenshot({path:out+'/'+name+'-'+id+'.png',fullPage:true});

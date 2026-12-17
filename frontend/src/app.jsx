@@ -7,7 +7,7 @@ const API_BASE = (window.location.port === '5173' || window.location.protocol ==
 
 // Version de l'interface (affichée en en-tête) : permet de voir d'un coup d'œil
 // si la page ouverte est bien la dernière, ou une version restée en cache.
-const UI_VERSION = 'r2026-12-17-design-book-5';
+const UI_VERSION = 'r2026-12-17-design-book-6';
 const api = (path, opts = {}) =>
   fetch(`${API_BASE}${path}`, { credentials: 'include', ...opts });
 async function lireJsonApi(response, contexte = 'Requête API') {
@@ -4481,13 +4481,13 @@ function MultiTimeframeBar({ currentTf, onSelectTf, confluence }) {
   const tfs = ['1m', '5m', '15m', '1h', '4h'];
   const confScore = confluence && Number.isFinite(confluence.score) ? Math.round(confluence.score * 100) : null;
   const sensConf = confluence && confluence.direction ? confluence.direction : null;
-  const colSens = sensConf === 'BUY' || sensConf === 'long' ? '#10b981' : sensConf === 'SELL' || sensConf === 'short' ? '#f43f5e' : '#94a3b8';
+  const colSens = sensConf === 'BUY' || sensConf === 'long' ? 'var(--ok)' : sensConf === 'SELL' || sensConf === 'short' ? 'var(--bad)' : 'var(--muted)';
 
   return (
     <div style={{
       display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-      padding: '7px 12px', background: 'rgba(15,23,42,.7)', borderRadius: 8,
-      border: '1px solid ' + TT.line, marginBottom: 8, flexWrap: 'wrap', gap: 8
+      padding: '7px 12px', background: 'var(--panel)', borderRadius: 8,
+      border: '1px solid var(--border)', marginBottom: 8, flexWrap: 'wrap', gap: 8
     }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
         <span style={{ fontSize: 10.5, fontWeight: 800, textTransform: 'uppercase', color: 'var(--dim)', marginRight: 4 }}>
@@ -4496,13 +4496,13 @@ function MultiTimeframeBar({ currentTf, onSelectTf, confluence }) {
         {tfs.map(t => {
           const sel = t === currentTf;
           return (
-            <button key={t} type="button" onClick={() => onSelectTf(t)}
+            <button key={t} type="button" aria-pressed={sel} onClick={() => onSelectTf(t)}
               className="btn sm"
               style={{
                 padding: '3px 9px', fontSize: 11, fontWeight: sel ? 800 : 600,
-                background: sel ? '#38bdf8' : 'rgba(148,163,184,.08)',
-                color: sel ? '#0f172a' : '#cbd5e1',
-                borderColor: sel ? '#38bdf8' : 'rgba(148,163,184,.2)'
+                background: sel ? 'var(--brand)' : 'var(--panel2)',
+                color: sel ? 'var(--brand-ink)' : 'var(--txt)',
+                borderColor: sel ? 'var(--brand)' : 'var(--border)'
               }}>
               {t}
             </button>
@@ -5484,7 +5484,7 @@ function LiveMarket({ onToJournal }) {
             </div>
 
             {/* Barre IA Graphique (tracer, identifier et manipuler en direct) */}
-            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', padding: '8px 14px', borderBottom: '1px solid var(--border)', background: 'rgba(15,23,42,.35)' }}>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', padding: '8px 14px', borderBottom: '1px solid var(--border)', background: 'var(--panel2)' }}>
               <input className="fld" style={{ flex: '1 1 240px', margin: 0, padding: '6px 10px', fontSize: 12 }}
                 value={aiPrompt} onChange={e => setAiPrompt(e.target.value)}
                 placeholder="Demander à l'IA de tracer sur le graphique (ex: OB, FVG, supports, SL/TP)..." />
@@ -5679,34 +5679,34 @@ function LiveMarket({ onToJournal }) {
                   {!mtfRows.length && <p className="research-muted">Alignement du profil non disponible.</p>}
                   {mtfRows.map((m, idx) => (
                     <div key={idx} className="workspace-mtf-row">
-                      <div style={{ fontWeight: 700, color: 'var(--text)' }}>{String(m.tf || '').toUpperCase()}</div>
-                      <div style={{ color: m.bias === 'BULLISH' || m.bias === 'HAUSSIER' ? '#34d399' : m.bias === 'BEARISH' || m.bias === 'BAISSIER' ? '#f87171' : 'var(--dim)', fontSize: 10 }}>
+                      <div style={{ fontWeight: 700, color: 'var(--txt)' }}>{String(m.tf || '').toUpperCase()}</div>
+                      <div style={{ color: m.bias === 'BULLISH' || m.bias === 'HAUSSIER' ? 'var(--ok)' : m.bias === 'BEARISH' || m.bias === 'BAISSIER' ? 'var(--bad)' : 'var(--dim)', fontSize: 10 }}>
                         {m.bias || '—'}
                       </div>
                       {m.role && <div className="workspace-mtf-role">{m.role}</div>}
-                      {m.status && <div style={{ fontSize: 9, color: m.awaitingClose ? '#fbbf24' : '#93c5fd' }}>{m.status}</div>}
+                      {m.status && <div style={{ fontSize: 9, color: m.awaitingClose ? 'var(--warn)' : 'var(--info)' }}>{m.status}</div>}
                     </div>
                   ))}
                 </div>
                 {marketIntel?.commentary?.summary && (
-                  <div style={{ fontSize: 11, color: 'var(--muted)', padding: '7px 9px', borderRadius: 6, background: 'rgba(15,23,42,.45)', border: '1px solid var(--border)', marginBottom: activeWatch ? 8 : 0 }}>
+                  <div style={{ fontSize: 11, color: 'var(--muted)', padding: '7px 9px', borderRadius: 6, background: 'var(--panel2)', border: '1px solid var(--border)', marginBottom: activeWatch ? 8 : 0 }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4, gap: 6, flexWrap: 'wrap' }}>
-                      <span style={{ fontSize: 10, fontWeight: 800, color: '#c4b5fd', letterSpacing: '.04em', textTransform: 'uppercase' }}>5Trade Intelligence · Raisonnement</span>
+                      <span style={{ fontSize: 10, fontWeight: 800, color: 'var(--purple-readable)', letterSpacing: '.04em', textTransform: 'uppercase' }}>5Trade Intelligence · Raisonnement</span>
                       <span style={{ fontSize: 9.5, color: 'var(--dim)' }}>
                         {marketIntel.priceAction?.regime || '—'}{marketIntel.reversal ? ` · Retournement ${marketIntel.reversal.currentStep}/7` : ''}
                       </span>
                     </div>
                     {marketIntel.reasoning ? (
                       <div style={{ display: 'grid', gap: 3 }}>
-                        <div><b style={{ color: 'var(--text)' }}>Observation :</b> {marketIntel.reasoning.observation}</div>
-                        <div><b style={{ color: 'var(--text)' }}>Analyse :</b> {marketIntel.reasoning.analyse}</div>
-                        <div><b style={{ color: 'var(--text)' }}>Interprétation :</b> {marketIntel.reasoning.interpretation}</div>
-                        <div><b style={{ color: '#fbbf24' }}>Décision :</b> {marketIntel.reasoning.decision}</div>
+                        <div><b style={{ color: 'var(--txt)' }}>Observation :</b> {marketIntel.reasoning.observation}</div>
+                        <div><b style={{ color: 'var(--txt)' }}>Analyse :</b> {marketIntel.reasoning.analyse}</div>
+                        <div><b style={{ color: 'var(--txt)' }}>Interprétation :</b> {marketIntel.reasoning.interpretation}</div>
+                        <div><b style={{ color: 'var(--warn)' }}>Décision :</b> {marketIntel.reasoning.decision}</div>
                         {marketIntel.reasoning.statusPills && (
                           <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', marginTop: 4 }}>
-                            <span className="badge" style={{ fontSize: 9, background: 'rgba(16,185,129,.14)', color: '#34d399' }}>Tech : {marketIntel.reasoning.statusPills.analyseTechnique}</span>
-                            <span className="badge" style={{ fontSize: 9, background: 'rgba(245,158,11,.14)', color: '#fbbf24' }}>MTF : {marketIntel.reasoning.statusPills.alignementMtf}</span>
-                            <span className="badge" style={{ fontSize: 9, background: 'rgba(56,189,248,.14)', color: '#7dd3fc' }}>Conf : {marketIntel.reasoning.statusPills.confirmation}</span>
+                            <span className="badge" style={{ fontSize: 9, background: 'rgba(16,185,129,.14)', color: 'var(--ok)' }}>Tech : {marketIntel.reasoning.statusPills.analyseTechnique}</span>
+                            <span className="badge" style={{ fontSize: 9, background: 'rgba(245,158,11,.14)', color: 'var(--warn)' }}>MTF : {marketIntel.reasoning.statusPills.alignementMtf}</span>
+                            <span className="badge" style={{ fontSize: 9, background: 'rgba(56,189,248,.14)', color: 'var(--info)' }}>Conf : {marketIntel.reasoning.statusPills.confirmation}</span>
                             <span className="badge" style={{ fontSize: 9, background: 'rgba(148,163,184,.16)', color: 'var(--muted)' }}>Signal : {marketIntel.reasoning.statusPills.signal}</span>
                           </div>
                         )}
@@ -6675,7 +6675,7 @@ function NewsPage() {
     if (j === demain) return 'Demain';
     return d.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'short' });
   };
-  const teinteImpact = n => n === 3 ? '#f87171' : n === 2 ? '#fbbf24' : '#94a3b8';
+  const teinteImpact = n => n === 3 ? 'var(--bad)' : n === 2 ? 'var(--warn)' : 'var(--muted)';
 
   const articles = (data && data.articles) || [];
   const lotPourPaire = window.NewsBias?.lotPourPaire(articles,newsPair,impactDe) || [];
@@ -6687,9 +6687,9 @@ function NewsPage() {
     <div className="workspace-page news-workspace">
       <div className="panel" style={{ padding:'14px 18px' }}>
         <div style={{ display:'flex', alignItems:'center', gap:10, flexWrap:'wrap' }}>
-          <i className="fas fa-newspaper" style={{ color:'#60a5fa' }}></i>
+          <i className="fas fa-newspaper" style={{ color:'var(--info)' }}></i>
           <b style={{ fontSize:13.5, color:'var(--txt)' }}>Actualités et calendrier économique</b><span className="badge">Kinshasa · UTC+1</span>
-          <span className="badge" style={{ fontSize:10, background:'rgba(52,211,153,.14)', color:'#34d399' }}
+          <span className="badge" style={{ fontSize:10, background:'rgba(52,211,153,.14)', color:'var(--ok)' }}
             title="Flux RSS publics et calendrier ForexFactory : aucune clé, aucun abonnement.">
             sources gratuites
           </span>
@@ -6697,7 +6697,7 @@ function NewsPage() {
             <span style={{ fontSize:11, color:'var(--dim)' }}>dépêches {ilYA(data.etat.fluxAt)}</span>
           )}
           {data && data.etat && data.etat.degrade && (
-            <span className="badge" style={{ fontSize:10, background:'rgba(245,158,11,.14)', color:'#fbbf24' }}>
+            <span className="badge" style={{ fontSize:10, background:'rgba(245,158,11,.14)', color:'var(--warn)' }}>
               flux partiel — dernier état conservé
             </span>
           )}
@@ -6722,10 +6722,10 @@ function NewsPage() {
           <div style={{ marginTop:11, padding:'9px 12px', borderRadius:9,
             background: elevees.length ? 'rgba(248,113,113,.08)' : 'rgba(148,163,184,.06)',
             border: `1px solid ${elevees.length ? 'rgba(248,113,113,.35)' : 'rgba(148,163,184,.16)'}` }}>
-            <div style={{ fontSize:12.5, color: elevees.length ? '#fca5a5' : 'var(--muted)' }}>
+            <div style={{ fontSize:12.5, color: elevees.length ? 'var(--bad)' : 'var(--muted)' }}>
               <i className="fas fa-triangle-exclamation" style={{ marginRight:7 }}></i>
               <b>Dans les 24 h :</b> {prochaines.length} annonce(s)
-              {elevees.length > 0 && <> dont <b style={{ color:'#f87171' }}>{elevees.length} à impact élevé</b></>}
+              {elevees.length > 0 && <> dont <b style={{ color:'var(--bad)' }}>{elevees.length} à impact élevé</b></>}
             </div>
             <div style={{ display:'flex', gap:12, flexWrap:'wrap', marginTop:5, fontSize:11.5 }}>
               {prochaines.slice(0, 5).map((e, i) => (
@@ -6742,7 +6742,7 @@ function NewsPage() {
           {[['tout','Tout'],['crypto','Crypto'],['forex','Forex'],['macro','Macro']].map(([id, label]) => (
             <button key={id} className="btn ghost sm" aria-pressed={marche===id} onClick={() => setMarche(id)}
               style={{ borderColor: marche === id ? 'rgba(96,165,250,.55)' : undefined,
-                color: marche === id ? '#93c5fd' : undefined }}>
+                color: marche === id ? 'var(--info)' : undefined }}>
               {label}
             </button>
           ))}
@@ -6750,7 +6750,7 @@ function NewsPage() {
           {[[0,'Tout impact'],[2,'Moyen et +'],[3,'Élevé']].map(([n, label]) => (
             <button key={n} className="btn ghost sm" aria-pressed={impact===n} onClick={() => setImpact(n)}
               style={{ borderColor: impact === n ? 'rgba(245,158,11,.55)' : undefined,
-                color: impact === n ? '#fbbf24' : undefined }}>
+                color: impact === n ? 'var(--warn)' : undefined }}>
               {label}
             </button>
           ))}
@@ -6758,7 +6758,7 @@ function NewsPage() {
 
         {data && !lotPourPaire.length && !busyImpact && <p>Aucune nouvelle dépêche liée à {newsPair} dans ce filtre. Le fil complet reste visible.</p>}
         {newsInfo && <p role="status">{newsInfo}</p>}
-        {err && <div style={{ marginTop:10, fontSize:12.5, color:'#fca5a5' }}>{err}</div>}
+        {err && <div style={{ marginTop:10, fontSize:12.5, color:'var(--bad)' }}>{err}</div>}
       </div>
 
       <div className="workspace-peer-grid news-columns">
@@ -6797,7 +6797,7 @@ function NewsPage() {
         {/* Calendrier */}
         <div className="panel" style={{ padding:'14px 18px' }}>
           <div style={{ display:'flex', alignItems:'center', gap:8, marginBottom:10 }}>
-            <i className="fas fa-calendar-day" style={{ color:'#a78bfa' }}></i>
+            <i className="fas fa-calendar-day" style={{ color:'var(--purple-readable)' }}></i>
             <b style={{ fontSize:13, color:'var(--txt)' }}>Calendrier économique</b>
             <span style={{ fontSize:10.5, color:'var(--dim)' }}>heures locales</span>
           </div>
@@ -6825,8 +6825,8 @@ function NewsPage() {
                       <span style={{ color:'var(--dim)', minWidth:42 }}>{heure(e.date)}</span>
                       <span style={{ color: teinteImpact(e.impactNiveau), minWidth:8 }}>●</span>
                       <span style={{ color:'var(--muted)', minWidth:34 }}>{e.devise || e.pays || '—'}</span>
-                      <span style={{ flex:'1 1 140px', color:'#e2e8f0' }}>{e.titre}</span>
-                      {e.reel && <span style={{ color:'#34d399' }}>réel {e.reel}</span>}
+                      <span style={{ flex:'1 1 140px', color:'var(--txt)' }}>{e.titre}</span>
+                      {e.reel && <span style={{ color:'var(--ok)' }}>réel {e.reel}</span>}
                       {!e.reel && e.prevision && <span style={{ color:'var(--dim)' }}>prév. {e.prevision}</span>}
                       {e.precedent && <span style={{ color:'var(--dim)' }}>préc. {e.precedent}</span>}
                     </div>
@@ -8351,7 +8351,7 @@ function Termes() {
     <div className="workspace-page glossary-workspace">
       <Reveal>
         <h2 style={{ margin:'0 0 6px', fontSize:22 }}>
-          <i className="fas fa-graduation-cap" style={{ color:'#60a5fa', marginRight:10 }}></i>Termes
+          <i className="fas fa-graduation-cap" style={{ color:'var(--info)', marginRight:10 }}></i>Termes
         </h2>
         <p style={{ color:'var(--muted)', fontSize:13.5, margin:'0 0 16px', maxWidth:760 }}>
           Chaque terme indique ce que le moteur calcule réellement et où le voir.
@@ -8422,7 +8422,7 @@ function Termes() {
                 onChange={e => setForm(f => ({ ...f, ou:e.target.value }))}
                 placeholder="ex. zone repérée à la main sur le graphique" />
             </label>
-            {err && <div style={{ fontSize:12, color:'#f87171' }}><i className="fas fa-circle-exclamation" style={{ marginRight:6 }}></i>{err}</div>}
+            {err && <div style={{ fontSize:12, color:'var(--bad)' }}><i className="fas fa-circle-exclamation" style={{ marginRight:6 }}></i>{err}</div>}
             <div style={{ display:'flex', gap:8 }}>
               <button className="btn sm" onClick={enregistrer} disabled={busy}>
                 {busy ? '…' : <><i className="fas fa-check"></i> {edition ? 'Enregistrer' : 'Ajouter'}</>}
@@ -8441,17 +8441,17 @@ function Termes() {
           <Reveal key={(t.id || t.sigle)} delay={40}>
             <div className="panel glossary-card" style={{ padding:'14px 16px', height:'100%' }}>
               <div style={{ display:'flex', alignItems:'baseline', gap:8, flexWrap:'wrap' }}>
-                <b style={{ fontSize:15, color:'#93c5fd' }}>{t.sigle}</b>
+                <b style={{ fontSize:15, color:'var(--info)' }}>{t.sigle}</b>
                 <span style={{ fontSize:12.5, color:'var(--txt)' }}>{t.nom}</span>
                 <span className="tag" style={{ fontSize:10.5 }}>{t.f}</span>
                 {t.perso && (
                   <span style={{ marginLeft:'auto', display:'flex', gap:8 }}>
                     <button onClick={() => ouvrirEdition(t)} title="Modifier"
-                      style={{ background:'none', border:'none', color:'#60a5fa', cursor:'pointer', fontSize:12 }}>
+                      style={{ background:'none', border:'none', color:'var(--info)', cursor:'pointer', fontSize:12 }}>
                       <i className="fas fa-pen"></i>
                     </button>
                     <button onClick={() => supprimer(t.id)} title="Supprimer"
-                      style={{ background:'none', border:'none', color:'#f87171', cursor:'pointer', fontSize:12 }}>
+                      style={{ background:'none', border:'none', color:'var(--bad)', cursor:'pointer', fontSize:12 }}>
                       <i className="fas fa-trash"></i>
                     </button>
                   </span>
@@ -8460,7 +8460,7 @@ function Termes() {
               <div style={{ fontSize:12, color:'var(--dim)', margin:'3px 0 7px' }}>{t.fr}</div>
               <p style={{ margin:'0 0 8px', fontSize:13, color:'var(--muted)', lineHeight:1.6 }}>{t.def}</p>
               {t.piege&&<p className="workspace-glossary-warning"><b>Point de vigilance :</b> {t.piege}</p>}
-              <div style={{ fontSize:11.5, color: t.perso ? '#93c5fd' : '#34d399' }}>
+              <div style={{ fontSize:11.5, color: t.perso ? 'var(--info)' : 'var(--ok)' }}>
                 <i className={`fas ${t.perso ? 'fa-user' : 'fa-location-dot'}`} style={{ marginRight:5 }}></i>{t.ou}
               </div>
             </div>
@@ -9685,7 +9685,7 @@ function Dashboard({ user, onLogout, pendingCommand, onCommandConsumed, themeMod
                   <button className="btn sm" style={{
                     padding: '4px 10px', fontSize: 11,
                     background: derivStatutGlobal && derivStatutGlobal.connecte ? 'rgba(34,211,138,0.18)' : 'rgba(239,68,68,0.15)',
-                    color: derivStatutGlobal && derivStatutGlobal.connecte ? '#34d399' : '#f87171',
+                    color: derivStatutGlobal && derivStatutGlobal.connecte ? 'var(--ok)' : 'var(--bad)',
                     border: `1px solid ${derivStatutGlobal && derivStatutGlobal.connecte ? 'rgba(34,211,138,0.4)' : 'rgba(239,68,68,0.4)'}`
                   }} onClick={() => setDerivModalGlobal(true)} title="Broker Deriv : Token & App ID">
                     <i className="fas fa-plug" style={{ marginRight: 5 }}></i>
@@ -9702,7 +9702,7 @@ function Dashboard({ user, onLogout, pendingCommand, onCommandConsumed, themeMod
                     onClick={() => setRaccourcisModal(true)} title="Raccourcis clavier pro">
                     <i className="fas fa-keyboard" style={{ marginRight: 4 }}></i>Touches
                   </button>
-                  {typeof onToggleTheme === 'function' && (
+                  {typeof onToggleTheme === 'function' && !quickActions && (
                     <button className="btn ghost sm" style={{ padding: '4px 8px', fontSize: 11 }}
                       onClick={onToggleTheme} title={themeMode === 'light' ? 'Passer en mode sombre' : 'Passer en mode clair'}>
                       <i className={`fas ${themeMode === 'light' ? 'fa-moon' : 'fa-sun'}`} style={{ marginRight: 4, color: 'var(--accent)' }}></i>

@@ -602,3 +602,8 @@ html[data-theme="light"] { --brand:#C84D1B; --brand-secondary:#A83C13; --brand-b
   .workspace-quick-events{top:calc(100% + 6px)!important;bottom:auto!important;max-width:100%;z-index:2}
   .pad-mobile .mobile-nav button{min-width:0;overflow-wrap:anywhere}
 }
+
+/* Theme-aware semantic text, including educational and economic information. */
+:root{--purple-readable:#C4B5FD}
+html[data-theme="light"]{--purple-readable:#6941AD}
+html[data-theme="light"] .pad-mobile .tag{color:var(--info);border-color:#9DB8ED;background:#EAF0FD}

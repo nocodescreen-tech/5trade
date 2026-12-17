@@ -16,7 +16,7 @@ const API_BASE = window.location.port === '5173' || window.location.protocol ===
 
 // Version de l'interface (affichée en en-tête) : permet de voir d'un coup d'œil
 // si la page ouverte est bien la dernière, ou une version restée en cache.
-const UI_VERSION = 'r2026-12-17-design-book-5';
+const UI_VERSION = 'r2026-12-17-design-book-6';
 const api = (path, opts = {}) => fetch(`${API_BASE}${path}`, {
   credentials: 'include',
   ...opts
@@ -8277,16 +8277,16 @@ function MultiTimeframeBar({
   const tfs = ['1m', '5m', '15m', '1h', '4h'];
   const confScore = confluence && Number.isFinite(confluence.score) ? Math.round(confluence.score * 100) : null;
   const sensConf = confluence && confluence.direction ? confluence.direction : null;
-  const colSens = sensConf === 'BUY' || sensConf === 'long' ? '#10b981' : sensConf === 'SELL' || sensConf === 'short' ? '#f43f5e' : '#94a3b8';
+  const colSens = sensConf === 'BUY' || sensConf === 'long' ? 'var(--ok)' : sensConf === 'SELL' || sensConf === 'short' ? 'var(--bad)' : 'var(--muted)';
   return /*#__PURE__*/React.createElement("div", {
     style: {
       display: 'flex',
       alignItems: 'center',
       justifyContent: 'space-between',
       padding: '7px 12px',
-      background: 'rgba(15,23,42,.7)',
+      background: 'var(--panel)',
       borderRadius: 8,
-      border: '1px solid ' + TT.line,
+      border: '1px solid var(--border)',
       marginBottom: 8,
       flexWrap: 'wrap',
       gap: 8
@@ -8315,15 +8315,16 @@ function MultiTimeframeBar({
     return /*#__PURE__*/React.createElement("button", {
       key: t,
       type: "button",
+      "aria-pressed": sel,
       onClick: () => onSelectTf(t),
       className: "btn sm",
       style: {
         padding: '3px 9px',
         fontSize: 11,
         fontWeight: sel ? 800 : 600,
-        background: sel ? '#38bdf8' : 'rgba(148,163,184,.08)',
-        color: sel ? '#0f172a' : '#cbd5e1',
-        borderColor: sel ? '#38bdf8' : 'rgba(148,163,184,.2)'
+        background: sel ? 'var(--brand)' : 'var(--panel2)',
+        color: sel ? 'var(--brand-ink)' : 'var(--txt)',
+        borderColor: sel ? 'var(--brand)' : 'var(--border)'
       }
     }, t);
   })), /*#__PURE__*/React.createElement("div", {
@@ -10135,7 +10136,7 @@ function LiveMarket({
       alignItems: 'center',
       padding: '8px 14px',
       borderBottom: '1px solid var(--border)',
-      background: 'rgba(15,23,42,.35)'
+      background: 'var(--panel2)'
     }
   }, /*#__PURE__*/React.createElement("input", {
     className: "fld",
@@ -10491,11 +10492,11 @@ function LiveMarket({
     }, /*#__PURE__*/React.createElement("div", {
       style: {
         fontWeight: 700,
-        color: 'var(--text)'
+        color: 'var(--txt)'
       }
     }, String(m.tf || '').toUpperCase()), /*#__PURE__*/React.createElement("div", {
       style: {
-        color: m.bias === 'BULLISH' || m.bias === 'HAUSSIER' ? '#34d399' : m.bias === 'BEARISH' || m.bias === 'BAISSIER' ? '#f87171' : 'var(--dim)',
+        color: m.bias === 'BULLISH' || m.bias === 'HAUSSIER' ? 'var(--ok)' : m.bias === 'BEARISH' || m.bias === 'BAISSIER' ? 'var(--bad)' : 'var(--dim)',
         fontSize: 10
       }
     }, m.bias || '—'), m.role && /*#__PURE__*/React.createElement("div", {
@@ -10503,7 +10504,7 @@ function LiveMarket({
     }, m.role), m.status && /*#__PURE__*/React.createElement("div", {
       style: {
         fontSize: 9,
-        color: m.awaitingClose ? '#fbbf24' : '#93c5fd'
+        color: m.awaitingClose ? 'var(--warn)' : 'var(--info)'
       }
     }, m.status)))), marketIntel?.commentary?.summary && /*#__PURE__*/React.createElement("div", {
       style: {
@@ -10511,7 +10512,7 @@ function LiveMarket({
         color: 'var(--muted)',
         padding: '7px 9px',
         borderRadius: 6,
-        background: 'rgba(15,23,42,.45)',
+        background: 'var(--panel2)',
         border: '1px solid var(--border)',
         marginBottom: activeWatch ? 8 : 0
       }
@@ -10528,7 +10529,7 @@ function LiveMarket({
       style: {
         fontSize: 10,
         fontWeight: 800,
-        color: '#c4b5fd',
+        color: 'var(--purple-readable)',
         letterSpacing: '.04em',
         textTransform: 'uppercase'
       }
@@ -10544,19 +10545,19 @@ function LiveMarket({
       }
     }, /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("b", {
       style: {
-        color: 'var(--text)'
+        color: 'var(--txt)'
       }
     }, "Observation :"), " ", marketIntel.reasoning.observation), /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("b", {
       style: {
-        color: 'var(--text)'
+        color: 'var(--txt)'
       }
     }, "Analyse :"), " ", marketIntel.reasoning.analyse), /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("b", {
       style: {
-        color: 'var(--text)'
+        color: 'var(--txt)'
       }
     }, "Interpr\xE9tation :"), " ", marketIntel.reasoning.interpretation), /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("b", {
       style: {
-        color: '#fbbf24'
+        color: 'var(--warn)'
       }
     }, "D\xE9cision :"), " ", marketIntel.reasoning.decision), marketIntel.reasoning.statusPills && /*#__PURE__*/React.createElement("div", {
       style: {
@@ -10570,21 +10571,21 @@ function LiveMarket({
       style: {
         fontSize: 9,
         background: 'rgba(16,185,129,.14)',
-        color: '#34d399'
+        color: 'var(--ok)'
       }
     }, "Tech : ", marketIntel.reasoning.statusPills.analyseTechnique), /*#__PURE__*/React.createElement("span", {
       className: "badge",
       style: {
         fontSize: 9,
         background: 'rgba(245,158,11,.14)',
-        color: '#fbbf24'
+        color: 'var(--warn)'
       }
     }, "MTF : ", marketIntel.reasoning.statusPills.alignementMtf), /*#__PURE__*/React.createElement("span", {
       className: "badge",
       style: {
         fontSize: 9,
         background: 'rgba(56,189,248,.14)',
-        color: '#7dd3fc'
+        color: 'var(--info)'
       }
     }, "Conf : ", marketIntel.reasoning.statusPills.confirmation), /*#__PURE__*/React.createElement("span", {
       className: "badge",
@@ -12355,7 +12356,7 @@ function NewsPage() {
       month: 'short'
     });
   };
-  const teinteImpact = n => n === 3 ? '#f87171' : n === 2 ? '#fbbf24' : '#94a3b8';
+  const teinteImpact = n => n === 3 ? 'var(--bad)' : n === 2 ? 'var(--warn)' : 'var(--muted)';
   const articles = data && data.articles || [];
   const lotPourPaire = window.NewsBias?.lotPourPaire(articles, newsPair, impactDe) || [];
   const jours = data && data.calendrier || [];
@@ -12378,7 +12379,7 @@ function NewsPage() {
   }, /*#__PURE__*/React.createElement("i", {
     className: "fas fa-newspaper",
     style: {
-      color: '#60a5fa'
+      color: 'var(--info)'
     }
   }), /*#__PURE__*/React.createElement("b", {
     style: {
@@ -12392,7 +12393,7 @@ function NewsPage() {
     style: {
       fontSize: 10,
       background: 'rgba(52,211,153,.14)',
-      color: '#34d399'
+      color: 'var(--ok)'
     },
     title: "Flux RSS publics et calendrier ForexFactory : aucune cl\xE9, aucun abonnement."
   }, "sources gratuites"), data && data.etat && data.etat.fluxAt && /*#__PURE__*/React.createElement("span", {
@@ -12405,7 +12406,7 @@ function NewsPage() {
     style: {
       fontSize: 10,
       background: 'rgba(245,158,11,.14)',
-      color: '#fbbf24'
+      color: 'var(--warn)'
     }
   }, "flux partiel \u2014 dernier \xE9tat conserv\xE9"), /*#__PURE__*/React.createElement("span", {
     style: {
@@ -12443,7 +12444,7 @@ function NewsPage() {
   }, /*#__PURE__*/React.createElement("div", {
     style: {
       fontSize: 12.5,
-      color: elevees.length ? '#fca5a5' : 'var(--muted)'
+      color: elevees.length ? 'var(--bad)' : 'var(--muted)'
     }
   }, /*#__PURE__*/React.createElement("i", {
     className: "fas fa-triangle-exclamation",
@@ -12452,7 +12453,7 @@ function NewsPage() {
     }
   }), /*#__PURE__*/React.createElement("b", null, "Dans les 24 h :"), " ", prochaines.length, " annonce(s)", elevees.length > 0 && /*#__PURE__*/React.createElement(React.Fragment, null, " dont ", /*#__PURE__*/React.createElement("b", {
     style: {
-      color: '#f87171'
+      color: 'var(--bad)'
     }
   }, elevees.length, " \xE0 impact \xE9lev\xE9"))), /*#__PURE__*/React.createElement("div", {
     style: {
@@ -12485,7 +12486,7 @@ function NewsPage() {
     onClick: () => setMarche(id),
     style: {
       borderColor: marche === id ? 'rgba(96,165,250,.55)' : undefined,
-      color: marche === id ? '#93c5fd' : undefined
+      color: marche === id ? 'var(--info)' : undefined
     }
   }, label)), /*#__PURE__*/React.createElement("span", {
     style: {
@@ -12500,7 +12501,7 @@ function NewsPage() {
     onClick: () => setImpact(n),
     style: {
       borderColor: impact === n ? 'rgba(245,158,11,.55)' : undefined,
-      color: impact === n ? '#fbbf24' : undefined
+      color: impact === n ? 'var(--warn)' : undefined
     }
   }, label))), data && !lotPourPaire.length && !busyImpact && /*#__PURE__*/React.createElement("p", null, "Aucune nouvelle d\xE9p\xEAche li\xE9e \xE0 ", newsPair, " dans ce filtre. Le fil complet reste visible."), newsInfo && /*#__PURE__*/React.createElement("p", {
     role: "status"
@@ -12508,7 +12509,7 @@ function NewsPage() {
     style: {
       marginTop: 10,
       fontSize: 12.5,
-      color: '#fca5a5'
+      color: 'var(--bad)'
     }
   }, err)), /*#__PURE__*/React.createElement("div", {
     className: "workspace-peer-grid news-columns"
@@ -12596,7 +12597,7 @@ function NewsPage() {
   }, /*#__PURE__*/React.createElement("i", {
     className: "fas fa-calendar-day",
     style: {
-      color: '#a78bfa'
+      color: 'var(--purple-readable)'
     }
   }), /*#__PURE__*/React.createElement("b", {
     style: {
@@ -12670,11 +12671,11 @@ function NewsPage() {
   }, e.devise || e.pays || '—'), /*#__PURE__*/React.createElement("span", {
     style: {
       flex: '1 1 140px',
-      color: '#e2e8f0'
+      color: 'var(--txt)'
     }
   }, e.titre), e.reel && /*#__PURE__*/React.createElement("span", {
     style: {
-      color: '#34d399'
+      color: 'var(--ok)'
     }
   }, "r\xE9el ", e.reel), !e.reel && e.prevision && /*#__PURE__*/React.createElement("span", {
     style: {
@@ -15615,7 +15616,7 @@ function Termes() {
   }, /*#__PURE__*/React.createElement("i", {
     className: "fas fa-graduation-cap",
     style: {
-      color: '#60a5fa',
+      color: 'var(--info)',
       marginRight: 10
     }
   }), "Termes"), /*#__PURE__*/React.createElement("p", {
@@ -15795,7 +15796,7 @@ function Termes() {
   })), err && /*#__PURE__*/React.createElement("div", {
     style: {
       fontSize: 12,
-      color: '#f87171'
+      color: 'var(--bad)'
     }
   }, /*#__PURE__*/React.createElement("i", {
     className: "fas fa-circle-exclamation",
@@ -15845,7 +15846,7 @@ function Termes() {
   }, /*#__PURE__*/React.createElement("b", {
     style: {
       fontSize: 15,
-      color: '#93c5fd'
+      color: 'var(--info)'
     }
   }, t.sigle), /*#__PURE__*/React.createElement("span", {
     style: {
@@ -15869,7 +15870,7 @@ function Termes() {
     style: {
       background: 'none',
       border: 'none',
-      color: '#60a5fa',
+      color: 'var(--info)',
       cursor: 'pointer',
       fontSize: 12
     }
@@ -15881,7 +15882,7 @@ function Termes() {
     style: {
       background: 'none',
       border: 'none',
-      color: '#f87171',
+      color: 'var(--bad)',
       cursor: 'pointer',
       fontSize: 12
     }
@@ -15905,7 +15906,7 @@ function Termes() {
   }, /*#__PURE__*/React.createElement("b", null, "Point de vigilance :"), " ", t.piege), /*#__PURE__*/React.createElement("div", {
     style: {
       fontSize: 11.5,
-      color: t.perso ? '#93c5fd' : '#34d399'
+      color: t.perso ? 'var(--info)' : 'var(--ok)'
     }
   }, /*#__PURE__*/React.createElement("i", {
     className: `fas ${t.perso ? 'fa-user' : 'fa-location-dot'}`,
@@ -18270,7 +18271,7 @@ function Dashboard({
       padding: '4px 10px',
       fontSize: 11,
       background: derivStatutGlobal && derivStatutGlobal.connecte ? 'rgba(34,211,138,0.18)' : 'rgba(239,68,68,0.15)',
-      color: derivStatutGlobal && derivStatutGlobal.connecte ? '#34d399' : '#f87171',
+      color: derivStatutGlobal && derivStatutGlobal.connecte ? 'var(--ok)' : 'var(--bad)',
       border: `1px solid ${derivStatutGlobal && derivStatutGlobal.connecte ? 'rgba(34,211,138,0.4)' : 'rgba(239,68,68,0.4)'}`
     },
     onClick: () => setDerivModalGlobal(true),
@@ -18309,7 +18310,7 @@ function Dashboard({
     style: {
       marginRight: 4
     }
-  }), "Touches"), typeof onToggleTheme === 'function' && /*#__PURE__*/React.createElement("button", {
+  }), "Touches"), typeof onToggleTheme === 'function' && !quickActions && /*#__PURE__*/React.createElement("button", {
     className: "btn ghost sm",
     style: {
       padding: '4px 8px',
