@@ -247,7 +247,6 @@
     const { useState, useEffect, useCallback } = React;
     const e = React.createElement;
 
-    const [section,setSection]=useState('qualification');
     const [quant, setQuant] = useState(null);
     const [simulation, setSimulation] = useState(null);
     const [simulationError, setSimulationError] = useState('');
@@ -299,6 +298,7 @@
     const [proofHistory,setProofHistory]=useState(null);
     const [proofRefresh,setProofRefresh]=useState(0);
     const [batchBusy,setBatchBusy]=useState(false);
+    const [section,setSection]=useState('qualification');
     const scope = wfSymbol.trim() ? new URLSearchParams({symbol:wfSymbol.trim(),provider:wfProvider,tf:wfTf}).toString() : '';
     const scoped = scope && wfCandidates?.scope === scope ? wfCandidates : null;
     const fiches = scoped?.list || [];
