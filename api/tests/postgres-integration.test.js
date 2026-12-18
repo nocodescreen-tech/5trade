@@ -172,3 +172,25 @@ test('legacy journal survives import and an empty writable cache on restart', {s
     finally{await conn.end({timeout:5});fs.rmSync(dir,{recursive:true,force:true});}
   }
 });
+
+test('automatic qualification fills an internal PostgreSQL gap without rewriting a revised candle', {skip:!url},async()=>{
+  assert.equal(disposableDatabase(url),true);
+  const sql=postgres(url,{max:2,onnotice:()=>{}});
+  const archive=require('../data-engine/provider-candles').repository(sql);
+  const load=require('../strategy-engine/auto-qualifier').loadOrSyncCandles;
+  const symbol='GAP_'+process.pid+'_'+Date.now(),tf='5m',provider='deriv';
+  const step=300000,start=1800000000000,asOf=start+5*step;
+  const bar=i=>({t:start+i*step,o:100,h:102,l:99,c:100,closed:true,provider});
+  const downloaded=[bar(0),bar(1),{...bar(2),c:101},bar(3),bar(4)];
+  const deps={db:{isPg:()=>true},archive:{repository:()=>archive},clock:()=>asOf,
+    history:{telecharger:async()=>({provider}),charger:()=>downloaded}};
+  try{
+    await archive.init();
+    await archive.write(symbol,tf,provider,[bar(0),bar(2),bar(3)],asOf);
+    const out=await load({symbol,tf,provider,autoSync:true,nombre:1000},deps);
+    assert.equal(out.synced,true);
+    assert.deepEqual(out.candles.map(row=>[row.t,row.c]),[0,1,2,3,4].map(i=>[bar(i).t,100]));
+    assert.equal(out.revisionsPreserved,1);
+    assert.deepEqual((await archive.read(symbol,tf,provider)).map(row=>row.t),downloaded.map(row=>row.t));
+  }finally{await sql.end({timeout:5});}
+});
