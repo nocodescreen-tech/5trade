@@ -37,11 +37,13 @@ function normaliserMarchesDeclares(marchesBruts) {
   const liste = (Array.isArray(marchesBruts) ? marchesBruts : [marchesBruts])
     .map(x => String(x || '').trim().toLowerCase().normalize('NFD').replace(/\p{M}/gu, ''))
     .filter(Boolean);
-  if (!liste.length) return ['*'];
+  if (!liste.length) return [];
   const classes = new Set();
   for (const item of liste) {
-    if (['tous', 'all', '*', 'multi'].includes(item)) {
+    if (['tous', 'all', '*'].includes(item)) {
       classes.add('*');
+    } else if (/deriv|volatilit|v\d+|r_\d+|1hz\d+v|boom|crash|step|jump|synthetique|synthetic/.test(item)) {
+      classes.add('synthetique');
     } else if (/forex|\bfx\b|eurusd|gbpusd|usdjpy|paires majeures|devises/.test(item)) {
       classes.add('forex');
     } else if (/xau|xag|gold|\bor\b|silver|argent|metal|metaux/.test(item)) {
@@ -52,17 +54,19 @@ function normaliserMarchesDeclares(marchesBruts) {
       classes.add('crypto');
     } else if (/oil|wti|brent|usoil|energie|energies/.test(item)) {
       classes.add('energies');
-    } else if (/deriv|volatilit|v75|v100|boom|crash|step|jump|synthetique|synthetic/.test(item)) {
-      classes.add('synthetique');
     }
   }
-  return classes.size ? [...classes] : ['*'];
+  return [...classes];
 }
 
 function bilanExecutabilite(fiche, moteur) {
   const blocages = [...(fiche.conditionsNonImplementees || []), ...(fiche.incertitudes || [])];
   if (!Array.isArray(fiche.regles) || !fiche.regles.length) blocages.push('Aucune règle native correspondante (R1-R4).');
   if (!Array.isArray(fiche.timeframes) || !fiche.timeframes.length) blocages.push('Unités de temps non spécifiées.');
+  if (!fiche.invalidation || !String(fiche.invalidation).trim()) blocages.push('Règle d’invalidation (Stop Loss) manquante.');
+  if ((!fiche.objectif || !String(fiche.objectif).trim()) && (!Array.isArray(fiche.objectifs) || !fiche.objectifs.length)) {
+    blocages.push('Règle d’objectif (Take Profit) manquante.');
+  }
   if (moteur?.timeframesRefusees?.length) blocages.push('Unités non prises en charge : ' + moteur.timeframesRefusees.join(', '));
 
   const avertissements = [];

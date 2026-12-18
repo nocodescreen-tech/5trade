@@ -1879,7 +1879,7 @@ app.post('/api/knowledge', requireAuth, async (req, res) => {
       return res.status(400).json({ error: 'Contenu rejeté par la quarantaine : motif de code exécutable interdit' });
     }
     const marchesRaw = req.body?.supportedMarkets ?? req.body?.marches ?? null;
-    const supportedMarkets = marchesRaw ? normaliserMarchesDeclares(marchesRaw) : ['*'];
+    const supportedMarkets = marchesRaw ? normaliserMarchesDeclares(marchesRaw) : [];
     const strategy = {
       id: newId('man_'),
       title,
@@ -2908,7 +2908,10 @@ app.post('/api/strategies/:id/valider', requireAuth, async (req, res) => {
       candidat.marches = m;
     } else if (!candidat.supportedMarkets?.length && !candidat.marches?.length) {
       const existingMarches = candidat.structured?.marchesDeclares;
-      const m = existingMarches?.length ? normaliserMarchesDeclares(existingMarches) : ['*'];
+      const m = existingMarches?.length ? normaliserMarchesDeclares(existingMarches) : [];
+      if (!m.length) {
+        return res.status(422).json({ success: false, error: 'Aucun marché compatible déclaré : sélectionnez au moins un marché avant validation.' });
+      }
       candidat.supportedMarkets = m;
       candidat.marches = m;
     }
