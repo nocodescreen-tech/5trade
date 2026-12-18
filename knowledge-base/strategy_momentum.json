@@ -15,5 +15,15 @@
     "*"
   ],
   "marchesSource": "non restreint (la fiche ne nomme aucun marché)",
-  "marchesDeclareLe": "2026-11-12"
+  "marchesDeclareLe": "2026-11-12",
+  "moteur": {
+    "regles": ["R2", "R7"],
+    "seuilForce": 0.5,
+    "seuilRegles": 2,
+    "style": "intraday",
+    "timeframes": ["15m", "1h"],
+    "seuilAlignes": 2,
+    "swingsWindow": 2,
+    "atrStop": 1.5
+  }
 }

@@ -3169,9 +3169,12 @@ function Strategies({
       setBusy(false);
     }
   };
+  const [qualifBusy, setQualifBusy] = useState(null);
+  const [qualifMsg, setQualifMsg] = useState('');
   const validerOuBasculer = async (s, actifVoulu) => {
     setBusy(true);
     setErr('');
+    setQualifMsg('');
     try {
       const r = await api('/strategies/' + encodeURIComponent(s.id) + '/valider', {
         method: 'POST',
@@ -3190,6 +3193,47 @@ function Strategies({
       setErr(e.message);
     } finally {
       setBusy(false);
+    }
+  };
+  const qualifierPourAlertes = async s => {
+    setQualifBusy(s.id);
+    setErr('');
+    setQualifMsg('');
+    try {
+      // 1. S'assurer que la fiche est active et complète avant qualification OOS
+      await api('/strategies/' + encodeURIComponent(s.id) + '/valider', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          actif: true
+        })
+      }).catch(() => {});
+      // 2. Lancer la qualification Walk-Forward OOS automatique (synchronise l'archive si besoin)
+      const r = await api('/strategies/qualify-all', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          strategyIds: [s.id],
+          autoSync: true
+        })
+      });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok || d.success === false) {
+        throw new Error(d.error || d.reason || 'Qualification OOS refusée — vérifiez Quant Lab.');
+      }
+      const res = Array.isArray(d.results) ? d.results.find(x => x.id === s.id) || d.results[0] : null;
+      const msg = res?.qualified || res?.publiable ? `Version validée et publiable pour les alertes (${s.title || s.id}).` : `Qualification terminée pour ${s.title || s.id} : ${res?.reason || res?.verdict || 'vérifiez les détails dans Quant Lab'}.`;
+      setQualifMsg(msg);
+      if (onSaved) await onSaved();
+      setRafraichirProfils(n => n + 1);
+    } catch (e) {
+      setErr(e.message);
+    } finally {
+      setQualifBusy(null);
     }
   };
 
@@ -3697,7 +3741,14 @@ function Strategies({
       fontSize: 12,
       marginBottom: 8
     }
-  }, err), /*#__PURE__*/React.createElement("div", {
+  }, err), qualifMsg && /*#__PURE__*/React.createElement("div", {
+    role: "status",
+    style: {
+      color: '#34d399',
+      fontSize: 12,
+      marginBottom: 8
+    }
+  }, qualifMsg), /*#__PURE__*/React.createElement("div", {
     style: {
       marginBottom: 11
     }
@@ -3728,9 +3779,9 @@ function Strategies({
       gap: 8,
       alignItems: 'center'
     }
-  }, editing !== s.id && (!s.type || s.type === 'strategy') && (readiness(s) === 'inactive' || readiness(s) === 'incomplete' || s.knowledgeReview?.statut === 'a_verifier' ? /*#__PURE__*/React.createElement("button", {
+  }, editing !== s.id && (!s.type || s.type === 'strategy') && /*#__PURE__*/React.createElement(React.Fragment, null, readiness(s) === 'inactive' || readiness(s) === 'incomplete' || s.knowledgeReview?.statut === 'a_verifier' ? /*#__PURE__*/React.createElement("button", {
     onClick: () => validerOuBasculer(s, true),
-    disabled: busy,
+    disabled: busy || qualifBusy === s.id,
     style: {
       background: 'none',
       border: '1px solid rgba(52,211,153,.45)',
@@ -3742,7 +3793,7 @@ function Strategies({
     }
   }, "Valider & Activer") : /*#__PURE__*/React.createElement("button", {
     onClick: () => validerOuBasculer(s, false),
-    disabled: busy,
+    disabled: busy || qualifBusy === s.id,
     style: {
       background: 'none',
       border: '1px solid var(--border)',
@@ -3752,7 +3803,20 @@ function Strategies({
       cursor: 'pointer',
       fontSize: 11.5
     }
-  }, "D\xE9sactiver")), typeof s.sourceUrl === 'string' && /^https?:\/\//i.test(s.sourceUrl) && /*#__PURE__*/React.createElement("a", {
+  }, "D\xE9sactiver"), /*#__PURE__*/React.createElement("button", {
+    onClick: () => qualifierPourAlertes(s),
+    disabled: busy || qualifBusy !== null,
+    title: "Valide la fiche et lance la qualification OOS pour obtenir une version publiable en alertes",
+    style: {
+      background: 'none',
+      border: '1px solid rgba(56,189,248,.45)',
+      borderRadius: 6,
+      padding: '2px 8px',
+      color: '#38bdf8',
+      cursor: 'pointer',
+      fontSize: 11.5
+    }
+  }, qualifBusy === s.id ? 'Qualification…' : 'Qualifier (Alertes)')), typeof s.sourceUrl === 'string' && /^https?:\/\//i.test(s.sourceUrl) && /*#__PURE__*/React.createElement("a", {
     href: s.sourceUrl,
     target: "_blank",
     rel: "noreferrer",

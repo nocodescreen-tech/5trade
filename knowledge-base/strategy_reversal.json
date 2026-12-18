@@ -16,5 +16,15 @@
     "forex"
   ],
   "marchesSource": "texte de la fiche",
-  "marchesDeclareLe": "2026-11-12"
+  "marchesDeclareLe": "2026-11-12",
+  "moteur": {
+    "regles": ["R1", "R2", "R3"],
+    "seuilForce": 0.5,
+    "seuilRegles": 2,
+    "style": "swing",
+    "timeframes": ["1h", "4h"],
+    "seuilAlignes": 2,
+    "swingsWindow": 2,
+    "atrStop": 1.5
+  }
 }
