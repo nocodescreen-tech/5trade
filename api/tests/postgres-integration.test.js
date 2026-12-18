@@ -194,3 +194,26 @@ test('automatic qualification fills an internal PostgreSQL gap without rewriting
     assert.deepEqual((await archive.read(symbol,tf,provider)).map(row=>row.t),downloaded.map(row=>row.t));
   }finally{await sql.end({timeout:5});}
 });
+
+test('the real startup migrator applies and rechecks the full SaaS SQL block', {skip:!url},async()=>{
+  assert.equal(disposableDatabase(url),true);
+  const db=require('../core/db');
+  const old=process.env.DATABASE_URL;
+  process.env.DATABASE_URL=url;
+  try {
+    assert.equal(await db.init(),true);
+    const sql=db.client();
+    const columns=await sql`select table_name,column_name from information_schema.columns
+      where table_schema=current_schema() and table_name in ('trades','strategies') and column_name='user_id' order by table_name`;
+    assert.deepEqual(columns.map(row=>row.table_name),['strategies','trades']);
+    const migrations=require('../db/migrator');
+    const next=await migrations.runMigrations(sql);
+    assert.deepEqual(next.applied,[]);
+    assert.ok(next.skipped.includes('003-multi-tenant-saas'));
+    const [entry]=await sql`select checksum from schema_migrations where version='003-multi-tenant-saas'`;
+    assert.equal(entry.checksum,migrations.listMigrationFiles().find(m=>m.version==='003-multi-tenant-saas').checksum);
+  }finally{
+    await db.close();
+    if(old===undefined)delete process.env.DATABASE_URL;else process.env.DATABASE_URL=old;
+  }
+});

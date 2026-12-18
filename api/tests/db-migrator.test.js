@@ -23,7 +23,9 @@ function makeFakePg() {
       return [];
     },
     {
-      unsafe: async (stmt) => { executed.push(stmt); return []; }
+      unsafe: (stmt) => Object.assign(Promise.resolve([]), {
+        simple: async () => { executed.push(stmt); return []; }
+      })
     }
   );
   return {
@@ -73,4 +75,16 @@ test('runMigrations blocks destructive statements by default', async () => {
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
+});
+
+test('the migration body is sent unchanged through the PostgreSQL simple protocol', async () => {
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'5trade-mig-block-'));
+  const sql='DO $$ BEGIN PERFORM 1; PERFORM 2; END $$;\n';
+  try {
+    fs.writeFileSync(path.join(dir,'001-block.sql'),sql);
+    const pg=makeFakePg();
+    await migrator.runMigrations(pg,{dir});
+    assert.deepEqual(pg.executed,[sql]);
+    assert.equal(pg.migrations.get('001-block'),migrator.sha256(sql));
+  } finally {fs.rmSync(dir,{recursive:true,force:true});}
 });
