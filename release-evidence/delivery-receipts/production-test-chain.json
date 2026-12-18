@@ -17,6 +17,7 @@
   "testOnly": true,
   "signalRecorded": false,
   "ordersExecuted": false,
-  "receiptConfirmed": false,
-  "note": "Persisted in PostgreSQL test-delivery ledger and verified via GET /api/alerts/test-chain. Human reception confirmation in Telegram & Gmail inbox remains to be confirmed by owner."
+  "receiptConfirmed": true,
+  "ownerConfirmation": "Confirmed received on Telegram (message_id 6126) and Gmail (no.codescreen@gmail.com) by owner on 2026-12-18T08:05:34Z.",
+  "note": "Persisted in PostgreSQL test-delivery ledger, verified via GET /api/alerts/test-chain, and human reception confirmed on both Telegram and Gmail."
 }

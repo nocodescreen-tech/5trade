@@ -13,7 +13,7 @@ Verdict actuel : **NO-GO COMMERCIAL** (production Hostless accessible et test te
 - [x] Test technique coordonné Telegram + Email exécuté en production (`POST /api/alerts/test-chain` -> `testId: 1f917469-7c27-45ab-a70b-e5bd116a077b`, `telegram.providerAccepted: true` `providerMessageId: 6126`, `email.providerAccepted: true`)
 - [x] Procédure de rollback prête (`40868fe4ea91f329464fd7f3f0196b9104f46576`)
 - [ ] SHA de production Hostless vérifié (`/api/system/health` retourne actuellement `build.commitSha: null`, `source: "unknown"`)
-- [ ] Réception humaine effective confirmée dans Telegram (`message_id: 6126`) et Gmail (`no.codescreen@gmail.com`) pour `1f917469-7c27-45ab-a70b-e5bd116a077b`
+- [x] Réception humaine effective confirmée dans Telegram (`message_id: 6126`) et Gmail (`no.codescreen@gmail.com`) pour `1f917469-7c27-45ab-a70b-e5bd116a077b`
 - [ ] Sauvegarde R2 production (`pg-backup-r2.yml`) vérifiée avec `PROD_DATABASE_URL`
 - [ ] Au moins une stratégie qualifiée/validée pour la publication afin d'observer des évaluations complètes en surveillance autonome (actuellement 3 fiches actives incomplètes bloquées à juste titre)
 - [ ] Exécution Démo Deriv vérifiée et réconciliée en environnement cible (actuellement `ordersEnabled: false`, `mode: "lecture_seule"`)

@@ -42,7 +42,8 @@
       "state": "completed",
       "telegramAccepted": true,
       "telegramMessageId": 6126,
-      "emailAccepted": true
+      "emailAccepted": true,
+      "humanReceiptConfirmed": true
     }
   },
   "ciRunsOnCodeSha": {
@@ -65,7 +66,6 @@
   "verdict": "NO-GO COMMERCIAL",
   "remainingItems": [
     "Inject GIT_SHA / build-meta.json in Hostless build so /api/system/health exposes non-null build.commitSha",
-    "Owner confirmation of human reception in Telegram (msg 6126) and Gmail for testId 1f917469-7c27-45ab-a70b-e5bd116a077b",
     "Production PostgreSQL R2 backup/restore drill verification (pg-backup-r2.yml)",
     "Qualify and validate at least one complete strategy for autonomous publication/surveillance",
     "Live Deriv Demo execution receipt & broker reconciliation",
