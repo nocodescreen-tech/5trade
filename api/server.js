@@ -1881,7 +1881,12 @@ app.put('/api/knowledge/:id', requireAuth, async (req, res) => {
 
 app.post('/api/strategies/complete-all', requireAuth, async (req, res) => {
   try {
+    const { autoCompleteAllStrategies } = require('./strategy-engine/auto-completer');
     const { completeStrategyContract,completee,necessaire } = require('./strategy-engine/contract-completer');
+    const autoRes = await autoCompleteAllStrategies({
+      loadStrategies: () => DB.listStrategies(),
+      saveStrategy
+    });
     const docs = await DB.listStrategies();
     const iaFn = (process.env.NVIDIA_API_KEY || process.env.GEMINI_API_KEY) ? analyserIA : null;
     const updated = [], concurrents=[];
@@ -1894,10 +1899,10 @@ app.post('/api/strategies/complete-all', requireAuth, async (req, res) => {
           etat:out.strategy.researchPlan.completion.etat });
       }
     }
-    if (updated.length > 0) {
-      try { const EventBus = require('./core/event-bus'); EventBus.publish(EventBus.EVENTS.STRATEGY_UPDATED, { count: updated.length, ids: updated.map(u => u.id) }); } catch {}
+    if (autoRes.completed > 0 || updated.length > 0) {
+      try { const EventBus = require('./core/event-bus'); EventBus.publish(EventBus.EVENTS.STRATEGY_UPDATED, { count: autoRes.completed + updated.length, ids: [...autoRes.updated.map(u => u.id), ...updated.map(u => u.id)] }); } catch {}
     }
-    res.json({ success: true, completedCount: 0, researchReviewedCount: updated.length,
+    res.json({ success: true, completedCount: autoRes.completed, autoUpdated: autoRes.updated, researchReviewedCount: updated.length,
       hypothesesCount:updated.filter(x=>x.etat==='hypotheses_enregistrees').length,
       remainingCount:Math.max(0,aRevoir.length-5)+concurrents.length, updated });
   } catch (error) {
@@ -1962,15 +1967,25 @@ app.post('/api/knowledge', requireAuth, async (req, res) => {
     };
     let finalStrategy = strategy;
     let completion = null;
-    if (strategy.type==='strategy' && req.body?.autoComplete !== false && (!moteurNorm || !Array.isArray(strategy.marches) || !strategy.marches.length)) {
+    if (strategy.type==='strategy' && req.body?.autoComplete !== false) {
       try {
-        const { completeStrategyContract } = require('./strategy-engine/contract-completer');
-        const out = await completeStrategyContract(strategy, {
-          analyserIA: (process.env.NVIDIA_API_KEY || process.env.GEMINI_API_KEY) ? analyserIA : null
-        });
-        finalStrategy = out.strategy;
-        completion = { mode: out.mode, addedFields: out.addedFields };
+        const { autoCompleteStrategy } = require('./strategy-engine/auto-completer');
+        const autoOut = autoCompleteStrategy(finalStrategy);
+        if (autoOut.changed) {
+          finalStrategy = autoOut.strategy;
+          completion = { mode: 'auto-completer', addedFields: autoOut.addedFields };
+        }
       } catch (_) {}
+      if (!finalStrategy.moteur || !Array.isArray(finalStrategy.marches) || !finalStrategy.marches.length) {
+        try {
+          const { completeStrategyContract } = require('./strategy-engine/contract-completer');
+          const out = await completeStrategyContract(finalStrategy, {
+            analyserIA: (process.env.NVIDIA_API_KEY || process.env.GEMINI_API_KEY) ? analyserIA : null
+          });
+          finalStrategy = out.strategy;
+          completion = { mode: out.mode, addedFields: [...(completion?.addedFields || []), ...out.addedFields] };
+        } catch (_) {}
+      }
     }
     await saveStrategy(finalStrategy);
     res.json({ success: true, strategy: finalStrategy, profil: Signals.profilDepuisStrategie(finalStrategy), completion });
@@ -2956,12 +2971,12 @@ app.post('/api/strategies/:id/valider', requireAuth, async (req, res) => {
 
     const body = req.body || {};
     if (body.actif === false) {
-      const maj = { ...doc, actif: false, updatedAt: new Date().toISOString() };
+      const maj = { ...doc, actif: false, manuallyDeactivated: true, updatedAt: new Date().toISOString() };
       await saveStrategy(maj, doc);
       return res.json({ success: true, strategy: maj, profil: Signals.profilDepuisStrategie(maj) });
     }
 
-    let candidat = { ...doc };
+    let candidat = { ...doc, manuallyDeactivated: false };
     if (body.moteur && typeof body.moteur === 'object') {
       candidat.moteur = Signals.normaliserMoteur(body.moteur);
     }
@@ -2969,15 +2984,11 @@ app.post('/api/strategies/:id/valider', requireAuth, async (req, res) => {
       const m = normaliserMarchesDeclares(body.supportedMarkets ?? body.marches);
       candidat.supportedMarkets = m;
       candidat.marches = m;
-    } else if (!candidat.supportedMarkets?.length && !candidat.marches?.length) {
-      const existingMarches = candidat.structured?.marchesDeclares;
-      const m = existingMarches?.length ? normaliserMarchesDeclares(existingMarches) : [];
-      if (!m.length) {
-        return res.status(422).json({ success: false, error: 'Aucun marché compatible déclaré : sélectionnez au moins un marché avant validation.' });
-      }
-      candidat.supportedMarkets = m;
-      candidat.marches = m;
     }
+    // Auto-complétion automatique des champs manquants avant validation
+    const { autoCompleteStrategy } = require('./strategy-engine/auto-completer');
+    const autoDone = autoCompleteStrategy(candidat);
+    if (autoDone.changed) candidat = autoDone.strategy;
     if (candidat.moteur?.regles?.length && candidat.moteur.seuilRegles > candidat.moteur.regles.length) {
       candidat.moteur = { ...candidat.moteur, seuilRegles: candidat.moteur.regles.length };
     }
@@ -5264,6 +5275,21 @@ async function start() {
     }
     console.log('═══════════════════════════════════════');
   });
+  if (process.env.AUTO_COMPLETE_ON_BOOT !== '0' && process.env.NODE_ENV !== 'test') {
+    const bootCompleteTimer = setTimeout(async () => {
+      try {
+        const { autoCompleteAllStrategies } = require('./strategy-engine/auto-completer');
+        const res = await autoCompleteAllStrategies({
+          loadStrategies: () => DB.listStrategies(),
+          saveStrategy
+        });
+        if (res.completed > 0) {
+          console.log(`   Stratégies : ${res.completed}/${res.total} fiche(s) auto-complétée(s) au démarrage`);
+        }
+      } catch {}
+    }, 5000);
+    if (typeof bootCompleteTimer.unref === 'function') bootCompleteTimer.unref();
+  }
   lifecycle.attach(httpServer,{stop:[()=>Alerts.stop(),()=>Scan.stop(),()=>Backup.stop(),()=>paperMonitor.stop(),()=>scheduledTelegram.stop(),()=>backgroundJobWorker?.stop(),()=>Market.closeStream()],drain:[()=>sessionWrites,async()=>{await JournalSignaux.viderStockage();await DB.close();}]});
 }
 

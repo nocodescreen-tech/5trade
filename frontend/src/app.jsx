@@ -1628,6 +1628,24 @@ function Strategies({ strategies, onDelete, onSaved, onAdd }) {
     finally { setBusy(false); }
   };
 
+  const [autoCompleting, setAutoCompleting] = useState(false);
+
+  const autoCompleterTout = async () => {
+    setAutoCompleting(true); setErr(''); setQualifMsg('');
+    try {
+      const r = await api('/strategies/complete-all', { method:'POST' });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok || d.success === false) throw new Error(d.error || 'Auto-complétion impossible');
+      const n = Number(d.completedCount || 0);
+      setQualifMsg(n > 0
+        ? `${n} stratégie(s) auto-complétée(s) et prête(s) à l'évaluation.`
+        : 'Toutes les stratégies sont déjà complètes.');
+      if (onSaved) await onSaved();
+      setRafraichirProfils(x => x + 1);
+    } catch (e) { setErr(e.message); }
+    finally { setAutoCompleting(false); }
+  };
+
   const qualifierPourAlertes = async (s) => {
     setQualifBusy(s.id); setErr(''); setQualifMsg('');
     try {
@@ -1720,7 +1738,8 @@ function Strategies({ strategies, onDelete, onSaved, onAdd }) {
       {typeof StrategyResearchLibrary === 'function' && <StrategyResearchLibrary api={api} />}
       {readinessToolbar()}
       {searchError && <div className="workspace-notice" role="status">{searchError}</div>}
-      <div className="pro-library-toolbar"><span>{list.length} résultat(s) · {strategies.length} documents</span><div style={{display:'flex',alignItems:'center',gap:8}}>{typeof onAdd==='function'&&<button type="button" className="btn ok sm" onClick={onAdd}><i className="fas fa-plus"></i>Ajouter</button>}<label>Tri <select className="fld" value={sortMode} onChange={e=>setSortMode(e.target.value)}><option value="relevance">Pertinence</option><option value="recent">Plus récents</option><option value="title">Titre A–Z</option></select></label></div></div>
+      <div className="pro-library-toolbar"><span>{list.length} résultat(s) · {strategies.length} documents</span><div style={{display:'flex',alignItems:'center',gap:8,flexWrap:'wrap'}}><button type="button" className="btn ghost sm" disabled={autoCompleting || busy} onClick={autoCompleterTout} title="Complète automatiquement le moteur, les marchés et les timeframes des fiches incomplètes"><i className="fas fa-wand-magic-sparkles"></i>{autoCompleting ? 'Auto-complétion…' : 'Tout auto-compléter'}</button>{typeof onAdd==='function'&&<button type="button" className="btn ok sm" onClick={onAdd}><i className="fas fa-plus"></i>Ajouter</button>}<label>Tri <select className="fld" value={sortMode} onChange={e=>setSortMode(e.target.value)}><option value="relevance">Pertinence</option><option value="recent">Plus récents</option><option value="title">Titre A–Z</option></select></label></div></div>
+      {qualifMsg && <div className="workspace-notice" role="status" style={{ marginBottom:12, color:'#34d399' }}>{qualifMsg}</div>}
       {list.length === 0 && (
         <div className="panel" style={{ padding:34, textAlign:'center', color:'var(--muted)', fontSize:13.5 }}>
           <i className="fas fa-inbox" style={{ fontSize:26, color:'var(--dim)', display:'block', marginBottom:10 }}></i>

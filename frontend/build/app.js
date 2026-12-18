@@ -3195,6 +3195,27 @@ function Strategies({
       setBusy(false);
     }
   };
+  const [autoCompleting, setAutoCompleting] = useState(false);
+  const autoCompleterTout = async () => {
+    setAutoCompleting(true);
+    setErr('');
+    setQualifMsg('');
+    try {
+      const r = await api('/strategies/complete-all', {
+        method: 'POST'
+      });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok || d.success === false) throw new Error(d.error || 'Auto-complétion impossible');
+      const n = Number(d.completedCount || 0);
+      setQualifMsg(n > 0 ? `${n} stratégie(s) auto-complétée(s) et prête(s) à l'évaluation.` : 'Toutes les stratégies sont déjà complètes.');
+      if (onSaved) await onSaved();
+      setRafraichirProfils(x => x + 1);
+    } catch (e) {
+      setErr(e.message);
+    } finally {
+      setAutoCompleting(false);
+    }
+  };
   const qualifierPourAlertes = async s => {
     setQualifBusy(s.id);
     setErr('');
@@ -3359,9 +3380,18 @@ function Strategies({
     style: {
       display: 'flex',
       alignItems: 'center',
-      gap: 8
+      gap: 8,
+      flexWrap: 'wrap'
     }
-  }, typeof onAdd === 'function' && /*#__PURE__*/React.createElement("button", {
+  }, /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    className: "btn ghost sm",
+    disabled: autoCompleting || busy,
+    onClick: autoCompleterTout,
+    title: "Compl\xE8te automatiquement le moteur, les march\xE9s et les timeframes des fiches incompl\xE8tes"
+  }, /*#__PURE__*/React.createElement("i", {
+    className: "fas fa-wand-magic-sparkles"
+  }), autoCompleting ? 'Auto-complétion…' : 'Tout auto-compléter'), typeof onAdd === 'function' && /*#__PURE__*/React.createElement("button", {
     type: "button",
     className: "btn ok sm",
     onClick: onAdd
@@ -3377,7 +3407,14 @@ function Strategies({
     value: "recent"
   }, "Plus r\xE9cents"), /*#__PURE__*/React.createElement("option", {
     value: "title"
-  }, "Titre A\u2013Z"))))), list.length === 0 && /*#__PURE__*/React.createElement("div", {
+  }, "Titre A\u2013Z"))))), qualifMsg && /*#__PURE__*/React.createElement("div", {
+    className: "workspace-notice",
+    role: "status",
+    style: {
+      marginBottom: 12,
+      color: '#34d399'
+    }
+  }, qualifMsg), list.length === 0 && /*#__PURE__*/React.createElement("div", {
     className: "panel",
     style: {
       padding: 34,
