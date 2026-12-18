@@ -246,7 +246,13 @@ function verdictDevise(events, devise, { maintenant = new Date(), fenetreMin = 3
     if (delta >= -fenetreApresMin && delta <= fenetreMin) {
       if (imp === 'unknown' || imp === 'inconnu') { horaireInconnu = true; continue; }
       const dateSourceISO = new Date(t).toISOString();
-      const heureKinshasa = new Date(t + 3600000).toISOString().slice(11, 16) + ' (Kinshasa WAT)';
+      const heureUTC = dateSourceISO.slice(11, 16) + ' UTC';
+      const tz = process.env.APP_TIMEZONE || 'UTC';
+      const heureLocale = (() => {
+        try { return new Date(t).toLocaleTimeString('fr-FR', { timeZone: tz, hour: '2-digit', minute: '2-digit' }) + ` (${tz})`; }
+        catch { return heureUTC; }
+      })();
+      const heureKinshasa = heureLocale;
       let phase = '';
       if (diff > 0) phase = `Avant l'annonce (T - ${diff} min)`;
       else if (diff === 0) phase = `Pendant la publication (T 0)`;

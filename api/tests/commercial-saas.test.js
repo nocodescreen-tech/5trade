@@ -181,3 +181,56 @@ test('enforceAiQuota blocks free users at limit with HTTP 402 and allows owner',
     assert.equal(ownerNext, true);
   });
 });
+
+test('SSE stream enforces strict tenant isolation for user-scoped events', () => {
+  const { isEventVisibleToTenant } = require('../routes/stream');
+  const evtA = { type: 'signal', userId: 'usr_A', payload: { symbol: 'XAUUSD' } };
+  const evtB = { type: 'alert', payload: { userId: 'usr_B', msg: 'private' } };
+  const evtGlobal = { type: 'heartbeat', payload: { ok: true } };
+
+  assert.equal(isEventVisibleToTenant(evtA, 'usr_A'), true);
+  assert.equal(isEventVisibleToTenant(evtA, 'usr_B'), false);
+  assert.equal(isEventVisibleToTenant(evtB, 'usr_B'), true);
+  assert.equal(isEventVisibleToTenant(evtB, 'usr_A'), false);
+  assert.equal(isEventVisibleToTenant(evtGlobal, 'usr_A'), true);
+  assert.equal(isEventVisibleToTenant(evtGlobal, 'usr_B'), true);
+});
+
+test('POST /api/auth/register enforces termsAccepted and creates isolated free user', async () => {
+  await withTempUsersStore(async () => {
+    const { registerCommercialAuthRoutes } = require('../routes/commercial-auth');
+    const routes = new Map();
+    const fakeApp = {
+      post: (p, ...handlers) => routes.set(`POST ${p}`, handlers.at(-1)),
+      get: (p, ...handlers) => routes.set(`GET ${p}`, handlers.at(-1)),
+      delete: (p, ...handlers) => routes.set(`DELETE ${p}`, handlers.at(-1))
+    };
+    let createdSessionMeta = null;
+    registerCommercialAuthRoutes(fakeApp, {
+      requireAuth: (_req, _res, next) => next(),
+      createSession: async (username, meta) => { createdSessionMeta = { username, ...meta }; return 'tok_123'; },
+      setSessionCookie: () => {}
+    });
+
+    const handler = routes.get('POST /api/auth/register');
+    const mockRes = () => {
+      const r = { statusCode: 200, body: null };
+      r.status = (c) => { r.statusCode = c; return r; };
+      r.json = (b) => { r.body = b; return r; };
+      return r;
+    };
+
+    const resNoTerms = mockRes();
+    await handler({ body: { email: 'new@example.com', username: 'newuser', password: 'Password2026', termsAccepted: false } }, resNoTerms);
+    assert.equal(resNoTerms.statusCode, 400);
+    assert.equal(resNoTerms.body.code, 'TERMS_REQUIRED');
+
+    const resOk = mockRes();
+    await handler({ body: { email: 'new@example.com', username: 'newuser', password: 'Password2026', termsAccepted: true } }, resOk);
+    assert.equal(resOk.statusCode, 201);
+    assert.equal(resOk.body.user.role, 'user');
+    assert.equal(resOk.body.user.plan, 'free');
+    assert.equal(createdSessionMeta.role, 'user');
+    assert.equal(createdSessionMeta.userId, resOk.body.user.id);
+  });
+});

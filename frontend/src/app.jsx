@@ -354,7 +354,8 @@ function AuthMascot({ mode = 'login', focus = null }) {
 function Auth({ onLogin }) {
   const [mode, setMode] = useState('login');
   const [step, setStep] = useState('creds');
-  const [form, setForm] = useState({ username:'', email:'', password:'' });
+  const [form, setForm] = useState({ username:'', email:'', password:'', termsAccepted:false });
+  const [resetForm, setResetForm] = useState({ email:'', token:'', password:'' });
   const [digits, setDigits] = useState(['','','','','','']);
   const [ctx, setCtx] = useState({ username:'', purpose:'', email:'' });
   const [err, setErr] = useState('');
@@ -380,13 +381,27 @@ function Auth({ onLogin }) {
   }, [cooldown]);
 
   const submitCreds = async (e) => {
-    e.preventDefault(); setBusy(true); setErr(''); setInfo('');
+    e.preventDefault();
+    if (mode === 'signup' && !form.termsAccepted) {
+      setErr("Veuillez accepter les CGU et l'avertissement sur les risques financiers.");
+      return;
+    }
+    setBusy(true); setErr(''); setInfo('');
     try {
-      const r = await api(`/${mode}`, {
+      const endpoint = mode === 'signup' ? '/signup' : '/login';
+      let r = await api(endpoint, {
         method:'POST', headers:{'Content-Type':'application/json'},
         body: JSON.stringify(form)
       });
-      const d = await r.json();
+      let d = await r.json();
+      // Fallback SaaS multi-utilisateur si le compte propriétaire existe déjà
+      if (mode === 'signup' && r.status === 409) {
+        r = await api('/auth/register', {
+          method:'POST', headers:{'Content-Type':'application/json'},
+          body: JSON.stringify(form)
+        });
+        d = await r.json();
+      }
       if (d.success && d.otpRequired) {
         setCtx({ username: form.username, purpose: d.purpose, email: d.email });
         setDigits(['','','','','','']); setStep('otp'); setCooldown(60);
@@ -394,6 +409,39 @@ function Auth({ onLogin }) {
         setTimeout(() => boxes.current[0] && boxes.current[0].focus(), 120);
       } else if (d.success && d.user) onLogin(d.user);
       else setErr(d.error || 'Erreur');
+    } catch { setErr('Serveur injoignable'); }
+    finally { setBusy(false); }
+  };
+
+  const submitForgot = async (e) => {
+    e.preventDefault(); setBusy(true); setErr(''); setInfo('');
+    try {
+      const r = await api('/auth/forgot-password', {
+        method:'POST', headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({ email: resetForm.email })
+      });
+      const d = await r.json();
+      if (d.success) {
+        setInfo(d.message || 'Si un compte correspond, un lien de réinitialisation a été envoyé.');
+        setStep('reset');
+      } else setErr(d.error || 'Erreur');
+    } catch { setErr('Serveur injoignable'); }
+    finally { setBusy(false); }
+  };
+
+  const submitReset = async (e) => {
+    e.preventDefault(); setBusy(true); setErr(''); setInfo('');
+    try {
+      const r = await api('/auth/reset-password', {
+        method:'POST', headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({ token: resetForm.token, password: resetForm.password })
+      });
+      const d = await r.json();
+      if (d.success) {
+        setInfo(d.message || 'Mot de passe mis à jour. Connectez-vous.');
+        setStep('creds'); setMode('login');
+        setResetForm({ email:'', token:'', password:'' });
+      } else setErr(d.error || 'Erreur');
     } catch { setErr('Serveur injoignable'); }
     finally { setBusy(false); }
   };
@@ -548,9 +596,14 @@ function Auth({ onLogin }) {
                       <p style={{ fontSize:11, color:'var(--dim)', marginTop:7, lineHeight:1.5 }}>
                         8 caractères minimum, avec majuscule, minuscule et chiffre. Un code de vérification sera envoyé par email.
                       </p>
-                      <p style={{ fontSize:10.5, color:'var(--muted)', marginTop:6, lineHeight:1.45 }}>
-                        Avertissement : 5TRADE est un outil logiciel d'analyse technique et de backtest. Il ne fournit aucun conseil en investissement ; le trading comporte un risque élevé de perte en capital.
-                      </p>
+                      <label style={{ display:'flex', alignItems:'flex-start', gap:8, marginTop:10, fontSize:11, color:'var(--muted)', lineHeight:1.45, cursor:'pointer' }}>
+                        <input type="checkbox" checked={!!form.termsAccepted}
+                          onChange={e=>setForm({...form, termsAccepted:e.target.checked})}
+                          style={{ marginTop:2 }} required />
+                        <span>
+                          J'accepte les CGU/CGV et reconnais que 5TRADE est un outil d'analyse technique sans conseil en investissement. Le trading comporte un risque élevé de perte en capital.
+                        </span>
+                      </label>
                     </>)}
 
                     {err && <div style={{ background:'rgba(239,68,68,.12)', border:'1px solid rgba(239,68,68,.35)',
@@ -564,8 +617,55 @@ function Auth({ onLogin }) {
                       {busy ? <Spinner /> : <i className={`fas ${mode==='login'?'fa-right-to-bracket':'fa-user-plus'}`}></i>}
                       {mode==='login' ? 'Se connecter' : "S'inscrire"}
                     </button>
+                    {mode==='login' && (
+                      <div style={{ textAlign:'center', marginTop:10 }}>
+                        <button type="button" className="btn ghost sm" style={{ fontSize:11.5 }}
+                          onClick={() => { setStep('forgot'); setErr(''); setInfo(''); }}>
+                          Mot de passe oublié ?
+                        </button>
+                      </div>
+                    )}
                   </form>
                 </div>)}
+
+                {step === 'forgot' && (
+                  <form onSubmit={submitForgot} className="authpane" key="forgot">
+                    <p style={{ fontSize:12.5, color:'var(--muted)', marginBottom:12, lineHeight:1.5 }}>
+                      Indiquez l'adresse email de votre compte pour recevoir un jeton de réinitialisation (valide 30 min).
+                    </p>
+                    <label className="lbl" htmlFor="forgot-email">Adresse email</label>
+                    <input id="forgot-email" type="email" className="fld" required value={resetForm.email}
+                      onChange={e=>setResetForm({...resetForm, email:e.target.value})} />
+                    {err && <div style={{ background:'rgba(239,68,68,.12)', border:'1px solid rgba(239,68,68,.35)', color:'#fca5a5', padding:11, borderRadius:11, marginTop:12, fontSize:13 }}>{err}</div>}
+                    {info && <div style={{ background:'rgba(16,185,129,.1)', border:'1px solid rgba(16,185,129,.3)', color:'#6ee7b7', padding:11, borderRadius:11, marginTop:12, fontSize:13 }}>{info}</div>}
+                    <button className="btn" type="submit" disabled={busy} style={{ width:'100%', marginTop:14 }}>
+                      {busy ? <Spinner /> : <i className="fas fa-envelope"></i>} Envoyer le lien
+                    </button>
+                    <div style={{ display:'flex', justifyContent:'space-between', marginTop:10 }}>
+                      <button type="button" className="btn ghost sm" onClick={() => { setStep('creds'); setErr(''); setInfo(''); }}>Retour connexion</button>
+                      <button type="button" className="btn ghost sm" onClick={() => { setStep('reset'); setErr(''); }}>J'ai déjà un jeton</button>
+                    </div>
+                  </form>
+                )}
+
+                {step === 'reset' && (
+                  <form onSubmit={submitReset} className="authpane" key="reset">
+                    <label className="lbl" htmlFor="reset-token">Jeton reçu par email</label>
+                    <input id="reset-token" type="text" className="fld" required value={resetForm.token}
+                      onChange={e=>setResetForm({...resetForm, token:e.target.value})} />
+                    <label className="lbl" htmlFor="reset-pass">Nouveau mot de passe</label>
+                    <input id="reset-pass" type="password" className="fld" required value={resetForm.password}
+                      onChange={e=>setResetForm({...resetForm, password:e.target.value})} />
+                    {err && <div style={{ background:'rgba(239,68,68,.12)', border:'1px solid rgba(239,68,68,.35)', color:'#fca5a5', padding:11, borderRadius:11, marginTop:12, fontSize:13 }}>{err}</div>}
+                    {info && <div style={{ background:'rgba(16,185,129,.1)', border:'1px solid rgba(16,185,129,.3)', color:'#6ee7b7', padding:11, borderRadius:11, marginTop:12, fontSize:13 }}>{info}</div>}
+                    <button className="btn ok" type="submit" disabled={busy} style={{ width:'100%', marginTop:14 }}>
+                      {busy ? <Spinner /> : <i className="fas fa-key"></i>} Réinitialiser le mot de passe
+                    </button>
+                    <div style={{ textAlign:'center', marginTop:10 }}>
+                      <button type="button" className="btn ghost sm" onClick={() => { setStep('creds'); setErr(''); setInfo(''); }}>Retour connexion</button>
+                    </div>
+                  </form>
+                )}
 
                 {step === 'otp' && (
                   <form onSubmit={submitOtp} className="authpane" key="otp">
@@ -1832,7 +1932,7 @@ function History({ history }) {
         {matches.slice((current-1)*20,current*20).map((h,i)=><article key={h.id??i} className="workspace-history-item">
           <div><strong>{h.pair||'Instrument non renseigné'}</strong><span className="workspace-muted">{Array.isArray(h.timeframes)?h.timeframes.join(' / '):h.timeframes||'Unités non renseignées'}</span></div>
           <ActionBadge action={h.action}/>
-          <time>{h.timestamp&&Number.isFinite(new Date(h.timestamp).getTime())?new Date(h.timestamp).toLocaleString('fr-FR',{timeZone:'Africa/Kinshasa'}):'Date inconnue'}</time>
+          <time>{h.timestamp&&Number.isFinite(new Date(h.timestamp).getTime())?new Date(h.timestamp).toLocaleString('fr-FR'):'Date inconnue'}</time>
           <p>{h.reason||'Motif non renseigné'}</p>
         </article>)}
       </div>}
@@ -2493,11 +2593,18 @@ function LiveStatusIndicator({ live, offline, ticks, lastUpdate, onRefresh, busy
   );
 }
 
-// ── Horloge Kinshasa (UTC+1 / West Africa Time, WAT) ──────────────────────
-function HorlogeKinshasa() {
+// ── Horloge locale dynamique (fuseau utilisateur) ─────────────────────────
+function HorlogeLocale() {
+  const tz = React.useMemo(() => {
+    try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'; } catch { return 'UTC'; }
+  }, []);
+  const shortTz = React.useMemo(() => {
+    const parts = String(tz).split('/');
+    return (parts[parts.length - 1] || tz).replace(/_/g, ' ');
+  }, [tz]);
   const [heure, setHeure] = React.useState(() => {
     try {
-      return new Date().toLocaleTimeString('fr-FR', { timeZone: 'Africa/Kinshasa', hour: '2-digit', minute: '2-digit', second: '2-digit' });
+      return new Date().toLocaleTimeString('fr-FR', { timeZone: tz, hour: '2-digit', minute: '2-digit', second: '2-digit' });
     } catch {
       return new Date().toLocaleTimeString('fr-FR');
     }
@@ -2505,18 +2612,18 @@ function HorlogeKinshasa() {
   React.useEffect(() => {
     const t = setInterval(() => {
       try {
-        setHeure(new Date().toLocaleTimeString('fr-FR', { timeZone: 'Africa/Kinshasa', hour: '2-digit', minute: '2-digit', second: '2-digit' }));
+        setHeure(new Date().toLocaleTimeString('fr-FR', { timeZone: tz, hour: '2-digit', minute: '2-digit', second: '2-digit' }));
       } catch {}
     }, 1000);
     return () => clearInterval(t);
-  }, []);
+  }, [tz]);
   return (
     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 11,
       color: '#38bdf8', background: 'rgba(56,189,248,0.12)', border: '1px solid rgba(56,189,248,0.3)',
       padding: '3px 8px', borderRadius: 6, fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}
-      title="Heure locale de Kinshasa (UTC+1 / West Africa Time, WAT)">
+      title={`Heure locale (${tz})`}>
       <i className="fas fa-clock" style={{ fontSize: 10 }}></i>
-      {heure} Kinshasa
+      {heure} {shortTz}
     </span>
   );
 }
@@ -5385,7 +5492,7 @@ function LiveMarket({ onToJournal }) {
             </div>
           </div>
 
-          <HorlogeKinshasa />
+          <HorlogeLocale />
           <LatenceCotation lastUpdate={lastUpdate} live={live} />
           <SessionMarcheMetaux symbol={symbol} />
           
@@ -6817,7 +6924,7 @@ function NewsPage() {
     return `il y a ${Math.round(h / 24)} j`;
   };
   const heure = ts => Number.isFinite(ts)
-    ? new Date(ts).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', timeZone:'Africa/Kinshasa' })
+    ? new Date(ts).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })
     : '—';
   const jourLisible = j => {
     const d = new Date(j + 'T12:00:00');
@@ -6841,7 +6948,7 @@ function NewsPage() {
       <div className="panel" style={{ padding:'14px 18px' }}>
         <div style={{ display:'flex', alignItems:'center', gap:10, flexWrap:'wrap' }}>
           <i className="fas fa-newspaper" style={{ color:'var(--info)' }}></i>
-          <b style={{ fontSize:13.5, color:'var(--txt)' }}>Actualités et calendrier économique</b><span className="badge">Kinshasa · UTC+1</span>
+          <b style={{ fontSize:13.5, color:'var(--txt)' }}>Actualités et calendrier économique</b><span className="badge">Heure locale</span>
           <span className="badge" style={{ fontSize:10, background:'rgba(52,211,153,.14)', color:'var(--ok)' }}
             title="Flux RSS publics et calendrier ForexFactory : aucune clé, aucun abonnement.">
             sources gratuites
@@ -9790,7 +9897,7 @@ function Dashboard({ user, onLogout, pendingCommand, onCommandConsumed, themeMod
     { id:'live',       label:'Terminal',      icon:'fa-satellite-dish' },
     { id:'radar',      label:'Market Radar',  icon:'fa-compass' },
     { id:'signals',    label:'Signaux',       icon:'fa-bolt' },
-    { id:'macro',      label:'Macro Kinshasa',icon:'fa-earth-africa' },
+    { id:'macro',      label:'Macro',         icon:'fa-earth-africa' },
     { id:'analyze',    label:'Analyse',       icon:'fa-crosshairs' },
     // Le pilote conversationnel est une entrée de premier niveau : c'est le seul
     // endroit où l'on pilote réellement le système (CRUD complet) sans chercher
@@ -9919,7 +10026,7 @@ function Dashboard({ user, onLogout, pendingCommand, onCommandConsumed, themeMod
             {tab === 'live' && <LiveMarket onToJournal={sendToJournal} />}
             {tab === 'radar' && (typeof MarketRadarPage === 'function' ? <MarketRadarPage api={api} onOpenTerminal={() => navigateTab('live')} /> : <div className="panel" style={{padding:18}}>Module Market Radar non chargé — rechargez avec Ctrl+Maj+R.</div>)}
             {tab === 'signals' && (typeof SignalsCenterPage === 'function' ? <SignalsCenterPage api={api} onToJournal={sendToJournal} onOpenTerminal={() => navigateTab('live')} /> : <div className="panel" style={{padding:18}}>Module Signaux non chargé — rechargez avec Ctrl+Maj+R.</div>)}
-            {(tab === 'macro' || tab === 'cot') && (typeof MacroCenterPage === 'function' ? <MacroCenterPage api={api} view={tab==='cot'?'cot':'calendar'} onOpenNews={() => navigateTab('news')} /> : <div className="panel" style={{padding:18}}>Module Macro Kinshasa non chargé — rechargez avec Ctrl+Maj+R.</div>)}
+            {(tab === 'macro' || tab === 'cot') && (typeof MacroCenterPage === 'function' ? <MacroCenterPage api={api} view={tab==='cot'?'cot':'calendar'} onOpenNews={() => navigateTab('news')} /> : <div className="panel" style={{padding:18}}>Module Macro non chargé — rechargez avec Ctrl+Maj+R.</div>)}
             {tab === 'quant' && (typeof QuantLabPage === 'function' ? <QuantLabPage api={api} /> : <div className="panel" style={{padding:18}}>Module Quant Lab non chargé — rechargez avec Ctrl+Maj+R.</div>)}
             {tab === 'risk' && (typeof RiskCenterPage === 'function' ? <RiskCenterPage api={api} /> : <div className="panel" style={{padding:18}}>Module Risk Center non chargé — rechargez avec Ctrl+Maj+R.</div>)}
             {tab === 'patterns' && (typeof PatternsPage === 'function' ? <PatternsPage api={api} /> : <div className="panel" style={{padding:18}}>Module Motifs non chargé — rechargez avec Ctrl+Maj+R.</div>)}

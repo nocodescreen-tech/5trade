@@ -98,13 +98,37 @@ function configuration() {
 function configurer(patch = {}) {
   const actuel = configuration();
   const suivant = normaliser({ ...actuel, ...patch });
-  fs.mkdirSync(path.dirname(FICHIER), { recursive: true });
-  const tmp = `${FICHIER}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(suivant, null, 2));
-  fs.renameSync(tmp, FICHIER);
+  const dbPg = Boolean(process.env.DATABASE_URL) && !process.env.RISQUE_FICHIER;
+  if (!dbPg) {
+    fs.mkdirSync(path.dirname(FICHIER), { recursive: true });
+    const tmp = `${FICHIER}.${process.pid}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(suivant, null, 2));
+    fs.renameSync(tmp, FICHIER);
+    try { mtime = fs.statSync(FICHIER).mtimeMs; } catch { mtime = -1; }
+  }
   cache = suivant;
-  try { mtime = fs.statSync(FICHIER).mtimeMs; } catch { mtime = -1; }
+  // Persistance PostgreSQL (survit aux redéploiements PaaS sans disque persistant)
+  try {
+    const DB = require('../core/db');
+    if (DB && typeof DB.isPg === 'function' && DB.isPg() && typeof DB.kvEcrire === 'function') {
+      DB.kvEcrire('risque_config', suivant).catch(() => {});
+    }
+  } catch {}
   return suivant;
+}
+
+async function hydraterDepuisBase() {
+  try {
+    const DB = require('../core/db');
+    if (DB && typeof DB.isPg === 'function' && DB.isPg() && typeof DB.kvLire === 'function') {
+      const depuisBase = await DB.kvLire('risque_config', null);
+      if (depuisBase && typeof depuisBase === 'object') {
+        cache = normaliser(depuisBase);
+        return cache;
+      }
+    }
+  } catch {}
+  return configuration();
 }
 
 /**
@@ -528,6 +552,6 @@ function configurerPreset(nom) {
 }
 
 module.exports = {
-  FICHIER, DEFAUT, PRESETS, configuration, configurer, configurerPreset,
+  FICHIER, DEFAUT, PRESETS, configuration, configurer, configurerPreset, hydraterDepuisBase,
   dimensionner, etat, verifierPrise, simuler, normaliser
 };

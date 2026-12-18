@@ -9,6 +9,7 @@
  * - DELETE /api/account      (RGPD right to erasure)
  */
 const Users = require('../core/users');
+const Legal = require('./legal');
 const { tenantId } = require('../security/rbac');
 
 function registerCommercialAuthRoutes(app, {
@@ -16,8 +17,63 @@ function registerCommercialAuthRoutes(app, {
   sendMail = null,
   loadAllStrategies = async () => [],
   loadAllTrades = async () => [],
+  createSession = null,
+  setSessionCookie = null,
   clearSessionsForUser = async () => {}
 } = {}) {
+  // Multi-user SaaS self-service registration (with mandatory financial risk disclaimer acceptance)
+  app.post('/api/auth/register', async (req, res) => {
+    try {
+      const { email, username, password, displayName, timezone, locale, termsAccepted } = req.body || {};
+      if (termsAccepted !== true) {
+        return res.status(400).json({
+          success: false,
+          code: 'TERMS_REQUIRED',
+          error: "Vous devez accepter les CGU et l'avertissement sur les risques financiers pour créer un compte."
+        });
+      }
+      const user = await Users.createUser({
+        email,
+        username,
+        password,
+        displayName,
+        timezone,
+        locale,
+        role: 'user',
+        plan: 'free',
+        termsVersion: Legal.LEGAL_VERSION
+      });
+      const { rawToken, expiresAt } = await Users.issueAuthToken(user.id, 'verify_email', 24 * 60 * 60 * 1000);
+      if (typeof sendMail === 'function') {
+        const baseUrl = (process.env.APP_PUBLIC_URL || '').replace(/\/$/, '');
+        const link = baseUrl ? `${baseUrl}/verify-email?token=${rawToken}` : rawToken;
+        await sendMail({
+          to: user.email,
+          subject: '5TRADE — Confirmez votre adresse email',
+          text: `Bienvenue sur 5TRADE. Confirmez votre email avant le ${expiresAt} : ${link}`
+        }).catch(() => {});
+      }
+      if (typeof createSession === 'function' && typeof setSessionCookie === 'function') {
+        const token = await createSession(user.username, {
+          userId: user.id,
+          role: user.role,
+          plan: user.plan,
+          email: user.email
+        });
+        setSessionCookie(res, token);
+      }
+      return res.status(201).json({
+        success: true,
+        user,
+        emailVerificationSent: typeof sendMail === 'function'
+      });
+    } catch (e) {
+      return res.status(e.status || 400).json({
+        success: false,
+        error: e.message || 'Inscription impossible.'
+      });
+    }
+  });
   // Anti-enumeration: always returns 200 even if email does not exist.
   app.post('/api/auth/forgot-password', async (req, res) => {
     try {

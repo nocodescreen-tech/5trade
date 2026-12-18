@@ -102,8 +102,8 @@
         e('p', null, 'Démo · ' + quote.symbol + ' · ' + (quote.side === 'CALL' ? 'Hausse' : 'Baisse') + ' · ' + quote.minutes + ' min'),
         e('p', null, 'Coût et perte maximale : ' + money(quote.price, quote.currency) +
           ' · Paiement total si gagnant : ' + money(quote.payout, quote.currency)),
-        e('small', null, 'Prix indicatif lu à ' + new Date(quote.quotedAt).toLocaleTimeString('fr-FR', { timeZone: 'Africa/Kinshasa' }) +
-          ' (Matadi). Le prix peut expirer.'),
+        e('small', null, 'Prix indicatif lu à ' + new Date(quote.quotedAt).toLocaleTimeString('fr-FR') +
+          ' (' + ((typeof Intl !== 'undefined' && Intl.DateTimeFormat) ? (Intl.DateTimeFormat().resolvedOptions().timeZone || 'heure locale') : 'heure locale') + '). Le prix peut expirer.'),
         e('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 8 } },
           quote.confirmationId && e('button', { className: 'btn sm', type: 'button', onClick: confirm, disabled: expired },
             expired ? 'Prix expiré' : 'Confirmer l’ordre Démo (' + money(quote.price, quote.currency) + ' virtuels)'),

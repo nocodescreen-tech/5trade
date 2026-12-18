@@ -7,7 +7,10 @@
  */
 
 function roleOf(req) {
-  return String(req?.session?.role || req?.user?.role || (req?.session?.username ? 'owner' : 'anonymous')).toLowerCase();
+  const actor = req?.session || req?.user;
+  if (!actor) return 'anonymous';
+  if (actor.role) return String(actor.role).toLowerCase();
+  return (actor.username || actor.user || actor.id) ? 'owner' : 'anonymous';
 }
 
 function tenantId(req) {
@@ -15,7 +18,7 @@ function tenantId(req) {
 }
 
 function requireAdmin(req, res, next) {
-  if (!req?.session) {
+  if (!req?.session && !req?.user) {
     return res.status(401).json({ success: false, error: 'Authentification requise.' });
   }
   const role = roleOf(req);
@@ -30,7 +33,7 @@ const PLAN_RANK = { free: 0, pro: 1, elite: 2 };
 function requirePlan(minPlan = 'pro') {
   const needed = PLAN_RANK[minPlan] ?? 1;
   return (req, res, next) => {
-    if (!req?.session) {
+    if (!req?.session && !req?.user) {
       return res.status(401).json({ success: false, error: 'Authentification requise.' });
     }
     const role = roleOf(req);

@@ -57,7 +57,9 @@ function createV2Router({ requireAuth, db, news, refreshNewsImpact, apiLatencyTr
   router.get('/api/preferences', requireAuth, preferencesController.get);
   router.put('/api/preferences', requireAuth, preferencesController.update);
 
-  router.get('/api/system/metrics', requireAuth, (req, res) => {
+const { requireAdmin } = require('../security/rbac');
+
+  router.get('/api/system/metrics', requireAuth, requireAdmin, (req, res) => {
     res.json({
       success: true,
       build: getBuildInfo(),

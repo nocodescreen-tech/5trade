@@ -594,6 +594,12 @@ function Auth({
   const [form, setForm] = useState({
     username: '',
     email: '',
+    password: '',
+    termsAccepted: false
+  });
+  const [resetForm, setResetForm] = useState({
+    email: '',
+    token: '',
     password: ''
   });
   const [digits, setDigits] = useState(['', '', '', '', '', '']);
@@ -624,18 +630,34 @@ function Auth({
   }, [cooldown]);
   const submitCreds = async e => {
     e.preventDefault();
+    if (mode === 'signup' && !form.termsAccepted) {
+      setErr("Veuillez accepter les CGU et l'avertissement sur les risques financiers.");
+      return;
+    }
     setBusy(true);
     setErr('');
     setInfo('');
     try {
-      const r = await api(`/${mode}`, {
+      const endpoint = mode === 'signup' ? '/signup' : '/login';
+      let r = await api(endpoint, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json'
         },
         body: JSON.stringify(form)
       });
-      const d = await r.json();
+      let d = await r.json();
+      // Fallback SaaS multi-utilisateur si le compte propriétaire existe déjà
+      if (mode === 'signup' && r.status === 409) {
+        r = await api('/auth/register', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify(form)
+        });
+        d = await r.json();
+      }
       if (d.success && d.otpRequired) {
         setCtx({
           username: form.username,
@@ -648,6 +670,65 @@ function Auth({
         setInfo(`Code envoyé à ${d.email}`);
         setTimeout(() => boxes.current[0] && boxes.current[0].focus(), 120);
       } else if (d.success && d.user) onLogin(d.user);else setErr(d.error || 'Erreur');
+    } catch {
+      setErr('Serveur injoignable');
+    } finally {
+      setBusy(false);
+    }
+  };
+  const submitForgot = async e => {
+    e.preventDefault();
+    setBusy(true);
+    setErr('');
+    setInfo('');
+    try {
+      const r = await api('/auth/forgot-password', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          email: resetForm.email
+        })
+      });
+      const d = await r.json();
+      if (d.success) {
+        setInfo(d.message || 'Si un compte correspond, un lien de réinitialisation a été envoyé.');
+        setStep('reset');
+      } else setErr(d.error || 'Erreur');
+    } catch {
+      setErr('Serveur injoignable');
+    } finally {
+      setBusy(false);
+    }
+  };
+  const submitReset = async e => {
+    e.preventDefault();
+    setBusy(true);
+    setErr('');
+    setInfo('');
+    try {
+      const r = await api('/auth/reset-password', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          token: resetForm.token,
+          password: resetForm.password
+        })
+      });
+      const d = await r.json();
+      if (d.success) {
+        setInfo(d.message || 'Mot de passe mis à jour. Connectez-vous.');
+        setStep('creds');
+        setMode('login');
+        setResetForm({
+          email: '',
+          token: '',
+          password: ''
+        });
+      } else setErr(d.error || 'Erreur');
     } catch {
       setErr('Serveur injoignable');
     } finally {
@@ -972,14 +1053,29 @@ function Auth({
       marginTop: 7,
       lineHeight: 1.5
     }
-  }, "8 caract\xE8res minimum, avec majuscule, minuscule et chiffre. Un code de v\xE9rification sera envoy\xE9 par email."), /*#__PURE__*/React.createElement("p", {
+  }, "8 caract\xE8res minimum, avec majuscule, minuscule et chiffre. Un code de v\xE9rification sera envoy\xE9 par email."), /*#__PURE__*/React.createElement("label", {
     style: {
-      fontSize: 10.5,
+      display: 'flex',
+      alignItems: 'flex-start',
+      gap: 8,
+      marginTop: 10,
+      fontSize: 11,
       color: 'var(--muted)',
-      marginTop: 6,
-      lineHeight: 1.45
+      lineHeight: 1.45,
+      cursor: 'pointer'
     }
-  }, "Avertissement : 5TRADE est un outil logiciel d'analyse technique et de backtest. Il ne fournit aucun conseil en investissement ; le trading comporte un risque \xE9lev\xE9 de perte en capital.")), err && /*#__PURE__*/React.createElement("div", {
+  }, /*#__PURE__*/React.createElement("input", {
+    type: "checkbox",
+    checked: !!form.termsAccepted,
+    onChange: e => setForm({
+      ...form,
+      termsAccepted: e.target.checked
+    }),
+    style: {
+      marginTop: 2
+    },
+    required: true
+  }), /*#__PURE__*/React.createElement("span", null, "J'accepte les CGU/CGV et reconnais que 5TRADE est un outil d'analyse technique sans conseil en investissement. Le trading comporte un risque \xE9lev\xE9 de perte en capital."))), err && /*#__PURE__*/React.createElement("div", {
     style: {
       background: 'rgba(239,68,68,.12)',
       border: '1px solid rgba(239,68,68,.35)',
@@ -1019,7 +1115,171 @@ function Auth({
     }
   }, busy ? /*#__PURE__*/React.createElement(Spinner, null) : /*#__PURE__*/React.createElement("i", {
     className: `fas ${mode === 'login' ? 'fa-right-to-bracket' : 'fa-user-plus'}`
-  }), mode === 'login' ? 'Se connecter' : "S'inscrire"))), step === 'otp' && /*#__PURE__*/React.createElement("form", {
+  }), mode === 'login' ? 'Se connecter' : "S'inscrire"), mode === 'login' && /*#__PURE__*/React.createElement("div", {
+    style: {
+      textAlign: 'center',
+      marginTop: 10
+    }
+  }, /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    className: "btn ghost sm",
+    style: {
+      fontSize: 11.5
+    },
+    onClick: () => {
+      setStep('forgot');
+      setErr('');
+      setInfo('');
+    }
+  }, "Mot de passe oubli\xE9 ?")))), step === 'forgot' && /*#__PURE__*/React.createElement("form", {
+    onSubmit: submitForgot,
+    className: "authpane",
+    key: "forgot"
+  }, /*#__PURE__*/React.createElement("p", {
+    style: {
+      fontSize: 12.5,
+      color: 'var(--muted)',
+      marginBottom: 12,
+      lineHeight: 1.5
+    }
+  }, "Indiquez l'adresse email de votre compte pour recevoir un jeton de r\xE9initialisation (valide 30 min)."), /*#__PURE__*/React.createElement("label", {
+    className: "lbl",
+    htmlFor: "forgot-email"
+  }, "Adresse email"), /*#__PURE__*/React.createElement("input", {
+    id: "forgot-email",
+    type: "email",
+    className: "fld",
+    required: true,
+    value: resetForm.email,
+    onChange: e => setResetForm({
+      ...resetForm,
+      email: e.target.value
+    })
+  }), err && /*#__PURE__*/React.createElement("div", {
+    style: {
+      background: 'rgba(239,68,68,.12)',
+      border: '1px solid rgba(239,68,68,.35)',
+      color: '#fca5a5',
+      padding: 11,
+      borderRadius: 11,
+      marginTop: 12,
+      fontSize: 13
+    }
+  }, err), info && /*#__PURE__*/React.createElement("div", {
+    style: {
+      background: 'rgba(16,185,129,.1)',
+      border: '1px solid rgba(16,185,129,.3)',
+      color: '#6ee7b7',
+      padding: 11,
+      borderRadius: 11,
+      marginTop: 12,
+      fontSize: 13
+    }
+  }, info), /*#__PURE__*/React.createElement("button", {
+    className: "btn",
+    type: "submit",
+    disabled: busy,
+    style: {
+      width: '100%',
+      marginTop: 14
+    }
+  }, busy ? /*#__PURE__*/React.createElement(Spinner, null) : /*#__PURE__*/React.createElement("i", {
+    className: "fas fa-envelope"
+  }), " Envoyer le lien"), /*#__PURE__*/React.createElement("div", {
+    style: {
+      display: 'flex',
+      justifyContent: 'space-between',
+      marginTop: 10
+    }
+  }, /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    className: "btn ghost sm",
+    onClick: () => {
+      setStep('creds');
+      setErr('');
+      setInfo('');
+    }
+  }, "Retour connexion"), /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    className: "btn ghost sm",
+    onClick: () => {
+      setStep('reset');
+      setErr('');
+    }
+  }, "J'ai d\xE9j\xE0 un jeton"))), step === 'reset' && /*#__PURE__*/React.createElement("form", {
+    onSubmit: submitReset,
+    className: "authpane",
+    key: "reset"
+  }, /*#__PURE__*/React.createElement("label", {
+    className: "lbl",
+    htmlFor: "reset-token"
+  }, "Jeton re\xE7u par email"), /*#__PURE__*/React.createElement("input", {
+    id: "reset-token",
+    type: "text",
+    className: "fld",
+    required: true,
+    value: resetForm.token,
+    onChange: e => setResetForm({
+      ...resetForm,
+      token: e.target.value
+    })
+  }), /*#__PURE__*/React.createElement("label", {
+    className: "lbl",
+    htmlFor: "reset-pass"
+  }, "Nouveau mot de passe"), /*#__PURE__*/React.createElement("input", {
+    id: "reset-pass",
+    type: "password",
+    className: "fld",
+    required: true,
+    value: resetForm.password,
+    onChange: e => setResetForm({
+      ...resetForm,
+      password: e.target.value
+    })
+  }), err && /*#__PURE__*/React.createElement("div", {
+    style: {
+      background: 'rgba(239,68,68,.12)',
+      border: '1px solid rgba(239,68,68,.35)',
+      color: '#fca5a5',
+      padding: 11,
+      borderRadius: 11,
+      marginTop: 12,
+      fontSize: 13
+    }
+  }, err), info && /*#__PURE__*/React.createElement("div", {
+    style: {
+      background: 'rgba(16,185,129,.1)',
+      border: '1px solid rgba(16,185,129,.3)',
+      color: '#6ee7b7',
+      padding: 11,
+      borderRadius: 11,
+      marginTop: 12,
+      fontSize: 13
+    }
+  }, info), /*#__PURE__*/React.createElement("button", {
+    className: "btn ok",
+    type: "submit",
+    disabled: busy,
+    style: {
+      width: '100%',
+      marginTop: 14
+    }
+  }, busy ? /*#__PURE__*/React.createElement(Spinner, null) : /*#__PURE__*/React.createElement("i", {
+    className: "fas fa-key"
+  }), " R\xE9initialiser le mot de passe"), /*#__PURE__*/React.createElement("div", {
+    style: {
+      textAlign: 'center',
+      marginTop: 10
+    }
+  }, /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    className: "btn ghost sm",
+    onClick: () => {
+      setStep('creds');
+      setErr('');
+      setInfo('');
+    }
+  }, "Retour connexion"))), step === 'otp' && /*#__PURE__*/React.createElement("form", {
     onSubmit: submitOtp,
     className: "authpane",
     key: "otp"
@@ -3637,9 +3897,7 @@ function History({
     className: "workspace-muted"
   }, Array.isArray(h.timeframes) ? h.timeframes.join(' / ') : h.timeframes || 'Unités non renseignées')), /*#__PURE__*/React.createElement(ActionBadge, {
     action: h.action
-  }), /*#__PURE__*/React.createElement("time", null, h.timestamp && Number.isFinite(new Date(h.timestamp).getTime()) ? new Date(h.timestamp).toLocaleString('fr-FR', {
-    timeZone: 'Africa/Kinshasa'
-  }) : 'Date inconnue'), /*#__PURE__*/React.createElement("p", null, h.reason || 'Motif non renseigné')))), pages > 1 && /*#__PURE__*/React.createElement("div", {
+  }), /*#__PURE__*/React.createElement("time", null, h.timestamp && Number.isFinite(new Date(h.timestamp).getTime()) ? new Date(h.timestamp).toLocaleString('fr-FR') : 'Date inconnue'), /*#__PURE__*/React.createElement("p", null, h.reason || 'Motif non renseigné')))), pages > 1 && /*#__PURE__*/React.createElement("div", {
     className: "pro-pagination"
   }, /*#__PURE__*/React.createElement("button", {
     className: "btn ghost sm",
@@ -4755,12 +5013,23 @@ function LiveStatusIndicator({
   })));
 }
 
-// ── Horloge Kinshasa (UTC+1 / West Africa Time, WAT) ──────────────────────
-function HorlogeKinshasa() {
+// ── Horloge locale dynamique (fuseau utilisateur) ─────────────────────────
+function HorlogeLocale() {
+  const tz = React.useMemo(() => {
+    try {
+      return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+    } catch {
+      return 'UTC';
+    }
+  }, []);
+  const shortTz = React.useMemo(() => {
+    const parts = String(tz).split('/');
+    return (parts[parts.length - 1] || tz).replace(/_/g, ' ');
+  }, [tz]);
   const [heure, setHeure] = React.useState(() => {
     try {
       return new Date().toLocaleTimeString('fr-FR', {
-        timeZone: 'Africa/Kinshasa',
+        timeZone: tz,
         hour: '2-digit',
         minute: '2-digit',
         second: '2-digit'
@@ -4773,7 +5042,7 @@ function HorlogeKinshasa() {
     const t = setInterval(() => {
       try {
         setHeure(new Date().toLocaleTimeString('fr-FR', {
-          timeZone: 'Africa/Kinshasa',
+          timeZone: tz,
           hour: '2-digit',
           minute: '2-digit',
           second: '2-digit'
@@ -4781,7 +5050,7 @@ function HorlogeKinshasa() {
       } catch {}
     }, 1000);
     return () => clearInterval(t);
-  }, []);
+  }, [tz]);
   return /*#__PURE__*/React.createElement("span", {
     style: {
       display: 'inline-flex',
@@ -4796,13 +5065,13 @@ function HorlogeKinshasa() {
       fontWeight: 700,
       fontVariantNumeric: 'tabular-nums'
     },
-    title: "Heure locale de Kinshasa (UTC+1 / West Africa Time, WAT)"
+    title: `Heure locale (${tz})`
   }, /*#__PURE__*/React.createElement("i", {
     className: "fas fa-clock",
     style: {
       fontSize: 10
     }
-  }), heure, " Kinshasa");
+  }), heure, " ", shortTz);
 }
 
 // ── Âge de la dernière cotation / latence en secondes ─────────────────────
@@ -10009,7 +10278,7 @@ function LiveMarket({
   }, signal.canonicalState), signal && signal.smcSummary && /*#__PURE__*/React.createElement(TtPill, {
     tone: "neutral",
     title: "Zones SMC/ICT d\xE9tect\xE9es sur bougies cl\xF4tur\xE9es"
-  }, `SMC ${signal.smcSummary.zoneLabel || '—'} · FVG ${signal.smcSummary.fvgCount ?? 0} · OB ${signal.smcSummary.obCount ?? 0}`))), /*#__PURE__*/React.createElement(HorlogeKinshasa, null), /*#__PURE__*/React.createElement(LatenceCotation, {
+  }, `SMC ${signal.smcSummary.zoneLabel || '—'} · FVG ${signal.smcSummary.fvgCount ?? 0} · OB ${signal.smcSummary.obCount ?? 0}`))), /*#__PURE__*/React.createElement(HorlogeLocale, null), /*#__PURE__*/React.createElement(LatenceCotation, {
     lastUpdate: lastUpdate,
     live: live
   }), /*#__PURE__*/React.createElement(SessionMarcheMetaux, {
@@ -12692,8 +12961,7 @@ function NewsPage() {
   };
   const heure = ts => Number.isFinite(ts) ? new Date(ts).toLocaleTimeString('fr-FR', {
     hour: '2-digit',
-    minute: '2-digit',
-    timeZone: 'Africa/Kinshasa'
+    minute: '2-digit'
   }) : '—';
   const jourLisible = j => {
     const d = new Date(j + 'T12:00:00');
@@ -12740,7 +13008,7 @@ function NewsPage() {
     }
   }, "Actualit\xE9s et calendrier \xE9conomique"), /*#__PURE__*/React.createElement("span", {
     className: "badge"
-  }, "Kinshasa \xB7 UTC+1"), /*#__PURE__*/React.createElement("span", {
+  }, "Heure locale"), /*#__PURE__*/React.createElement("span", {
     className: "badge",
     style: {
       fontSize: 10,
@@ -16575,29 +16843,7 @@ function OperationsCenter({
     className: 'btn sm',
     disabled: busy || !note.trim() || type === 'fait_temporaire' && (!Number.isInteger(Number(days)) || Number(days) < 1 || Number(days) > 30),
     onClick: add
-  }, 'Enregistrer la note'), data && h('div', null, h('h3', null, 'Souvenirs actifs · ' + data.total), ...(data.items || []).slice().reverse().map(m => h('article', {
-    className: 'operations-item',
-    key: m.id
-  }, h('div', {
-    className: 'broker-title'
-  }, h('strong', null, m.type), h('small', null, dt(m.creeLe))), h('p', null, m.contenu), h('small', null, m.portee + ' · expiration : ' + dt(m.expireLe)), pending === m.id ? h('div', {
-    className: 'research-actions'
-  }, h('button', {
-    type: 'button',
-    className: 'btn sm',
-    disabled: busy,
-    onClick: () => deactivate(m.id)
-  }, 'Confirmer la désactivation'), h('button', {
-    type: 'button',
-    className: 'btn ghost sm',
-    disabled: busy,
-    onClick: () => setPending(null)
-  }, 'Annuler')) : h('button', {
-    type: 'button',
-    className: 'btn ghost sm',
-    disabled: busy,
-    onClick: () => setPending(m.id)
-  }, 'Désactiver'))))), tab === 'skills' && data && h('div', {
+  }, 'Enregistrer la note')), tab === 'skills' && data && h('div', {
     className: 'operations-stack'
   }, h('p', {
     className: 'research-muted'
@@ -18480,7 +18726,7 @@ function Dashboard({
     icon: 'fa-bolt'
   }, {
     id: 'macro',
-    label: 'Macro Kinshasa',
+    label: 'Macro',
     icon: 'fa-earth-africa'
   }, {
     id: 'analyze',
@@ -18844,7 +19090,7 @@ function Dashboard({
     style: {
       padding: 18
     }
-  }, "Module Macro Kinshasa non charg\xE9 \u2014 rechargez avec Ctrl+Maj+R.")), tab === 'quant' && (typeof QuantLabPage === 'function' ? /*#__PURE__*/React.createElement(QuantLabPage, {
+  }, "Module Macro non charg\xE9 \u2014 rechargez avec Ctrl+Maj+R.")), tab === 'quant' && (typeof QuantLabPage === 'function' ? /*#__PURE__*/React.createElement(QuantLabPage, {
     api: api
   }) : /*#__PURE__*/React.createElement("div", {
     className: "panel",

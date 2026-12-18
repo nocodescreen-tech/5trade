@@ -114,6 +114,9 @@ const ROOT = path.join(__dirname, '..');
 // réellement inscriptible (le code peut être monté en lecture seule sur un PaaS)
 // et y recopie la graine versionnée (stratégies, lexique) si la cible est vide.
 const { DATA_DIR, KNOWLEDGE_BASE_DIR, DOCUMENTS_DIR, UPLOADS_DIR } = require('./core/dossiers');
+const { requireAdmin, tenantId, roleOf } = require('./security/rbac');
+const { enforceAiQuota } = require('./security/quotas');
+const Users = require('./core/users');
 // Le compte et l'historique vivent désormais en base (api/db.js) :
 // plus de lecture/écriture directe de fichiers ici.
 
@@ -159,7 +162,10 @@ app.use((req, res, next) => {
   res.setHeader('Referrer-Policy', 'same-origin');          // pas de fuite d'URL vers l'exterieur
   res.setHeader('X-Permitted-Cross-Domain-Policies', 'none');
   res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
-  res.setHeader('Content-Security-Policy', "frame-ancestors 'none'; object-src 'none'; base-uri 'self'");
+  res.setHeader(
+    'Content-Security-Policy',
+    "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://unpkg.com https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' wss: https:; frame-ancestors 'none'; object-src 'none'; base-uri 'self'"
+  );
   if (process.env.NODE_ENV === 'production') {
     res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
   }
@@ -208,7 +214,7 @@ app.get('/healthz', async (req,res)=>{
   catch {res.status(503).json({ok:false});}
 });
 
-app.get('/api/system/health',requireAuth,async(req,res)=>{
+app.get('/api/system/health',requireAuth,requireAdmin,async(req,res)=>{
   try {
     const stockage=await DB.ping();
     res.json({success:true,stockage,build:getBuildInfo(),ia:{nvidia:!!process.env.NVIDIA_API_KEY,modeles:NVIDIA_MODELS.length,circuitBreakers:aiModelRegistry.status()},alertes:Alerts.diagnostic(),cycle:Alerts.etatCycle(),frais:{actifs:Frais.actifs(),verifies:Frais.verifies()},latency:apiLatencyTracker.snapshot(),uptime:Math.round(process.uptime()),at:new Date().toISOString()});
@@ -276,10 +282,17 @@ if (process.env.IA_SELFTEST === '1') {
   });
 }
 
-// UPLOADS PRIVÉS. Cette route statique était publique : toute capture laissée
-// dans le dossier était lisible par URL si son nom filtrait (les noms sont
-// horodatés, donc devinables). Elle exige maintenant une session.
-app.use('/uploads', requireAuth, express.static(UPLOADS_DIR));
+// UPLOADS PRIVÉS + isolation multi-tenant : un utilisateur SaaS ne peut lire que son propre dossier /uploads/<userId>/...
+app.use('/uploads', requireAuth, (req, res, next) => {
+  const role = roleOf(req);
+  if (role === 'owner' || role === 'admin') return next();
+  const uid = tenantId(req);
+  const rel = String(req.path || '').replace(/^\/+/, '');
+  if (!rel.startsWith(`${uid}/`)) {
+    return res.status(403).json({ success: false, error: 'Accès interdit à ce fichier.' });
+  }
+  return next();
+}, express.static(UPLOADS_DIR));
 // Frontend servi sur la même origine (évite les soucis de CORS)
 // Les fichiers statiques. La page HTML ne doit JAMAIS être mise en cache : le
 // navigateur gardait l'ancienne version et l'utilisateur ne voyait pas les
@@ -1053,11 +1066,29 @@ async function loadSessions() {
 let sessionWrites=Promise.resolve();
 function saveSessions(){const snapshot=JSON.parse(JSON.stringify(sessions));const write=sessionWrites.then(()=>DB.saveSessions(snapshot));sessionWrites=write.catch(()=>{});return write;}
 
-async function createSession(username) {
+async function createSession(username, meta = {}) {
   const token = crypto.randomBytes(32).toString('hex');
-  sessions[token] = { username, expires: Date.now() + SESSION_TTL_MS };
+  sessions[token] = {
+    username,
+    userId: meta.userId || 'owner',
+    role: meta.role || 'owner',
+    plan: meta.plan || 'elite',
+    email: meta.email || null,
+    expires: Date.now() + SESSION_TTL_MS
+  };
   try{await saveSessions();}catch(error){delete sessions[token];throw error;}
   return token;
+}
+
+async function clearSessionsForUser(userId) {
+  let changed = false;
+  for (const [token, s] of Object.entries(sessions)) {
+    if (s && String(s.userId || 'owner') === String(userId)) {
+      delete sessions[token];
+      changed = true;
+    }
+  }
+  if (changed) await saveSessions().catch(() => {});
 }
 
 function parseCookies(req) { return AuthChallenge.parseCookies(req.headers.cookie); }
@@ -1541,10 +1572,31 @@ app.post('/api/login', rateLimitLogin, async (req, res) => {
     const { username, password } = req.body || {};
     if (typeof username !== 'string' || username.length > 254 || typeof password !== 'string' || !password.length || password.length > 1024) return res.status(400).json({error:'Identifiants invalides'});
     const account = await DB.getAccount();
-    if (!account) {
-      return res.status(404).json({ error: 'Aucun compte. Inscrivez-vous d\'abord.' });
+    const okOwner = account && (username === account.username || username === account.email);
+    if (!okOwner) {
+      // Fallback SaaS multi-utilisateurs : vérifier la table/store Users
+      const saasUser = (await Users.findByEmail(username, { includeSecrets: true }))
+        || (await Users.findByUsername(username, { includeSecrets: true }));
+      if (saasUser && Users.verifyPassword(password, saasUser.salt, saasUser.passwordHash)) {
+        const token = await createSession(saasUser.username, {
+          userId: saasUser.id,
+          role: saasUser.role || 'user',
+          plan: saasUser.plan || 'free',
+          email: saasUser.email
+        });
+        setSessionCookie(res, token);
+        Audit.enregistrer({ acteur: saasUser.username, action: 'connexion', cible: 'compte-saas',
+          ip: req.ip, detail: { methode: 'mot de passe', role: saasUser.role } }).catch(() => {});
+        return res.json({
+          success: true,
+          user: Users.sanitizeUser(saasUser)
+        });
+      }
+      if (!account) {
+        return res.status(404).json({ error: 'Aucun compte. Inscrivez-vous d\'abord.' });
+      }
     }
-    const okUser = username === account.username || username === account.email;
+    const okUser = okOwner;
     if (!okUser || !(await verifyPassword(password, account.salt, account.hash))) {
       // Trace de l'échec — jamais le mot de passe, jamais le sel.
       Audit.enregistrer({
@@ -1999,7 +2051,7 @@ const importReference=require('./strategy-engine/reference-import').createRefere
   load:loadAllStrategies,save:saveStrategy
 });
 const limiteImportWeb = limiteurMiddleware(creerLimiteur({max:5,fenetreMs:60000}), 'import-web');
-app.post('/api/scrape-strategies', requireAuth, limiteImportWeb, async (req, res) => {
+app.post('/api/scrape-strategies', requireAuth, enforceAiQuota('maxAiCallsPerMonth'), limiteImportWeb, async (req, res) => {
   try {
     const { urls } = req.body;
     if (!Array.isArray(urls) || !urls.length || urls.length > 5 || urls.some(u=>typeof u!=='string'||u.length>2048)) {
@@ -2174,7 +2226,7 @@ const handleAnalyze = require('./routes/analyze').createAnalyzeHandler({
   appendHistory,
   newId
 });
-app.post('/api/analyze', requireAuth, rateLimitAnalyse, chartUpload, handleAnalyze);
+app.post('/api/analyze', requireAuth, enforceAiQuota('maxAiCallsPerMonth'), rateLimitAnalyse, chartUpload, handleAnalyze);
 
 function searchKnowledgeBase(all, { pair, timeframes, visionAnalysis }) {
   const tfList = Array.isArray(timeframes) ? timeframes : [timeframes];
@@ -3264,7 +3316,7 @@ function demarrerFileDescription() {
   void tour();
   lifecycle.interval(tour, 3000).unref();
 }
-app.post('/api/strategies/decrire', requireAuth, async (req, res) => {
+app.post('/api/strategies/decrire', requireAuth, enforceAiQuota('maxAiCallsPerMonth'), async (req, res) => {
   try {
     const texte = String((req.body && req.body.texte) || '').trim();
     if (texte.length < 30) {
@@ -4421,7 +4473,10 @@ require('./routes/commercial-auth').registerCommercialAuthRoutes(app,{
   requireAuth,
   sendMail:typeof sendMail==='function'?sendMail:null,
   loadAllStrategies:typeof loadAllStrategies==='function'?loadAllStrategies:async()=>[],
-  loadAllTrades:typeof DB!=='undefined'&&typeof DB.getTrades==='function'?()=>DB.getTrades():async()=>[]
+  loadAllTrades:typeof DB!=='undefined'&&typeof DB.getTrades==='function'?()=>DB.getTrades():async()=>[],
+  createSession,
+  setSessionCookie,
+  clearSessionsForUser
 });
 
 // Prototype mathématique isolé du moteur live : paramètres et coûts explicites.
@@ -4715,7 +4770,7 @@ app.get('/api/live/statuts', requireAuth, async (req, res) => {
 });
 
 // ─── Journal d'audit : ce qui a été fait, par qui, et si ça a réussi ───
-app.get('/api/audit', requireAuth, async (req, res) => {
+app.get('/api/audit', requireAuth, requireAdmin, async (req, res) => {
   try {
     const limite = Math.max(1, Math.min(500, Number(req.query.limite) || 100));
     const action = typeof req.query.action === 'string' ? req.query.action.slice(0, 80) : null;
@@ -4760,7 +4815,7 @@ app.post('/api/journal-signaux/maj', requireAuth, async (req, res) => {
 });
 
 
-app.get('/api/couts', requireAuth, async (req, res) => {
+app.get('/api/couts', requireAuth, requireAdmin, async (req, res) => {
   try {
     res.json({ success: true, ...Couts.bilan() });
   } catch (e) { res.status(500).json({ error: e.message }); }
@@ -4783,7 +4838,7 @@ app.get('/api/storage-status', requireAuth, (req, res) => {
 });
 
 // Configuration active (provider vision, stockage) — visible par le client
-app.get('/api/config', requireAuth, (req, res) => {
+app.get('/api/config', requireAuth, requireAdmin, (req, res) => {
   res.json({ success: true, vision: vision.visionInfo(), storage: storageStatus() });
 });
 
@@ -4986,7 +5041,7 @@ async function start() {
   // POST /api/chat — pilote tous les modules en langage naturel.
   // Le chat exige requireAuth : aucune commande destructive ne s'exécute
   // sans confirmation explicite ("oui"/"ok") en retour.
-  app.post('/api/chat', requireAuth, async (req, res) => {
+  app.post('/api/chat', requireAuth, enforceAiQuota('maxAiCallsPerMonth'), async (req, res) => {
     try {
       if (!req.session?.username) return res.status(403).json({error:'Identité de conversation absente'});
       const message = String(req.body.message || '').trim();
@@ -5080,7 +5135,7 @@ async function start() {
   });
 
   // This is a local operational snapshot, not a test of external delivery.
-  app.get('/api/system/operations',requireAuth,async(req,res)=>{
+  app.get('/api/system/operations',requireAuth,requireAdmin,async(req,res)=>{
     const scan=Scan.dernierScan(),paper=paperMonitorRuntime?.status()||null;
     const now=Date.now(),checks=[];
     const age=value=>{const t=typeof value==='number'?value:Date.parse(value);return Number.isFinite(t)?Math.max(0,now-t):null;};

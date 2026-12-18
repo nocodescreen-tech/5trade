@@ -3,9 +3,8 @@
  * 5trade — définit / réinitialise le mot de passe du compte unique.
  *
  * Usage :
- *   node reset-password.js                       → mot de passe par défaut (5Trade2026)
- *   node reset-password.js MonMotDePasse2026     → mot de passe choisi
- *   node reset-password.js --username rene --password MonMotDePasse2026
+ *   node reset-password.js --password <NouveauMotDePasse>
+ *   node reset-password.js --username owner --email admin@example.com --password <NouveauMotDePasse>
  *
  * Le mot de passe doit contenir au moins 8 caractères, une majuscule,
  * une minuscule et un chiffre.

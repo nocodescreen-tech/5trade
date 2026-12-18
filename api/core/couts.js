@@ -45,7 +45,10 @@ function estimerEntree(messages) {
   }, 0);
 }
 
+let cachePg = null;
+
 function lire() {
+  if (Array.isArray(cachePg)) return cachePg.slice();
   try {
     const j = JSON.parse(fs.readFileSync(FICHIER, 'utf8'));
     return Array.isArray(j) ? j : [];
@@ -53,10 +56,35 @@ function lire() {
 }
 
 function ecrire(liste) {
+  const tronque = liste.slice(-MAX_LIGNES);
+  const dbPg = Boolean(process.env.DATABASE_URL) && !process.env.COUTS_FICHIER;
+  if (dbPg) cachePg = tronque;
+  if (!dbPg) {
+    try {
+      fs.mkdirSync(path.dirname(FICHIER), { recursive: true });
+      fs.writeFileSync(FICHIER, JSON.stringify(tronque, null, 1));
+    } catch { /* le comptage ne doit jamais casser une analyse */ }
+  }
   try {
-    fs.mkdirSync(path.dirname(FICHIER), { recursive: true });
-    fs.writeFileSync(FICHIER, JSON.stringify(liste.slice(-MAX_LIGNES), null, 1));
-  } catch { /* le comptage ne doit jamais casser une analyse */ }
+    const DB = require('./db');
+    if (DB && typeof DB.isPg === 'function' && DB.isPg() && typeof DB.kvEcrire === 'function') {
+      DB.kvEcrire('couts_ia', tronque).catch(() => {});
+    }
+  } catch {}
+}
+
+async function hydraterDepuisBase() {
+  try {
+    const DB = require('./db');
+    if (DB && typeof DB.isPg === 'function' && DB.isPg() && typeof DB.kvLire === 'function') {
+      const depuisBase = await DB.kvLire('couts_ia', null);
+      if (Array.isArray(depuisBase)) {
+        cachePg = depuisBase.slice(-MAX_LIGNES);
+        return cachePg;
+      }
+    }
+  } catch {}
+  return lire();
 }
 
 function enregistrer({ route = 'ia', modele = '?', entree = 0, sortie = 0, gratuit = false } = {}) {
@@ -108,4 +136,4 @@ function verifierBudget() {
   return b;
 }
 
-module.exports = { enregistrer, bilan, verifierBudget, estimerEntree, estimerTokens, plafondMensuel, moisCle };
+module.exports = { enregistrer, bilan, verifierBudget, estimerEntree, estimerTokens, plafondMensuel, moisCle, hydraterDepuisBase };
