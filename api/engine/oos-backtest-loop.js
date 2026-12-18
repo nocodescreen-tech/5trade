@@ -8,7 +8,7 @@ const { TF_MS } = require('../sources/market');
 const STRICT_CRITERIA = Object.freeze({minTotalCandles:1000,oosRatio:0.4,minTrades:20,minNetR:0,minProfitFactor:1.2,maxDrawdownR:12});
 
 // Select independently within each model family, using only the prior training window.
-function rollingSelection(clean,{step,symbol,fees,strategy,exitModes}){
+function rollingSelection(clean,{step,symbol,fees,strategy,exitModes,allowReopenOffset=false}){
   const test=Math.floor(clean.length/5),train=test*2;
   const folds=[],observations=[];
   if(test<SR.CONFIG.chauffe+2)return {method:'rolling_selection',folds,publicationAutorisee:false,independentValidationProven:false};
@@ -19,13 +19,13 @@ function rollingSelection(clean,{step,symbol,fees,strategy,exitModes}){
     if(!f.connu)throw Error('Frais inconnus pour fenêtre chronologique');
     const coutPrix=(f.spread||0)+(f.glissement||0)+2*(f.commissionPct||0)*price;
     const scores=exitModes.map(modeSortie=>{
-      const r=SR.replay(a,strategy.id,{step,coutPrix,modeSortie});
+      const r=SR.replay(a,strategy.id,{step,coutPrix,modeSortie,allowReopenOffset});
       return {modeSortie,trades:r.clotures,...r.metriques,interrupted:r.gapPositions+r.gapEntrees,invalid:r.plansRefuses};
     }).sort((x,y)=>(y.esperanceR??-Infinity)-(x.esperanceR??-Infinity)||x.modeSortie.localeCompare(y.modeSortie));
     const winner=scores.find(x=>x.trades>=20&&x.netR>0&&x.profitFactor>=1.2&&x.drawdownR<=12&&x.interrupted===0&&x.invalid===0);
     const fold={trainFrom:a[0].t,trainTo:a.at(-1).t+step,testFrom:b[0].t,testTo:b.at(-1).t+step,trainHash:SR.identity(a),testHash:SR.identity(b),coutPrix,scores,selected:winner?.modeSortie??null,validation:null};
     if(winner){
-      const r=SR.replay(b,strategy.id,{step,coutPrix,modeSortie:winner.modeSortie});
+      const r=SR.replay(b,strategy.id,{step,coutPrix,modeSortie:winner.modeSortie,allowReopenOffset});
       fold.validation={trades:r.clotures,...r.metriques,interrupted:r.gapPositions+r.gapEntrees,invalid:r.plansRefuses,unresolved:r.suspens};
       if(!fold.validation.interrupted&&!fold.validation.invalid)observations.push(...r.trades.map(t=>({r:t.netR,at:t.entreeAt,closAt:t.sortieAt})));
     }
@@ -86,10 +86,11 @@ function runOosBacktestLoop({ provider = 'deriv', symbol, tf = '15m', candles, f
   const rolling=[];
 
   for (const s of SR.strategies.filter(s=>!Array.isArray(strategyIds)||!strategyIds.length||strategyIds.includes(s.id))) {
-    rolling.push(rollingSelection(clean,{step:TF_MS[tf],symbol,fees,strategy:s,exitModes}));
+    rolling.push(rollingSelection(clean,{step:TF_MS[tf],symbol,fees,strategy:s,exitModes,allowReopenOffset:!continuousSynthetic}));
     for (const modeSortie of exitModes) {
       const r = SR.replay(oos, s.id, {
         step: TF_MS[tf],
+        allowReopenOffset: !continuousSynthetic,
         coutPrix,
         modeSortie
       });
