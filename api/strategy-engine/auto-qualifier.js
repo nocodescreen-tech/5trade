@@ -26,30 +26,16 @@ async function loadOrSyncCandles({ symbol, tf, provider = 'deriv', candles = nul
   const downloaded=history.charger(provider,symbol,tf).filter(c=>c&&c.closed===true&&Number.isSafeInteger(c.t)&&c.t+Market.TF_MS[tf]<=asOf);
   if(!downloaded.length)throw Error('Aucune bougie clôturée téléchargée');
   if(repo){
-    let wrote=false;
-    try{
-      const wr=await repo.write(symbol,tf,provider,downloaded,asOf);
-      if(!wr?.ok)throw Error('Écriture PostgreSQL non confirmée');
-      wrote=true;
-    }catch(e){
-      if(!/Révision historique contradictoire/.test(String(e?.message||'')))throw e;
-      const existing=await read();
-      const firstArchivedT=existing.length?Number(existing[0].t):Infinity;
-      const lastArchivedT=existing.length?Number(existing.at(-1).t):-Infinity;
-      const toWrite=existing.length?downloaded.filter(c=>c.t<firstArchivedT||c.t>lastArchivedT):downloaded;
-      if(toWrite.length){
-        const wr=await repo.write(symbol,tf,provider,toWrite,asOf);
-        if(!wr?.ok)throw Error('Écriture PostgreSQL non confirmée');
-        wrote=true;
-      }
-      if(!wrote){
-        if(!existing.length||existing.at(-1).t<downloaded.at(-1).t)throw Error('Relecture PostgreSQL incomplète');
-        return {candles:existing,synced:true,source:'postgresql'};
-      }
-    }
+    // Keep previously archived evidence immutable while filling every
+    // missing provider timestamp, including gaps inside the archive.
+    const wr=await repo.write(symbol,tf,provider,downloaded,asOf,{preserveRevisions:true});
+    if(!wr?.ok)throw Error('Écriture PostgreSQL non confirmée');
     const rows=await read();
-    if(!rows.length||rows.at(-1).t<downloaded.at(-1).t)throw Error('Relecture PostgreSQL incomplète');
-    return {candles:rows,synced:true,source:'postgresql'};
+    if(!rows.length)throw Error('Relecture PostgreSQL incomplète');
+    const oldest=rows.length>=nombre?Math.min(...rows.map(c=>c.t)):-Infinity;
+    const archived=new Set(rows.map(c=>c.t));
+    if(downloaded.some(c=>c.t>=oldest&&!archived.has(c.t)))throw Error('Relecture PostgreSQL incomplète');
+    return {candles:rows,synced:true,source:'postgresql',revisionsPreserved:wr.revisionsPreserved??0};
   }
   return {candles:downloaded,synced:true,source:'local'};
 }
@@ -71,7 +57,7 @@ async function runAutoQualification({
   loadStrategies = null,
   saveStrategy = null
 } = {}) {
-  const { candles: loaded, synced, source } = await loadOrSyncCandles({ symbol, tf, provider, candles, autoSync, nombre });
+  const { candles: loaded, synced, source, revisionsPreserved = 0 } = await loadOrSyncCandles({ symbol, tf, provider, candles, autoSync, nombre });
   const evaluation = evaluateSeriesOOS({ provider, symbol, tf, candles: loaded, strategyIds, nombre });
   let aligned = [];
   if (evaluation.ok) {
@@ -93,6 +79,7 @@ async function runAutoQualification({
     ...evaluation,
     synced,
     archiveSource:source,
+    archiveRevisionsPreserved:revisionsPreserved,
     alignedCount: aligned.length,
     aligned
   };

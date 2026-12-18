@@ -84,9 +84,9 @@ async function runMigrations(sqlClient, { dir = MIGRATIONS_DIR, allowDestructive
         skipped.push(m.version);
         continue;
       }
-      for (const stmt of m.statements) {
-        await tx.unsafe(stmt);
-      }
+      // PostgreSQL parses the complete versioned file, including semicolons
+      // inside dollar-quoted blocks. No runtime values are interpolated.
+      await tx.unsafe(m.sql).simple();
       await tx`insert into schema_migrations (version, checksum) values (${m.version}, ${m.checksum})`;
       applied.push(m.version);
     }

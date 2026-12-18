@@ -172,3 +172,48 @@ test('legacy journal survives import and an empty writable cache on restart', {s
     finally{await conn.end({timeout:5});fs.rmSync(dir,{recursive:true,force:true});}
   }
 });
+
+test('automatic qualification fills an internal PostgreSQL gap without rewriting a revised candle', {skip:!url},async()=>{
+  assert.equal(disposableDatabase(url),true);
+  const sql=postgres(url,{max:2,onnotice:()=>{}});
+  const archive=require('../data-engine/provider-candles').repository(sql);
+  const load=require('../strategy-engine/auto-qualifier').loadOrSyncCandles;
+  const symbol='GAP_'+process.pid+'_'+Date.now(),tf='5m',provider='deriv';
+  const step=300000,start=1800000000000,asOf=start+5*step;
+  const bar=i=>({t:start+i*step,o:100,h:102,l:99,c:100,closed:true,provider});
+  const downloaded=[bar(0),bar(1),{...bar(2),c:101},bar(3),bar(4)];
+  const deps={db:{isPg:()=>true},archive:{repository:()=>archive},clock:()=>asOf,
+    history:{telecharger:async()=>({provider}),charger:()=>downloaded}};
+  try{
+    await archive.init();
+    await archive.write(symbol,tf,provider,[bar(0),bar(2),bar(3)],asOf);
+    const out=await load({symbol,tf,provider,autoSync:true,nombre:1000},deps);
+    assert.equal(out.synced,true);
+    assert.deepEqual(out.candles.map(row=>[row.t,row.c]),[0,1,2,3,4].map(i=>[bar(i).t,100]));
+    assert.equal(out.revisionsPreserved,1);
+    assert.deepEqual((await archive.read(symbol,tf,provider)).map(row=>row.t),downloaded.map(row=>row.t));
+  }finally{await sql.end({timeout:5});}
+});
+
+test('the real startup migrator applies and rechecks the full SaaS SQL block', {skip:!url},async()=>{
+  assert.equal(disposableDatabase(url),true);
+  const db=require('../core/db');
+  const old=process.env.DATABASE_URL;
+  process.env.DATABASE_URL=url;
+  try {
+    assert.equal(await db.init(),true);
+    const sql=db.client();
+    const columns=await sql`select table_name,column_name from information_schema.columns
+      where table_schema=current_schema() and table_name in ('trades','strategies') and column_name='user_id' order by table_name`;
+    assert.deepEqual(columns.map(row=>row.table_name),['strategies','trades']);
+    const migrations=require('../db/migrator');
+    const next=await migrations.runMigrations(sql);
+    assert.deepEqual(next.applied,[]);
+    assert.ok(next.skipped.includes('003-multi-tenant-saas'));
+    const [entry]=await sql`select checksum from schema_migrations where version='003-multi-tenant-saas'`;
+    assert.equal(entry.checksum,migrations.listMigrationFiles().find(m=>m.version==='003-multi-tenant-saas').checksum);
+  }finally{
+    await db.close();
+    if(old===undefined)delete process.env.DATABASE_URL;else process.env.DATABASE_URL=old;
+  }
+});

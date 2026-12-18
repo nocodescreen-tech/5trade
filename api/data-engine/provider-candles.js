@@ -25,26 +25,33 @@ function repository(sql=DB.client()){
    primary key(provider,symbol,timeframe,t),
    check(t>=0 and l>0 and h>=l and o between l and h and c between l and h and (v is null or v>=0)))`;
  }
- async function write(symbol,timeframe,provider,candles,now=Date.now()){
+ async function write(symbol,timeframe,provider,candles,now=Date.now(),{preserveRevisions=false}={}){
   if(!validKey(symbol,timeframe,provider))throw Error('Identité de série invalide');
   const rows=prepare(candles,timeframe,provider,now);
-  let inserted=0;
+  let inserted=0,revisionsPreserved=0;
   // Each chunk commits only after existing values have been checked. A revised
   // candle must be reviewed rather than silently overwriting research evidence.
   for(let j=0;j<rows.length;j+=500){
    const lot=rows.slice(j,j+500).map(r=>({...r,symbol,timeframe,provider}));
-   inserted+=await sql.begin(async tx=>{
+   const accepted=await sql.begin(async tx=>{
     const out=await tx`insert into provider_candles ${tx(lot,'provider','symbol','timeframe','t','o','h','l','c','v')} on conflict do nothing returning t`;
     const current=await tx`select t,o,h,l,c,v from provider_candles where provider=${provider} and symbol=${symbol} and timeframe=${timeframe} and t in ${tx(lot.map(r=>r.t))}`;
     const byTime=new Map(current.map(r=>[Number(r.t),r]));
+    let revisions=0;
     for(const row of lot){
      const prev=byTime.get(row.t);
-     if(!prev||['o','h','l','c','v'].some(k=>row[k]===null?prev[k]!==null:prev[k]===null||Number(prev[k])!==row[k]))throw Error('Révision historique contradictoire : '+row.t);
+     if(!prev)throw Error('Relecture PostgreSQL incomplète : '+row.t);
+     if(['o','h','l','c','v'].some(k=>row[k]===null?prev[k]!==null:prev[k]===null||Number(prev[k])!==row[k])){
+      if(!preserveRevisions)throw Error('Révision historique contradictoire : '+row.t);
+      revisions++;
+     }
     }
-    return out.length;
+    return {inserted:out.length,revisions};
    });
+   inserted+=accepted.inserted;
+   revisionsPreserved+=accepted.revisions;
   }
-  return {ok:true,ecrites:inserted,recues:rows.length,provider,symbol,timeframe};
+  return {ok:true,ecrites:inserted,recues:rows.length,provider,symbol,timeframe,...(preserveRevisions?{revisionsPreserved}:{})};
  }
  async function read(symbol,timeframe,provider,{limite=5000,jusqua}={}){
   if(!validKey(symbol,timeframe,provider)||!Number.isInteger(limite)||limite<1||limite>50000||(jusqua!==undefined&&!Number.isSafeInteger(jusqua)))throw Error('Lecture d’archive invalide');

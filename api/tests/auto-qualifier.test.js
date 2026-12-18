@@ -96,3 +96,12 @@ it('failed PostgreSQL writes and reads never silently fall back to a local archi
  await assert.rejects(load({...opts,autoSync:true},deps),/Écriture PostgreSQL non confirmée/);
  await assert.rejects(load(opts,deps),/DB down/);
 });
+
+it('rejects an incomplete archive read even when the newest candle is present',async()=>{
+ const load=require('../strategy-engine/auto-qualifier').loadOrSyncCandles;
+ const bars=makeSeries(5),opts={symbol:'R_75',tf:'15m',nombre:1000,autoSync:true};
+ const deps={db:{isPg:()=>true},clock:()=>bars.at(-1).t+TF_MS['15m'],
+ history:{telecharger:async()=>({provider:'deriv'}),charger:()=>bars},
+ archive:{repository:()=>({init:async()=>{},write:async()=>({ok:true}),read:async()=>bars.filter((_,idx)=>idx!==1)})}};
+ await assert.rejects(load(opts,deps),/Relecture PostgreSQL incomplète/);
+});
