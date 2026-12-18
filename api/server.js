@@ -4411,7 +4411,7 @@ require('./routes/commercial-auth').registerCommercialAuthRoutes(app,{
   requireAuth,
   sendMail:typeof sendMail==='function'?sendMail:null,
   loadAllStrategies:typeof loadAllStrategies==='function'?loadAllStrategies:async()=>[],
-  loadAllTrades:typeof DB.getTrades==='function'?()=>DB.getTrades():async()=>[]
+  loadAllTrades:typeof DB!=='undefined'&&typeof DB.getTrades==='function'?()=>DB.getTrades():async()=>[]
 });
 
 // Prototype mathématique isolé du moteur live : paramètres et coûts explicites.

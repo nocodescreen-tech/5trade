@@ -17,7 +17,7 @@ test('walk-forward eligibility distinguishes draft, incomplete, wrong market/UT 
  assert.match(inspect(active,scope,{etat:'retiree'}).motif,/version retirée/);
 });
 test('the actual candidate GET and POST use the same rejection before accessing history',async()=>{
- const auth=()=>{}, routes={}, app={get:(p,...args)=>routes[p]=args,post:(p,...args)=>routes[p]=args};
+ const auth=()=>{}, routes={}, app={get:(p,...args)=>routes[p]=args,post:(p,...args)=>routes[p]=args,put:(p,...args)=>routes[p]=args,patch:(p,...args)=>routes[p]=args,delete:(p,...args)=>routes[p]=args};
  const src=fs.readFileSync(require.resolve('../server'),'utf8');
  const code=src.slice(src.indexOf("const WFCandidate=require("),src.indexOf('// Prototype mathématique isolé'));
  const Registry={carteVersions:async()=>({}),derniere:async()=>null,verifierProfil:()=>({ok:false})};
