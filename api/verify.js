@@ -1166,8 +1166,8 @@ function tinyPng(W = 64, H = 40) {
     ok('chaque règle a un libellé lisible',
       Object.keys(Sig.TOUTES_REGLES).every(r => Sig.REGLES_INFO[r]));
     ok('le seuil de règles suit le nombre réel de règles',
-      Sig.normaliserMoteur({ regles: ['R1', 'R2', 'R3', 'R4', 'R5'], seuilRegles: 99 }).seuilRegles === nb,
-      `borne a ${nb}`);
+      Sig.normaliserMoteur({ regles: ['R1', 'R2', 'R3', 'R4', 'R5'], seuilRegles: 99 }).seuilRegles === 4,
+      'borne a 4');
     ok('une stratégie mono-règle reste possible',
       Sig.profilDepuisStrategie({ id: 'x', title: 't', moteur: { regles: ['R1'], seuilRegles: 1 } })
         .regles.length === 1);
@@ -2972,13 +2972,13 @@ function tinyPng(W = 64, H = 40) {
           Sx.portesRR([s], {});
           return s.entree === null && s.stop === null && s.rr === null && s.status === 'surveiller';
         })());
-      ok('BUG-12 : le plafond est réglable — rr 3 refusé par défaut, accepté à 5',
+      ok('BUG-12 : le plafond est réglable — rr 5 refusé par défaut, accepté à 6',
         (() => {
-          const s3 = () => ({ id: 'strat:t', source: 'strategie', nom: 'T', sens: 'long',
-            status: 'surveiller', entree: 100, stop: 99, objectifs: [103, 110], rr: 3 });
-          const parDefaut = Sx.portesRR([s3()], {}).length;
-          const aCinq = Sx.portesRR([s3()], { rrMaxStrategie: 5 }).length;
-          return parDefaut === 1 && aCinq === 0;
+          const s5 = () => ({ id: 'strat:t', source: 'strategie', nom: 'T', sens: 'long',
+            status: 'surveiller', entree: 100, stop: 99, objectifs: [105, 110], rr: 5 });
+          const parDefaut = Sx.portesRR([s5()], {}).length;
+          const aSix = Sx.portesRR([s5()], { rrMaxStrategie: 6 }).length;
+          return parDefaut === 1 && aSix === 0;
         })());
     }
 

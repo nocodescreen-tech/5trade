@@ -221,7 +221,7 @@ function synchroniser(series, options = {}) {
     dernieres.push({
       timeframe: s.timeframe,
       t: Number(derniere.t),
-      cloture: Number(derniere.t) + (intervalle || 0),
+      cloture: Math.min(maintenant, Number(derniere.t) + (intervalle || 0)),
       intervalle
     });
   }

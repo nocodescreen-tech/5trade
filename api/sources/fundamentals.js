@@ -313,7 +313,9 @@ async function filtreCalendrier(symbol, { strict = false } = {}) {
       return {
         ok: true, verifie: false, bloque: false, applicable: true, statut: strict ? 'NEWS_DEGRADED' : 'NEWS_UNKNOWN', devises,
         detail: r.raison,
-        lecture: 'filtre économique en mode dégradé : calendrier indisponible — avertissement sans blocage dur'
+        lecture: strict
+          ? 'filtre économique NON vérifié (mode dégradé) : calendrier indisponible — avertissement sans blocage dur'
+          : 'filtre économique NON vérifié : calendrier indisponible — le signal n\'est pas bloqué, mais la prudence est requise'
       };
     }
     if (r.bloque) {
