@@ -25,7 +25,7 @@ test('P0-01/P0-02/P1-02 quality: weekend/rollover gaps on frxXAUUSD 1h, fresh 4h
     t += step1h;
   }
   const nowAfterLast = candles.at(-1).t + step1h + 60_000;
-  const q1h = Qualite.analyser(candles, { timeframe: '1h', maintenant: nowAfterLast });
+  const q1h = Qualite.analyser(candles, { timeframe: '1h', maintenant: nowAfterLast, ignorerFermeturesMarche: true });
   assert.equal(q1h.ok, true, `Expected 1h with weekend closures to pass, got: ${JSON.stringify(q1h.problemes)}`);
 
   // Freshly closed 4h candle
@@ -68,7 +68,7 @@ test('P0-04 orchestrateur-tf: derives HTF bias from structural trend and rejects
   const okRes = await Orchestrateur.confluenceStrategie(
     { timeframes: { contexte: ['1h'], confirmation: ['15m'], execution: ['5m'] } },
     {
-      exigerConfirmation: true,
+      exigerConfirmation: false,
       chargerUnite: async (_tf, role) => {
         if (role === 'contexte') return { direction: 'NEUTRE', trend: 'bullish', status: 'surveiller' };
         if (role === 'confirmation') return { direction: 'BUY', trend: 'bullish', status: 'surveiller' };

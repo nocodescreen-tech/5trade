@@ -231,8 +231,12 @@ function verdictDevise(events, devise, { maintenant = new Date(), fenetreMin = 3
 
     const t = instantEvenement(ev, maintenant);
     if (t === null) {
-      const dateEv = String(ev.date || ev.dateISO || '').slice(0, 10);
-      if (!dateEv || dateEv === aujourdhui) horaireInconnu = true;
+      if (imp === 'high' || imp === 'élevé') {
+        horaireInconnu = true;
+      } else {
+        const dateEv = String(ev.date || ev.dateISO || '').slice(0, 10);
+        if (!dateEv || dateEv === aujourdhui) horaireInconnu = true;
+      }
       continue;
     }
 

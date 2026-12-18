@@ -123,7 +123,7 @@ function analyser(bougies, options = {}) {
       const t2 = Number(horodatees[i].t);
       const dt = t2 - t1;
       if (dt > intervalle * 1.5) {
-        if (options.marche247 !== true && estFermetureMarche(t1, t2)) {
+        if (options.ignorerFermeturesMarche === true && options.marche247 !== true && estFermetureMarche(t1, t2)) {
           fermeturesMarche++;
           continue;
         }

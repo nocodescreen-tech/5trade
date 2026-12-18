@@ -166,8 +166,8 @@ function evaluerConfluence(parTF,unites,roles,deps={}) {
     }
   }
   const manquantes = requises.filter(x => !x.verdict ||
-    (!['BUY','SELL'].includes(x.verdict.direction) && !(x.role==='contexte' && (x.verdict.contexteNeutre===true || x.verdict.direction==='NEUTRE'))) ||
-    (deps.exigerConfirmation === true && x.role === 'execution' && x.verdict.status !== 'confirme'));
+    (!['BUY','SELL'].includes(x.verdict.direction) && !(x.role==='contexte' && x.verdict.contexteNeutre===true)) ||
+    (deps.exigerConfirmation === true && ['execution','confirmation','setup'].includes(x.role) && x.verdict.status !== 'confirme'));
   const refuserConflit = (exec,conflict) => ({
     ...meta,aligne:false,score:0,direction:exec||'NEUTRE',detail:detailComplet,parRole:{},source:roles.source,
     unites:unites.map(u=>u.tf),conflit:conflict,motif:'conflit de timeframes : '+conflict
@@ -233,8 +233,7 @@ function evaluerConfluence(parTF,unites,roles,deps={}) {
     };
   }
 
-  const contradictoires = exploitables.filter(x =>
-    !(x.role === 'contexte' && x.verdict.direction === 'NEUTRE') && x.verdict.direction !== dExec);
+  const contradictoires = exploitables.filter(x => x.verdict.direction !== dExec);
   if (contradictoires.length) {
     return {...conf,aligne:false,score:0,conflit:'unités requises contre exécution '+dExec,
       motif:'conflit de timeframes : '+contradictoires.map(x=>x.tf).join(', '),
