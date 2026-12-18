@@ -107,7 +107,7 @@ async function enregistrer({ cle, contenu, categorie = 'consigne', source = 'uti
       await actualiserSnapshot(sql);
       return { ok: true, cle };
     } catch (e) {
-      snapshotPg = null;
+      console.warn('[Memoire/Preferences] Erreur PostgreSQL temporaire, snapshot conservé :', e.message);
       return { ok: false, raison: 'Persistance ou synchronisation PostgreSQL impossible' };
     }
   }

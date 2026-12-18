@@ -238,10 +238,10 @@
       !loading && e('section', { className: 'panel', style: { padding: 18 } },
         e('h3', { style: { marginTop: 0, fontSize: 15, color: 'var(--txt)' } }, 'Plafonds et état du moteur de risque (/api/risque)'),
         e('div', { className: 'research-metrics' },
-          e('div', null, e('small', null, 'Mode'), e('strong', null, String(etat.mode || 'Observation'))),
-          e('div', null, e('small', null, 'Plafond journalier'), e('strong', null, plafonds.perteJourMax !== undefined ? String(plafonds.perteJourMax) : '—')),
-          e('div', null, e('small', null, 'Plafond hebdomadaire'), e('strong', null, plafonds.perteSemaineMax !== undefined ? String(plafonds.perteSemaineMax) : '—')),
-          e('div', null, e('small', null, 'Positions max'), e('strong', null, plafonds.positionsMax !== undefined ? String(plafonds.positionsMax) : '—'))
+          e('div', null, e('small', null, 'Perte max / jour'), e('strong', null, plafonds.maxPerteJourPct !== undefined ? `${plafonds.maxPerteJourPct} %` : '—')),
+          e('div', null, e('small', null, 'Risque max / trade'), e('strong', null, (plafonds.maxRisqueTradePct ?? plafonds.risquePct) !== undefined ? `${plafonds.maxRisqueTradePct ?? plafonds.risquePct} %` : '—')),
+          e('div', null, e('small', null, 'Risque total max'), e('strong', null, plafonds.maxRisqueTotalPct !== undefined ? `${plafonds.maxRisqueTotalPct} %` : '—')),
+          e('div', null, e('small', null, 'Positions simultanées max'), e('strong', null, plafonds.maxSimultanes !== undefined ? String(plafonds.maxSimultanes) : '—'))
         ),
         dynamicRisk && e('p', { className: 'research-muted', style: { marginTop: 10, marginBottom: 0 } },
           `Risque dynamique XAUUSD (1h) : ${dynamicRisk.ajustement?.detail || (dynamicRisk.conditions?.score !== undefined ? `Score conditions ${dynamicRisk.conditions.score}` : 'Disponible')}`

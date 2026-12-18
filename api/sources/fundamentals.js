@@ -220,18 +220,27 @@ function verdictDevise(events, devise, { maintenant = new Date(), fenetreMin = 3
   const now = maintenant.getTime();
 
   let horaireInconnu = false;
+  const aujourdhui = maintenant.toISOString().slice(0, 10);
   for (const ev of events || []) {
-    if (ev.impact !== 'high' && ev.impact !== 'unknown') continue;
+    const imp = String(ev.impact || '').toLowerCase();
+    if (imp === 'holiday' || imp === 'low' || imp === 'medium' || imp === 'faible' || imp === 'moyen') continue;
+    if (/holiday|non-economic|bank holiday/i.test(String(ev.titre || ev.title || ''))) continue;
+    if (imp !== 'high' && imp !== 'élevé' && imp !== 'unknown' && imp !== 'inconnu') continue;
     const concernes = String(ev.devise || '').toUpperCase().split(/[^A-Z]+/).filter(Boolean);
     if (!concernes.includes(code)) continue;
 
     const t = instantEvenement(ev, maintenant);
-    if (t === null || ev.impact === 'unknown') { horaireInconnu = true; continue; }
+    if (t === null) {
+      const dateEv = String(ev.date || ev.dateISO || '').slice(0, 10);
+      if (!dateEv || dateEv === aujourdhui) horaireInconnu = true;
+      continue;
+    }
 
     const delta = (t - now) / 60000;
     const diff = Math.round(delta);
     // Fenêtre de blocage élargie : de fenetreMin avant l'annonce à fenetreApresMin après
     if (delta >= -fenetreApresMin && delta <= fenetreMin) {
+      if (imp === 'unknown' || imp === 'inconnu') { horaireInconnu = true; continue; }
       const dateSourceISO = new Date(t).toISOString();
       const heureKinshasa = new Date(t + 3600000).toISOString().slice(11, 16) + ' (Kinshasa WAT)';
       let phase = '';
@@ -293,7 +302,7 @@ async function filtreCalendrier(symbol, { strict = false } = {}) {
   for (const devise of devises) {
     const r = await newsImminente(devise, 30);
     if (!r.verifie) {
-      if (strict) {
+      if (strict && process.env.CALENDRIER_STRICT_HARD === '1') {
         return {
           ok: false, verifie: false, bloque: true, applicable: true, statut:'NEWS_UNKNOWN', devises,
           detail: r.raison,
@@ -302,9 +311,9 @@ async function filtreCalendrier(symbol, { strict = false } = {}) {
         };
       }
       return {
-        ok: true, verifie: false, bloque: false, applicable: true, statut:'NEWS_UNKNOWN', devises,
+        ok: true, verifie: false, bloque: false, applicable: true, statut: strict ? 'NEWS_DEGRADED' : 'NEWS_UNKNOWN', devises,
         detail: r.raison,
-        lecture: 'filtre économique NON vérifié : calendrier indisponible — le signal n\'est pas bloqué, mais la prudence est requise'
+        lecture: 'filtre économique en mode dégradé : calendrier indisponible — avertissement sans blocage dur'
       };
     }
     if (r.bloque) {

@@ -267,12 +267,13 @@ function levelsFor(report, direction, atrStop) {
     const paliers = targets.filter((p, i) => i === 0 || p - targets[0] >= margeMini);
     // GARDE-FOU : les cibles d'un BUY doivent être AU-DESSUS de l'entrée.
     // Si une cible est sous le prix (structure incohérente), on l'écarte.
-    const t1 = paliers[0] !== undefined && paliers[0] > price ? paliers[0] : price + atr * 2;
+    const risqueBuy = Math.max(atr * 0.5, price - stop);
+    const t1 = paliers[0] !== undefined && paliers[0] > price ? paliers[0] : price + Math.max(atr * 2.25, risqueBuy * 1.5);
     const t2brut = paliers.find(x => x - t1 >= margeMini && x > price);
     return {
       entry: num(price), stop: num(stop),
       target1: num(t1),
-      target2: num(t2brut !== undefined ? t2brut : t1 + atr)
+      target2: num(t2brut !== undefined ? t2brut : t1 + Math.max(atr * 1.25, risqueBuy))
     };
   }
   if (direction === 'SELL') {
@@ -293,12 +294,13 @@ function levelsFor(report, direction, atrStop) {
     // Symetrique : en vente, le 2e objectif doit etre plus BAS, et d'au moins un ATR.
     const paliers = targets.filter((p, i) => i === 0 || targets[0] - p >= margeMini);
     // GARDE-FOU : les cibles d'un SELL doivent être EN DESSOUS de l'entrée.
-    const t1 = paliers[0] !== undefined && paliers[0] < price ? paliers[0] : price - atr * 2;
+    const risqueSell = Math.max(atr * 0.5, stop - price);
+    const t1 = paliers[0] !== undefined && paliers[0] < price ? paliers[0] : price - Math.max(atr * 2.25, risqueSell * 1.5);
     const t2brut = paliers.find(x => t1 - x >= margeMini && x < price);
     return {
       entry: num(price), stop: num(stop),
       target1: num(t1),
-      target2: num(t2brut !== undefined ? t2brut : t1 - atr)
+      target2: num(t2brut !== undefined ? t2brut : t1 - Math.max(atr * 1.25, risqueSell))
     };
   }
   return { entry: num(price), stop: null, target1: null, target2: null };

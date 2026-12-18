@@ -157,9 +157,17 @@ function evaluerConfluence(parTF,unites,roles,deps={}) {
     pipeline:'role-v1',executionProfile:execution?.verdict?.executionProfile??null,
     affinements:detailComplet.filter(x=>x.role==='refinement')
   }:{};
+  // Dérive le biais directionnel depuis la tendance structurelle pour contexte/confirmation si direction === 'NEUTRE'
+  for (const x of requises) {
+    if (x !== execution && x.verdict && (!['BUY', 'SELL'].includes(x.verdict.direction)) && x.verdict.trend) {
+      const tr = String(x.verdict.trend).toLowerCase();
+      if (/bullish|hauss/.test(tr)) x.verdict = { ...x.verdict, direction: 'BUY', derivedFromTrend: true };
+      else if (/bearish|baiss/.test(tr)) x.verdict = { ...x.verdict, direction: 'SELL', derivedFromTrend: true };
+    }
+  }
   const manquantes = requises.filter(x => !x.verdict ||
-    (!['BUY','SELL'].includes(x.verdict.direction) && !(x.role==='contexte' && x.verdict.contexteNeutre===true)) ||
-    (deps.exigerConfirmation === true && ['execution','confirmation','setup'].includes(x.role) && x.verdict.status !== 'confirme'));
+    (!['BUY','SELL'].includes(x.verdict.direction) && !(x.role==='contexte' && (x.verdict.contexteNeutre===true || x.verdict.direction==='NEUTRE'))) ||
+    (deps.exigerConfirmation === true && x.role === 'execution' && x.verdict.status !== 'confirme'));
   const refuserConflit = (exec,conflict) => ({
     ...meta,aligne:false,score:0,direction:exec||'NEUTRE',detail:detailComplet,parRole:{},source:roles.source,
     unites:unites.map(u=>u.tf),conflit:conflict,motif:'conflit de timeframes : '+conflict
@@ -225,7 +233,8 @@ function evaluerConfluence(parTF,unites,roles,deps={}) {
     };
   }
 
-  const contradictoires = exploitables.filter(x => x.verdict.direction !== dExec);
+  const contradictoires = exploitables.filter(x =>
+    !(x.role === 'contexte' && x.verdict.direction === 'NEUTRE') && x.verdict.direction !== dExec);
   if (contradictoires.length) {
     return {...conf,aligne:false,score:0,conflit:'unités requises contre exécution '+dExec,
       motif:'conflit de timeframes : '+contradictoires.map(x=>x.tf).join(', '),

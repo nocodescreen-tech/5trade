@@ -17095,7 +17095,7 @@ function Outils() {
       q.set('bougies', '2500');
       q.set('pas', '4');
       if (sourcesOutil !== 'toutes') {
-        q.set('sources', sourcesOutil === 'motifs' ? 'motif,structure' : 'motif');
+        q.set('sources', sourcesOutil === 'motifs-structure' ? 'motif,structure' : 'motif');
       }
       if (filtreTendance === 'tendance') q.set('regime', '1');
     }
@@ -17136,9 +17136,11 @@ function Outils() {
   };
   const supprimerCompte = async id => {
     try {
-      await api(`/accounts/${encodeURIComponent(id)}`, {
+      const r = await api(`/accounts/${encodeURIComponent(id)}`, {
         method: 'DELETE'
       });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(d?.error || 'HTTP ' + r.status);
       chargerComptes();
     } catch (e) {
       setErreur(e.message);
@@ -17187,7 +17189,10 @@ function Outils() {
     className: "fld",
     "aria-label": "Symbole analys\xE9",
     value: symbol,
-    onChange: e => setSymbol(e.target.value.toUpperCase()),
+    onChange: e => {
+      const v = e.target.value.trim();
+      setSymbol(/^(frx|cry|R_|1HZ)/i.test(v) ? v : v.toUpperCase());
+    },
     style: {
       width: 130
     }
@@ -18999,6 +19004,10 @@ function App() {
     api('/preferences').then(r => r.ok ? r.json() : null).then(d => {
       if (d?.preferences) {
         window.__5tradePrefs = d.preferences;
+        if (d.preferences.locale === 'fr' || d.preferences.locale === 'en') {
+          setLang(d.preferences.locale);
+          document.documentElement.lang = d.preferences.locale;
+        }
         if (themeSeqRef.current !== seqAtStart) return;
         const prefTheme = d.preferences.theme;
         if (prefTheme === 'light' || prefTheme === 'dark' || prefTheme === 'system') {

@@ -5086,10 +5086,12 @@ async function start() {
   minuterieTemporelle.unref();
   void surveillanceTemporelle();
 
-  // Synchronisation initiale des alertes et du scan avec la sélection active
+  // Synchronisation initiale des alertes uniquement si aucun marché n'est déjà configuré
   try {
     const InstrumentsActifs = require('./core/instruments-actifs');
-    InstrumentsActifs.synchroniserAlertes(InstrumentsActifs.obtenirActifs());
+    if (!Alerts.get().marches?.length) {
+      InstrumentsActifs.synchroniserAlertes(InstrumentsActifs.obtenirActifs());
+    }
   } catch {}
 
   // 0.0.0.0 en production : derrière le proxy de la plateforme, un bind sur

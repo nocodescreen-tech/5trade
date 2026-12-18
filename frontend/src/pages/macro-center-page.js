@@ -45,7 +45,7 @@
       try {
         const [pRes, cRes] = await Promise.all([
           api(`/macro/policy?instrument=${encodeURIComponent(instrument)}`),
-          api('/cot')
+          api(`/cot?symbol=${encodeURIComponent(instrument)}`)
         ]);
         const pData = await pRes.json().catch(() => ({}));
         const cData = await cRes.json().catch(() => ({}));
@@ -122,7 +122,7 @@
       view==='cot' && cot && e('section', { className: 'panel', style: { padding: 18 } },
         e('h3', { style: { marginTop: 0, fontSize: 15, color: 'var(--txt)' } }, 'Positionnement COT (/api/cot)'),
         e('p', { className: 'research-muted', style: { margin: 0 } },
-          cot.analyse?.resume || cot.message || `Données COT chargées (${Object.keys(cot).length} champs).`
+          cot.analyse?.detail || cot.analyse?.resume || cot.message || `Données COT chargées (${Object.keys(cot).length} champs).`
         )
       ),
       view==='cot' && !cot && (global.DesignBook?.StateCard

@@ -253,6 +253,9 @@ function update(patch = {}) {
     if (!Number.isFinite(i) || i < 15 || i > 3600) throw new Error('« intervalleSec » doit être entre 15 et 3600');
     c.intervalleSec = i;
   }
+  if ('accepterNewsNonVerifiee' in patch) {
+    c.accepterNewsNonVerifiee = !!patch.accepterNewsNonVerifiee;
+  }
   if ('marches' in patch) {
     if (!Array.isArray(patch.marches)) throw new Error('« marches » doit être une liste');
     const propres = [];
@@ -1113,7 +1116,9 @@ async function verifierBrut(force = false) {
         }
       }
 
-      const msg = compose(v, m, r.candles[r.candles.length - 1].c, { confluence: decision?.confluence, rr: rr, multi: decision ? { signaux: decision.signaux, synthese: decision.synthese, carte: decision.carte } : multi });
+      const confluenceEffective = decision?.confluenceStrategie || decision?.contexte?.confluence || decision?.confluence || confluence || multi;
+      const multiEffectif = decision ? { signaux: decision.signaux, synthese: decision.synthese, carte: decision.carte } : multi;
+      const msg = compose(v, m, r.candles[r.candles.length - 1].c, { confluence: confluenceEffective, rr: rr, multi: multiEffectif });
       if(refPublication){msg.subject+=' · Réf. '+refPublication;msg.html+='<p>Référence de publication : '+refPublication+'</p>';}
       let emailOk = false;
       if (c.email) {
@@ -1122,7 +1127,7 @@ async function verifierBrut(force = false) {
           emailOk=deps.strictPublication?receipt?.ok===true:receipt?.ok!==false;
           if(!emailOk)dire({verdict:'Acceptation du canal email non confirmée'});
         }
-        catch { dire({verdict:'échec du canal email'}); }
+        catch (e) { console.warn('[Alerts delivery] email error:', e.message); dire({verdict:'échec du canal email'}); }
       }
       // Push navigateur : un canal en panne ne bloque jamais l'autre.
       let pushOk = 0;
@@ -1132,12 +1137,12 @@ async function verifierBrut(force = false) {
             direction: v.direction, status: v.status, symbol: m.symbol,
             strength: v.strength, levels: v.levels, id: cle
           })) || 0;
-        } catch { /* le mail déjà parti reste valide */ }
+        } catch (e) { console.warn('[Alerts delivery] push error:', e.message); }
       }
       let telegramOk = false;
       if (c.telegramToken && c.telegramChat) {
-        try { telegramOk = await envoyerTelegram(c, v, m, { confluence, rr, multi, refPublication }); }
-        catch { dire({ verdict: 'échec du canal Telegram' }); }
+        try { telegramOk = await envoyerTelegram(c, v, m, { confluence: confluenceEffective, rr, multi: multiEffectif, refPublication }); }
+        catch (e) { console.warn('[Alerts delivery] telegram error:', e.message); dire({ verdict: 'échec du canal Telegram' }); }
       }
       if(deps.strictPublication){
         try{await deps.publications.finish(cle,{email:emailOk,push:pushOk>0,telegram:telegramOk});}
@@ -1164,7 +1169,7 @@ async function verifierBrut(force = false) {
             direction: v.direction,
             entree: v.levels ? v.levels.entry : null,
             stop: v.levels ? v.levels.stop : null,
-            objectifs: v.levels ? [v.levels.target1, v.levels.target2].filter(Number.isFinite) : [],
+            objectifs: v.levels ? [v.levels.target1, v.levels.target2, v.levels.target3].filter(Number.isFinite) : [],
             // `rr` est celui calculé et contrôlé plus haut (le niveau ne le porte pas).
             rr: Number.isFinite(rr) ? rr : null
           });

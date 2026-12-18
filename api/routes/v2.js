@@ -130,6 +130,16 @@ function createV2Router({ requireAuth, db, news, refreshNewsImpact, apiLatencyTr
       executionPermission: _ignoredExec,
       ...safeInput
     } = body;
+    const { validateLevels } = require('../engine/signal-lifecycle');
+    const lvl = validateLevels({
+      direction: safeInput.direction,
+      entry: safeInput.entry,
+      stopLoss: safeInput.stopLoss,
+      tp1: safeInput.tp1,
+      tp2: safeInput.tp2,
+      tp3: safeInput.tp3,
+      minRR: safeInput.minRR
+    });
     const signal = createCanonicalSignal({
       ...safeInput,
       instrument,
@@ -137,7 +147,15 @@ function createV2Router({ requireAuth, db, news, refreshNewsImpact, apiLatencyTr
       dataQualityOk: false,
       riskDecision: { allowed: false, blocks: ['Évaluation consultative : validation serveur marché et Risk Engine requise'] }
     });
-    res.json({ success: true, signal });
+    res.json({
+      success: true,
+      signal: {
+        ...signal,
+        rr: Number.isFinite(lvl.rr) ? lvl.rr : signal.rr,
+        levelsValid: lvl.ok,
+        levelsReason: lvl.ok ? null : lvl.reason
+      }
+    });
   });
 
   router.post('/api/smc/analyze', requireAuth, (req, res) => {
