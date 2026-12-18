@@ -185,19 +185,178 @@ function autoCompleteStrategy(doc, { now = () => new Date().toISOString() } = {}
   return { strategy: next, changed: true, addedFields };
 }
 
-async function autoCompleteAllStrategies({ loadStrategies, saveStrategy } = {}) {
+const VALID_TFS = new Set(['1m', '5m', '15m', '30m', '1h', '4h', '1d']);
+const VALID_RULES = new Set(['R1', 'R2', 'R3', 'R4', 'R7', 'R8']);
+const VALID_STYLES = new Set(['scalping', 'intraday', 'swing']);
+const VALID_MARKETS = new Set(['forex', 'crypto', 'indices', 'metaux', 'synthetique', '*']);
+
+function parseAiJson(raw) {
+  if (!raw) return null;
+  if (typeof raw === 'object') return raw;
+  const txt = String(raw).trim();
+  const match = txt.match(/\{[\s\S]*\}/);
+  if (!match) return null;
+  try { return JSON.parse(match[0]); } catch { return null; }
+}
+
+async function inferWithAI(doc, analyserIA) {
+  if (typeof analyserIA !== 'function') return null;
+  const title = String(doc.title || doc.titre || '').slice(0, 160);
+  const content = String(doc.content || doc.description || '').slice(0, 2400);
+  if (!title && !content) return null;
+
+  const prompt = [
+    'Tu es un ingénieur quantitatif. Extrais UNIQUEMENT un objet JSON valide pour rendre cette stratégie de trading exécutable.',
+    'Champs attendus :',
+    '- style: "scalping" | "intraday" | "swing"',
+    '- timeframes: tableau de 1 à 3 valeurs parmi ["1m","5m","15m","30m","1h","4h","1d"]',
+    '- regles: tableau de 2 à 4 valeurs parmi ["R1","R2","R3","R4","R7","R8"] (R1=balayage liquidité, R2=structure/tendance/MA/BOS, R3=zone FVG/OB/S&R/retest, R4=range, R7=momentum/impulsion/RSI/MACD, R8=extension)',
+    '- marches: tableau parmi ["forex","crypto","indices","metaux","synthetique","*"]',
+    '- atrStop: nombre entre 0.5 et 4',
+    '- entree: phrase courte (règle d entrée)',
+    '- invalidation: phrase courte (stop / invalidation)',
+    '- objectif: phrase courte (take profit)',
+    `Titre: ${title}`,
+    `Contenu: ${content}`
+  ].join('\n');
+
+  try {
+    const raw = await analyserIA(
+      [{ role: 'user', content: prompt }],
+      { maxTokens: 500, json: true, route: 'auto-completer' }
+    );
+    const parsed = parseAiJson(raw);
+    if (!parsed || typeof parsed !== 'object') return null;
+
+    const style = VALID_STYLES.has(String(parsed.style || '').toLowerCase())
+      ? String(parsed.style).toLowerCase()
+      : null;
+    const timeframes = Array.isArray(parsed.timeframes)
+      ? [...new Set(parsed.timeframes.map(t => String(t).trim().toLowerCase()).filter(t => VALID_TFS.has(t)))].slice(0, 3)
+      : [];
+    const regles = Array.isArray(parsed.regles)
+      ? [...new Set(parsed.regles.map(r => String(r).trim().toUpperCase()).filter(r => VALID_RULES.has(r)))].slice(0, 4)
+      : [];
+    const marches = Array.isArray(parsed.marches)
+      ? [...new Set(parsed.marches.map(m => String(m).trim().toLowerCase()).filter(m => VALID_MARKETS.has(m)))]
+      : [];
+    const atrStopNum = Number(parsed.atrStop);
+    const atrStop = Number.isFinite(atrStopNum) && atrStopNum >= 0.5 && atrStopNum <= 5 ? atrStopNum : null;
+
+    return {
+      style,
+      timeframes,
+      regles,
+      marches,
+      atrStop,
+      rules: {
+        entree: typeof parsed.entree === 'string' && parsed.entree.trim() ? parsed.entree.trim().slice(0, 300) : null,
+        invalidation: typeof parsed.invalidation === 'string' && parsed.invalidation.trim() ? parsed.invalidation.trim().slice(0, 300) : null,
+        objectif: typeof parsed.objectif === 'string' && parsed.objectif.trim() ? parsed.objectif.trim().slice(0, 300) : null
+      }
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function autoCompleteStrategyAsync(doc, { analyserIA = null, now = () => new Date().toISOString() } = {}) {
+  if (!doc || typeof doc !== 'object') return { strategy: doc, changed: false, addedFields: [] };
+  if (doc.type && doc.type !== 'strategy') return { strategy: doc, changed: false, addedFields: [] };
+
+  // Si la stratégie est déjà complète et active, aucun appel IA inutile
+  const dry = autoCompleteStrategy(doc, { now });
+  const missingStructuredRules = !doc.structured?.rules?.entree || !doc.structured?.rules?.invalidation || !doc.structured?.rules?.objectif;
+  if (!dry.changed && !missingStructuredRules) {
+    return dry;
+  }
+
+  let working = { ...doc };
+  let usedAI = false;
+  const aiAdded = [];
+
+  if (typeof analyserIA === 'function') {
+    const ai = await inferWithAI(doc, analyserIA);
+    if (ai) {
+      usedAI = true;
+      const hasMarkets = (Array.isArray(working.supportedMarkets) && working.supportedMarkets.length > 0)
+        || (Array.isArray(working.marches) && working.marches.length > 0);
+      if (!hasMarkets && ai.marches.length) {
+        working.supportedMarkets = ai.marches;
+        working.marches = ai.marches;
+        if (!working.marchesSource) working.marchesSource = 'ia-auto-completer';
+        aiAdded.push('marches');
+      }
+
+      const curProf = Signals.profilDepuisStrategie(working, { ignorerReview: true, ignorerActif: true });
+      const needsMoteur = !working.moteur || !Array.isArray(working.moteur.regles) || !working.moteur.regles.length
+        || !curProf.executable || /partiel/i.test(String(curProf.motif || ''));
+      if (needsMoteur && ai.regles.length) {
+        const text = extractText(working);
+        const fallback = inferStyleAndTimeframes(text, working.moteur);
+        const timeframes = ai.timeframes.length ? ai.timeframes : fallback.timeframes;
+        const regles = ai.regles.length >= 2 ? ai.regles : [...new Set([...ai.regles, ...inferRules(text)])].slice(0, 4);
+        working.moteur = Signals.normaliserMoteur({
+          ...(working.moteur || {}),
+          style: ai.style || fallback.style,
+          timeframes,
+          regles,
+          seuilRegles: Math.min(2, regles.length),
+          seuilAlignes: Math.min(timeframes.length, 2),
+          seuilForce: 0.5,
+          swingsWindow: 2,
+          atrStop: ai.atrStop || 1.5
+        });
+        aiAdded.push('moteur');
+      }
+
+      if (ai.rules && (ai.rules.entree || ai.rules.invalidation || ai.rules.objectif)) {
+        const prevRules = working.structured?.rules || {};
+        const mergedRules = {
+          ...prevRules,
+          ...(prevRules.entree ? {} : (ai.rules.entree ? { entree: ai.rules.entree } : {})),
+          ...(prevRules.invalidation ? {} : (ai.rules.invalidation ? { invalidation: ai.rules.invalidation } : {})),
+          ...(prevRules.objectif ? {} : (ai.rules.objectif ? { objectif: ai.rules.objectif } : {}))
+        };
+        if (JSON.stringify(mergedRules) !== JSON.stringify(prevRules)) {
+          working.structured = { ...(working.structured || {}), rules: mergedRules };
+          aiAdded.push('structured.rules');
+        }
+      }
+    }
+  }
+
+  // Complétion déterministe pour tout champ encore manquant + auto-activation
+  const finalOut = autoCompleteStrategy(working, { now });
+  const allAdded = [...new Set([...aiAdded, ...finalOut.addedFields])];
+  if (!allAdded.length) {
+    return { strategy: doc, changed: false, addedFields: [] };
+  }
+  const finalStrategy = {
+    ...finalOut.strategy,
+    autoCompleted: {
+      at: now(),
+      fields: allAdded,
+      source: usedAI ? 'ia+auto-completer' : 'auto-completer'
+    },
+    updatedAt: now()
+  };
+  return { strategy: finalStrategy, changed: true, addedFields: allAdded, usedAI };
+}
+
+async function autoCompleteAllStrategies({ loadStrategies, saveStrategy, analyserIA = null } = {}) {
   if (typeof loadStrategies !== 'function' || typeof saveStrategy !== 'function') {
     return { total: 0, completed: 0, updated: [] };
   }
   const docs = (await loadStrategies().catch(() => [])) || [];
   const updated = [];
   for (const doc of docs) {
-    const out = autoCompleteStrategy(doc);
+    const out = await autoCompleteStrategyAsync(doc, { analyserIA });
     if (!out.changed) continue;
     try {
       const saved = await saveStrategy(out.strategy, doc);
       if (saved) {
-        updated.push({ id: doc.id, title: doc.title || doc.id, addedFields: out.addedFields });
+        updated.push({ id: doc.id, title: doc.title || doc.id, addedFields: out.addedFields, usedAI: !!out.usedAI });
       }
     } catch {}
   }
@@ -206,7 +365,9 @@ async function autoCompleteAllStrategies({ loadStrategies, saveStrategy } = {}) 
 
 module.exports = {
   autoCompleteStrategy,
+  autoCompleteStrategyAsync,
   autoCompleteAllStrategies,
+  inferWithAI,
   inferStyleAndTimeframes,
   inferRules,
   inferMarkets

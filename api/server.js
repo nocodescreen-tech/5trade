@@ -1883,12 +1883,13 @@ app.post('/api/strategies/complete-all', requireAuth, async (req, res) => {
   try {
     const { autoCompleteAllStrategies } = require('./strategy-engine/auto-completer');
     const { completeStrategyContract,completee,necessaire } = require('./strategy-engine/contract-completer');
+    const iaFn = (process.env.NVIDIA_API_KEY || process.env.GEMINI_API_KEY) ? analyserIA : null;
     const autoRes = await autoCompleteAllStrategies({
       loadStrategies: () => DB.listStrategies(),
-      saveStrategy
+      saveStrategy,
+      analyserIA: iaFn
     });
     const docs = await DB.listStrategies();
-    const iaFn = (process.env.NVIDIA_API_KEY || process.env.GEMINI_API_KEY) ? analyserIA : null;
     const updated = [], concurrents=[];
     const aRevoir=docs.filter(doc=>necessaire(doc)&&!completee(doc));
     for (const doc of aRevoir.slice(0,5)) {
@@ -1968,20 +1969,19 @@ app.post('/api/knowledge', requireAuth, async (req, res) => {
     let finalStrategy = strategy;
     let completion = null;
     if (strategy.type==='strategy' && req.body?.autoComplete !== false) {
+      const iaFn = (process.env.NVIDIA_API_KEY || process.env.GEMINI_API_KEY) ? analyserIA : null;
       try {
-        const { autoCompleteStrategy } = require('./strategy-engine/auto-completer');
-        const autoOut = autoCompleteStrategy(finalStrategy);
+        const { autoCompleteStrategyAsync } = require('./strategy-engine/auto-completer');
+        const autoOut = await autoCompleteStrategyAsync(finalStrategy, { analyserIA: iaFn });
         if (autoOut.changed) {
           finalStrategy = autoOut.strategy;
-          completion = { mode: 'auto-completer', addedFields: autoOut.addedFields };
+          completion = { mode: autoOut.usedAI ? 'ia+auto-completer' : 'auto-completer', addedFields: autoOut.addedFields };
         }
       } catch (_) {}
       if (!finalStrategy.moteur || !Array.isArray(finalStrategy.marches) || !finalStrategy.marches.length) {
         try {
           const { completeStrategyContract } = require('./strategy-engine/contract-completer');
-          const out = await completeStrategyContract(finalStrategy, {
-            analyserIA: (process.env.NVIDIA_API_KEY || process.env.GEMINI_API_KEY) ? analyserIA : null
-          });
+          const out = await completeStrategyContract(finalStrategy, { analyserIA: iaFn });
           finalStrategy = out.strategy;
           completion = { mode: out.mode, addedFields: [...(completion?.addedFields || []), ...out.addedFields] };
         } catch (_) {}
@@ -2241,7 +2241,7 @@ const handleAnalyze = require('./routes/analyze').createAnalyzeHandler({
   appendHistory,
   newId
 });
-app.post('/api/analyze', requireAuth, enforceAiQuota('maxAiCallsPerMonth'), rateLimitAnalyse, chartUpload, handleAnalyze);
+app.post('/api/analyze', requireAuth, rateLimitAnalyse, enforceAiQuota('maxAiCallsPerMonth'), chartUpload, handleAnalyze);
 
 function searchKnowledgeBase(all, { pair, timeframes, visionAnalysis }) {
   const tfList = Array.isArray(timeframes) ? timeframes : [timeframes];
@@ -2985,9 +2985,10 @@ app.post('/api/strategies/:id/valider', requireAuth, async (req, res) => {
       candidat.supportedMarkets = m;
       candidat.marches = m;
     }
-    // Auto-complétion automatique des champs manquants avant validation
-    const { autoCompleteStrategy } = require('./strategy-engine/auto-completer');
-    const autoDone = autoCompleteStrategy(candidat);
+    // Auto-complétion automatique (IA si dispo + repli déterministe) avant validation
+    const { autoCompleteStrategyAsync } = require('./strategy-engine/auto-completer');
+    const iaFn = (process.env.NVIDIA_API_KEY || process.env.GEMINI_API_KEY) ? analyserIA : null;
+    const autoDone = await autoCompleteStrategyAsync(candidat, { analyserIA: iaFn });
     if (autoDone.changed) candidat = autoDone.strategy;
     if (candidat.moteur?.regles?.length && candidat.moteur.seuilRegles > candidat.moteur.regles.length) {
       candidat.moteur = { ...candidat.moteur, seuilRegles: candidat.moteur.regles.length };
@@ -5279,9 +5280,11 @@ async function start() {
     const bootCompleteTimer = setTimeout(async () => {
       try {
         const { autoCompleteAllStrategies } = require('./strategy-engine/auto-completer');
+        const iaFn = (process.env.NVIDIA_API_KEY || process.env.GEMINI_API_KEY) ? analyserIA : null;
         const res = await autoCompleteAllStrategies({
           loadStrategies: () => DB.listStrategies(),
-          saveStrategy
+          saveStrategy,
+          analyserIA: iaFn
         });
         if (res.completed > 0) {
           console.log(`   Stratégies : ${res.completed}/${res.total} fiche(s) auto-complétée(s) au démarrage`);

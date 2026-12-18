@@ -3,7 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const Signals = require('../engine/signals');
-const { autoCompleteStrategy, autoCompleteAllStrategies } = require('../strategy-engine/auto-completer');
+const { autoCompleteStrategy, autoCompleteStrategyAsync, autoCompleteAllStrategies } = require('../strategy-engine/auto-completer');
 
 test('autoCompleteStrategy turns a partial RSI/EMA strategy with no markets into an executable active strategy', () => {
   const doc = {
@@ -76,4 +76,49 @@ test('autoCompleteAllStrategies completes all incomplete strategies in batch', a
   assert.equal(saved.length, 1);
   assert.equal(saved[0].id, 's1');
   assert.equal(Signals.profilDepuisStrategie(saved[0]).executable, true);
+});
+
+test('autoCompleteStrategyAsync uses analyserIA when available to populate moteur, marches and structured rules', async () => {
+  const doc = {
+    id: 'strat_ai_1',
+    type: 'strategy',
+    title: 'Ma méthode secrète',
+    content: 'J attends une cassure propre puis un retour sur la zone avant de viser 3R.'
+  };
+  const fakeAI = async () => JSON.stringify({
+    style: 'intraday',
+    timeframes: ['15m', '1h'],
+    regles: ['R1', 'R3', 'R7'],
+    marches: ['metaux', 'forex'],
+    atrStop: 1.2,
+    entree: 'Rejet sur la zone après cassure',
+    invalidation: 'Clôture sous la zone',
+    objectif: '3R sur la liquidité opposée'
+  });
+
+  const out = await autoCompleteStrategyAsync(doc, { analyserIA: fakeAI });
+  assert.equal(out.changed, true);
+  assert.equal(out.usedAI, true);
+  assert.equal(out.strategy.autoCompleted.source, 'ia+auto-completer');
+  assert.deepEqual(out.strategy.marches, ['metaux', 'forex']);
+  assert.deepEqual(out.strategy.moteur.regles, ['R1', 'R3', 'R7']);
+  assert.equal(out.strategy.structured.rules.entree, 'Rejet sur la zone après cassure');
+  assert.equal(Signals.profilDepuisStrategie(out.strategy).executable, true);
+});
+
+test('autoCompleteStrategyAsync falls back cleanly to deterministic completion if AI throws', async () => {
+  const doc = {
+    id: 'strat_ai_fallback',
+    type: 'strategy',
+    title: 'BTC Momentum H1',
+    content: 'Suivre le momentum sur BTCUSDT en H1'
+  };
+  const failingAI = async () => { throw new Error('NVIDIA timeout'); };
+
+  const out = await autoCompleteStrategyAsync(doc, { analyserIA: failingAI });
+  assert.equal(out.changed, true);
+  assert.equal(out.usedAI, false);
+  assert.equal(out.strategy.autoCompleted.source, 'auto-completer');
+  assert.ok(out.strategy.marches.includes('crypto'));
+  assert.equal(Signals.profilDepuisStrategie(out.strategy).executable, true);
 });
