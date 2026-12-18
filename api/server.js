@@ -4275,17 +4275,27 @@ app.get('/api/backtest/walk-forward/candidates',requireAuth,async(req,res)=>{
     const spec=specialised.flatMap(engine=>engine.candidats(docs,{symbol,provider,tf},actifs,config,WFFrais));
     const specById=new Map(spec.map(d=>[d.id,d]));
     const candidats=docs.filter(d=>d?.id&&(!d.type||d.type==='strategy')).map(doc=>{
-      const exact=WFCandidate.inspecter(doc,{symbol,provider,tf},Signals.profilDepuisStrategie,versions?.[doc.id]);
-      const chosen=require('./strategy-engine/specialist-research-bridge').choix(doc,specById.get(doc.id),exact);
-      if(!chosen.eligible && !chosen.liaison){
-        const uni=UniversalWalkForward.decrire(doc,{symbol,provider,tf});
-        if(uni) return uni;
+      try{
+        const exact=WFCandidate.inspecter(doc,{symbol,provider,tf},Signals.profilDepuisStrategie,versions?.[doc.id]);
+        const chosen=require('./strategy-engine/specialist-research-bridge').choix(doc,specById.get(doc.id),exact);
+        if(!chosen.eligible && !chosen.liaison){
+          try{
+            const uni=UniversalWalkForward.decrire(doc,{symbol,provider,tf});
+            if(uni) return uni;
+          }catch(uniErr){
+            console.error('[walk-forward/candidates:universal]',doc.id,uniErr?.message||uniErr);
+          }
+        }
+        return chosen;
+      }catch(docErr){
+        console.error('[walk-forward/candidates:doc]',doc.id,docErr?.message||docErr);
+        return {id:doc.id,titre:doc.title||doc.id,eligible:false,motif:'Erreur d’évaluation de la fiche'};
       }
-      return chosen;
     });
     return res.json({success:true,candidats,blocage:fraisWalkForward(symbol,config)});
-  }catch{
-    return res.status(503).json({success:false,error:'Liste des stratégies indisponible.'});
+  }catch(err){
+    console.error('[walk-forward/candidates]',err?.stack||err);
+    return res.status(503).json({success:false,error:'Liste des stratégies indisponible.',detail:String(err?.message||err).slice(0,180)});
   }
 });
 

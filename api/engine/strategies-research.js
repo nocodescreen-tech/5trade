@@ -124,7 +124,7 @@ function replay(candles,id,{step,coutPrix,modeSortie=MODE_SORTIE.UNIQUE,stopAtr=
  if(!Object.values(MODE_SORTIE).includes(modeSortie)||!preparer||!Number.isSafeInteger(step)||step<=0||!Number.isFinite(coutPrix)||coutPrix<0||coutPrix>1e6)
   throw new Error('Stratégie, unité et coût aller-retour explicite requis.');
  if(!Array.isArray(candles)||candles.length<CONFIG.chauffe+2||candles.length>MAX_REPLAY_CANDLES||
-   !candles.every(valid)||candles.some((b,i)=>{if(i===0)return false;const dt=b.t-candles[i-1].t;return dt<=0||dt<step||((!allowReopenOffset||dt<=step)&&dt%step!==0);}))
+   !candles.every(valid)||candles.some((b,i)=>{if(i===0)return false;const dt=b.t-candles[i-1].t;return dt<=0||(!allowReopenOffset&&(dt<step||dt%step!==0));}))
   throw new Error('Historique clôturé insuffisant, invalide ou mal aligné.');
  const evaluer=preparer(candles),atr=atrParBougie(candles,CONFIG.atr);
  let pending=null, trade=null, gapEntrees=0, gapPositions=0, plansRefuses=0, stopsAmbigus=0, ouvert=0, signaux=0;

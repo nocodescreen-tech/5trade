@@ -72,8 +72,8 @@ function runOosBacktestLoop({ provider = 'deriv', symbol, tf = '15m', candles, f
     if(b.t+TF_MS[tf]>Date.now())return true;
     if(i===0)return false;
     const dt=b.t-clean[i-1].t;
-    if(dt<=0||dt<TF_MS[tf])return true;
-    return (continuousSynthetic||dt<=TF_MS[tf])&&dt%TF_MS[tf]!==0;
+    if(dt<=0)return true;
+    return continuousSynthetic&&(dt<TF_MS[tf]||dt%TF_MS[tf]!==0);
   });
   if(misaligned) return {ok:false,reason:'Historique futur, répété ou mal aligné',leaderboard:[]};
   const exitModes = modes || Object.values(SR.MODE_SORTIE);
