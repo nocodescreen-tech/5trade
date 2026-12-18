@@ -1,0 +1,22 @@
+{
+  "environment": "production",
+  "url": "https://5trade.hostless.app",
+  "endpoint": "POST /api/alerts/test-chain",
+  "verifiedAt": "2026-12-18T08:02:40.089Z",
+  "testId": "1f917469-7c27-45ab-a70b-e5bd116a077b",
+  "state": "completed",
+  "channels": {
+    "email": {
+      "providerAccepted": true
+    },
+    "telegram": {
+      "providerAccepted": true,
+      "providerMessageId": 6126
+    }
+  },
+  "testOnly": true,
+  "signalRecorded": false,
+  "ordersExecuted": false,
+  "receiptConfirmed": false,
+  "note": "Persisted in PostgreSQL test-delivery ledger and verified via GET /api/alerts/test-chain. Human reception confirmation in Telegram & Gmail inbox remains to be confirmed by owner."
+}

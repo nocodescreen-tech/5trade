@@ -1,7 +1,8 @@
 {
   "project": "nocodescreen-tech/5trade",
-  "generatedAt": "2026-12-18T01:15:00.000Z",
-  "mainSha": "92b718ad8c5896bfa0c7b0876bc17b91a6c0fa71",
+  "generatedAt": "2026-12-18T08:03:30.000Z",
+  "mainSha": "c64ad701e3570b41a730031c1d80a659d45d63bc",
+  "codeVerifiedSha": "92b718ad8c5896bfa0c7b0876bc17b91a6c0fa71",
   "rollbackSha": "40868fe4ea91f329464fd7f3f0196b9104f46576",
   "mergedPrs": [
     211
@@ -23,7 +24,28 @@
       ]
     }
   },
-  "ciRunsOnMain": {
+  "productionChecks": {
+    "url": "https://5trade.hostless.app",
+    "observedAt": "2026-12-18T08:00:19.126Z",
+    "healthzOk": true,
+    "stockage": "postgresql",
+    "buildCommitSha": null,
+    "deliveryMode": "enabled",
+    "ordersEnabled": false,
+    "derivAccount": {
+      "loginid": "DOT91990321",
+      "isVirtual": true,
+      "typeCompte": "Démo"
+    },
+    "coordinatedTestChain": {
+      "testId": "1f917469-7c27-45ab-a70b-e5bd116a077b",
+      "state": "completed",
+      "telegramAccepted": true,
+      "telegramMessageId": 6126,
+      "emailAccepted": true
+    }
+  },
+  "ciRunsOnCodeSha": {
     "dependency-security": {
       "id": 50197623840,
       "conclusion": "success",
@@ -41,10 +63,11 @@
     }
   },
   "verdict": "NO-GO COMMERCIAL",
-  "blockingExternalAccess": [
-    "Hostless live URL & authenticated owner session (/healthz, /api/system/health, /api/system/operations, /api/scan?source=automatique, /api/alerts/diagnostic)",
-    "Production PostgreSQL R2 backup/restore drill verification (PROD_DATABASE_URL + R2 secrets)",
-    "Live authorized [TEST] Telegram + Gmail delivery confirmation",
+  "remainingItems": [
+    "Inject GIT_SHA / build-meta.json in Hostless build so /api/system/health exposes non-null build.commitSha",
+    "Owner confirmation of human reception in Telegram (msg 6126) and Gmail for testId 1f917469-7c27-45ab-a70b-e5bd116a077b",
+    "Production PostgreSQL R2 backup/restore drill verification (pg-backup-r2.yml)",
+    "Qualify and validate at least one complete strategy for autonomous publication/surveillance",
     "Live Deriv Demo execution receipt & broker reconciliation",
     "Authenticated GitHub Issue #163 update"
   ]

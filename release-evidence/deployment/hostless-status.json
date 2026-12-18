@@ -1,7 +1,34 @@
 {
   "hostlessConfig": "hostless.yaml",
+  "productionUrl": "https://5trade.hostless.app",
+  "observedAt": "2026-12-18T08:00:19.126Z",
   "rollbackSha": "40868fe4ea91f329464fd7f3f0196b9104f46576",
-  "targetMainSha": "d7aea08b8e53ae6bdd1f0481e748a4d3e021313f",
+  "targetMainSha": "c64ad701e3570b41a730031c1d80a659d45d63bc",
   "deployedShaVerified": false,
-  "reason": "Hostless CLI / production URL / owner session not available in local workspace"
+  "buildMetadataObserved": {
+    "commitSha": null,
+    "shortSha": null,
+    "source": "unknown",
+    "builtAt": null,
+    "uiBadge": "r2026-12-17-design-book-7"
+  },
+  "healthz": { "ok": true },
+  "systemHealth": {
+    "stockage": "postgresql",
+    "uptimeSec": 24051,
+    "iaNvidia": true,
+    "iaModels": 3,
+    "frais": { "actifs": true, "verifies": true },
+    "deliveryMode": "enabled",
+    "ordersEnabled": false
+  },
+  "derivStatus": {
+    "connecte": true,
+    "loginid": "DOT91990321",
+    "isVirtual": true,
+    "typeCompte": "Démo",
+    "ordersEnabled": false,
+    "mode": "lecture_seule"
+  },
+  "reason": "https://5trade.hostless.app is live and authenticated checks succeeded, but /api/system/health returned build.commitSha=null (source=unknown) so exact deployed Git SHA cannot be verified from runtime metadata yet."
 }
