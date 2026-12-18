@@ -71,13 +71,18 @@ function repository(sql){
 
 async function sync(selected,repo,{readDay=fetchDay,clock=Date.now}={}){
  const failures=[];
+ const failureReasons={};
  // Pull sequentially, so two instrument histories never cause a socket fan-out.
  for(const date of selected.dates){
   try{
    const row=await readDay({symbol:selected.symbol,date});
    await repo.save(row,{date,symbol:selected.symbol,observedAt:clock()});
-  }catch{failures.push(date);}
+  }catch(e){
+   failures.push(date);
+   failureReasons[date]=e?.message||'Erreur inconnue';
+  }
  }
+ Object.defineProperty(failures,'reasons',{value:failureReasons,enumerable:false});
  return failures;
 }
 function inspect(selected,days,raw){

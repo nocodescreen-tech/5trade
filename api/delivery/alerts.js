@@ -13,6 +13,7 @@
  */
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 // Le reseau met parfois 9 s a joindre Telegram : sans reprise, l'alerte est perdue.
 const { fetchAvecReprise } = require('../core/reseau');
 const Rollout = require('./rollout-mode');
@@ -92,11 +93,44 @@ function appliquerEnvironnement() {
   return config;
 }
 
+const SECRET_PREFIX = 'enc:v1:';
+function cleChiffrement() {
+  const secret = process.env.SECRET_ENCRYPTION_KEY || process.env.SESSION_SECRET || process.env.DERIV_ENCRYPTION_KEY || '';
+  if (!secret) return null;
+  return crypto.createHash('sha256').update(`5trade-alerts-v1:${secret}`).digest();
+}
+function chiffrerToken(token) {
+  if (typeof token !== 'string' || !token.trim() || token.startsWith(SECRET_PREFIX)) return token;
+  const key = cleChiffrement();
+  if (!key) return token;
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
+  const enc = Buffer.concat([cipher.update(token, 'utf8'), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return `${SECRET_PREFIX}${iv.toString('hex')}:${tag.toString('hex')}:${enc.toString('hex')}`;
+}
+function dechiffrerToken(token) {
+  if (typeof token !== 'string' || !token.startsWith(SECRET_PREFIX)) return token;
+  const key = cleChiffrement();
+  if (!key) return null;
+  try {
+    const [ivHex, tagHex, encHex] = token.slice(SECRET_PREFIX.length).split(':');
+    const decipher = crypto.createDecipheriv('aes-256-gcm', key, Buffer.from(ivHex, 'hex'));
+    decipher.setAuthTag(Buffer.from(tagHex, 'hex'));
+    return Buffer.concat([decipher.update(Buffer.from(encHex, 'hex')), decipher.final()]).toString('utf8');
+  } catch {
+    return null;
+  }
+}
+function configPourStockage(src) {
+  return { ...src, telegramToken: chiffrerToken(src.telegramToken) };
+}
+
 function load() {
   try {
     if (fs.existsSync(fichierAlertes())) {
       const disque = JSON.parse(fs.readFileSync(fichierAlertes(), 'utf8'));
-      config = { ...DEFAUT, ...disque };
+      config = { ...DEFAUT, ...disque, telegramToken: dechiffrerToken(disque.telegramToken) };
     }
   } catch (e) {
     console.error('   Alertes    : configuration illisible —', e.message);
@@ -114,10 +148,11 @@ function save() {
   const dbPg = Boolean(process.env.DATABASE_URL)
     || (() => { try { return require('../core/db').isPg(); } catch { return false; } })();
   const cheminImpose = Boolean(process.env.ALERTS_FICHIER);
+  const aStocker = configPourStockage(config);
   if (!dbPg || cheminImpose) {
     try {
       if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
-      fs.writeFileSync(fichierAlertes(), JSON.stringify(config, null, 2));
+      fs.writeFileSync(fichierAlertes(), JSON.stringify(aStocker, null, 2));
     } catch (e) {
       console.error('   Alertes    : enregistrement impossible —', e.message);
     }
@@ -128,7 +163,7 @@ function save() {
   try {
     const DB = require('../core/db');
     if (DB.isPg()) {
-      DB.kvEcrire('alertes', config).catch(() => { /* la config locale reste valable */ });
+      DB.kvEcrire('alertes', aStocker).catch(() => { /* la config locale reste valable */ });
     }
   } catch { /* pas de base : le fichier suffit */ }
 }
@@ -143,7 +178,7 @@ async function hydrater() {
     if (!DB.isPg()) return false;
     const depuisBase = await DB.kvLire('alertes', null);
     if (!depuisBase || typeof depuisBase !== 'object') return false;
-    config = { ...DEFAUT, ...depuisBase };
+    config = { ...DEFAUT, ...depuisBase, telegramToken: dechiffrerToken(depuisBase.telegramToken) };
     // L'environnement reste prioritaire sur une config relue en base.
     appliquerEnvironnement();
     // Cache local : inutile — et nuisible — quand PostgreSQL fait foi. L'écrire
@@ -154,7 +189,7 @@ async function hydrater() {
     if (cheminImpose) {
       try {
         if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
-        fs.writeFileSync(fichierAlertes(), JSON.stringify(config, null, 2));
+        fs.writeFileSync(fichierAlertes(), JSON.stringify(configPourStockage(config), null, 2));
       } catch { /* le cache local est secondaire */ }
     }
     return true;

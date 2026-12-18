@@ -40,15 +40,15 @@ function normaliserMarchesDeclares(marchesBruts) {
   if (!liste.length) return [];
   const classes = new Set();
   for (const item of liste) {
-    if (['tous', 'all', '*'].includes(item)) {
+    if (['tous', 'all', '*', 'multi', 'tous marches'].includes(item)) {
       classes.add('*');
     } else if (/deriv|volatilit|v\d+|r_\d+|1hz\d+v|boom|crash|step|jump|synthetique|synthetic/.test(item)) {
       classes.add('synthetique');
-    } else if (/forex|\bfx\b|eurusd|gbpusd|usdjpy|paires majeures|devises/.test(item)) {
+    } else if (/forex|\bfx\b|eur\/?usd|gbp\/?usd|usd\/?jpy|aud\/?usd|usd\/?cad|nzd\/?usd|usd\/?chf|eur\/?gbp|eur\/?jpy|gbp\/?jpy|paires|majors|devises/.test(item)) {
       classes.add('forex');
-    } else if (/xau|xag|gold|\bor\b|silver|argent|metal|metaux/.test(item)) {
+    } else if (/xau\/?usd|xag\/?usd|xau|xag|gold|\bor\b|silver|argent|metal|metaux/.test(item)) {
       classes.add('metaux');
-    } else if (/nas100|us100|us30|sp500|spx|dax|ger40|indice|indices|nasdaq/.test(item)) {
+    } else if (/nas100|us100|us30|us500|sp500|spx|dax|ger40|fr40|uk100|dji|indice|indices|nasdaq/.test(item)) {
       classes.add('indices');
     } else if (/btc|eth|sol|crypto|binance|usdt/.test(item)) {
       classes.add('crypto');

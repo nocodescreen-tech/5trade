@@ -130,7 +130,7 @@
   }
 
   function researchPath(p){
-    const expected='/backtest/walk-forward'+(p.supplyDemand?'/supply-demand':p.srRetest?'/sr-retest':'');
+    const expected='/backtest/walk-forward'+(p.supplyDemand?'/supply-demand':p.srRetest?'/sr-retest':p.universal?'/universal':'');
     if(p.liaison&&p.liaison.endpoint!==expected)throw Error('Le moteur lié à cette fiche ne correspond pas au rejeu demandé.');
     return expected;
   }
@@ -419,7 +419,7 @@
               pivot:sdNumber('pivot'),baseAtrMax:sdNumber('baseAtrMax'),rejetMecheRatio:sdNumber('rejetMecheRatio'),
               atrStopUT:sdSettings.atrStopUT,modeEntree:sdSettings.modeEntree,seuilRetestAtr:sdNumber('seuilRetestAtr'),
               delaiRetestM5:sdNumber('delaiRetestM5'),sorties:sdExits}}:{}),
-            bougies: wfSource === 'archive' ? Number(mtfLength) : 800,
+            bougies: wfSource === 'archive' ? Number(mtfLength) : 2400,
             pas: 1
           })
         });

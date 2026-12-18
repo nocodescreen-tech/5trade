@@ -7,10 +7,19 @@
  */
 const CONCEPT_CATALOG = [
   { pattern: /\b(crt|candle\s+range\s+theory)\b/i, operatorId: 'CRT_RANGE', primitive: 'crt_range', role: 'context', stage: 1 },
+  { pattern: /\b(hh\s*\/?\s*hl|lh\s*\/?\s*ll|higher\s+high|lower\s+low|structure\s+de\s+march[eé])\b/i, operatorId: 'HH_HL_LH_LL', primitive: 'market_structure_sequence', role: 'context', stage: 1 },
+  { pattern: /\b(ema\s*9\s*\/?\s*21|ema\s+cross|croisement\s+ema|moyenne\s+mobile|\bema\b)\b/i, operatorId: 'EMA_9_21', primitive: 'ema_cross', role: 'context', stage: 1 },
+  { pattern: /\b(vwap)\b/i, operatorId: 'VWAP', primitive: 'vwap_band', role: 'context', stage: 1 },
+  { pattern: /\b(poc|tpo|vah|val|volume\s+profile|market\s+profile)\b/i, operatorId: 'POC_TPO_VAH_VAL', primitive: 'volume_profile', role: 'context', stage: 1 },
   { pattern: /\b(wyckoff\s+spring)\b/i, operatorId: 'WYCKOFF_SPRING', primitive: 'sweep_reclaim', role: 'liquidity', stage: 2 },
   { pattern: /\b(turtle\s+soup)\b/i, operatorId: 'TURTLE_SOUP', primitive: 'sweep_reclaim', role: 'liquidity', stage: 2 },
-  { pattern: /\b(liquidity\s+sweep|sweep|balayage|eqh|eql|bsl|ssl)\b/i, operatorId: 'TURTLE_SOUP', primitive: 'sweep_reclaim', role: 'liquidity', stage: 2 },
-  { pattern: /\b(bos|choch|mss|cassure\s+de\s+structure)\b/i, operatorId: 'BOS', primitive: 'structure_break', role: 'structure', stage: 3 },
+  { pattern: /\b(bsl|ssl|buy\s+side\s+liquidity|sell\s+side\s+liquidity)\b/i, operatorId: 'BSL_SSL', primitive: 'liquidity_levels', role: 'liquidity', stage: 2 },
+  { pattern: /\b(liquidity\s+sweep|sweep|balayage|eqh|eql)\b/i, operatorId: 'TURTLE_SOUP', primitive: 'sweep_reclaim', role: 'liquidity', stage: 2 },
+  { pattern: /\b(choch|change\s+of\s+character|changement\s+de\s+caract[eè]re)\b/i, operatorId: 'CHOCH', primitive: 'structure_shift', role: 'structure', stage: 3 },
+  { pattern: /\b(mss|market\s+structure\s+shift)\b/i, operatorId: 'MSS', primitive: 'structure_shift', role: 'structure', stage: 3 },
+  { pattern: /\b(bos|break\s+of\s+structure|cassure\s+de\s+structure)\b/i, operatorId: 'BOS', primitive: 'structure_break', role: 'structure', stage: 3 },
+  { pattern: /\b(displacement|d[eé]placement|impulsion\s+forte)\b/i, operatorId: 'DISPLACEMENT', primitive: 'displacement', role: 'structure', stage: 3 },
+  { pattern: /\b(breakout\s+retest|cassure\s*[-+]?\s*retest)\b/i, operatorId: 'BREAKOUT_RETEST', primitive: 'breakout_retest', role: 'structure', stage: 3 },
   { pattern: /\b(ifvg|inverse\s+fvg|inverse\s+fair\s+value\s+gap)\b/i, operatorId: 'IFVG', primitive: 'imbalance_flip', role: 'zones', stage: 4 },
   { pattern: /\b(breaker\s+block)\b/i, operatorId: 'BREAKER_BLOCK', primitive: 'order_block', role: 'zones', stage: 4 },
   { pattern: /\b(mitigation\s+block)\b/i, operatorId: 'MITIGATION_BLOCK', primitive: 'order_block', role: 'zones', stage: 4 },
@@ -18,7 +27,14 @@ const CONCEPT_CATALOG = [
   { pattern: /\b(s\s*\/\s*r|support\s*\/?\s*r[eé]sistance)\b/i, operatorId: 'SR_LEVEL', primitive: 'sr_level', role: 'zones', stage: 4 },
   { pattern: /\b(order\s+block|\bob\b)\b/i, operatorId: 'OB', primitive: 'order_block', role: 'zones', stage: 4 },
   { pattern: /\b(fvg|fair\s+value\s+gap)\b/i, operatorId: 'FVG', primitive: 'imbalance_gap', role: 'zones', stage: 4 },
+  { pattern: /\b(premium\s*\/?\s*discount|zone\s+discount|zone\s+premium)\b/i, operatorId: 'PREMIUM_DISCOUNT', primitive: 'premium_discount', role: 'confirmation', stage: 5 },
   { pattern: /\b(fibonacci\s+ote|\bote\b|optimal\s+trade\s+entry|fibonacci)\b/i, operatorId: 'FIB_OTE', primitive: 'fib_retracement_zone', role: 'confirmation', stage: 5 },
+  { pattern: /\b(rsi|relative\s+strength\s+index)\b/i, operatorId: 'RSI', primitive: 'rsi', role: 'confirmation', stage: 5 },
+  { pattern: /\b(macd)\b/i, operatorId: 'MACD', primitive: 'macd', role: 'confirmation', stage: 5 },
+  { pattern: /\b(bollinger(\s+bands?)?|bandes\s+de\s+bollinger)\b/i, operatorId: 'BOLLINGER_BANDS', primitive: 'bollinger', role: 'confirmation', stage: 5 },
+  { pattern: /\b(donchian(\s+channels?)?|canal\s+donchian)\b/i, operatorId: 'DONCHIAN_CHANNELS', primitive: 'donchian', role: 'confirmation', stage: 5 },
+  { pattern: /\b(atr|average\s+true\s+range)\b/i, operatorId: 'ATR', primitive: 'atr', role: 'confirmation', stage: 5 },
+  { pattern: /\b(inside\s+bar|bougie\s+int[eé]rieure)\b/i, operatorId: 'INSIDE_BAR', primitive: 'inside_bar', role: 'execution', stage: 6 },
   { pattern: /\b(retest|rejet|rebond|pullback|confirmation)\b/i, operatorId: 'RETEST', primitive: 'zone_retest', role: 'execution', stage: 6 }
 ];
 

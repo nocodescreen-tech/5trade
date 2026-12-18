@@ -160,6 +160,9 @@ app.use((req, res, next) => {
   res.setHeader('X-Permitted-Cross-Domain-Policies', 'none');
   res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
   res.setHeader('Content-Security-Policy', "frame-ancestors 'none'; object-src 'none'; base-uri 'self'");
+  if (process.env.NODE_ENV === 'production') {
+    res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  }
   if(req.path.startsWith('/api/')) res.setHeader('Cache-Control','no-store');
   next();
 });
@@ -3136,7 +3139,7 @@ Réponds en JSON strict, sans texte autour :
   "objectifs": ["chaque objectif distinct, dans son ordre"],
   "risques": ["chaque règle de risque, SL, taille ou gestion de position"],
   "obligatoires": ["R1"],
-  "conditionsNonImplementees": ["conditions que les règles natives ne reproduisent pas exactement"],
+  "conditionsNonImplementees": ["UNIQUEMENT les indicateurs ou règles exotiques qu'aucun opérateur du moteur ne sait calculer (ex: Ichimoku, profil volume réel, filtre macro spécifique). Ne mets JAMAIS ici le Stop Loss (ATR/pips/structure), les objectifs (TP/RR), la gestion du risque (%), l'alignement multi-timeframe déjà mis dans timeframes, ni les règles natives (R1-R4, R7-R9, EMA, BOS, CHoCH, S/R, Supply/Demand, Order Block, FVG, Sweep, Inside Bar, Donchian, Bollinger, VWAP)."],
   "incertitudes": ["informations manquantes ou ambiguës"],
   "preuves": [{"extrait":"citation exacte du texte source","condition":"condition comprise et expliquée"}]
 }
@@ -4242,6 +4245,7 @@ const WFCandidate=require('./strategy-engine/walk-forward-candidate');
 const WFFrais=require('./core/frais');
 const SDWalkForward=require('./engine/supply-demand-walk-forward');
 const SRWalkForward=require('./engine/sr-retest-research');
+const UniversalWalkForward=require('./engine/universal-walk-forward');
 function fraisWalkForward(symbol,configuration) {
   return WFFrais.fraisPour(symbol,1,configuration).connu ? null : {
     code:'WALK_FORWARD_COSTS_REQUIRED',
@@ -4264,7 +4268,12 @@ app.get('/api/backtest/walk-forward/candidates',requireAuth,async(req,res)=>{
     const specById=new Map(spec.map(d=>[d.id,d]));
     const candidats=docs.filter(d=>d?.id&&(!d.type||d.type==='strategy')).map(doc=>{
       const exact=WFCandidate.inspecter(doc,{symbol,provider,tf},Signals.profilDepuisStrategie,versions?.[doc.id]);
-      return require('./strategy-engine/specialist-research-bridge').choix(doc,specById.get(doc.id),exact);
+      const chosen=require('./strategy-engine/specialist-research-bridge').choix(doc,specById.get(doc.id),exact);
+      if(!chosen.eligible && !chosen.liaison){
+        const uni=UniversalWalkForward.decrire(doc,{symbol,provider,tf});
+        if(uni) return uni;
+      }
+      return chosen;
     });
     return res.json({success:true,candidats,blocage:fraisWalkForward(symbol,config)});
   }catch{
@@ -4279,9 +4288,9 @@ app.post('/api/backtest/walk-forward',requireAuth,async(req,res)=>{
   if(b.source!==undefined && !['archive','live'].includes(b.source))
     return res.status(400).json({success:false,code:'WALK_FORWARD_SOURCE_INVALID',error:'Source historique invalide : choisissez Fournisseur live ou Archive locale.'});
   const archived=b.source==='archive';
-  const ids=b.strategyIds,count=b.bougies??(archived?2400:800),train=b.train??(count>2400?Math.floor(count*.4):400),test=b.test??(count>2400?Math.floor(count*.15):200),pas=b.pas??1;
+  const ids=b.strategyIds,count=b.bougies??2400,train=b.train??(count>=2400?Math.floor(count*.4):400),test=b.test??(count>=2400?Math.floor(count*.15):200),pas=b.pas??1;
   const maxFolds=count>2400?Math.floor((count-train)/test):Math.min(10,Math.floor((count-train)/test));
-  if(!symbol||!provider||!Market.TF_MS[tf]||!Array.isArray(ids)||ids.length<1||ids.length>4||ids.some(id=>typeof id!=='string'||!id||id.length>120)||new Set(ids).size!==ids.length||![count,train,test,pas].every(Number.isInteger)||count>(archived?10000:800)||train<200||test<150||train+2*test>count||pas<1||pas>10)return res.status(400).json({success:false,error:'Paramètres de recherche invalides (1–4 stratégies, 800 bougies live ou 10000 archivées maximum, deux fenêtres de validation minimum)'});
+  if(!symbol||!provider||!Market.TF_MS[tf]||!Array.isArray(ids)||ids.length<1||ids.length>4||ids.some(id=>typeof id!=='string'||!id||id.length>120)||new Set(ids).size!==ids.length||![count,train,test,pas].every(Number.isInteger)||count>(archived?10000:2400)||train<200||test<150||train+2*test>count||pas<1||pas>10)return res.status(400).json({success:false,error:'Paramètres de recherche invalides (1–4 stratégies, 2400 bougies live ou 10000 archivées maximum, deux fenêtres de validation minimum)'});
   validationChronologiqueEnCours=true;
   try{
     const docs=await loadAllStrategies(),profiles=[],candidatsRecherche=[];
@@ -4327,6 +4336,54 @@ app.post('/api/backtest/walk-forward',requireAuth,async(req,res)=>{
     }
     return res.status(result.ok?200:422).json(report);
   }catch(e){return res.status(422).json({success:false,error:String(e.message).slice(0,200)});}
+  finally{validationChronologiqueEnCours=false;}
+});
+
+// Universal 28-operator Walk-Forward runner for ANY present or future strategy.
+app.post('/api/backtest/walk-forward/universal',requireAuth,async(req,res)=>{
+  if(validationChronologiqueEnCours)return res.status(429).json({success:false,error:'Recherche déjà en cours'});
+  const b=req.body||{},symbol=typeof b.symbol==='string'?b.symbol.trim():'',provider=typeof b.provider==='string'?b.provider.trim():'',tf=typeof b.tf==='string'?b.tf:'5m';
+  const id=typeof b.strategyId==='string'?b.strategyId.trim():(Array.isArray(b.strategyIds)?String(b.strategyIds[0]||'').trim():'');
+  if(!symbol||!provider||!Market.TF_MS[tf]||!id)return res.status(400).json({success:false,error:'Instrument, fournisseur, unité et stratégie requis'});
+  const archived=b.source==='archive';
+  const count=b.bougies??(archived?2400:800),train=b.train??(count>2400?Math.floor(count*.4):400),test=b.test??(count>2400?Math.floor(count*.15):200),pas=b.pas??(count>2400?5:1);
+  const maxFolds=Math.max(2,Math.min(10,Math.floor((count-train)/test)));
+  if(![count,train,test,pas].every(Number.isInteger)||count>(archived?10000:800)||train<150||test<100||train+2*test>count||pas<1||pas>10)
+    return res.status(400).json({success:false,error:'Paramètres Walk-Forward universel invalides'});
+  validationChronologiqueEnCours=true;
+  try{
+    const docs=await loadAllStrategies(),doc=docs.find(d=>d.id===id);
+    if(!doc)return res.status(404).json({success:false,error:'Stratégie introuvable : '+id});
+    const fees=WFFrais.configuration();
+    const blocage=fraisWalkForward(symbol,fees);
+    if(blocage)return res.status(422).json({success:false,code:blocage.code,error:blocage.message});
+    const uni=UniversalWalkForward.decrire(doc,{symbol,provider,tf});
+    if(!uni)return res.status(422).json({success:false,error:'Cette fiche ne peut pas encore être compilée par le moteur universel.'});
+    const O=require('./strategy-engine/orchestrateur-tf');
+    const archive=archived?require('./data-engine/provider-candles').repository():null;
+    if(archive)await archive.init();
+    const loadSeries=async(unit,lim)=>{
+      if(archive){return O.cloturesA(await archive.read(symbol,unit,provider,{limite:lim}),unit,Date.now());}
+      const data=await Market.getCandles(symbol,unit,lim,provider);
+      if(data.offline||data.source==='cache'||data.provider!==provider)throw Error('Historique fournisseur indisponible : '+unit);
+      return O.cloturesA(data.candles,unit,Date.now());
+    };
+    const candles=await loadSeries(tf,count);
+    if(candles.length<train+2*test)return res.status(422).json({success:false,error:'Historique insuffisant pour deux fenêtres de validation ('+candles.length+' bougies)'});
+    const seriesByTf={[tf]:candles};
+    for(const unit of uni.requiredUnits||[]){
+      if(unit===tf||!Market.TF_MS[unit])continue;
+      const ratio=Math.max(1,Math.ceil(Market.TF_MS[unit]/Market.TF_MS[tf]));
+      const lim=Math.min(archived?10000:800,Math.max(200,Math.ceil(candles.length/ratio)+100));
+      seriesByTf[unit]=await loadSeries(unit,lim);
+    }
+    const result=await UniversalWalkForward.executer({doc,candles,seriesByTf,symbol,provider,tf,fees,train,test,maxFolds,pas});
+    const report={success:result.ok,...result,instrument:{symbol,provider,timeframe:tf},
+      data:{source:archived?'archive':'provider',count:candles.length,first:candles[0]?.t,last:candles.at(-1)?.t,sha256:UniversalWalkForward.hash(candles)},
+      fees,evidence:{ficheId:doc.id,ficheHash:uni.liaison.ficheSha256,feeHash:UniversalWalkForward.hash(fees),publicationAutorisee:false},
+      limite:'Rejeu Walk-Forward universel (28 opérateurs déterministes). Aucun ordre ni changement live.'};
+    return res.status(result.ok?200:422).json(report);
+  }catch(e){return res.status(e.status||422).json({success:false,error:String(e.message).slice(0,220)});}
   finally{validationChronologiqueEnCours=false;}
 });
 require('./routes/strategies-research')(app,{requireAuth,Market});

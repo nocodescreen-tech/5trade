@@ -28,9 +28,16 @@ const getFlag = name => {
   return i > -1 ? args[i + 1] : null;
 };
 
-const username = getFlag('username') || 'rene';
-const positional = args.filter(a => !a.startsWith('--') && a !== getFlag('username'));
-const password = getFlag('password') || positional[0] || '5Trade2026';
+const username = getFlag('username') || process.env.OWNER_USERNAME || 'owner';
+const emailFlag = getFlag('email') || process.env.OWNER_EMAIL || '';
+const handleFlag = getFlag('handle') || process.env.OWNER_HANDLE || '';
+const positional = args.filter(a => !a.startsWith('--') && a !== getFlag('username') && a !== getFlag('email') && a !== getFlag('handle') && a !== getFlag('password'));
+const password = getFlag('password') || positional[0] || '';
+
+if (!password) {
+  console.error('✗ Mot de passe requis : utilisez --password <motdepasse> ou un argument positionnel.');
+  process.exit(1);
+}
 
 const issues = [];
 if (password.length < 8) issues.push('au moins 8 caractères');
@@ -52,8 +59,8 @@ if (issues.length) {
   const account = {
     id: 'owner',
     username,
-    email: previous.email || process.env.OWNER_EMAIL || 'no.codescreen@gmail.com',
-    handle: previous.handle || '@Nocodescreen667',
+    email: emailFlag || previous.email || '',
+    handle: handleFlag || previous.handle || `@${username}`,
     role: 'owner',
     verified: true,
     salt,

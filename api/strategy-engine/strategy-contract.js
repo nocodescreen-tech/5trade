@@ -131,7 +131,10 @@ const MARKET_ALIASES = new Map([
 function marcheCanonique(value) {
   const v=String(value??'').trim().toLowerCase();
   const key=v.normalize('NFD').replace(/\p{M}/gu,'').replace(/\s+/g,' ');
-  return MARKET_ALIASES.get(key) || (CLASSES_CONNUES.includes(key)?key:v);
+  if (MARKET_ALIASES.has(key)) return MARKET_ALIASES.get(key);
+  if (CLASSES_CONNUES.includes(key) || v === '*' || v === 'synthetique:deriv' || v.startsWith('symbol:')) return v;
+  const inferred = require('../core/knowledge-description').normaliserMarchesDeclares([v]);
+  return inferred.length === 1 ? inferred[0] : v;
 }
 function symboleSynthetiqueDeriv(v) {
   const m=/^symbol:([a-z0-9_]{1,32}):deriv$/.exec(v);
@@ -158,7 +161,7 @@ function marchesDeclares(fiche) {
   const complement = require('./fiches').complement(fiche?.id);
   const brut = [fiche?.supportedMarkets, fiche?.marches, m?.supportedMarkets, m?.marches, m?.markets,
     s?.supportedMarkets, s?.marches, s?.marchesDeclares, s?.rules?.marches, complement?.supportedMarkets]
-    .find(v=>Array.isArray(v) || typeof v === 'string');
+    .find(v=>(Array.isArray(v) && v.length > 0) || (typeof v === 'string' && v.trim().length > 0));
   const vals=(Array.isArray(brut)?brut:brut?[brut]:[]).map(marcheCanonique).filter(Boolean);
   return [...new Set(vals)];
 }

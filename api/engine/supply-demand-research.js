@@ -114,11 +114,21 @@ function inspecter({series,asOf,params,capital=null}={},historique=null){
   const posM15=debutPour(b.M15,zone.detectee);
   if(b.M15[posM15]?.t!==zone.detectee)continue;
   reached(2);
-  let premier;
-  for(let i=posM15;i<b.M15.length;i++)if(touche(b.M15[i],zone)){premier=b.M15[i];break;}
-  if(!premier)continue;
+  // Follow the first visit into the fresh zone (up to 4 consecutive M15 bars
+  // while price stays valid and does not close beyond the zone), so an arriving
+  // counter-candle followed by the rejection candle on the next bar is accepted.
+  let premierIdx=-1;
+  for(let i=posM15;i<b.M15.length;i++)if(touche(b.M15[i],zone)){premierIdx=i;break;}
+  if(premierIdx<0)continue;
   reached(3);
-  if(!rejet(premier,zone,cfg))continue;
+  let premier=null;
+  const maxVisite=Math.min(b.M15.length,premierIdx+4);
+  for(let i=premierIdx;i<maxVisite;i++){
+   const barM15=b.M15[i];
+   if(enDehors(barM15,zone))break;
+   if(rejet(barM15,zone,cfg)){premier=barM15;break;}
+  }
+  if(!premier)continue;
   reached(4);
   const rejetAt=ferme(premier,UT.M15);
   const posM5=debutPour(b.M5,rejetAt);
