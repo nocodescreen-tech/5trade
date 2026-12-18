@@ -230,14 +230,20 @@ function ecrireDisque(fichier, contenu) {
 
 function normaliserEvenement(e, source = 'ForexFactory') {
   const date = typeof e.date === 'string' && /(?:Z|[+-]\d{2}:?\d{2})$/i.test(e.date.trim()) ? dateDe(e.date) : null;
-  const impact = String(e.impact || '').toLowerCase();
+  const rawImpact = String(e.impact || '').toLowerCase();
+  const isHoliday = /holiday|non-economic|bank holiday|f[eê]ri[eé]/i.test(rawImpact + ' ' + String(e.title || ''));
+  const impact = isHoliday ? 'holiday'
+    : rawImpact === 'high' ? 'élevé'
+    : rawImpact === 'medium' ? 'moyen'
+    : rawImpact === 'low' ? 'faible'
+    : 'inconnu';
   return {
     titre: String(e.title || '').slice(0, 200),
     pays: String(e.country || '').toUpperCase(),
     devise: String(e.currency || '').toUpperCase(),
     date,
-    impact: impact === 'high' ? 'élevé' : impact === 'medium' ? 'moyen' : impact === 'low' ? 'faible' : 'inconnu',
-    impactNiveau: impact === 'high' ? 3 : impact === 'medium' ? 2 : impact === 'low' ? 1 : 0,
+    impact,
+    impactNiveau: impact === 'élevé' ? 3 : impact === 'moyen' ? 2 : impact === 'faible' ? 1 : 0,
     precedent: e.previous != null && e.previous !== '' ? String(e.previous) : null,
     prevision: e.forecast != null && e.forecast !== '' ? String(e.forecast) : null,
     reel: e.actual != null && e.actual !== '' ? String(e.actual) : null,
@@ -397,5 +403,5 @@ async function panorama(options = {}) {
 
 module.exports = {
   panorama, chargerFlux, chargerCalendrier, lireFlux, etiqueter, parJour,
-  FLUX_RSS, URL_CALENDRIER, MOTS, MOTS_IMPACT, sansBalises
+  FLUX_RSS, URL_CALENDRIER, MOTS, MOTS_IMPACT, sansBalises, normaliserEvenement
 };

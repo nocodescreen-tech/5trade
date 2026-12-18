@@ -33,18 +33,54 @@ function validerFicheDescription(raw, source = null) {
   }
   return JSON.stringify(f);
 }
-// The current native signal engine cannot prove an arbitrary strategy contract.
-// Keep explicit requirements separate from generic engine defaults.
+function normaliserMarchesDeclares(marchesBruts) {
+  const liste = (Array.isArray(marchesBruts) ? marchesBruts : [marchesBruts])
+    .map(x => String(x || '').trim().toLowerCase().normalize('NFD').replace(/\p{M}/gu, ''))
+    .filter(Boolean);
+  if (!liste.length) return ['*'];
+  const classes = new Set();
+  for (const item of liste) {
+    if (['tous', 'all', '*', 'multi'].includes(item)) {
+      classes.add('*');
+    } else if (/forex|\bfx\b|eurusd|gbpusd|usdjpy|paires majeures|devises/.test(item)) {
+      classes.add('forex');
+    } else if (/xau|xag|gold|\bor\b|silver|argent|metal|metaux/.test(item)) {
+      classes.add('metaux');
+    } else if (/nas100|us100|us30|sp500|spx|dax|ger40|indice|indices|nasdaq/.test(item)) {
+      classes.add('indices');
+    } else if (/btc|eth|sol|crypto|binance|usdt/.test(item)) {
+      classes.add('crypto');
+    } else if (/oil|wti|brent|usoil|energie|energies/.test(item)) {
+      classes.add('energies');
+    } else if (/deriv|volatilit|v75|v100|boom|crash|step|jump|synthetique|synthetic/.test(item)) {
+      classes.add('synthetique');
+    }
+  }
+  return classes.size ? [...classes] : ['*'];
+}
+
 function bilanExecutabilite(fiche, moteur) {
   const blocages = [...(fiche.conditionsNonImplementees || []), ...(fiche.incertitudes || [])];
-  if (!fiche.regles.length) blocages.push('Aucune règle native correspondante.');
-  if (!fiche.timeframes.length) blocages.push('Unités de temps non spécifiées.');
-  if (moteur.timeframesRefusees?.length) blocages.push('Unités non prises en charge : '+moteur.timeframesRefusees.join(', '));
-  if (fiche.invalidation) blocages.push('Invalidation spécifique à vérifier : '+fiche.invalidation);
-  if (fiche.objectif || fiche.objectifs?.length) blocages.push('Objectifs spécifiques à vérifier : '+(fiche.objectifs?.join(' ; ') || fiche.objectif));
-  if (fiche.risques?.length) blocages.push('Gestion du risque spécifique à vérifier : '+fiche.risques.join(' ; '));
-  // A text extraction is not a verified, backtested executable contract.
-  blocages.push('Contrat de stratégie à vérifier avant utilisation pour des signaux.');
-  return {version:2,statut:'a_verifier',blocages:[...new Set(blocages)]};
+  if (!Array.isArray(fiche.regles) || !fiche.regles.length) blocages.push('Aucune règle native correspondante (R1-R4).');
+  if (!Array.isArray(fiche.timeframes) || !fiche.timeframes.length) blocages.push('Unités de temps non spécifiées.');
+  if (moteur?.timeframesRefusees?.length) blocages.push('Unités non prises en charge : ' + moteur.timeframesRefusees.join(', '));
+
+  const avertissements = [];
+  if (fiche.invalidation) avertissements.push('Invalidation déclarée : ' + fiche.invalidation);
+  if (fiche.objectif || fiche.objectifs?.length) {
+    avertissements.push('Objectifs déclarés : ' + (fiche.objectifs?.join(' ; ') || fiche.objectif));
+  }
+  if (fiche.risques?.length) avertissements.push('Gestion du risque déclarée : ' + fiche.risques.join(' ; '));
+
+  const blocagesUniques = [...new Set(blocages)];
+  const statut = blocagesUniques.length === 0 ? 'valide' : 'a_verifier';
+  return {
+    version: 3,
+    statut,
+    autoValide: statut === 'valide',
+    blocages: blocagesUniques,
+    avertissements: [...new Set(avertissements)]
+  };
 }
-module.exports = { validerFicheDescription, bilanExecutabilite };
+
+module.exports = { validerFicheDescription, bilanExecutabilite, normaliserMarchesDeclares };

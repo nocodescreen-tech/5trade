@@ -836,7 +836,7 @@ function signauxStructure(carte, candles) {
 function portesRR(signaux, options = {}) {
   const rrMin = Number.isFinite(Number(options.rrMin)) ? Number(options.rrMin) : 0;
   const rrMaxStrategie = Number.isFinite(Number(options.rrMaxStrategie))
-    ? Number(options.rrMaxStrategie) : 2;
+    ? Number(options.rrMaxStrategie) : 4.5;
   const ecartesRR = [];
 
   for (const s of signaux) {
@@ -980,9 +980,14 @@ function detecterTout(candles, meta = {}, options = {}) {
   if (noteRegime) {
     for (const s of signaux) {
       if (s.status !== 'confirme') continue;
-      if (retireConfirmation) s.status = 'surveiller';
-      s.raison = [s.raison, noteRegime].filter(Boolean).join(' — ');
-      s.regime = regime.regime;
+      const autoriseRange = options.autoriserRange === true
+        || (Array.isArray(s.regles) && s.regles.some(r => r === 'R4' || r === 'R8'))
+        || (Array.isArray(s.supportedRegimes) && s.supportedRegimes.includes('ranging'));
+      if (retireConfirmation && !autoriseRange) s.status = 'surveiller';
+      if (!autoriseRange) {
+        s.raison = [s.raison, noteRegime].filter(Boolean).join(' — ');
+        s.regime = regime.regime;
+      }
     }
   }
 

@@ -267,12 +267,13 @@ function levelsFor(report, direction, atrStop) {
     const paliers = targets.filter((p, i) => i === 0 || p - targets[0] >= margeMini);
     // GARDE-FOU : les cibles d'un BUY doivent être AU-DESSUS de l'entrée.
     // Si une cible est sous le prix (structure incohérente), on l'écarte.
-    const t1 = paliers[0] !== undefined && paliers[0] > price ? paliers[0] : price + atr * 2;
+    const risqueBuy = Math.max(atr * 0.5, price - stop);
+    const t1 = paliers[0] !== undefined && paliers[0] > price ? paliers[0] : price + Math.max(atr * 2.25, risqueBuy * 1.5);
     const t2brut = paliers.find(x => x - t1 >= margeMini && x > price);
     return {
       entry: num(price), stop: num(stop),
       target1: num(t1),
-      target2: num(t2brut !== undefined ? t2brut : t1 + atr)
+      target2: num(t2brut !== undefined ? t2brut : t1 + Math.max(atr * 1.25, risqueBuy))
     };
   }
   if (direction === 'SELL') {
@@ -293,12 +294,13 @@ function levelsFor(report, direction, atrStop) {
     // Symetrique : en vente, le 2e objectif doit etre plus BAS, et d'au moins un ATR.
     const paliers = targets.filter((p, i) => i === 0 || targets[0] - p >= margeMini);
     // GARDE-FOU : les cibles d'un SELL doivent être EN DESSOUS de l'entrée.
-    const t1 = paliers[0] !== undefined && paliers[0] < price ? paliers[0] : price - atr * 2;
+    const risqueSell = Math.max(atr * 0.5, stop - price);
+    const t1 = paliers[0] !== undefined && paliers[0] < price ? paliers[0] : price - Math.max(atr * 2.25, risqueSell * 1.5);
     const t2brut = paliers.find(x => t1 - x >= margeMini && x < price);
     return {
       entry: num(price), stop: num(stop),
       target1: num(t1),
-      target2: num(t2brut !== undefined ? t2brut : t1 - atr)
+      target2: num(t2brut !== undefined ? t2brut : t1 - Math.max(atr * 1.25, risqueSell))
     };
   }
   return { entry: num(price), stop: null, target1: null, target2: null };
@@ -777,6 +779,9 @@ function normaliserMoteur(m = {}) {
     ? Math.round(borner(m.seuilAlignes,1,obligated||tf.length,seuilParDefaut))
     : null;
 
+  const maxRegles = Math.max(1, brutes.length);
+  const seuilReglesDefaut = Math.min(MOTEUR_DEFAUT.seuilRegles, maxRegles);
+
   return {
     regles: brutes.length ? [...new Set(brutes)] : [],
     // Demande de règles qui n'existent pas (typiquement « R5 ») : on la remonte au
@@ -794,8 +799,7 @@ function normaliserMoteur(m = {}) {
       ? [...new Set(m.filtres.filter(f => !CLES_FILTRES.includes(f)))].slice(0, 5) : [],
     // Le nombre de règles disponibles n'est pas fixe : une stratégie peut croiser
     // 1, 2, 3… critères. Le seuil suit le nombre réel de règles du moteur.
-    seuilRegles: Math.round(borner(m.seuilRegles, 1,
-      Object.keys(TOUTES_REGLES).length, MOTEUR_DEFAUT.seuilRegles)),
+    seuilRegles: Math.round(borner(m.seuilRegles, 1, maxRegles, seuilReglesDefaut)),
     // Filtres exigés : des conditions qui ne votent pas mais qui bloquent.
     filtres: Array.isArray(m.filtres)
       ? [...new Set(m.filtres.filter(f => CLES_FILTRES.includes(f)))].slice(0, 5) : [],
@@ -828,7 +832,7 @@ const MOTIFS_REGLE = [
   { regles: ['R1', 'R2', 'R3'], motifs: /price action/ }
 ];
 
-function profilDepuisStrategie(doc) {
+function profilDepuisStrategie(doc, options = {}) {
   const regimesDeclares = Array.isArray(doc.supportedRegimes) ? doc.supportedRegimes
     : (Array.isArray(doc.regimes) ? doc.regimes
       : (doc.structured && Array.isArray(doc.structured.supportedRegimes)
@@ -848,8 +852,8 @@ function profilDepuisStrategie(doc) {
     if (m.timeframesRefusees?.length) erreurs.push('timeframes inconnus : '+m.timeframesRefusees.join(', '));
     if (Array.isArray(doc.moteur.obligatoires) && doc.moteur.obligatoires.some(r=>!regles.includes(r))) erreurs.push('condition obligatoire non implémentée');
     if (m.seuilRegles > regles.length) erreurs.push('seuil supérieur au nombre de règles');
-    if (doc.knowledgeReview?.statut === 'a_verifier') erreurs.push('contrat de stratégie non vérifié');
-    if (doc.actif === false) erreurs.push('stratégie désactivée');
+    if (!options.ignorerReview && doc.knowledgeReview?.statut === 'a_verifier') erreurs.push('contrat de stratégie non vérifié');
+    if (!options.ignorerActif && doc.actif === false) erreurs.push('stratégie désactivée');
     return {
       id: doc.id || null,
       titre: doc.title || null,

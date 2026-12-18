@@ -439,7 +439,7 @@ function niveauExecution(signaux, meta, options = {}) {
     if (verifierFrais && Number.isFinite(entry) && Number.isFinite(stop)) {
       const verdictFrais = Frais.plafondCout(entry, stop, meta.symbol, null, options.frais);
       if (verdictFrais && !verdictFrais.ok) {
-        blocages.push(`coût trop élevé : ${verdictFrais.raison} (part ${(verdictFrais.part * 100).toFixed(1)}% > ${(verdictFrais.partMax * 100).toFixed(1)}%)`);
+        blocages.push(`coût trop élevé : ${verdictFrais.raison} (part ${verdictFrais.part.toFixed(1)}% > ${verdictFrais.partMax.toFixed(1)}%)`);
         s.ecarteFrais = verdictFrais;
       }
       // Coût JAMAIS renseigné : ce n'est pas « gratuit ». En mode strict (ou imposé par l'environnement),

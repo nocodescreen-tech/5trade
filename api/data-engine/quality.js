@@ -96,11 +96,37 @@ function analyser(bougies, options = {}) {
   }
 
   // 4. Trous : intervalles plus grands que l'unité de temps attendue.
+  const estFermetureMarche = (t1, t2) => {
+    const dt = t2 - t1;
+    if (dt <= 0) return false;
+    const d1 = new Date(t1);
+    const d2 = new Date(t2);
+    const day1 = d1.getUTCDay(), h1 = d1.getUTCHours();
+    const day2 = d2.getUTCDay(), h2 = d2.getUTCHours();
+    // Week-end forex/métaux : vendredi >= 20h UTC -> dimanche <= 23h UTC (ou lundi 00h UTC)
+    const startsWeekend = (day1 === 5 && h1 >= 20) || day1 === 6 || (day1 === 0 && h1 < 23);
+    const endsWeekend = day2 === 6 || (day2 === 0 && h2 <= 23) || (day2 === 1 && h2 === 0 && d2.getUTCMinutes() <= 15);
+    if (dt <= 54 * 3600e3 && (startsWeekend || endsWeekend) && (day1 === 5 || day1 === 6 || day1 === 0)) {
+      return true;
+    }
+    // Pause quotidienne de rollover (21h-23h UTC) sur métaux / forex
+    if (dt <= 2.5 * 3600e3 && ((h1 >= 20 && h1 <= 22) || (h2 >= 21 && h2 <= 23))) {
+      return true;
+    }
+    return false;
+  };
+
   if (intervalle && horodatees.length > 1) {
-    let trous = 0, plusGrand = 0, manquantes = 0;
+    let trous = 0, plusGrand = 0, manquantes = 0, fermeturesMarche = 0;
     for (let i = 1; i < horodatees.length; i++) {
-      const dt = Number(horodatees[i].t) - Number(horodatees[i - 1].t);
+      const t1 = Number(horodatees[i - 1].t);
+      const t2 = Number(horodatees[i].t);
+      const dt = t2 - t1;
       if (dt > intervalle * 1.5) {
+        if (options.marche247 !== true && estFermetureMarche(t1, t2)) {
+          fermeturesMarche++;
+          continue;
+        }
         trous++;
         // Bougies réellement absentes, pas seulement « un intervalle plus long ».
         manquantes += Math.round(dt / intervalle) - 1;
@@ -109,6 +135,7 @@ function analyser(bougies, options = {}) {
     }
     mesures.trous = trous;
     mesures.manquantes = manquantes;
+    mesures.fermeturesMarche = fermeturesMarche;
     const pct = Math.round((manquantes / (horodatees.length + manquantes)) * 1000) / 10;
     if (trous) {
       ajouter('trous', `${trous} trou(s) dans l'historique (${pct} % des bougies, plus grand : ${Math.round(plusGrand / 60000)} min)`,
@@ -126,7 +153,7 @@ function analyser(bougies, options = {}) {
   if (derniere && intervalle && !options.historique) {
     // Dans une série strictement clôturée, t représente l'ouverture.
     // Une bougie clôturée à l'heure n'a pas déjà une période de retard.
-    const referentielCloture = options.ageDepuisCloture === true && derniere.closed === true;
+    const referentielCloture = options.ageDepuisCloture !== false && derniere.closed === true;
     const age = maintenant - (Number(derniere.t) + (referentielCloture ? intervalle : 0));
     mesures.ageMin = Math.round(age / 60000);
     if (age > intervalle * tolerance) {
@@ -190,26 +217,32 @@ function synchroniser(series, options = {}) {
       ecarts.push({ timeframe: s.timeframe, raison: 'aucune bougie clôturée' });
       continue;
     }
-    dernieres.push({ timeframe: s.timeframe, t: Number(derniere.t), intervalle: TF_MS[s.timeframe] || null });
+    const intervalle = TF_MS[s.timeframe] || null;
+    dernieres.push({
+      timeframe: s.timeframe,
+      t: Number(derniere.t),
+      cloture: Number(derniere.t) + (intervalle || 0),
+      intervalle
+    });
   }
   if (dernieres.length < 2) {
     return { aligne: false, ecarts: ecarts.length ? ecarts : [{ raison: 'moins de deux séries' }],
       raison: 'synchronisation invérifiable : moins de deux unités de temps exploitables' };
   }
-  const plusRecente = Math.max(...dernieres.map(d => d.t));
+  const plusRecente = Math.max(...dernieres.map(d => d.cloture));
   for (const d of dernieres) {
     if (!d.intervalle) {
       ecarts.push({ timeframe: d.timeframe, raison: 'unité inconnue' });
       continue;
     }
-    const retard = plusRecente - d.t;
-    if (retard > d.intervalle * 1.5) {
+    const retard = plusRecente - d.cloture;
+    if (retard > d.intervalle * 1.25) {
       ecarts.push({ timeframe: d.timeframe,
         raison: `en retard de ${Math.round(retard / 60000)} min sur la série la plus récente` });
     }
-    if (maintenant - d.t > d.intervalle * 3) {
+    if (maintenant - d.cloture > d.intervalle * 2.5) {
       ecarts.push({ timeframe: d.timeframe,
-        raison: `figée depuis ${Math.round((maintenant - d.t) / 60000)} min` });
+        raison: `figée depuis ${Math.round((maintenant - d.cloture) / 60000)} min` });
     }
   }
   return {
@@ -225,7 +258,7 @@ function synchroniser(series, options = {}) {
  * Legacy descriptive diagnostics retain analyser()'s warning semantics.
  */
 function analyserClotures(bougies,options={}) {
-  const r=analyser(bougies,options);
+  const r=analyser(bougies,{...options,ageDepuisCloture:true});
   const step=Object.hasOwn(TF_MS,options.timeframe)?TF_MS[options.timeframe]:null;
   const at=options.maintenant??Date.now();
   const input=Array.isArray(bougies)?bougies:[];

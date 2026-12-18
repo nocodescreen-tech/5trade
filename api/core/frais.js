@@ -161,7 +161,8 @@ function configurer(patch = {}) {
  */
 function fraisPour(symbol, entree, config = null) {
   const cfg = config ? normaliser(config) : configuration();
-  const perso = symbol && cfg.parSymbole[symbol];
+  const symNorm = symbol ? String(symbol).trim().replace(/\//g, '') : '';
+  const perso = symbol && (cfg.parSymbole[symbol] || cfg.parSymbole[symNorm] || cfg.parSymbole[`frx${symNorm}`]);
   // Les références NE sont PAS appliquées d'office : un coût estimé appliqué en
   // silence remplacerait une ignorance par une supposition. Elles sont proposées
   // par `suggestions()` et n'entrent dans le calcul qu'une fois saisies.
