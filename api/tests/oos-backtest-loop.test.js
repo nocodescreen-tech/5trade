@@ -126,3 +126,15 @@ it('baseline cost reference precedes OOS and does not use validation prices',()=
  const a=runOosBacktestLoop(opts);const b=runOosBacktestLoop({...opts,candles:candles.map((x,i)=>i<900?x:{...x,o:x.o*1.2,h:x.h*1.2,l:x.l*1.2,c:x.c*1.2})});
  assert.equal(a.quality.costReferenceAt,a.oosDebut);assert.equal(a.leaderboard[0].coutPrix,b.leaderboard[0].coutPrix);
 });
+
+it('accepts market-closure reopen offset on non-24/7 frxXAUUSD while rejecting off-grid gaps on continuous R_75',()=>{
+ const xau=makeSeries();
+ for(let i=700;i<xau.length;i++)xau[i].t+=5*60000+48*3600000;
+ const xauRes=runOosBacktestLoop({symbol:'frxXAUUSD',provider:'deriv',tf:'15m',candles:xau,strategyIds:['sweep-10']});
+ assert.equal(xauRes.ok,true);
+ const r75=makeSeries();
+ for(let i=700;i<r75.length;i++)r75[i].t+=5*60000+3600000;
+ const r75Res=runOosBacktestLoop({symbol:'R_75',provider:'deriv',tf:'15m',candles:r75,strategyIds:['sweep-10']});
+ assert.equal(r75Res.ok,false);
+ assert.match(r75Res.reason,/mal aligné/);
+});

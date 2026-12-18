@@ -67,13 +67,20 @@ function runOosBacktestLoop({ provider = 'deriv', symbol, tf = '15m', candles, f
   const coutPrix = (f.spread || 0) + (f.glissement || 0) + (f.commissionPct || 0) * 2 * lastPrice;
   const oos = clean.slice(split);
 
-  if(clean.some((b,i)=>b.t+TF_MS[tf]>Date.now()||(i>0&&(b.t<=clean[i-1].t||(b.t-clean[i-1].t)%TF_MS[tf]!==0)))) return {ok:false,reason:'Historique futur, répété ou mal aligné',leaderboard:[]};
+  const continuousSynthetic=provider==='deriv'&&/^(R_\d+|1HZ\d+V|BOOM\d+|CRASH\d+|JD\d+)$/i.test(symbol);
+  const misaligned=clean.some((b,i)=>{
+    if(b.t+TF_MS[tf]>Date.now())return true;
+    if(i===0)return false;
+    const dt=b.t-clean[i-1].t;
+    if(dt<=0||dt<TF_MS[tf])return true;
+    return (continuousSynthetic||dt<=TF_MS[tf])&&dt%TF_MS[tf]!==0;
+  });
+  if(misaligned) return {ok:false,reason:'Historique futur, répété ou mal aligné',leaderboard:[]};
   const exitModes = modes || Object.values(SR.MODE_SORTIE);
   const quality={requestedComplete:clean.length>=nombre,missingRequested:Math.max(0,nombre-clean.length),
     gapCount:clean.filter((b,i)=>i>0&&b.t-clean[i-1].t!==TF_MS[tf]).length,
     oosGapCount:oos.filter((b,i)=>i>0&&b.t-oos[i-1].t!==TF_MS[tf]).length,
     costReferenceAt:clean[split-1].t+TF_MS[tf]};
-  const continuousSynthetic=provider==='deriv'&&/^(R_\d+|1HZ\d+V|BOOM\d+|CRASH\d+|JD\d+)$/i.test(symbol);
   const evidence={requestedCandles:nombre,totalCandles:clean.length,coverageDays:(clean.at(-1).t+TF_MS[tf]-clean[0].t)/86400000,mode:'recherche_seulement',publicationAutorisee:false,empreinte:SR.identity(clean),oosEmpreinte:SR.identity(oos),oosDebut:oos[0].t,oosFin:oos.at(-1).t+TF_MS[tf]};
   const leaderboard = [];
   const rolling=[];
