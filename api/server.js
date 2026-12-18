@@ -171,7 +171,15 @@ app.use((req, res, next) => {
 // avec quelques requetes. 12 Mo couvrent les captures d'ecran et les PDF joints ;
 // surchargeable pour un besoin ponctuel.
 const LIMITE_CORPS = process.env.BODY_LIMIT || '12mb';
-app.use(express.json({ limit: LIMITE_CORPS, inflate: false }));
+app.use(express.json({
+  limit: LIMITE_CORPS,
+  inflate: false,
+  verify: (req, _res, buf) => {
+    if (req.originalUrl && req.originalUrl.startsWith('/api/billing/webhook')) {
+      req.rawBody = buf;
+    }
+  }
+}));
 
 // ── Limitation de débit sur les routes coûteuses ──
 // Une analyse IA ou un backtest appelés en boucle épuisent le budget API et
@@ -4397,6 +4405,14 @@ require('./routes/timeframe-profile').registerTimeframeProfileRoutes(app,{requir
 require('./routes/adaptive-intelligence').registerAdaptiveIntelligenceRoutes(app,{requireAuth});
 require('./routes/surveillance').registerSurveillanceRoutes(app,{requireAuth});
 require('./routes/paper-ticket')(app,{requireAuth,Market});
+require('./routes/legal').registerLegalRoutes(app);
+require('./routes/billing').registerBillingRoutes(app,{requireAuth});
+require('./routes/commercial-auth').registerCommercialAuthRoutes(app,{
+  requireAuth,
+  sendMail:typeof sendMail==='function'?sendMail:null,
+  loadAllStrategies:typeof loadAllStrategies==='function'?loadAllStrategies:async()=>[],
+  loadAllTrades:typeof DB.getTrades==='function'?()=>DB.getTrades():async()=>[]
+});
 
 // Prototype mathématique isolé du moteur live : paramètres et coûts explicites.
 app.post('/api/backtest/sweep-volume',requireAuth,async(req,res)=>{

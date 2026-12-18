@@ -1,0 +1,157 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+
+const Users = require('../core/users');
+const Plans = require('../core/plans');
+const RBAC = require('../security/rbac');
+const Billing = require('../routes/billing');
+const Legal = require('../routes/legal');
+
+function withTempUsersStore(fn) {
+  const tmpFile = path.join(os.tmpdir(), `users-saas-test-${Date.now()}-${Math.random().toString(16).slice(2)}.json`);
+  const prev = process.env.USERS_FICHIER;
+  process.env.USERS_FICHIER = tmpFile;
+  return Promise.resolve()
+    .then(() => fn(tmpFile))
+    .finally(() => {
+      if (prev === undefined) delete process.env.USERS_FICHIER;
+      else process.env.USERS_FICHIER = prev;
+      try { fs.unlinkSync(tmpFile); } catch {}
+    });
+}
+
+test('multi-tenant user creation, password verification, duplicate rejection and RGPD deletion', async () => {
+  await withTempUsersStore(async () => {
+    const u1 = await Users.createUser({
+      email: 'alice@example.com',
+      username: 'alice',
+      password: 'Password2026',
+      termsVersion: Legal.LEGAL_VERSION
+    });
+    assert.ok(u1.id.startsWith('usr_'));
+    assert.equal(u1.role, 'user');
+    assert.equal(u1.plan, 'free');
+    assert.equal(u1.termsVersion, Legal.LEGAL_VERSION);
+    assert.equal(u1.passwordHash, undefined, 'sanitized user must never expose passwordHash');
+
+    await assert.rejects(
+      () => Users.createUser({ email: 'ALICE@example.com', username: 'alice2', password: 'Password2026' }),
+      (e) => e.status === 409
+    );
+
+    const withSecrets = await Users.findByEmail('alice@example.com', { includeSecrets: true });
+    assert.equal(Users.verifyPassword('Password2026', withSecrets.salt, withSecrets.passwordHash), true);
+    assert.equal(Users.verifyPassword('WrongPass2026', withSecrets.salt, withSecrets.passwordHash), false);
+
+    assert.equal(await Users.deleteUser(u1.id), true);
+    assert.equal(await Users.findById(u1.id), null);
+  });
+});
+
+test('self-service auth tokens are single-use and purpose-scoped', async () => {
+  await withTempUsersStore(async () => {
+    const u = await Users.createUser({ email: 'bob@example.com', username: 'bob', password: 'Password2026' });
+    const { rawToken } = await Users.issueAuthToken(u.id, 'reset_password', 60_000);
+
+    // Wrong purpose must fail
+    assert.equal(await Users.consumeAuthToken(rawToken, 'verify_email'), null);
+    // Right purpose succeeds once
+    const consumed = await Users.consumeAuthToken(rawToken, 'reset_password');
+    assert.equal(consumed.userId, u.id);
+    // Replay must fail
+    assert.equal(await Users.consumeAuthToken(rawToken, 'reset_password'), null);
+  });
+});
+
+test('RBAC separates admin/owner from standard users and enforces plan tiers', () => {
+  const mockRes = () => {
+    const r = { statusCode: 200, body: null };
+    r.status = (code) => { r.statusCode = code; return r; };
+    r.json = (obj) => { r.body = obj; return r; };
+    return r;
+  };
+
+  let called = false;
+  const resUser = mockRes();
+  RBAC.requireAdmin({ session: { userId: 'usr_1', role: 'user' } }, resUser, () => { called = true; });
+  assert.equal(called, false);
+  assert.equal(resUser.statusCode, 403);
+
+  const resOwner = mockRes();
+  RBAC.requireAdmin({ session: { username: 'owner', role: 'owner' } }, resOwner, () => { called = true; });
+  assert.equal(called, true);
+
+  let planCalled = false;
+  const resFree = mockRes();
+  RBAC.requirePlan('pro')({ session: { userId: 'usr_1', role: 'user', plan: 'free' } }, resFree, () => { planCalled = true; });
+  assert.equal(planCalled, false);
+  assert.equal(resFree.statusCode, 402);
+  assert.equal(resFree.body.code, 'PLAN_UPGRADE_REQUIRED');
+});
+
+test('plans & per-user AI quotas enforce limits for free/pro/elite', async () => {
+  await withTempUsersStore(async () => {
+    const u = await Users.createUser({ email: 'quota@example.com', username: 'quota', password: 'Password2026' });
+    assert.equal(Plans.checkQuota('free', 'maxAiCallsPerMonth', 9).allowed, true);
+    assert.equal(Plans.checkQuota('free', 'maxAiCallsPerMonth', 10).allowed, false);
+    assert.equal(Plans.checkQuota('pro', 'maxAiCallsPerMonth', 10).allowed, true);
+    assert.equal(Plans.checkQuota('free', 'maxAiCallsPerMonth', 999, { isOwner: true }).allowed, true);
+
+    assert.equal(await Users.incrementAiUsage(u.id, 1), 1);
+    assert.equal(await Users.incrementAiUsage(u.id, 2), 3);
+    assert.equal(await Users.getAiUsage(u.id), 3);
+  });
+});
+
+test('Stripe webhook verifies HMAC-SHA256 signature and upgrades/downgrades user idempotently', async () => {
+  await withTempUsersStore(async () => {
+    const u = await Users.createUser({ email: 'pay@example.com', username: 'pay', password: 'Password2026' });
+    const secret = 'whsec_test_secret_5trade';
+    const event = {
+      id: 'evt_test_checkout_001',
+      type: 'checkout.session.completed',
+      data: { object: { client_reference_id: u.id, customer: 'cus_123', metadata: { plan: 'pro' } } }
+    };
+    const raw = JSON.stringify(event);
+    const ts = Math.floor(Date.now() / 1000);
+    const sig = crypto.createHmac('sha256', secret).update(`${ts}.${raw}`, 'utf8').digest('hex');
+
+    assert.equal(Billing.verifyStripeSignature(raw, `t=${ts},v1=${sig}`, secret).ok, true);
+    assert.equal(Billing.verifyStripeSignature(raw, `t=${ts},v1=deadbeef`, secret).ok, false);
+
+    const first = await Billing.applyStripeEvent(event);
+    assert.equal(first.processed, true);
+    assert.equal(first.plan, 'pro');
+
+    // Duplicate webhook event must be idempotent
+    const second = await Billing.applyStripeEvent(event);
+    assert.equal(second.duplicate, true);
+
+    const updated = await Users.findById(u.id);
+    assert.equal(updated.plan, 'pro');
+    assert.equal(updated.stripeCustomerId, 'cus_123');
+    assert.equal(updated.subscriptionStatus, 'active');
+
+    // Cancellation downgrades back to free
+    await Billing.applyStripeEvent({
+      id: 'evt_test_cancel_002',
+      type: 'customer.subscription.deleted',
+      data: { object: { metadata: { userId: u.id } } }
+    });
+    const downgraded = await Users.findById(u.id);
+    assert.equal(downgraded.plan, 'free');
+    assert.equal(downgraded.subscriptionStatus, 'canceled');
+  });
+});
+
+test('legal documents expose versioned financial risk disclaimer and RGPD rights', () => {
+  assert.ok(Legal.DOCUMENTS.financialDisclaimer.summary.includes('aucun conseil en investissement'));
+  assert.ok(Legal.DOCUMENTS.privacy.rights.some((r) => r.includes('/api/account/export')));
+  assert.ok(Legal.DOCUMENTS.privacy.rights.some((r) => r.includes('DELETE /api/account')));
+});

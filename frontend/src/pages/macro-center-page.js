@@ -14,12 +14,15 @@
     const [cot, setCot] = useState(null);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState('');
-    const [kinshasaNow, setKinshasaNow] = useState('');
+    const userTz = (() => {
+      try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'; } catch { return 'UTC'; }
+    })();
+    const [localNow, setLocalNow] = useState('');
 
     const refreshClock = useCallback(() => {
       try {
-        setKinshasaNow(new Intl.DateTimeFormat('fr-FR', {
-          timeZone: 'Africa/Kinshasa',
+        setLocalNow(new Intl.DateTimeFormat('fr-FR', {
+          timeZone: userTz,
           year: 'numeric',
           month: '2-digit',
           day: '2-digit',
@@ -27,11 +30,11 @@
           minute: '2-digit',
           second: '2-digit',
           hour12: false
-        }).format(new Date()) + ' (Africa/Kinshasa)');
+        }).format(new Date()) + ` (${userTz})`);
       } catch {
-        setKinshasaNow(new Date().toISOString());
+        setLocalNow(new Date().toISOString());
       }
-    }, []);
+    }, [userTz]);
 
     useEffect(() => {
       refreshClock();
@@ -74,7 +77,7 @@
       items.length
         ? e('div', { className: 'research-table-wrap' },
             e('table', { className: 'research-table' },
-              e('thead', null, e('tr', null, e('th', null, 'Heure Kinshasa'), e('th', null, 'Événement'), e('th', null, 'Devise'), e('th', null, 'Impact'), e('th', null, 'Délai'), e('th', null, 'Source'))),
+              e('thead', null, e('tr', null, e('th', null, 'Heure locale'), e('th', null, 'Événement'), e('th', null, 'Devise'), e('th', null, 'Impact'), e('th', null, 'Délai'), e('th', null, 'Source'))),
               e('tbody', null, items.map((ev, i) => e('tr', { key: i },
                 e('td', null, ev.kinshasaTime || ev.scheduled_at || '—'),
                 e('td', null, ev.title || '—'),
@@ -92,8 +95,8 @@
       e('section', { className: 'panel', style: { padding: 18 } },
         e('div', { className: 'research-head' },
           e('div', null,
-            e('h2', null, view==='cot'?'Positionnement COT':'Macro Kinshasa'),
-            e('p', null, `Horloge locale : ${kinshasaNow}. Événements selon le dernier calendrier fournisseur vérifiable.`)
+            e('h2', null, view==='cot'?'Positionnement COT':'Calendrier Macro'),
+            e('p', null, `Horloge locale : ${localNow}. Événements selon le dernier calendrier fournisseur vérifiable.`)
           ),
           e('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' } },
             e('select', {
