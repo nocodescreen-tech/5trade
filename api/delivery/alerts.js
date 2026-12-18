@@ -646,8 +646,10 @@ async function verifierBrut(force = false) {
       // La fraîcheur ne dit rien des trous, doublons, prix incohérents ni bougies
       // aberrantes : ces défauts faussent le calcul sans jamais lever d'erreur.
       let qualite = null;
+      const infoCls = require('../market-intelligence/instrument-classifier').classifier(m.symbol, { provider: m.provider });
+      const ignorerFermeturesMarche = infoCls.reconnu && !infoCls.continu;
       if (deps.qualite && typeof deps.qualite.analyser === 'function') {
-        qualite = deps.qualite.analyser(closes, { timeframe: m.tf });
+        qualite = deps.qualite.analyser(closes, { timeframe: m.tf, ignorerFermeturesMarche });
         if (!qualite.ok) {
           const graves = qualite.problemes.filter(p => p.gravite === 'critique').map(p => p.detail);
           resultats.push({ ...m, verdict: `données non fiables — ${graves.join(' ; ')}`, qualite });
@@ -955,7 +957,7 @@ async function verifierBrut(force = false) {
             const r2 = await deps.market.getCandles(m.symbol, t, 300, m.provider);
             if(r2.offline||r2.source==='cache'||(r2.provider&&r2.provider!==m.provider)){indisponibles.push(t+' (hors ligne)');continue;}
             const cl2 = (r2.candles || []).filter(x => x.closed !== false);
-            if (cl2.length >= 20 && (!deps.signals.fraicheur||deps.signals.fraicheur(cl2,t).ok) && (!deps.qualite||deps.qualite.analyser(cl2,{timeframe:t}).ok)) {
+            if (cl2.length >= 20 && (!deps.signals.fraicheur||deps.signals.fraicheur(cl2,t).ok) && (!deps.qualite||deps.qualite.analyser(cl2,{timeframe:t,ignorerFermeturesMarche}).ok)) {
               // MÊME profil, même seuils : la confluence ne doit pas juger avec
               // des règles que la stratégie n'a pas demandées.
               parTF.push({ tf: t, verdict: deps.signals.detect(cl2, { symbol: m.symbol, timeframe: t }, optionsMoteur) });
