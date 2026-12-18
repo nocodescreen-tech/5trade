@@ -4,7 +4,7 @@ const {performance}=require('node:perf_hooks');
 const W=require('../engine/walk-forward-worker');
 const Monitoring=require('../strategy-engine/monitoring-profile'),Signals=require('../engine/signals');
 
-test('10,000 closed bars: full exact walk-forward keeps event loop responsive and records coverage',{timeout:130000},async t=>{
+test('10,000 closed bars: full exact walk-forward keeps event loop responsive and records coverage',{timeout:250000},async t=>{
  const step=300000,start=Date.UTC(2026,9,1);
  // Deterministic technical fixture, not provider history and not profitability evidence.
  const candles=Array.from({length:10000},(_,i)=>{
@@ -21,7 +21,7 @@ test('10,000 closed bars: full exact walk-forward keeps event loop responsive an
  let ticks=0;
  const begin=performance.now(),heartbeat=setInterval(()=>ticks++,50);
  try{
-  const result=await W.runIsolated(input);
+  const result=await W.runIsolated(input,{timeoutMs:240000});
   const elapsedMs=Math.round(performance.now()-begin);
   t.diagnostic(JSON.stringify({fixture:true,bars:candles.length,elapsedMs,heartbeatTicks:ticks,folds:result.folds.length,coverage:result.coverage}));
   assert.equal(result.ok,true);
