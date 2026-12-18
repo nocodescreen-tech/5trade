@@ -1,0 +1,13 @@
+{
+  "continuousNativeVenues": [
+    "deriv-synthetic",
+    "binance-spot"
+  ],
+  "gatedVenuesRequiringSessionReplay": [
+    "forex",
+    "metaux",
+    "twelvedata",
+    "yahoo"
+  ],
+  "noSyntheticGapFill": true
+}

@@ -1,0 +1,51 @@
+{
+  "project": "nocodescreen-tech/5trade",
+  "generatedAt": "2026-12-18T01:15:00.000Z",
+  "mainSha": "92b718ad8c5896bfa0c7b0876bc17b91a6c0fa71",
+  "rollbackSha": "40868fe4ea91f329464fd7f3f0196b9104f46576",
+  "mergedPrs": [
+    211
+  ],
+  "localVerification": {
+    "npmTest": {
+      "passed": 1916,
+      "failed": 0,
+      "skipped": 12,
+      "note": "12 skipped due to absent external dependencies (PostgreSQL/live providers)"
+    },
+    "playwrightAuthenticatedSmoke": {
+      "status": "passed",
+      "modes": [
+        "desktop",
+        "mobile",
+        "desktop-light",
+        "mobile-light"
+      ]
+    }
+  },
+  "ciRunsOnMain": {
+    "dependency-security": {
+      "id": 50197623840,
+      "conclusion": "success",
+      "sha": "92b718ad8c5896bfa0c7b0876bc17b91a6c0fa71"
+    },
+    "verifier": {
+      "id": 50197623886,
+      "conclusion": "success",
+      "sha": "92b718ad8c5896bfa0c7b0876bc17b91a6c0fa71"
+    },
+    "pr211-container-integration": {
+      "id": 50183909374,
+      "conclusion": "success",
+      "sha": "d7aea08b8e53ae6bdd1f0481e748a4d3e021313f"
+    }
+  },
+  "verdict": "NO-GO COMMERCIAL",
+  "blockingExternalAccess": [
+    "Hostless live URL & authenticated owner session (/healthz, /api/system/health, /api/system/operations, /api/scan?source=automatique, /api/alerts/diagnostic)",
+    "Production PostgreSQL R2 backup/restore drill verification (PROD_DATABASE_URL + R2 secrets)",
+    "Live authorized [TEST] Telegram + Gmail delivery confirmation",
+    "Live Deriv Demo execution receipt & broker reconciliation",
+    "Authenticated GitHub Issue #163 update"
+  ]
+}

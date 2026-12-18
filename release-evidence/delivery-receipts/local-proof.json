@@ -1,0 +1,5 @@
+{
+  "ledger": "api/delivery/test-delivery-ledger.js",
+  "outbox": "api/delivery/telegram-outbox.js",
+  "liveTestReceipt": "PENDING_OWNER_AUTHORIZATION_AND_HOSTLESS_ACCESS"
+}

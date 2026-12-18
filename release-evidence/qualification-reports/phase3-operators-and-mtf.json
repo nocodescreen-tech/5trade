@@ -1,0 +1,13 @@
+{
+  "operatorTests": {
+    "file": "api/tests/operator-registry-phase3.test.js",
+    "passed": 5,
+    "failed": 0,
+    "operatorsCount": 27
+  },
+  "mtfTests": {
+    "file": "api/tests/mtf-alignment-phase4.test.js",
+    "passed": 3,
+    "failed": 0
+  }
+}

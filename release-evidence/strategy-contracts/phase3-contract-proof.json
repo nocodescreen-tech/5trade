@@ -1,0 +1,7 @@
+{
+  "testFile": "api/tests/strategy-contract-phase3.test.js",
+  "passed": 2,
+  "failed": 0,
+  "sha256CanonicalSupported": true,
+  "significantChangeRequalificationTrigger": true
+}

@@ -1,0 +1,6 @@
+{
+  "engine": "api/strategy-engine/operational-qualification.js",
+  "costStressMultiplier": 1.5,
+  "bootstrapBlockLowerBoundCheck": true,
+  "stabilityWindowRatio": "2/3"
+}

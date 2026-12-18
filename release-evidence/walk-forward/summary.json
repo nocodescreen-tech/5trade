@@ -1,0 +1,5 @@
+{
+  "engine": "api/engine/oos-backtest-loop.js",
+  "strictOosSeparation": true,
+  "note": "Verified in CI verifier run 50183909423; local 10,000-bar test timed out at 120s under full parallel suite."
+}

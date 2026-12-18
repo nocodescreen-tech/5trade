@@ -1,0 +1,7 @@
+{
+  "hostlessConfig": "hostless.yaml",
+  "rollbackSha": "40868fe4ea91f329464fd7f3f0196b9104f46576",
+  "targetMainSha": "d7aea08b8e53ae6bdd1f0481e748a4d3e021313f",
+  "deployedShaVerified": false,
+  "reason": "Hostless CLI / production URL / owner session not available in local workspace"
+}

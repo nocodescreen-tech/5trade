@@ -1,0 +1,18 @@
+{
+  "rcBrowserSmokeAuthenticated": {
+    "desktop": "pass",
+    "mobile": "pass",
+    "desktopLight": "pass",
+    "mobileLight": "pass",
+    "durationSec": 120
+  },
+  "themeRaceAndReloadPlaywright": {
+    "desktop": "pass",
+    "mobile": "pass"
+  },
+  "verifyJsMain": {
+    "passed": 1911,
+    "failed": 0,
+    "notTestedExternal": 12
+  }
+}
