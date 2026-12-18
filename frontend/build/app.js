@@ -972,7 +972,14 @@ function Auth({
       marginTop: 7,
       lineHeight: 1.5
     }
-  }, "8 caract\xE8res minimum, avec majuscule, minuscule et chiffre. Un code de v\xE9rification sera envoy\xE9 par email.")), err && /*#__PURE__*/React.createElement("div", {
+  }, "8 caract\xE8res minimum, avec majuscule, minuscule et chiffre. Un code de v\xE9rification sera envoy\xE9 par email."), /*#__PURE__*/React.createElement("p", {
+    style: {
+      fontSize: 10.5,
+      color: 'var(--muted)',
+      marginTop: 6,
+      lineHeight: 1.45
+    }
+  }, "Avertissement : 5TRADE est un outil logiciel d'analyse technique et de backtest. Il ne fournit aucun conseil en investissement ; le trading comporte un risque \xE9lev\xE9 de perte en capital.")), err && /*#__PURE__*/React.createElement("div", {
     style: {
       background: 'rgba(239,68,68,.12)',
       border: '1px solid rgba(239,68,68,.35)',
@@ -18117,7 +18124,7 @@ function WorkstationNav({
   const [query, setQuery] = useState('');
   const h = React.createElement;
   const norm = s => String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
-  const groups = [['MARCHÉS', ['live', 'radar', 'signals', 'macro', 'analyze', 'news']], ['RECHERCHE', ['strategies', 'patterns', 'quant', 'add', 'history', 'termes']], ['PILOTAGE', ['pilote', 'risk', 'journal', 'alerts', 'outils', 'systeme']]];
+  const groups = [['MARCHÉS', ['live', 'radar', 'signals', 'macro', 'analyze', 'news']], ['RECHERCHE', ['strategies', 'patterns', 'quant', 'add', 'history', 'termes']], ['PILOTAGE', ['pilote', 'risk', 'journal', 'alerts', 'outils', 'systeme', 'billing']]];
   const filtered = items.filter(n => (!n.hidden || query.trim()) && (!query.trim() || norm(n.label).includes(norm(query.trim()))));
   const navButton = n => h('button', {
     key: n.id,
@@ -18232,6 +18239,7 @@ const ROUTE_TO_TAB = {
   '/alerts': 'alerts',
   '/tools': 'outils',
   '/system': 'systeme',
+  '/billing': 'billing',
   '/patterns': 'patterns'
 };
 const TAB_TO_ROUTE = {
@@ -18253,7 +18261,8 @@ const TAB_TO_ROUTE = {
   news: '/news',
   alerts: '/alerts',
   outils: '/tools',
-  systeme: '/system'
+  systeme: '/system',
+  billing: '/billing'
 };
 function Dashboard({
   user,
@@ -18550,6 +18559,10 @@ function Dashboard({
     id: 'systeme',
     label: 'Système',
     icon: 'fa-shield-halved'
+  }, {
+    id: 'billing',
+    label: 'Abonnement',
+    icon: 'fa-credit-card'
   }];
   const [headerOpen, setHeaderOpen] = useState(false);
   const rootTab = workspaceRoot(tab);
@@ -18867,7 +18880,14 @@ function Dashboard({
     history: history
   }), tab === 'termes' && /*#__PURE__*/React.createElement(Termes, null), tab === 'news' && /*#__PURE__*/React.createElement(NewsPage, null), tab === 'alerts' && /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement(OperationsCenter, {
     notificationsOnly: true
-  }), /*#__PURE__*/React.createElement(Alertes, null)), tab === 'outils' && /*#__PURE__*/React.createElement(Outils, null), tab === 'systeme' && /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement(OperationsCenter, null), /*#__PURE__*/React.createElement(Systeme, null))))), /*#__PURE__*/React.createElement("nav", {
+  }), /*#__PURE__*/React.createElement(Alertes, null)), tab === 'outils' && /*#__PURE__*/React.createElement(Outils, null), tab === 'systeme' && /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement(OperationsCenter, null), /*#__PURE__*/React.createElement(Systeme, null)), tab === 'billing' && (typeof BillingAccountPage === 'function' ? /*#__PURE__*/React.createElement(BillingAccountPage, {
+    api: api
+  }) : /*#__PURE__*/React.createElement("div", {
+    className: "panel",
+    style: {
+      padding: 18
+    }
+  }, "Module Abonnement non charg\xE9 \u2014 rechargez avec Ctrl+Maj+R."))))), /*#__PURE__*/React.createElement("nav", {
     className: "mobile-nav",
     "aria-label": "Navigation mobile"
   }, NAV.filter(n => NAV_PRINCIPAL.includes(n.id)).map(n => /*#__PURE__*/React.createElement("button", {

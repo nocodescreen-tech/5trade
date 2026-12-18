@@ -155,3 +155,29 @@ test('legal documents expose versioned financial risk disclaimer and RGPD rights
   assert.ok(Legal.DOCUMENTS.privacy.rights.some((r) => r.includes('/api/account/export')));
   assert.ok(Legal.DOCUMENTS.privacy.rights.some((r) => r.includes('DELETE /api/account')));
 });
+
+test('enforceAiQuota blocks free users at limit with HTTP 402 and allows owner', async () => {
+  await withTempUsersStore(async () => {
+    const { enforceAiQuota } = require('../security/quotas');
+    const u = await Users.createUser({ email: 'limit@example.com', username: 'limit', password: 'Password2026' });
+    await Users.incrementAiUsage(u.id, 10);
+
+    const mockRes = () => {
+      const r = { statusCode: 200, body: null };
+      r.status = (c) => { r.statusCode = c; return r; };
+      r.json = (b) => { r.body = b; return r; };
+      return r;
+    };
+
+    let nextCalled = false;
+    const resBlocked = mockRes();
+    await enforceAiQuota('maxAiCallsPerMonth')({ session: { userId: u.id, role: 'user', plan: 'free' } }, resBlocked, () => { nextCalled = true; });
+    assert.equal(nextCalled, false);
+    assert.equal(resBlocked.statusCode, 402);
+    assert.equal(resBlocked.body.code, 'AI_QUOTA_EXCEEDED');
+
+    let ownerNext = false;
+    await enforceAiQuota('maxAiCallsPerMonth')({ session: { userId: 'owner', role: 'owner' } }, mockRes(), () => { ownerNext = true; });
+    assert.equal(ownerNext, true);
+  });
+});

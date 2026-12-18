@@ -548,6 +548,9 @@ function Auth({ onLogin }) {
                       <p style={{ fontSize:11, color:'var(--dim)', marginTop:7, lineHeight:1.5 }}>
                         8 caractères minimum, avec majuscule, minuscule et chiffre. Un code de vérification sera envoyé par email.
                       </p>
+                      <p style={{ fontSize:10.5, color:'var(--muted)', marginTop:6, lineHeight:1.45 }}>
+                        Avertissement : 5TRADE est un outil logiciel d'analyse technique et de backtest. Il ne fournit aucun conseil en investissement ; le trading comporte un risque élevé de perte en capital.
+                      </p>
                     </>)}
 
                     {err && <div style={{ background:'rgba(239,68,68,.12)', border:'1px solid rgba(239,68,68,.35)',
@@ -9567,7 +9570,7 @@ function WorkstationNav({ items, current, onNavigate, compact, onToggle }) {
   const groups = [
     ['MARCHÉS',['live','radar','signals','macro','analyze','news']],
     ['RECHERCHE',['strategies','patterns','quant','add','history','termes']],
-    ['PILOTAGE',['pilote','risk','journal','alerts','outils','systeme']]
+    ['PILOTAGE',['pilote','risk','journal','alerts','outils','systeme','billing']]
   ];
   const filtered = items.filter(n => (!n.hidden || query.trim()) && (!query.trim() || norm(n.label).includes(norm(query.trim()))));
   const navButton = n => h('button',{key:n.id,type:'button',title:n.label,'aria-label':n.label,className:'workspace-nav-link'+(current===n.id?' is-active':''),'aria-current':current===n.id?'page':undefined,onClick:()=>{onNavigate(n.id);setQuery('');}},h('i',{className:'fas '+n.icon,'aria-hidden':true}),h('span',null,n.label));
@@ -9614,6 +9617,7 @@ const ROUTE_TO_TAB = {
   '/alerts': 'alerts',
   '/tools': 'outils',
   '/system': 'systeme',
+  '/billing': 'billing',
   '/patterns': 'patterns'
 };
 
@@ -9636,7 +9640,8 @@ const TAB_TO_ROUTE = {
   news: '/news',
   alerts: '/alerts',
   outils: '/tools',
-  systeme: '/system'
+  systeme: '/system',
+  billing: '/billing'
 };
 
 function Dashboard({ user, onLogout, pendingCommand, onCommandConsumed, themeMode, onToggleTheme, quickActions }) {
@@ -9809,7 +9814,8 @@ function Dashboard({ user, onLogout, pendingCommand, onCommandConsumed, themeMod
     // Le modèle et le risque sont deux entrées de premier niveau du produit :
     // ce sont les seules qui disent si un signal vaut quelque chose et de quelle
     // taille le prendre.
-    { id:'systeme',    label:'Système',    icon:'fa-shield-halved' }
+    { id:'systeme',    label:'Système',    icon:'fa-shield-halved' },
+    { id:'billing',    label:'Abonnement', icon:'fa-credit-card' }
   ];
 
   const [headerOpen,setHeaderOpen]=useState(false);
@@ -9928,6 +9934,7 @@ function Dashboard({ user, onLogout, pendingCommand, onCommandConsumed, themeMod
             {tab === 'alerts' && <><OperationsCenter notificationsOnly/><Alertes /></>}
             {tab === 'outils' && <Outils />}
             {tab === 'systeme' && <><OperationsCenter/><Systeme /></>}
+            {tab === 'billing' && (typeof BillingAccountPage === 'function' ? <BillingAccountPage api={api} /> : <div className="panel" style={{padding:18}}>Module Abonnement non chargé — rechargez avec Ctrl+Maj+R.</div>)}
           </Garde>
         </>)}
       </main>

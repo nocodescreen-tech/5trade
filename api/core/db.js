@@ -292,14 +292,18 @@ const loadComptes = ()     => kvGet('comptes', {});
 const saveComptes = (c)    => kvSet('comptes', c);
 
 // ── Base de connaissance (stratégies) ──
-async function listStrategies() {
+async function listStrategies(userId = null) {
   if (usePg) {
-    const rows = await sql`select data from strategies order by created_at desc`;
+    const rows = userId
+      ? await sql`select data from strategies where coalesce(data->>'userId','owner') = ${userId} order by created_at desc`
+      : await sql`select data from strategies order by created_at desc`;
     return rows.map(r => r.data);
   }
   const map = await kvGet('strategies', {});
-  return Object.values(map).sort((a, b) =>
-    new Date(b.createdAt || b.uploadDate || 0) - new Date(a.createdAt || a.uploadDate || 0));
+  return Object.values(map)
+    .filter(s => !userId || (s.userId || 'owner') === userId)
+    .sort((a, b) =>
+      new Date(b.createdAt || b.uploadDate || 0) - new Date(a.createdAt || a.uploadDate || 0));
 }
 
 // JSON fallback is serialized for strategy writes as well as compare-and-swap.
@@ -324,28 +328,34 @@ async function replaceStrategyRecord(previous,next) {
     return true;
   });
 }
-async function saveStrategyRecord(strategy) {
+async function saveStrategyRecord(strategy, userId = null) {
+  const doc = userId && !strategy.userId ? { ...strategy, userId } : strategy;
   if (usePg) {
     await sql`
-      insert into strategies (id, data) values (${strategy.id}, ${sql.json(strategy)})
-      on conflict (id) do update set data = ${sql.json(strategy)}`;
-    return strategy;
+      insert into strategies (id, data) values (${doc.id}, ${sql.json(doc)})
+      on conflict (id) do update set data = ${sql.json(doc)}`;
+    return doc;
   }
   return serialStrategies(async()=>{
     const map = await kvGet('strategies', {});
-    map[strategy.id] = strategy;
+    map[doc.id] = doc;
     await kvSet('strategies', map);
-    return strategy;
+    return doc;
   });
 }
 
-async function removeStrategyRecord(id) {
+async function removeStrategyRecord(id, userId = null) {
   if (usePg) {
-    await sql`delete from strategies where id = ${id}`;
+    if (userId) {
+      await sql`delete from strategies where id = ${id} and coalesce(data->>'userId','owner') = ${userId}`;
+    } else {
+      await sql`delete from strategies where id = ${id}`;
+    }
     return true;
   }
   return serialStrategies(async()=>{
     const map = await kvGet('strategies', {});
+    if (userId && map[id] && (map[id].userId || 'owner') !== userId) return false;
     delete map[id];
     await kvSet('strategies', map);
     return true;
@@ -371,27 +381,32 @@ async function withTradeTransaction(fn){
  tradeSerial=task.catch(()=>{});return task;
 }
 
-async function listTrades() {
+async function listTrades(userId = null) {
   if (usePg) {
-    const rows = await sql`select data from trades order by created_at desc`;
+    const rows = userId
+      ? await sql`select data from trades where coalesce(data->>'userId','owner') = ${userId} order by created_at desc`
+      : await sql`select data from trades order by created_at desc`;
     return rows.map(r => r.data);
   }
   const map = await kvGet('trades', {});
-  return Object.values(map).sort((a, b) =>
-    new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
+  return Object.values(map)
+    .filter(t => !userId || (t.userId || 'owner') === userId)
+    .sort((a, b) =>
+      new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
 }
 
-async function saveTradeRecord(trade) {
+async function saveTradeRecord(trade, userId = null) {
+  const doc = userId && !trade.userId ? { ...trade, userId } : trade;
   if (usePg) {
     await sql`
-      insert into trades (id, data) values (${trade.id}, ${sql.json(trade)})
-      on conflict (id) do update set data = ${sql.json(trade)}`;
-    return trade;
+      insert into trades (id, data) values (${doc.id}, ${sql.json(doc)})
+      on conflict (id) do update set data = ${sql.json(doc)}`;
+    return doc;
   }
   const map = await kvGet('trades', {});
-  map[trade.id] = trade;
+  map[doc.id] = doc;
   await kvSet('trades', map);
-  return trade;
+  return doc;
 }
 
 async function removeTradeRecord(id) {
