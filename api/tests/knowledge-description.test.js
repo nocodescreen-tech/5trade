@@ -68,15 +68,31 @@ test('knowledge can retry the same NVIDIA chain when a long deadline remains',as
   assert.equal(calls,3);
 });
 
-test('deep analysis requires source evidence and preserves unsupported conditions',()=>{
+test('deep analysis requires source evidence and auto-validates when no technical blockers exist',()=>{
   const source='Balayage puis retour. TP au POC.';
   const deep={...valid,seuilAlignes:null,regles:[],obligatoires:[],marches:['Deriv'],objectifs:['POC'],risques:[],conditionsNonImplementees:['POC'],incertitudes:[],preuves:[{extrait:'TP au POC.',condition:'Objectif POC'}]};
   assert.deepEqual(JSON.parse(validerFicheDescription(JSON.stringify(deep),source)),deep);
   assert.throws(()=>validerFicheDescription(JSON.stringify({...deep,preuves:[{extrait:'TP fictif',condition:'fake'}]}),source));
   assert.throws(()=>validerFicheDescription(raw,source));
-  const {bilanExecutabilite}=require('../core/knowledge-description');
+  const {bilanExecutabilite, normaliserMarchesDeclares}=require('../core/knowledge-description');
   assert.equal(bilanExecutabilite(deep,{}).statut,'a_verifier');
+
+  const complet={...valid,regles:['R1'],timeframes:['1m','5m'],invalidation:'Derrière la mèche',objectif:'2R',conditionsNonImplementees:[],incertitudes:[]};
+  const bilanOk=bilanExecutabilite(complet,{});
+  assert.equal(bilanOk.statut,'valide');
+  assert.equal(bilanOk.autoValide,true);
+  assert.equal(bilanOk.blocages.length,0);
+  assert.ok(bilanOk.avertissements.length>=2);
+
   const signals=require('../engine/signals');
-  const p=signals.profilDepuisStrategie({id:'review',actif:true,knowledgeReview:{statut:'a_verifier'},moteur:{regles:['R1'],seuilRegles:1,timeframes:['1m']}});
-  assert.equal(p.executable,false);
+  const pBlocked=signals.profilDepuisStrategie({id:'review',actif:true,knowledgeReview:{statut:'a_verifier'},moteur:{regles:['R1'],seuilRegles:1,timeframes:['1m']}});
+  assert.equal(pBlocked.executable,false);
+
+  const mNorm=signals.normaliserMoteur({regles:['R1'],timeframes:['1m','5m']});
+  assert.equal(mNorm.seuilRegles,1);
+  const pOk=signals.profilDepuisStrategie({id:'auto-ok',actif:true,knowledgeReview:bilanOk,moteur:mNorm});
+  assert.equal(pOk.executable,true);
+
+  assert.deepEqual(normaliserMarchesDeclares(['XAUUSD','Deriv']),['metaux','synthetique']);
+  assert.deepEqual(normaliserMarchesDeclares([]),['*']);
 });

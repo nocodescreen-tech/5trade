@@ -1739,6 +1739,12 @@ app.put('/api/knowledge/:id', requireAuth, async (req, res) => {
       return res.status(400).json({ error: 'Contenu rejeté par la quarantaine : motif de code exécutable interdit' });
     }
 
+    const marchesRaw = 'supportedMarkets' in (req.body || {}) ? req.body.supportedMarkets
+      : ('marches' in (req.body || {}) ? req.body.marches : null);
+    const marchesMaj = marchesRaw !== null
+      ? normaliserMarchesDeclares(marchesRaw)
+      : (existante.supportedMarkets || existante.marches || null);
+
     const maj = {
       ...existante,
       title: titreFinal,
@@ -1751,11 +1757,29 @@ app.put('/api/knowledge/:id', requireAuth, async (req, res) => {
       // Fonctionnement : normalisé avant enregistrement, aucune valeur hors
       // bornes n'entre en base. Un moteur vide (null) garde la déduction
       // automatique depuis le texte.
-      moteur: 'moteur' in (req.body || {})
-        ? (req.body.moteur ? Signals.normaliserMoteur(req.body.moteur) : null)
-        : (existante.moteur || null),
+      moteur: moteurAudit,
+      ...(marchesMaj ? { supportedMarkets: marchesMaj, marches: marchesMaj } : {}),
       updatedAt: new Date().toISOString()
     };
+
+    if ('moteur' in (req.body || {}) && maj.moteur) {
+      const checkMoteur = Signals.profilDepuisStrategie(maj, { ignorerReview: true, ignorerActif: true });
+      if (checkMoteur.executable) {
+        if (maj.knowledgeReview?.statut === 'a_verifier') {
+          maj.knowledgeReview = {
+            ...maj.knowledgeReview,
+            statut: 'valide',
+            blocages: [],
+            verifiedAt: new Date().toISOString(),
+            verifiedBy: req.user?.email || req.user?.username || 'manual-edit'
+          };
+        }
+        if (req.body.actif === undefined) maj.actif = true;
+      }
+    }
+    if (req.body && req.body.actif !== undefined) {
+      maj.actif = Boolean(req.body.actif);
+    }
 
     const modificationReelle=titreFinal!==existante.title||contenuFinal!==existante.content||maj.type!==existante.type||
        JSON.stringify(maj.moteur)!==JSON.stringify(existante.moteur||null);
@@ -1854,6 +1878,8 @@ app.post('/api/knowledge', requireAuth, async (req, res) => {
     if (quarantine.reasons.some(r => r.includes('code exécutable'))) {
       return res.status(400).json({ error: 'Contenu rejeté par la quarantaine : motif de code exécutable interdit' });
     }
+    const marchesRaw = req.body?.supportedMarkets ?? req.body?.marches ?? null;
+    const supportedMarkets = marchesRaw ? normaliserMarchesDeclares(marchesRaw) : ['*'];
     const strategy = {
       id: newId('man_'),
       title,
@@ -1861,6 +1887,8 @@ app.post('/api/knowledge', requireAuth, async (req, res) => {
       type: type || 'strategy',
       source: source || 'manual',
       ...((!type||type==='strategy')?{actif:true}:{}),
+      supportedMarkets,
+      marches: supportedMarkets,
       tags: extractTags(content),
       // Fonctionnement défini à la création (facultatif) : la stratégie sait
       // alors exactement comment analyser, sans dépendre du texte.
@@ -1882,7 +1910,7 @@ app.post('/api/knowledge', requireAuth, async (req, res) => {
       } catch (_) {}
     }
     await saveStrategy(finalStrategy);
-    res.json({ success: true, strategy: finalStrategy, completion });
+    res.json({ success: true, strategy: finalStrategy, profil: Signals.profilDepuisStrategie(finalStrategy), completion });
   } catch (error) {
     res.status(500).json({ error: error.message });
   }
@@ -2846,14 +2874,71 @@ async function strategiesForSignal(verdict) {
  */
 async function profilsStrategies() {
   const strategies = await loadAllStrategies();
+  const { marchesDeclares } = require('./strategy-engine/strategy-contract');
   return (strategies || []).map(x => {
     const p=require('./strategy-engine/monitoring-profile').profilDeclare(x,Signals.profilDepuisStrategie);
     const actif=require('./strategy-engine/library-state').monitoringEnabled(x);
     const executabilite = !actif ? 'inactive' : x.type && x.type !== 'strategy' ? 'documentation'
       : p.executable === false || p.partiel || p.reglesEcartees?.length || p.filtresEcartes?.length || p.timeframesRefusees?.length || !p.regles?.length ? 'incomplete' : 'executable';
-    return {...p,actif,monitoringEnabled:actif,etatBibliotheque:require('./strategy-engine/library-state').libraryState(x),executabilite,rentabiliteVerifiee:false};
+    const marches = marchesDeclares(x);
+    return {...p,actif,monitoringEnabled:actif,etatBibliotheque:require('./strategy-engine/library-state').libraryState(x),executabilite,marches:marches.length?marches:(p.marches||[]),knowledgeReview:x.knowledgeReview||null,rentabiliteVerifiee:false};
   });
 }
+
+app.post('/api/strategies/:id/valider', requireAuth, async (req, res) => {
+  try {
+    const strategies = await loadAllStrategies().catch(() => []);
+    const doc = (strategies || []).find(x => x.id === req.params.id);
+    if (!doc) return res.status(404).json({ success: false, error: 'Stratégie introuvable' });
+
+    const body = req.body || {};
+    if (body.actif === false) {
+      const maj = { ...doc, actif: false, updatedAt: new Date().toISOString() };
+      await saveStrategy(maj, doc);
+      return res.json({ success: true, strategy: maj, profil: Signals.profilDepuisStrategie(maj) });
+    }
+
+    let candidat = { ...doc };
+    if (body.moteur && typeof body.moteur === 'object') {
+      candidat.moteur = Signals.normaliserMoteur(body.moteur);
+    }
+    if (body.supportedMarkets !== undefined || body.marches !== undefined) {
+      const m = normaliserMarchesDeclares(body.supportedMarkets ?? body.marches);
+      candidat.supportedMarkets = m;
+      candidat.marches = m;
+    } else if (!candidat.supportedMarkets?.length && !candidat.marches?.length) {
+      const existingMarches = candidat.structured?.marchesDeclares;
+      const m = existingMarches?.length ? normaliserMarchesDeclares(existingMarches) : ['*'];
+      candidat.supportedMarkets = m;
+      candidat.marches = m;
+    }
+    if (candidat.moteur?.regles?.length && candidat.moteur.seuilRegles > candidat.moteur.regles.length) {
+      candidat.moteur = { ...candidat.moteur, seuilRegles: candidat.moteur.regles.length };
+    }
+
+    const check = Signals.profilDepuisStrategie(candidat, { ignorerReview: true, ignorerActif: true });
+    if (!check.executable) {
+      return res.status(422).json({ success: false, error: check.motif || 'Stratégie non exécutable', erreurs: check.erreurs || [] });
+    }
+
+    const maj = {
+      ...candidat,
+      actif: true,
+      knowledgeReview: {
+        ...(doc.knowledgeReview || {}),
+        statut: 'verifie',
+        blocages: [],
+        verifiedAt: new Date().toISOString(),
+        verifiedBy: req.user?.email || req.user?.username || 'manual'
+      },
+      updatedAt: new Date().toISOString()
+    };
+    await saveStrategy(maj, doc);
+    return res.json({ success: true, strategy: maj, profil: Signals.profilDepuisStrategie(maj) });
+  } catch (e) {
+    return res.status(500).json({ success: false, error: e.message });
+  }
+});
 
 // Registre des fiches : ce que le moteur sait réellement exécuter, avec la version
 // exacte des règles. Lecture seule.
@@ -2980,7 +3065,7 @@ function decouperEnSections(texte, maxParFiche = 15000) {
  * Transforme UN texte de strategie en fiche exploitable, sans l'enregistrer.
  * Sortie de la route pour pouvoir traiter plusieurs sections d'un document.
  */
-const { validerFicheDescription, bilanExecutabilite } = require('./core/knowledge-description');
+const { validerFicheDescription, bilanExecutabilite, normaliserMarchesDeclares } = require('./core/knowledge-description');
 const rechercheStrategieEcrite=require('./core/written-strategy-research');
 async function structurerTexte(texte, deadline, tentative = 0) {
   try {
@@ -3078,10 +3163,14 @@ Le JSON ci-dessus est un EXEMPLE de format, pas de valeurs à recopier. Le style
     style: fiche.style || null,
     timeframes,
     seuilAlignes: fiche.seuilAlignes,
+    seuilRegles: Math.min(2, Math.max(1, reglesConnues.length)),
     seuilForce: fiche.seuilForce
   });
 
+  const supportedMarkets = normaliserMarchesDeclares(fiche.marches);
   const knowledgeReview = bilanExecutabilite(fiche, moteur);
+  const checkTechnique = Signals.profilDepuisStrategie({ id: 'precheck', actif: true, knowledgeReview, moteur }, { ignorerReview: true, ignorerActif: true });
+  const actifAuto = knowledgeReview.statut === 'valide' && checkTechnique.executable === true && moteur.regles.length > 0;
   // Persist the AI-assisted edit as sourced research, never a silent runtime override.
   const completionEcrite=require('./core/written-strategy-completion');
   recherche.completion=await completionEcrite.completer(fiche,recherche,analyserIA,{deadline});
@@ -3108,7 +3197,9 @@ Le JSON ci-dessus est un EXEMPLE de format, pas de valeurs à recopier. Le style
     content: contenu,
     type: 'strategy',
     source: 'decrite',
-    actif: true,
+    actif: actifAuto,
+    supportedMarkets,
+    marches: supportedMarkets,
     knowledgeReview,
     sourceAnalysis: fiche,
     researchPlan: recherche,
@@ -3139,7 +3230,7 @@ Le JSON ci-dessus est un EXEMPLE de format, pas de valeurs à recopier. Le style
     moteur,
     profil,
     fiche,
-    lecture: `Règles ${(profil.regles || []).join(' + ') || 'aucune règle native'} · fiche à vérifier`
+    lecture: `Règles ${(profil.regles || []).join(' + ') || 'aucune règle native'} · ${actifAuto ? 'activée automatiquement' : 'fiche à vérifier'}`
       + (profil.style ? ` · style ${profil.style}` : '')
       + (profil.timeframes ? ` · unités ${profil.timeframes.join('/')}` : '')
       + (profil.seuilAlignes ? ` · alignement sur ${profil.seuilAlignes}` : '')
@@ -4091,7 +4182,12 @@ app.post('/api/backtest/validation', requireAuth, async (req,res) => {
     const profil=require('./strategy-engine/monitoring-profile').profilDeclare(doc,Signals.profilDepuisStrategie);
     const compatible=require('./strategy-engine/strategy-contract').filtrerParClasse([doc],symbol,{provider:src.provider});
     if (doc.actif===false || profil.executable===false || profil.partiel || !compatible.compatibles.length) {
-      return res.status(422).json({success:false,error:'Stratégie incomplète, inactive ou incompatible'});
+      const raisons = [];
+      if (doc.actif === false) raisons.push('stratégie inactive (désactivée)');
+      if (profil.executable === false) raisons.push(...(profil.erreurs || ['profil non exécutable']));
+      if (profil.partiel) raisons.push('règles partielles (indicateurs non natifs)');
+      if (!compatible.compatibles.length) raisons.push(`marché incompatible avec ${symbol}`);
+      return res.status(422).json({success:false,error:raisons.join(' ; '),erreurs:raisons});
     }
     const data=await Market.getCandles(symbol,tf,count,src.provider || undefined);
     if(data.offline||data.source==='cache'||!data.provider||(src.provider&&data.provider!==src.provider))return res.status(503).json({success:false,error:'Historique source indisponible'});

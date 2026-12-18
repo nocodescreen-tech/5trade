@@ -777,6 +777,9 @@ function normaliserMoteur(m = {}) {
     ? Math.round(borner(m.seuilAlignes,1,obligated||tf.length,seuilParDefaut))
     : null;
 
+  const maxRegles = Math.max(1, brutes.length);
+  const seuilReglesDefaut = Math.min(MOTEUR_DEFAUT.seuilRegles, maxRegles);
+
   return {
     regles: brutes.length ? [...new Set(brutes)] : [],
     // Demande de règles qui n'existent pas (typiquement « R5 ») : on la remonte au
@@ -794,8 +797,7 @@ function normaliserMoteur(m = {}) {
       ? [...new Set(m.filtres.filter(f => !CLES_FILTRES.includes(f)))].slice(0, 5) : [],
     // Le nombre de règles disponibles n'est pas fixe : une stratégie peut croiser
     // 1, 2, 3… critères. Le seuil suit le nombre réel de règles du moteur.
-    seuilRegles: Math.round(borner(m.seuilRegles, 1,
-      Object.keys(TOUTES_REGLES).length, MOTEUR_DEFAUT.seuilRegles)),
+    seuilRegles: Math.round(borner(m.seuilRegles, 1, maxRegles, seuilReglesDefaut)),
     // Filtres exigés : des conditions qui ne votent pas mais qui bloquent.
     filtres: Array.isArray(m.filtres)
       ? [...new Set(m.filtres.filter(f => CLES_FILTRES.includes(f)))].slice(0, 5) : [],
@@ -828,7 +830,7 @@ const MOTIFS_REGLE = [
   { regles: ['R1', 'R2', 'R3'], motifs: /price action/ }
 ];
 
-function profilDepuisStrategie(doc) {
+function profilDepuisStrategie(doc, options = {}) {
   const regimesDeclares = Array.isArray(doc.supportedRegimes) ? doc.supportedRegimes
     : (Array.isArray(doc.regimes) ? doc.regimes
       : (doc.structured && Array.isArray(doc.structured.supportedRegimes)
@@ -848,8 +850,8 @@ function profilDepuisStrategie(doc) {
     if (m.timeframesRefusees?.length) erreurs.push('timeframes inconnus : '+m.timeframesRefusees.join(', '));
     if (Array.isArray(doc.moteur.obligatoires) && doc.moteur.obligatoires.some(r=>!regles.includes(r))) erreurs.push('condition obligatoire non implémentée');
     if (m.seuilRegles > regles.length) erreurs.push('seuil supérieur au nombre de règles');
-    if (doc.knowledgeReview?.statut === 'a_verifier') erreurs.push('contrat de stratégie non vérifié');
-    if (doc.actif === false) erreurs.push('stratégie désactivée');
+    if (!options.ignorerReview && doc.knowledgeReview?.statut === 'a_verifier') erreurs.push('contrat de stratégie non vérifié');
+    if (!options.ignorerActif && doc.actif === false) erreurs.push('stratégie désactivée');
     return {
       id: doc.id || null,
       titre: doc.title || null,

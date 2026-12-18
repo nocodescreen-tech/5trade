@@ -1204,8 +1204,9 @@ function AddKnowledge({ refresh }) {
                 </div>
                 {(fiche.fiches || [fiche]).map((r,i) => (
                   <div key={r.strategy.id || i} style={{ marginTop:12, borderTop:'1px solid var(--border)', paddingTop:10, fontSize:12 }}>
-                    <b>{i+1}. {r.strategy.title} — {r.strategy.knowledgeReview ? 'À vérifier' : 'Fiche analysée'}</b>
+                    <b>{i+1}. {r.strategy.title} — {r.strategy.knowledgeReview?.statut === 'a_verifier' ? 'À vérifier (inactive)' : (r.strategy.actif === false ? 'Inactive' : 'Validée et activée')}</b>
                     {r.strategy.knowledgeReview?.blocages?.map((b,j)=><div key={j} style={{color:'#fbbf24',marginTop:4}}>{b}</div>)}
+                    {r.strategy.knowledgeReview?.avertissements?.map((a,j)=><div key={'av'+j} style={{color:'var(--dim)',marginTop:2}}>{a}</div>)}
                     {r.fiche?.marches?.length > 0 && <div>Marchés déclarés : {r.fiche.marches.join(', ')}</div>}
                     {r.fiche?.objectifs?.map((o,j)=><div key={'tp'+j}>Objectif {j+1} : {o}</div>)}
                     {r.fiche?.risques?.map((o,j)=><div key={'risk'+j}>Risque : {o}</div>)}
@@ -1423,8 +1424,10 @@ function Strategies({ strategies, onDelete, onSaved, onAdd }) {
       React.createElement('div',{className:'strategy-meta'},technique[statut]),
       manquants.length>0&&React.createElement('ul',{className:'strategy-meta','aria-label':'Points à corriger'},...manquants.map((x,i)=>React.createElement('li',{key:i},x))),
       p?.regles?.length>0&&React.createElement('div',{className:'strategy-meta'},'Règles : '+p.regles.join(' · ')),
+      p?.timeframes?.length>0&&React.createElement('div',{className:'strategy-meta'},'Unités : '+p.timeframes.join(' / ')),
       p?.obligatoires?.length>0&&React.createElement('div',{className:'strategy-meta'},'Obligatoires : '+p.obligatoires.join(' · ')),
       p?.marches?.length>0&&React.createElement('div',{className:'strategy-meta'},'Marchés : '+p.marches.join(' · ')),
+      p?.knowledgeReview?.blocages?.length>0&&React.createElement('ul',{className:'strategy-meta','aria-label':'Blocages contrat',style:{color:'#fbbf24'}},...p.knowledgeReview.blocages.map((b,i)=>React.createElement('li',{key:i},b))),
       completion&&React.createElement('details',{className:'strategy-meta'},
         React.createElement('summary',null,completion.hypotheses?.length?'Propositions sourcées enregistrées':'Recherche enregistrée, aucune proposition exploitable'),
         React.createElement('p',null,'Propositions de recherche, ni règles exécutées ni qualification.'),
@@ -1469,9 +1472,21 @@ function Strategies({ strategies, onDelete, onSaved, onAdd }) {
     { id:'swing', label:'Swing (1h / 4h / 1d, stop large)' }
   ];
 
+  const MARCHES_INFO = [
+    { id:'*', label:'Tous (*)' },
+    { id:'forex', label:'Forex' },
+    { id:'metaux', label:'Métaux' },
+    { id:'indices', label:'Indices' },
+    { id:'crypto', label:'Crypto' },
+    { id:'energies', label:'Énergies' },
+    { id:'synthetique', label:'Synthétique' }
+  ];
+
   const ouvrirEdition = (s) => {
     setEditing(s.id);
-    setForm({ title: s.title || '', content: s.content || s.structured?.summary || '', type: s.type || 'strategy' });
+    const mInit = Array.isArray(s.supportedMarkets) && s.supportedMarkets.length ? s.supportedMarkets
+      : (Array.isArray(s.marches) && s.marches.length ? s.marches : ['*']);
+    setForm({ title: s.title || '', content: s.content || s.structured?.summary || '', type: s.type || 'strategy', supportedMarkets: mInit });
     setMoteur(s.moteur ? { ...MOTEUR_VIDE, ...s.moteur } : null);
     setErr('');
   };
@@ -1487,6 +1502,22 @@ function Strategies({ strategies, onDelete, onSaved, onAdd }) {
       if (!r.ok) throw new Error(d.error || 'Modification refusée');
       setEditing(null);
       if (onSaved) await onSaved();       // recharge la liste ET les profils
+      setRafraichirProfils(n => n + 1);
+    } catch (e) { setErr(e.message); }
+    finally { setBusy(false); }
+  };
+
+  const validerOuBasculer = async (s, actifVoulu) => {
+    setBusy(true); setErr('');
+    try {
+      const r = await api('/strategies/' + encodeURIComponent(s.id) + '/valider', {
+        method:'POST', headers:{ 'Content-Type':'application/json' },
+        body: JSON.stringify({ actif: actifVoulu })
+      });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok || d.success === false) throw new Error(d.error || 'Validation impossible');
+      if (onSaved) await onSaved();
+      setRafraichirProfils(n => n + 1);
     } catch (e) { setErr(e.message); }
     finally { setBusy(false); }
   };
@@ -1684,6 +1715,20 @@ function Strategies({ strategies, onDelete, onSaved, onAdd }) {
                               onChange={e => setMoteur(m => ({ ...m, swingsWindow: Number(e.target.value) }))} />
                           </label>
                         </div>
+                      <div style={{ display:'flex', gap:8, flexWrap:'wrap', alignItems:'center' }}>
+                        <span style={{ fontSize:11.5, color:'var(--muted)' }}>Marchés :</span>
+                        {MARCHES_INFO.map(mk => (
+                          <label key={mk.id} style={{ display:'flex', gap:4, alignItems:'center', fontSize:12, cursor:'pointer' }}>
+                            <input type="checkbox" checked={(form.supportedMarkets || []).includes(mk.id)}
+                              onChange={() => setForm(f => {
+                                const cur = f.supportedMarkets || [];
+                                const next = cur.includes(mk.id) ? cur.filter(x => x !== mk.id) : [...cur, mk.id];
+                                return { ...f, supportedMarkets: next.length ? next : ['*'] };
+                              })} />
+                            {mk.label}
+                          </label>
+                        ))}
+                      </div>
                       </>)}
                     </div>
                   </div>
@@ -1694,6 +1739,7 @@ function Strategies({ strategies, onDelete, onSaved, onAdd }) {
                       : `${(s.structured?.summary || s.content || '').slice(0,190)}…`}
                   </p>
                 )}
+                {err && <div role="alert" style={{ color:'#f87171', fontSize:12, marginBottom:8 }}>{err}</div>}
                 <div style={{ marginBottom:11 }}>
                   {(s.tags||[]).slice(0,6).map((t,k)=> <span key={k} className="tag">{t}</span>)}
                 </div>
@@ -1703,7 +1749,18 @@ function Strategies({ strategies, onDelete, onSaved, onAdd }) {
                     <i className="fas fa-clock" style={{marginRight:5}}></i>
                     {new Date(s.createdAt).toLocaleDateString('fr-FR')}
                   </span>
-                  <div style={{ display:'flex', gap:8 }}>
+                  <div style={{ display:'flex', gap:8, alignItems:'center' }}>
+                    {editing !== s.id && (!s.type || s.type === 'strategy') && (
+                      (readiness(s) === 'inactive' || readiness(s) === 'incomplete' || s.knowledgeReview?.statut === 'a_verifier')
+                        ? <button onClick={() => validerOuBasculer(s, true)} disabled={busy}
+                            style={{ background:'none', border:'1px solid rgba(52,211,153,.45)', borderRadius:6, padding:'2px 8px', color:'#34d399', cursor:'pointer', fontSize:11.5 }}>
+                            Valider &amp; Activer
+                          </button>
+                        : <button onClick={() => validerOuBasculer(s, false)} disabled={busy}
+                            style={{ background:'none', border:'1px solid var(--border)', borderRadius:6, padding:'2px 8px', color:'var(--muted)', cursor:'pointer', fontSize:11.5 }}>
+                            Désactiver
+                          </button>
+                    )}
                     {typeof s.sourceUrl==='string' && /^https?:\/\//i.test(s.sourceUrl) && (
                       <a href={s.sourceUrl} target="_blank" rel="noreferrer"
                         style={{ color:'#60a5fa', fontSize:12.5 }}>

@@ -2332,13 +2332,19 @@ function AddKnowledge({
       paddingTop: 10,
       fontSize: 12
     }
-  }, /*#__PURE__*/React.createElement("b", null, i + 1, ". ", r.strategy.title, " \u2014 ", r.strategy.knowledgeReview ? 'À vérifier' : 'Fiche analysée'), r.strategy.knowledgeReview?.blocages?.map((b, j) => /*#__PURE__*/React.createElement("div", {
+  }, /*#__PURE__*/React.createElement("b", null, i + 1, ". ", r.strategy.title, " \u2014 ", r.strategy.knowledgeReview?.statut === 'a_verifier' ? 'À vérifier (inactive)' : r.strategy.actif === false ? 'Inactive' : 'Validée et activée'), r.strategy.knowledgeReview?.blocages?.map((b, j) => /*#__PURE__*/React.createElement("div", {
     key: j,
     style: {
       color: '#fbbf24',
       marginTop: 4
     }
-  }, b)), r.fiche?.marches?.length > 0 && /*#__PURE__*/React.createElement("div", null, "March\xE9s d\xE9clar\xE9s : ", r.fiche.marches.join(', ')), r.fiche?.objectifs?.map((o, j) => /*#__PURE__*/React.createElement("div", {
+  }, b)), r.strategy.knowledgeReview?.avertissements?.map((a, j) => /*#__PURE__*/React.createElement("div", {
+    key: 'av' + j,
+    style: {
+      color: 'var(--dim)',
+      marginTop: 2
+    }
+  }, a)), r.fiche?.marches?.length > 0 && /*#__PURE__*/React.createElement("div", null, "March\xE9s d\xE9clar\xE9s : ", r.fiche.marches.join(', ')), r.fiche?.objectifs?.map((o, j) => /*#__PURE__*/React.createElement("div", {
     key: 'tp' + j
   }, "Objectif ", j + 1, " : ", o)), r.fiche?.risques?.map((o, j) => /*#__PURE__*/React.createElement("div", {
     key: 'risk' + j
@@ -2729,11 +2735,21 @@ function Strategies({
       key: i
     }, x))), p?.regles?.length > 0 && React.createElement('div', {
       className: 'strategy-meta'
-    }, 'Règles : ' + p.regles.join(' · ')), p?.obligatoires?.length > 0 && React.createElement('div', {
+    }, 'Règles : ' + p.regles.join(' · ')), p?.timeframes?.length > 0 && React.createElement('div', {
+      className: 'strategy-meta'
+    }, 'Unités : ' + p.timeframes.join(' / ')), p?.obligatoires?.length > 0 && React.createElement('div', {
       className: 'strategy-meta'
     }, 'Obligatoires : ' + p.obligatoires.join(' · ')), p?.marches?.length > 0 && React.createElement('div', {
       className: 'strategy-meta'
-    }, 'Marchés : ' + p.marches.join(' · ')), completion && React.createElement('details', {
+    }, 'Marchés : ' + p.marches.join(' · ')), p?.knowledgeReview?.blocages?.length > 0 && React.createElement('ul', {
+      className: 'strategy-meta',
+      'aria-label': 'Blocages contrat',
+      style: {
+        color: '#fbbf24'
+      }
+    }, ...p.knowledgeReview.blocages.map((b, i) => React.createElement('li', {
+      key: i
+    }, b))), completion && React.createElement('details', {
       className: 'strategy-meta'
     }, React.createElement('summary', null, completion.hypotheses?.length ? 'Propositions sourcées enregistrées' : 'Recherche enregistrée, aucune proposition exploitable'), React.createElement('p', null, 'Propositions de recherche, ni règles exécutées ni qualification.'), ...(completion.hypotheses || []).map(h => React.createElement('div', {
       key: h.champ
@@ -2824,12 +2840,36 @@ function Strategies({
     id: 'swing',
     label: 'Swing (1h / 4h / 1d, stop large)'
   }];
+  const MARCHES_INFO = [{
+    id: '*',
+    label: 'Tous (*)'
+  }, {
+    id: 'forex',
+    label: 'Forex'
+  }, {
+    id: 'metaux',
+    label: 'Métaux'
+  }, {
+    id: 'indices',
+    label: 'Indices'
+  }, {
+    id: 'crypto',
+    label: 'Crypto'
+  }, {
+    id: 'energies',
+    label: 'Énergies'
+  }, {
+    id: 'synthetique',
+    label: 'Synthétique'
+  }];
   const ouvrirEdition = s => {
     setEditing(s.id);
+    const mInit = Array.isArray(s.supportedMarkets) && s.supportedMarkets.length ? s.supportedMarkets : Array.isArray(s.marches) && s.marches.length ? s.marches : ['*'];
     setForm({
       title: s.title || '',
       content: s.content || s.structured?.summary || '',
-      type: s.type || 'strategy'
+      type: s.type || 'strategy',
+      supportedMarkets: mInit
     });
     setMoteur(s.moteur ? {
       ...MOTEUR_VIDE,
@@ -2855,6 +2895,30 @@ function Strategies({
       if (!r.ok) throw new Error(d.error || 'Modification refusée');
       setEditing(null);
       if (onSaved) await onSaved(); // recharge la liste ET les profils
+      setRafraichirProfils(n => n + 1);
+    } catch (e) {
+      setErr(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const validerOuBasculer = async (s, actifVoulu) => {
+    setBusy(true);
+    setErr('');
+    try {
+      const r = await api('/strategies/' + encodeURIComponent(s.id) + '/valider', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          actif: actifVoulu
+        })
+      });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok || d.success === false) throw new Error(d.error || 'Validation impossible');
+      if (onSaved) await onSaved();
+      setRafraichirProfils(n => n + 1);
     } catch (e) {
       setErr(e.message);
     } finally {
@@ -3319,7 +3383,39 @@ function Strategies({
       ...m,
       swingsWindow: Number(e.target.value)
     }))
-  })))))) : /*#__PURE__*/React.createElement("p", {
+  }))), /*#__PURE__*/React.createElement("div", {
+    style: {
+      display: 'flex',
+      gap: 8,
+      flexWrap: 'wrap',
+      alignItems: 'center'
+    }
+  }, /*#__PURE__*/React.createElement("span", {
+    style: {
+      fontSize: 11.5,
+      color: 'var(--muted)'
+    }
+  }, "March\xE9s :"), MARCHES_INFO.map(mk => /*#__PURE__*/React.createElement("label", {
+    key: mk.id,
+    style: {
+      display: 'flex',
+      gap: 4,
+      alignItems: 'center',
+      fontSize: 12,
+      cursor: 'pointer'
+    }
+  }, /*#__PURE__*/React.createElement("input", {
+    type: "checkbox",
+    checked: (form.supportedMarkets || []).includes(mk.id),
+    onChange: () => setForm(f => {
+      const cur = f.supportedMarkets || [];
+      const next = cur.includes(mk.id) ? cur.filter(x => x !== mk.id) : [...cur, mk.id];
+      return {
+        ...f,
+        supportedMarkets: next.length ? next : ['*']
+      };
+    })
+  }), mk.label)))))) : /*#__PURE__*/React.createElement("p", {
     style: {
       fontSize: 12.5,
       color: 'var(--muted)',
@@ -3327,7 +3423,14 @@ function Strategies({
       margin: '9px 0 11px',
       flex: 1
     }
-  }, s._excerpt ? s._excerpt : `${(s.structured?.summary || s.content || '').slice(0, 190)}…`), /*#__PURE__*/React.createElement("div", {
+  }, s._excerpt ? s._excerpt : `${(s.structured?.summary || s.content || '').slice(0, 190)}…`), err && /*#__PURE__*/React.createElement("div", {
+    role: "alert",
+    style: {
+      color: '#f87171',
+      fontSize: 12,
+      marginBottom: 8
+    }
+  }, err), /*#__PURE__*/React.createElement("div", {
     style: {
       marginBottom: 11
     }
@@ -3355,9 +3458,34 @@ function Strategies({
   }), new Date(s.createdAt).toLocaleDateString('fr-FR')), /*#__PURE__*/React.createElement("div", {
     style: {
       display: 'flex',
-      gap: 8
+      gap: 8,
+      alignItems: 'center'
     }
-  }, typeof s.sourceUrl === 'string' && /^https?:\/\//i.test(s.sourceUrl) && /*#__PURE__*/React.createElement("a", {
+  }, editing !== s.id && (!s.type || s.type === 'strategy') && (readiness(s) === 'inactive' || readiness(s) === 'incomplete' || s.knowledgeReview?.statut === 'a_verifier' ? /*#__PURE__*/React.createElement("button", {
+    onClick: () => validerOuBasculer(s, true),
+    disabled: busy,
+    style: {
+      background: 'none',
+      border: '1px solid rgba(52,211,153,.45)',
+      borderRadius: 6,
+      padding: '2px 8px',
+      color: '#34d399',
+      cursor: 'pointer',
+      fontSize: 11.5
+    }
+  }, "Valider & Activer") : /*#__PURE__*/React.createElement("button", {
+    onClick: () => validerOuBasculer(s, false),
+    disabled: busy,
+    style: {
+      background: 'none',
+      border: '1px solid var(--border)',
+      borderRadius: 6,
+      padding: '2px 8px',
+      color: 'var(--muted)',
+      cursor: 'pointer',
+      fontSize: 11.5
+    }
+  }, "D\xE9sactiver")), typeof s.sourceUrl === 'string' && /^https?:\/\//i.test(s.sourceUrl) && /*#__PURE__*/React.createElement("a", {
     href: s.sourceUrl,
     target: "_blank",
     rel: "noreferrer",
