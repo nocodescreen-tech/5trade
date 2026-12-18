@@ -9,7 +9,7 @@ Verdict actuel : **NO-GO COMMERCIAL** (production Hostless accessible et test te
 - [x] Sauvegarde `pg_dump` et restauration PostgreSQL isolée validées en CI (`container-integration` `50183909374`)
 - [x] Qualification exacte, contrat canonique SHA-256, 27 opérateurs techniques et alignement MTF universel intégrés et testés sur `main`
 - [x] Interface desktop et mobile validée en thèmes clair et sombre (`tools/rc-browser-smoke.cjs` en mode authentifié : `desktop`, `mobile`, `desktop-light`, `mobile-light`)
-- [x] Production `https://5trade.hostless.app` vérifiée en session authentifiée (`/healthz`, `/api/system/health`, `/api/system/operations`, `/api/alerts/diagnostic`, `/api/strategies/profiles`, `/api/scan?source=automatique`, `/api/deriv/status` : PostgreSQL actif, IA NVIDIA 3/3 `closed`, compte Deriv `DOT91990321` en `Démo` / `lecture_seule`)
+- [x] Production `https://5trade.hostless.app` vérifiée en session authentifiée (`/healthz`, `/api/system/health`, `/api/system/operations`, `/api/alerts/diagnostic`, `/api/strategies/profiles`, `/api/scan?source=automatique`, `/api/deriv/status`, `POST /api/strategies/qualify-all` `frxXAUUSD 15m` → HTTP `200`, `GET /api/backtest/walk-forward/candidates` → HTTP `200`, parcours `Décrire` → `Valider & Activer` → `Walk-Forward` exact vérifié puis nettoyé)
 - [x] Test technique coordonné Telegram + Email exécuté en production (`POST /api/alerts/test-chain` -> `testId: 1f917469-7c27-45ab-a70b-e5bd116a077b`, `telegram.providerAccepted: true` `providerMessageId: 6126`, `email.providerAccepted: true`)
 - [x] Procédure de rollback prête (`40868fe4ea91f329464fd7f3f0196b9104f46576`)
 - [ ] SHA de production Hostless vérifié (`/api/system/health` retourne actuellement `build.commitSha: null`, `source: "unknown"`)

@@ -12,7 +12,10 @@ const path = require('node:path');
 const SHA_ENV_KEYS = [
   'GIT_SHA',
   'HOSTLESS_GIT_COMMIT',
+  'HOSTLESS_COMMIT_SHA',
+  'HOSTLESS_SHA',
   'COMMIT_SHA',
+  'GITHUB_SHA',
   'RENDER_GIT_COMMIT',
   'RAILWAY_GIT_COMMIT_SHA',
   'SOURCE_VERSION'

@@ -1,9 +1,9 @@
 {
   "hostlessConfig": "hostless.yaml",
   "productionUrl": "https://5trade.hostless.app",
-  "observedAt": "2026-12-18T08:00:19.126Z",
+  "observedAt": "2026-12-18T23:33:45.000Z",
   "rollbackSha": "40868fe4ea91f329464fd7f3f0196b9104f46576",
-  "targetMainSha": "c64ad701e3570b41a730031c1d80a659d45d63bc",
+  "targetMainSha": "6546a0a45b0e80612419b05aceb1f14b326dd0f7",
   "deployedShaVerified": false,
   "buildMetadataObserved": {
     "commitSha": null,
@@ -15,12 +15,17 @@
   "healthz": { "ok": true },
   "systemHealth": {
     "stockage": "postgresql",
-    "uptimeSec": 24051,
+    "uptimeSec": 90,
     "iaNvidia": true,
     "iaModels": 3,
     "frais": { "actifs": true, "verifies": true },
     "deliveryMode": "enabled",
     "ordersEnabled": false
+  },
+  "liveFeatureVerification": {
+    "qualifyAllFrxXauusd15m": { "httpStatus": 200, "ok": true, "totalCandles": 2400, "archiveRevisionsPreserved": 3 },
+    "walkForwardCandidatesR75": { "httpStatus": 200, "e2eV3Eligible": true },
+    "e2eV3WalkForward": { "mode": "fiche_exacte_recherche", "proofSha": "917b2d8891e5f4527bc256e2b9c03b0bb22fdbb04f9d472a5441816e28a32689", "verdict": "non_etablie", "cleanedUp": true }
   },
   "derivStatus": {
     "connecte": true,
