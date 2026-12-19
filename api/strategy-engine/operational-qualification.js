@@ -8,8 +8,10 @@ const {STYLE_CONFIGS}=require('./qualification-lifecycle-v4');
 const {classifier}=require('../market-intelligence/instrument-classifier');
 const digest=x=>createHash('sha256').update(JSON.stringify(x)).digest('hex');
 const error=(message,status=422)=>Object.assign(Error(message),{status});
-// Previous proofs did not require gap-free synthetic archives. Requalify rather than reusing them.
-const POLICY='exact-wf-cost-stress-v2';
+// The depth is part of the proof policy; earlier shallower proofs must be requalified.
+const POLICY='exact-wf-cost-stress-v3';
+const MAX_HISTORY_BARS=50_000;
+const MIN_CONTEXT_BARS=120;
 const COST_MULTIPLIER=1.5;
 const VALID_ID=/^[a-z0-9][a-z0-9_.:-]{0,119}$/i;
 const VALID_MARKET=/^[a-z0-9^][a-z0-9^=_.\/-]{0,63}$/i;
@@ -61,6 +63,22 @@ function strictSeries(bars,step,provider){
   b?.closed===true&&b.provider===provider&&Number.isSafeInteger(b.t)&&b.t%step===0&&(!i||b.t-bars[i-1].t===step)&&
   [b.o,b.h,b.l,b.c].every(v=>typeof v==='number'&&Number.isFinite(v)&&v>0)&&
   b.l<=Math.min(b.o,b.c)&&b.h>=Math.max(b.o,b.c));
+}
+
+// Fix the sample size before reading prices or observing any replay result.
+// A fast trigger must cover enough time for its slower mandatory context.
+// 120 context periods give 18 periods per 15% validation window, before warm-up.
+function historyPlan(style,tf,units,tfMs){
+ const step=tfMs[tf], durations=units.map(unit=>tfMs[unit]);
+ if(!Number.isSafeInteger(step)||step<=0||durations.some(d=>!Number.isSafeInteger(d)||d<=0))
+  throw error('Unités historiques non supportées');
+ const slowest=Math.max(step,...durations);
+ const requestedBars=Math.max(1000,style.defaultBars,style.minBars,Math.ceil(MIN_CONTEXT_BARS*slowest/step));
+ if(!Number.isSafeInteger(requestedBars)||requestedBars>MAX_HISTORY_BARS)
+  throw error('Profondeur historique requise hors limites : '+requestedBars+' bougies '+tf);
+ const mtf=Object.fromEntries(units.map((unit,i)=>[unit,Math.max(1000,Math.ceil(requestedBars*step/durations[i])+300)]));
+ if(Object.values(mtf).some(n=>n>MAX_HISTORY_BARS))throw error('Couverture historique MTF requise hors limites');
+ return {requestedBars,minimumContextBars:MIN_CONTEXT_BARS,mtf};
 }
 
 function stressFees(fees,symbol){
@@ -115,16 +133,17 @@ function create({loadDocs,registry,profileFor,market,activeMarkets,archiveFor,sy
    const archive=await archiveFor();
    const step=market.TF_MS[scope.tf],profiles=[reference.profile];
    const fees=feesFor(),risk=riskFor(),stressed=stressFees(fees,scope.symbol);
-   const read=at=>archive.read(scope.symbol,scope.tf,scope.provider,{limite:style.defaultBars,jusqua:at-step});
-   const reliable=(bars,at)=>bars.length>=style.minBars&&
+   const units=requiredUnits(profiles,scope.tf);
+   const plan=historyPlan(style,scope.tf,units,market.TF_MS);
+   const read=at=>archive.read(scope.symbol,scope.tf,scope.provider,{limite:plan.requestedBars,jusqua:at-step});
+   const reliable=(bars,at)=>bars.length===plan.requestedBars&&
     strictSeries(bars,step,scope.provider)&&quality.analyserClotures(bars,{timeframe:scope.tf,maintenant:at,ageDepuisCloture:true}).ok;
    let now=clock(),candles=await read(now);
    if(!reliable(candles,now)&&syncArchive){
-    await syncArchive({...scope,nombre:style.defaultBars});
+    await syncArchive({...scope,nombre:plan.requestedBars});
     now=clock();candles=await read(now);
    }
-   if(!reliable(candles,now))throw error('Archive clôturée insuffisante, incomplète ou obsolète');
-   const units=requiredUnits(profiles,scope.tf);
+   if(!reliable(candles,now))throw error('Archive clôturée insuffisante, incomplète ou obsolète : '+candles.length+'/'+plan.requestedBars+' bougies requises');
    const mtfInput={candles,profiles,...scope,archive,market,quality,signals};
    const prepareExact=async()=>{
     const ready=await prepare(mtfInput);
@@ -137,9 +156,7 @@ function create({loadDocs,registry,profileFor,market,activeMarkets,archiveFor,sy
    const ready=await prepareExact().catch(async e=>{
     if(!syncArchive||!units.length||signal?.aborted)throw e;
     for(const tf of units){
-     const needed=Math.ceil((candles.at(-1).t+step-candles[0].t)/market.TF_MS[tf])+300;
-     if(!Number.isFinite(needed)||needed>50_000)throw error('Couverture requise hors limites : '+tf);
-     await syncArchive({...scope,tf,nombre:Math.max(1000,needed)});
+     await syncArchive({...scope,tf,nombre:plan.mtf[tf]});
     }
     return prepareExact();
    });
@@ -153,7 +170,7 @@ function create({loadDocs,registry,profileFor,market,activeMarkets,archiveFor,sy
    const current=await binding(scope);
    if(signal?.aborted||current.hash!==reference.hash||digest(feesFor())!==digest(fees)||digest(riskFor())!==digest(risk))throw error('Contrat, coûts ou risque modifiés pendant la qualification',409);
    const verdict=robustVerdict(base,stress,style);
-   const proof={policy:POLICY,scope,marketContext:context,version:reference.version,contractHash:reference.hash,profileHash:digest(reference.profile),feesHash:digest(fees),riskHash:digest(risk),evaluatedAt:clock(),history:{size:candles.length,first:candles[0].t,last:candles.at(-1).t,sha256:digest(candles),dataMtf},base:base.outOfSample,stress:stress.outOfSample,bootstrap:base.bootstrap,baseWindows:base.folds.map(summary),stressWindows:stress.folds.map(summary),...verdict,publicationAuthorized:false,noRealOrders:true};
+   const proof={policy:POLICY,scope,marketContext:context,version:reference.version,contractHash:reference.hash,profileHash:digest(reference.profile),feesHash:digest(fees),riskHash:digest(risk),evaluatedAt:clock(),history:{plan,size:candles.length,first:candles[0].t,last:candles.at(-1).t,sha256:digest(candles),dataMtf},base:base.outOfSample,stress:stress.outOfSample,bootstrap:base.bootstrap,baseWindows:base.folds.map(summary),stressWindows:stress.folds.map(summary),...verdict,publicationAuthorized:false,noRealOrders:true};
    const id=digest(proof);
    const db=await repository();
    const saved=await db.save(id,proof);
@@ -182,7 +199,12 @@ function create({loadDocs,registry,profileFor,market,activeMarkets,archiveFor,sy
    const candidate=record??prospectiveRecord(doc);
    const exact=registry.verifierProfil(candidate,doc,p.profil);
    if(!exact?.ok)continue;
-   try{stressFees(feeConfig,scope.symbol);}catch(e){if(e?.status!==422)throw e;continue;}
+   try{
+    stressFees(feeConfig,scope.symbol);
+    const name=String(doc.moteur?.style||'intraday').toLowerCase();
+    const style=Object.hasOwn(STYLE_CONFIGS,name)?STYLE_CONFIGS[name]:STYLE_CONFIGS.intraday;
+    historyPlan(style,scope.tf,requiredUnits([p.profil],scope.tf),market.TF_MS);
+   }catch(e){if(e?.status!==422)throw e;continue;}
    // A newly edited contract or a meaningful cost/risk revision can be
    // considered on the next normal tick, not held behind its old cooldown.
    // Keep the same configuration identity as evidenceScopes.
@@ -198,7 +220,7 @@ function create({loadDocs,registry,profileFor,market,activeMarkets,archiveFor,sy
  return {evaluate,binding,scheduleCandidates};
 }
 const summary=f=>({trainTo:f.trainTo,testFrom:f.testFrom,testTo:f.testTo,selected:f.selected,trainingIntegrity:f.trainingIntegrity,validationIntegrity:f.validationIntegrity,validation:f.validation,reason:f.reason});
-module.exports={create,inputScope,robustVerdict,stressFees,POLICY,digest};
+module.exports={create,inputScope,robustVerdict,stressFees,historyPlan,POLICY,digest};
 
 const MAX_PROOF_AGE=24*3600_000;
 function evidenceScopes(rows,profile,fees,risk,now=Date.now()){

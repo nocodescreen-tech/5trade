@@ -7,7 +7,7 @@ const Quality=require('../data-engine/quality');
 const {registerQualificationV4Routes}=require('../routes/qualification-v4');
 const {EventEmitter}=require('node:events');
 const scope={id:'fixture',symbol:'R_75',provider:'deriv',tf:'5m'};
-const market={TF_MS:{'5m':300_000,'1h':3_600_000},
+const market={TF_MS:{'1m':60_000,'5m':300_000,'1h':3_600_000,'4h':14_400_000,'1d':86_400_000},
  providerById:require('../sources/market').providerById};
 const now=Date.UTC(2026,11,17,12);
 const doc={id:scope.id,title:'Fiche de test',content:'Contrat versionné de test',type:'strategy',actif:true,marches:['symbol:r_75:deriv'],
@@ -20,8 +20,8 @@ const quote={ok:true,qualificationRecherche:{statut:'criteres_atteints'},outOfSa
 function fixture(options={}){
  const scope=options.scope||{id:'fixture',symbol:'R_75',provider:'deriv',tf:'5m'};
  const fees=options.fees||{parSymbole:{[scope.symbol]:{spread:.8,commissionPct:0,glissement:.02}}};
- let current={...doc,marches:[scope.provider==='binance'?'crypto':'symbol:'+scope.symbol.toLowerCase()+':'+scope.provider]},record=null;
- const writes=[],evaluations=[];
+ let current={...doc,marches:[scope.provider==='binance'?'crypto':'symbol:'+scope.symbol.toLowerCase()+':'+scope.provider],...(options.docOverride||{})},record=null;
+ const writes=[],evaluations=[],syncs=[];
  const registry={...Registry,derniere:async()=>record,enregistrer:async(fiche,{etat})=>{
   record={fiche,version:fiche.version,etat,hash:Registry.empreinte(fiche)};
   return {ok:true};
@@ -34,14 +34,14 @@ function fixture(options={}){
  const s=O.create({loadDocs:async()=>[current,...(options.extraDocs||[])],registry,profileFor:Signals.profilDepuisStrategie,market,
   activeMarkets:async()=>[scope],archiveFor:async()=>({read:async(s,tf,p)=>{
    assert.deepEqual([s,tf,p],[scope.symbol,scope.tf,scope.provider]);return bars;
-  }}),quality:Quality,signals:Signals,prepare:async()=>({series:{'1h':{provider:scope.provider,candles:higher}},dataMtf:options.noMtf?[]:[{timeframe:'1h',count:higher.length}]}),
+  }}),syncArchive:options.sync?async request=>{syncs.push(request);}:undefined,quality:Quality,signals:Signals,prepare:async()=>({series:{'1h':{provider:scope.provider,candles:higher}},dataMtf:options.noMtf?[]:[{timeframe:'1h',count:higher.length}]}),
   run:async args=>{
     evaluations.push(args);const p=args.profiles[0];
     if(options.afterRun)current=options.afterRun(current);
     return {...quote,candidates:[{id:options.wrongId||p.id,version:p.version,sha256:O.digest(p)}],
       ...(options.stressFails&&evaluations.length===2?{outOfSample:{...m,rTotal:-3}}:{})};
   },feesFor:()=>fees,riskFor:()=>options.riskRef?.value??risk,repository:async()=>({save:async(id,proof)=>{writes.push({id,proof});return true;}}),clock:()=>now});
- return {s,writes,evaluations,bars,registry,fees,getDoc:()=>current,registryReads:()=>reads,edit:fn=>{current=fn(current);}};
+ return {s,writes,evaluations,bars,registry,fees,syncs,getDoc:()=>current,registryReads:()=>reads,edit:fn=>{current=fn(current);}};
 }
 test('exact imported strategy runs baseline and stressed profiles; verified proof enables scanner observation status only',async()=>{
  const {s,writes,evaluations}=fixture();
@@ -50,13 +50,25 @@ test('exact imported strategy runs baseline and stressed profiles; verified proo
  assert.equal(evaluations.length,2);assert.equal(evaluations[1].fees.parSymbole.R_75.spread,1.5*fees.parSymbole.R_75.spread);
  assert.deepEqual(evaluations[0].profiles,evaluations[1].profiles);
  assert.equal(writes[0].id,O.digest(writes[0].proof));assert.equal(p.history.sha256,O.digest(evaluations[0].candles));
+ assert.equal(p.history.plan.requestedBars,2400);
  const profile={id:scope.id,executable:true,monitoringEnabled:true,version:p.version,ficheHash:p.contractHash};
  const rows=[{proof_id:p.id,evidence:p}];
  assert.equal(O.evidenceScopes(rows,profile,fees,risk,now)[0].proofId,p.id);
  assert.deepEqual(O.evidenceScopes(rows,{...profile,monitoringEnabled:false},fees,risk,now),[]);
  assert.deepEqual(O.evidenceScopes(rows,{...profile,ficheHash:'verdict ancien'},fees,risk,now),[]);
  assert.deepEqual(O.evidenceScopes(rows,profile,fees,risk,now+25*3600_000),[]);
- assert.deepEqual(O.evidenceScopes([{proof_id:p.id,evidence:{...p,policy:'exact-wf-cost-stress-v1'}}],profile,fees,risk,now),[]);
+ assert.deepEqual(O.evidenceScopes([{proof_id:p.id,evidence:{...p,policy:'exact-wf-cost-stress-v2'}}],profile,fees,risk,now),[]);
+});
+test('depth is fixed by the original mandatory timeframe before any replay',async()=>{
+ const style={defaultBars:2400,minBars:1000};
+ assert.equal(O.historyPlan(style,'5m',['1h'],market.TF_MS).requestedBars,2400);
+ assert.deepEqual(O.historyPlan(style,'5m',['4h','1h'],market.TF_MS),{requestedBars:5760,minimumContextBars:120,mtf:{'4h':1000,'1h':1000}});
+ assert.equal(O.historyPlan(style,'1m',['4h'],market.TF_MS).requestedBars,28800);
+ assert.throws(()=>O.historyPlan(style,'1m',['1d'],market.TF_MS),/hors limites/);
+ const f=fixture({sync:true,docOverride:{moteur:{...doc.moteur,timeframes:{context:['4h'],execution:['5m']}}}});
+ await assert.rejects(f.s.evaluate(scope),/2400\/5760/);
+ assert.equal(f.syncs[0].nombre,5760);
+ assert.equal(f.evaluations.length,0);assert.equal(f.writes.length,0);
 });
 test('synthetic qualification refuses gaps and incoherent OHLC before replay',async()=>{
  for(const options of [{baseGap:true},{mtfGap:true},{badOhlc:true}]){
