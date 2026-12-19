@@ -14,7 +14,7 @@ Verdict actuel : **NO-GO COMMERCIAL** (production Hostless accessible et test te
 - [x] Procédure de rollback prête (`40868fe4ea91f329464fd7f3f0196b9104f46576`)
 - [ ] SHA de production Hostless vérifié (`/api/system/health` retourne actuellement `build.commitSha: null`, `source: "unknown"`)
 - [x] Réception humaine effective confirmée dans Telegram (`message_id: 6126`) et Gmail (`no.codescreen@gmail.com`) pour `1f917469-7c27-45ab-a70b-e5bd116a077b`
-- [ ] Sauvegarde R2 production (`pg-backup-r2.yml`) vérifiée avec `PROD_DATABASE_URL`
+- [x] Sauvegarde R2 production (`pg-backup-r2.yml` run `50420646075`) vérifiée avec `PROD_DATABASE_URL`, restauration PostgreSQL 17 éphémère, chiffrement AES-256-CBC et upload Cloudflare R2 réussis
 - [ ] Au moins une stratégie qualifiée/validée pour la publication afin d'observer des évaluations complètes en surveillance autonome (actuellement 3 fiches actives incomplètes bloquées à juste titre)
 - [ ] Exécution Démo Deriv vérifiée et réconciliée en environnement cible (actuellement `ordersEnabled: false`, `mode: "lecture_seule"`)
 - [ ] Issue #163 mise à jour avec les preuves de production
