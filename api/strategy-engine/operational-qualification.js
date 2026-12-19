@@ -8,7 +8,8 @@ const {STYLE_CONFIGS}=require('./qualification-lifecycle-v4');
 const {classifier}=require('../market-intelligence/instrument-classifier');
 const digest=x=>createHash('sha256').update(JSON.stringify(x)).digest('hex');
 const error=(message,status=422)=>Object.assign(Error(message),{status});
-const POLICY='exact-wf-cost-stress-v1';
+// Previous proofs did not require gap-free synthetic archives. Requalify rather than reusing them.
+const POLICY='exact-wf-cost-stress-v2';
 const COST_MULTIPLIER=1.5;
 const VALID_ID=/^[a-z0-9][a-z0-9_.:-]{0,119}$/i;
 const VALID_MARKET=/^[a-z0-9^][a-z0-9^=_.\/-]{0,63}$/i;
@@ -57,7 +58,9 @@ function marketContext(scope,market){return marketReadiness(scope,market).contex
 
 function strictSeries(bars,step,provider){
  return Array.isArray(bars)&&bars.length>0&&Number.isFinite(step)&&step>0&&bars.every((b,i)=>
-  b?.closed===true&&b.provider===provider&&Number.isSafeInteger(b.t)&&b.t%step===0&&(!i||b.t-bars[i-1].t===step));
+  b?.closed===true&&b.provider===provider&&Number.isSafeInteger(b.t)&&b.t%step===0&&(!i||b.t-bars[i-1].t===step)&&
+  [b.o,b.h,b.l,b.c].every(v=>typeof v==='number'&&Number.isFinite(v)&&v>0)&&
+  b.l<=Math.min(b.o,b.c)&&b.h>=Math.max(b.o,b.c));
 }
 
 function stressFees(fees,symbol){
@@ -114,7 +117,7 @@ function create({loadDocs,registry,profileFor,market,activeMarkets,archiveFor,sy
    const fees=feesFor(),risk=riskFor(),stressed=stressFees(fees,scope.symbol);
    const read=at=>archive.read(scope.symbol,scope.tf,scope.provider,{limite:style.defaultBars,jusqua:at-step});
    const reliable=(bars,at)=>bars.length>=style.minBars&&
-    (context.venue!=='binance-spot'||strictSeries(bars,step,scope.provider))&&quality.analyserClotures(bars,{timeframe:scope.tf,maintenant:at,ageDepuisCloture:true}).ok;
+    strictSeries(bars,step,scope.provider)&&quality.analyserClotures(bars,{timeframe:scope.tf,maintenant:at,ageDepuisCloture:true}).ok;
    let now=clock(),candles=await read(now);
    if(!reliable(candles,now)&&syncArchive){
     await syncArchive({...scope,nombre:style.defaultBars});
@@ -123,22 +126,24 @@ function create({loadDocs,registry,profileFor,market,activeMarkets,archiveFor,sy
    if(!reliable(candles,now))throw error('Archive clôturée insuffisante, incomplète ou obsolète');
    const units=requiredUnits(profiles,scope.tf);
    const mtfInput={candles,profiles,...scope,archive,market,quality,signals};
-   const ready=await prepare(mtfInput).catch(async e=>{
+   const prepareExact=async()=>{
+    const ready=await prepare(mtfInput);
+    if(units.some(tf=>!ready.dataMtf.some(row=>row.timeframe===tf&&row.count>0&&!row.unavailable)||!ready.series[tf]))
+     throw error('Couverture MTF obligatoire indisponible');
+    if(Object.entries(ready.series).some(([tf,feed])=>feed.provider!==scope.provider||!strictSeries(feed.candles,market.TF_MS[tf],scope.provider)))
+     throw error('Archive MTF discontinue, incohérente ou de source différente');
+    return ready;
+   };
+   const ready=await prepareExact().catch(async e=>{
     if(!syncArchive||!units.length||signal?.aborted)throw e;
     for(const tf of units){
      const needed=Math.ceil((candles.at(-1).t+step-candles[0].t)/market.TF_MS[tf])+300;
      if(!Number.isFinite(needed)||needed>50_000)throw error('Couverture requise hors limites : '+tf);
      await syncArchive({...scope,tf,nombre:Math.max(1000,needed)});
     }
-    return prepare(mtfInput);
+    return prepareExact();
    });
    const {series,dataMtf}=ready;
-   if(units.some(tf=>!dataMtf.some(row=>row.timeframe===tf&&row.count>0&&!row.unavailable)))
-    throw error('Couverture MTF obligatoire indisponible');
-   if(context.venue==='binance-spot'&&Object.entries(series).some(([tf,feed])=>
-    feed.provider!==scope.provider||!strictSeries(feed.candles,market.TF_MS[tf],scope.provider)))
-    throw error('Archive MTF Binance discontinue ou de source différente');
-   if(context.venue==='binance-spot'&&units.some(tf=>!series[tf]))throw error('Série MTF Binance requise absente');
    const train=Math.floor(candles.length*.4),test=Math.floor(candles.length*.15);
    const args={candles,profiles,train,test,maxFolds:Math.floor((candles.length-train)/test),pas:1,...scope,risk,series};
    const base=await run({...args,fees},{signal});
