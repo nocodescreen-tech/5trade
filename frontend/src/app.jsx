@@ -9514,8 +9514,31 @@ const piloteHeure = (iso) => {
   return d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
 };
 
+function PiloteMarkdown({texte}) {
+  const inline = (s) => String(s).split(/(\*\*[^*]+\*\*|`[^`]+`)/g).map((part,k)=>part.startsWith('**')&&part.endsWith('**')?<strong key={k}>{part.slice(2,-2)}</strong>:part.startsWith('`')&&part.endsWith('`')?<code key={k}>{part.slice(1,-1)}</code>:part);
+  const blocks=[]; let code=null;
+  for (const line of String(texte||'').split('\n')) {
+    if (/^\s*```/.test(line)) {
+      if(code===null)code=[];else{blocks.push(<pre key={blocks.length} style={{overflowX:'auto',whiteSpace:'pre'}}><code>{code.join('\n')}</code></pre>);code=null;} continue;
+    }
+    if(code!==null){code.push(line);continue;}
+    const heading=line.match(/^\s*#{1,6}\s+(.+)$/);
+    const bullet=line.match(/^\s*[-*+]\s+(.+)$/);
+    if(heading)blocks.push(<div key={blocks.length} role="heading" aria-level={3} style={{fontWeight:700,fontSize:15,margin:'12px 0 5px'}}>{inline(heading[1])}</div>);
+    else if(bullet)blocks.push(<div key={blocks.length} style={{paddingLeft:12,textIndent:-10}}>• {inline(bullet[1])}</div>);
+    else blocks.push(<div key={blocks.length} style={{minHeight:line.trim()?undefined:7}}>{inline(line)}</div>);
+  }
+  if(code!==null)blocks.push(<pre key={blocks.length} style={{overflowX:'auto'}}><code>{code.join('\n')}</code></pre>);
+  return <div style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{blocks}</div>;
+}
+
 function Pilote() {
   const [messages, setMessages] = useState([]);
+  const [conversation,setConversation]=useState('legacy');
+  const [conversations,setConversations]=useState([]);
+  const [historiqueOuvert,setHistoriqueOuvert]=useState(false);
+  const [recherche,setRecherche]=useState('');
+  const [edition,setEdition]=useState(null);
   const [saisie, setSaisie] = useState('');
   const [busy, setBusy] = useState(false);
   const [etat, setEtat] = useState('connexion');   // connexion | en ligne | hors ligne
@@ -9532,24 +9555,28 @@ function Pilote() {
   const generation=useRef(0);
   const nonPersiste=useRef([]);
   const [confirmationActive,setConfirmationActive]=useState(false);
+  const chargerConversations=useCallback(async()=>{
+    try { const r=await api('/chat/conversations'); const d=await r.json(); if(!r.ok||!d.success)throw Error(d.error||'Historique indisponible');setConversations(d.conversations||[]); }catch(e){setErreur(e.message);}
+  },[]);
+  const changerFil=id=>{if(verrou.current)return;if(id===conversation){setHistoriqueOuvert(false);return;}setEdition(null);generation.current++;nonPersiste.current=[];setMessages([]);setSaisie('');setConfirmationActive(false);setErreur('');setConversation(id);setHistoriqueOuvert(false);};
   const chargerFil=useCallback(async()=>{
     const version=++generation.current;
     try{
-      const r=await api('/chat/historique?limite=80');
+      const r=await api('/chat/historique?limite=80&conversation='+encodeURIComponent(conversation));
       const d=await r.json();
       if(!r.ok || !d.success || !Array.isArray(d.messages)) throw Error(d.error || 'Historique indisponible');
       if(version!==generation.current)return;
-      const liste=d.messages.map(m=>({id:m.id,role:m.role,texte:m.texte,heure:piloteHeure(m.creeAt),action:m.action,evenement:m.verbe==='ÉVÉNEMENT'}));
+      const liste=d.messages.map(m=>({id:m.id,role:m.role,texte:m.texte,heure:piloteHeure(m.creeAt),verbe:m.verbe,action:m.action,evenement:m.verbe==='ÉVÉNEMENT'}));
       const next=[...liste,...nonPersiste.current];
       setMessages(prev=>JSON.stringify(prev)===JSON.stringify(next)?prev:next);
       setEtat('en ligne');
     }catch(e){if(version===generation.current){setEtat('hors ligne');setErreur(e.message);}}
-  },[]);
+  },[conversation]);
   useEffect(()=>{
-    chargerFil();
+    chargerFil();chargerConversations();
     const timer=setInterval(()=>{if(!verrou.current)chargerFil();},10000);
     return()=>{clearInterval(timer);generation.current++;};
-  },[chargerFil]);
+  },[chargerFil,chargerConversations]);
   useEffect(descendre,[messages,busy]);
   const envoyer=async texte=>{
     const t=String(texte || '').trim();
@@ -9559,13 +9586,13 @@ function Pilote() {
     const question={role:'user',texte:t,heure:piloteHeure()};
     setMessages(m=>[...m,question]);
     try{
-      const r=await api('/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({message:t})});
+      const r=await api('/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({message:t,conversation})});
       const d=await r.json();
       if(!r.ok || !d.success)throw Error(d.error || 'Commande refusée');
       const answer={role:'assistant',texte:d.texte || d.resultat?.texte || 'Réponse indisponible',heure:piloteHeure(),action:d.action};
       setMessages(m=>[...m,answer]);
       setConfirmationActive(d.confirmation_requise===true);
-      if(d.historiquePersiste===true)await chargerFil();
+      if(d.historiquePersiste===true){await chargerFil();await chargerConversations();}
       else {nonPersiste.current.push(question,answer);setErreur('Réponse reçue, historique non confirmé.');}
       if(d.action && d.resultat && !d.resultat.erreur && !d.confirmation_requise)window.dispatchEvent(new Event('5trade-refresh'));
       setEtat('en ligne');
@@ -9575,14 +9602,20 @@ function Pilote() {
       setMessages(m=>[...m,answer]);setEtat('hors ligne');
     }finally{verrou.current=false;setBusy(false);champRef.current?.focus();}
   };
+  const modifier=async()=>{
+    const texte=saisie.trim();if(!edition||!texte||verrou.current)return;
+    verrou.current=true;generation.current++;setBusy(true);setErreur('');
+    try{const r=await api('/chat/message',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:String(edition),message:texte,conversation})});const d=await r.json();if(!r.ok||!d.success)throw Error(d.error||'Modification non confirmée');setEdition(null);setSaisie('');await chargerFil();await chargerConversations();}
+    catch(e){setErreur(e.message);}finally{verrou.current=false;setBusy(false);}
+  };
   const effacer=async()=>{
-    if(verrou.current || !window.confirm('Effacer tout l’historique de conversation ?'))return;
-    verrou.current=true;generation.current++;setBusy(true);setConfirmationActive(false);
+    if(verrou.current || !window.confirm('Supprimer définitivement cette conversation ?'))return;
+    verrou.current=true;generation.current++;setBusy(true);setConfirmationActive(false);setEdition(null);setSaisie('');
     try{
-      const r=await api('/chat/historique',{method:'DELETE'});
+      const r=await api('/chat/historique?conversation='+encodeURIComponent(conversation),{method:'DELETE'});
       const d=await r.json();
       if(!r.ok || !d.success)throw Error(d.raison || d.error || 'Suppression non confirmée');
-      nonPersiste.current=[];setMessages([]);setErreur('');
+      nonPersiste.current=[];setMessages([]);setErreur('');await chargerConversations();setConversation(crypto.randomUUID());
     }catch(e){setErreur('Effacement impossible : '+e.message);}
     finally{verrou.current=false;setBusy(false);}
   };
@@ -9597,9 +9630,9 @@ function Pilote() {
         <div style={{ width:34, height:34, borderRadius:10, background:'var(--accent)', color:'#fff',
           display:'grid', placeItems:'center', fontWeight:800, fontSize:14 }}>5</div>
         <div style={{ minWidth:0 }}>
-          <div style={{ fontWeight:650, letterSpacing:'-.01em' }}>Pilote IA</div>
+          <div style={{ fontWeight:650, letterSpacing:'-.01em' }}>Quant AI · Pilote</div>
           <div style={{ fontSize:12, color:'var(--muted)' }}>
-            Supervision · diagnostic · administration — commandes en langage naturel
+            Analyse · recherche · pilotage
           </div>
         </div>
         <div style={{ marginLeft:'auto', display:'flex', alignItems:'center', gap:10 }}>
@@ -9607,12 +9640,17 @@ function Pilote() {
             <span style={{ width:7, height:7, borderRadius:'50%', background:point }}></span>
             {etat}
           </span>
-          <button className="btn ghost sm" onClick={effacer} disabled={busy}>
-            <i className="fas fa-eraser"></i>Effacer
-          </button>
+          <button className="btn ghost sm" onClick={()=>changerFil(crypto.randomUUID())} disabled={busy} aria-label="Nouvelle conversation"><i className="fas fa-plus"></i> Nouveau</button>
+          <button className="btn ghost sm" onClick={()=>{setHistoriqueOuvert(v=>!v);chargerConversations();}} aria-expanded={historiqueOuvert} disabled={busy}><i className="fas fa-clock-rotate-left"></i> Historique</button>
+          <button className="btn ghost sm" onClick={effacer} disabled={busy||!messages.length} aria-label="Supprimer la conversation"><i className="fas fa-trash"></i></button>
         </div>
       </div>
 
+      {historiqueOuvert && <section aria-label="Historique des conversations" style={{padding:14,borderBottom:'1px solid var(--border)',background:'var(--panel)',maxHeight:280,overflowY:'auto'}}>
+        <input className="fld" type="search" value={recherche} onChange={e=>setRecherche(e.target.value)} placeholder="Rechercher une conversation" aria-label="Rechercher une conversation" />
+        {conversations.filter(c=>c.titre.toLowerCase().includes(recherche.toLowerCase())).map(c=><button key={c.id} className="btn ghost" onClick={()=>changerFil(c.id)} aria-current={c.id===conversation?'true':undefined} style={{width:'100%',justifyContent:'space-between',textAlign:'left',marginTop:5}}><span style={{overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{c.titre}</span><small>{c.total} msg</small></button>)}
+        {!conversations.length&&<p style={{color:'var(--muted)'}}>Aucune conversation enregistrée.</p>}
+      </section>}
       {/* Fil de conversation */}
       <div className="pilote-thread" ref={filRef} role="log" aria-live="polite"
         style={{ flex:1, minHeight:380, maxHeight:'calc(100vh - 330px)', overflowY:'auto',
@@ -9635,8 +9673,8 @@ function Pilote() {
                 <div style={{
                   padding:'11px 14px', borderRadius:14, whiteSpace:'pre-wrap', wordBreak:'break-word',
                   fontSize:14, lineHeight:1.5,
-                  background: moi ? '#39291e' : 'var(--panel2)',
-                  color: moi ? '#ffe1c9' : 'var(--txt)',
+                  background: moi ? 'var(--panel2)' : 'transparent',
+                  color: 'var(--txt)',
                   border: moi ? '1px solid transparent' : '1px solid var(--border)',
                   borderBottomRightRadius: moi ? 5 : 14,
                   borderBottomLeftRadius: moi ? 14 : 5 }}>
@@ -9656,10 +9694,11 @@ function Pilote() {
                     );
                   })()}
                   {m.evenement && <br />}
-                  {m.texte}
+                  {moi ? m.texte : <PiloteMarkdown texte={m.texte}/>}
                 </div>
                 <div style={{ fontSize:11, color:'var(--dim)', marginTop:5, textAlign: moi ? 'right' : 'left' }}>
                   {m.heure}
+                  {moi && m.id && i===messages.length-2 && !m.verbe && !m.action && messages[i+1]?.id && messages[i+1]?.role==='assistant' && !messages[i+1]?.verbe && !messages[i+1]?.action && <button className="btn ghost sm" disabled={busy} onClick={()=>{setEdition(m.id);setSaisie(m.texte);champRef.current?.focus();}} aria-label="Modifier le message"><i className="fas fa-pen"></i> Modifier</button>}
                   {m.action && m.action.verbe && (
                     <span style={{ marginLeft:8, opacity:.85 }}>
                       · {m.action.verbe}{m.action.sujet ? ` ${m.action.sujet}` : ''}
@@ -9687,7 +9726,7 @@ function Pilote() {
               color:'var(--muted)', border:'1px solid var(--border)' }}>5</div>
             <div style={{ padding:'14px 16px', borderRadius:14, background:'var(--panel2)',
               border:'1px solid var(--border)', color:'var(--muted)', fontSize:13 }}>
-              <i className="fas fa-circle-notch fa-spin"></i> analyse…
+              <i className="fas fa-circle-notch fa-spin"></i> Traitement de la demande…
             </div>
           </div>
         )}
@@ -9699,21 +9738,22 @@ function Pilote() {
         <div className="workspace-command-list">
           {PILOTE_RACCOURCIS.map((r, i) => (
             <button key={i} className="btn ghost sm" style={{ padding:'5px 11px', fontSize:12 }}
-              onClick={() => envoyer(r.t)} disabled={busy}>{r.l}</button>
+              onClick={() => envoyer(r.t)} disabled={busy||!!edition}>{r.l}</button>
           ))}
         </div></details>
         {erreur && <div style={{ fontSize:12, color:'var(--bad)', marginBottom:8 }}>{erreur}</div>}
+        {edition && <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:8}}><span>Modification du dernier message · réponse régénérée</span><button className="btn ghost sm" onClick={()=>{setEdition(null);setSaisie('');}} disabled={busy}>Annuler</button></div>}
         <div style={{ display:'flex', gap:10, alignItems:'flex-end' }}>
           <textarea ref={champRef} className="fld" rows={1} aria-label="Message au pilote IA" value={saisie}
-            placeholder="Écris une commande… (« montre les scénarios », « désactive strategy_trend »)"
+            placeholder="Demander à Quant AI…"
             style={{ flex:1, minHeight:46, maxHeight:150, resize:'none', margin:0 }}
             onChange={e => setSaisie(e.target.value)}
             onKeyDown={e => {
-              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent?.isComposing) { e.preventDefault(); envoyer(saisie); }
+              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent?.isComposing) { e.preventDefault(); edition?modifier():envoyer(saisie); }
             }} />
-          <button className="btn" onClick={() => envoyer(saisie)} disabled={busy || !saisie.trim()}
+          <button className="btn" onClick={() => edition?modifier():envoyer(saisie)} disabled={busy || !saisie.trim()}
             style={{ minHeight:46 }}>
-            <i className={`fas ${busy ? 'fa-circle-notch fa-spin' : 'fa-paper-plane'}`}></i>Envoyer
+            <i className={`fas ${busy ? 'fa-circle-notch fa-spin' : 'fa-paper-plane'}`}></i>{edition?'Renvoyer':'Envoyer'}
           </button>
         </div>
         <div style={{ display:'flex', justifyContent:'space-between', gap:10, marginTop:8,
