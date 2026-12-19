@@ -82,8 +82,9 @@ test('an explicit detector error is not a normal no-trade in strict historical r
 });
 test('sampled training cannot qualify despite complete profitable validation',async()=>{
  const r=await WF.walkForward({candles:bars,candidates:[{id:'a',version:'1.0.0',etatVersion:'brouillon'}],train:200,test:100,minTrades:10,run:async window=>({trades:Array.from({length:20},(_,i)=>({at:window[i].t,clotureAt:window[i+1].t,resultat:i%4?'tp2':'sl',rNet:i%4?1:-1,fraisConnus:true})),coverage:{pas:window.length===200?5:1,skipsSampling:window.length===200?40:0,unprocessed:0}})});
- assert.equal(r.outOfSample.n,40);
- assert.equal(r.coverage.failedTraining,2);
+ assert.equal(r.outOfSample.n,0);
+ assert.equal(r.coverage.validationWindowsExecuted,0);
+ assert.ok(r.folds.every(f=>f.selected===null&&f.training[0].integrity===false));
  assert.equal(r.coverage.failedValidation,0);
  assert.equal(r.qualificationRecherche.statut,'non_etablie');
 });
@@ -102,3 +103,9 @@ test('training rejection explains insufficient sample and negative expectancy; s
   assert.equal(f.training[0].diagnostic.evaluated,180);
  }
 });
+
+ test('complete training wins over a higher-scoring sampled candidate',async()=>{
+ const r=await WF.walkForward({candles:bars,candidates:[{id:'complete',version:'1'},{id:'sampled',version:'1'}],train:200,test:100,minTrades:10,run:async(w,p)=>({trades:Array.from({length:20},(_,i)=>({at:w[i].t,clotureAt:w[i+1].t,resultat:'tp1',rNet:p.id==='sampled'?10:1,fraisConnus:true})),coverage:{pas:p.id==='sampled'?5:1,skipsSampling:p.id==='sampled'?40:0,unprocessed:0}})});
+ assert.ok(r.folds.every(f=>f.selected?.id==='complete'));
+ assert.equal(r.outOfSample.n,40);
+ });
