@@ -26,7 +26,7 @@ function fixture(options={}){
   record={fiche,version:fiche.version,etat,hash:Registry.empreinte(fiche)};
   return {ok:true};
  }};
- const bars=Array.from({length:2400},(_,i)=>({t:now-(2400-i)*300_000,o:100+i/100,h:100.4+i/100,l:99.9+i/100,c:100.1+i/100,closed:true,provider:scope.provider})).filter((_b,i)=>!options.baseGap||i!==100);
+ const bars=Array.from({length:2400},(_,i)=>({t:now-(2400-i)*300_000,o:100+i/100,h:100.4+i/100,l:99.9+i/100,c:100.1+i/100,closed:true,provider:scope.provider})).filter((_b,i)=>!options.baseGap||i!==100).map((b,i)=>options.badOhlc&&i===100?{...b,h:b.o-.01}:b);
  let reads=0;
  registry.dernieres=async()=>{reads++;if(options.registryUnavailable)throw Error('Registre indisponible');return new Map([[scope.id,record]]);};
  const step=market.TF_MS['1h'];
@@ -56,6 +56,13 @@ test('exact imported strategy runs baseline and stressed profiles; verified proo
  assert.deepEqual(O.evidenceScopes(rows,{...profile,monitoringEnabled:false},fees,risk,now),[]);
  assert.deepEqual(O.evidenceScopes(rows,{...profile,ficheHash:'verdict ancien'},fees,risk,now),[]);
  assert.deepEqual(O.evidenceScopes(rows,profile,fees,risk,now+25*3600_000),[]);
+ assert.deepEqual(O.evidenceScopes([{proof_id:p.id,evidence:{...p,policy:'exact-wf-cost-stress-v1'}}],profile,fees,risk,now),[]);
+});
+test('synthetic qualification refuses gaps and incoherent OHLC before replay',async()=>{
+ for(const options of [{baseGap:true},{mtfGap:true},{badOhlc:true}]){
+  const f=fixture(options);await assert.rejects(f.s.evaluate(scope),/Archive/);
+  assert.equal(f.evaluations.length,0);assert.equal(f.writes.length,0);
+ }
 });
 test('missing MTF, contract mismatch or stress failure never appear qualified',async()=>{
  const missing=fixture({noMtf:true});await assert.rejects(missing.s.evaluate(scope),/MTF/);assert.equal(missing.evaluations.length,0);
