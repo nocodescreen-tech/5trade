@@ -234,8 +234,16 @@ function evidenceScopes(rows,profile,fees,risk,now=Date.now()){
  }).map(({proof_id,evidence:p})=>({...p.scope,proofId:proof_id,evaluatedAt:p.evaluatedAt}));
 }
 
+// A proof only applies to the historical context that was actually replayed.
+function matchesProofScope(proof,scope,market){
+ const observed=proof?.scope, context=marketContext(scope,market);
+ return Boolean(context&&observed?.id===scope.id&&observed?.symbol===scope.symbol&&
+  observed?.provider===scope.provider&&observed?.tf===scope.tf&&
+  proof.marketContext?.mode===context.mode&&proof.marketContext?.venue===context.venue);
+}
 function withEvidence(profiles,rows,fees,risk,markets,market,now=Date.now()){
- return profiles.map(p=>({...p,qualifiedMonitoringScopes:evidenceScopes(rows,p,fees,risk,now)
+ const admissible=rows.filter(({evidence:p})=>p?.scope&&matchesProofScope(p,p.scope,market));
+ return profiles.map(p=>({...p,qualifiedMonitoringScopes:evidenceScopes(admissible,p,fees,risk,now)
   .filter(scope=>activeMarket(scope,markets)&&marketContext(scope,market))}));
 }
 
@@ -260,3 +268,4 @@ module.exports.targets=targets;
 module.exports.marketContext=marketContext;
 module.exports.marketReadiness=marketReadiness;
 module.exports.withEvidence=withEvidence;
+module.exports.matchesProofScope=matchesProofScope;
