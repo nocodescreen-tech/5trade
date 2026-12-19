@@ -17,6 +17,8 @@ function registerCommercialAuthRoutes(app, {
   sendMail = null,
   loadAllStrategies = async () => [],
   loadAllTrades = async () => [],
+  getOwnerAccount = null,
+  saveOwnerAccount = null,
   createSession = null,
   setSessionCookie = null,
   clearSessionsForUser = async () => {}
@@ -47,11 +49,18 @@ function registerCommercialAuthRoutes(app, {
       if (typeof sendMail === 'function') {
         const baseUrl = (process.env.APP_PUBLIC_URL || '').replace(/\/$/, '');
         const link = baseUrl ? `${baseUrl}/verify-email?token=${rawToken}` : rawToken;
+        const text = `Bienvenue sur 5TRADE. Confirmez votre email avant le ${expiresAt} : ${link}`;
+        const html = `<div style="font-family:-apple-system,Segoe UI,sans-serif;max-width:480px;margin:auto;background:#0b0e14;color:#e6edf3;padding:28px;border-radius:14px">
+          <h2 style="margin:0 0 8px"><span style="color:#ff824c">5</span>TRADE</h2>
+          <p style="color:#9db0b8;font-size:14px">Confirmez votre adresse email (valide jusqu'au ${expiresAt}) :</p>
+          <div style="font-size:13px;word-break:break-all;background:#142127;padding:14px;border-radius:10px;margin:14px 0;color:#fff">${link}</div>
+        </div>`;
         await sendMail({
           to: user.email,
           subject: '5TRADE — Confirmez votre adresse email',
-          text: `Bienvenue sur 5TRADE. Confirmez votre email avant le ${expiresAt} : ${link}`
-        }).catch(() => {});
+          text,
+          html
+        }).catch((err) => { console.error('[Auth] Échec envoi email verify-email:', err?.message || err); });
       }
       if (typeof createSession === 'function' && typeof setSessionCookie === 'function') {
         const token = await createSession(user.username, {
@@ -81,24 +90,41 @@ function registerCommercialAuthRoutes(app, {
       if (!email || !email.includes('@')) {
         return res.status(400).json({ success: false, error: 'Adresse email requise.' });
       }
-      const user = await Users.findByEmail(email);
-      if (user) {
-        const { rawToken, expiresAt } = await Users.issueAuthToken(user.id, 'reset_password', 30 * 60 * 1000);
+      let target = await Users.findByEmail(email);
+      if (!target && typeof getOwnerAccount === 'function') {
+        const owner = await getOwnerAccount().catch(() => null);
+        if (owner && String(owner.email || '').trim().toLowerCase() === email) {
+          target = (await Users.ensureOwnerUser(owner)) || { id: 'owner', email: owner.email };
+        }
+      }
+      if (target) {
+        const { rawToken, expiresAt } = await Users.issueAuthToken(target.id, 'reset_password', 30 * 60 * 1000);
         if (typeof sendMail === 'function') {
           const baseUrl = (process.env.APP_PUBLIC_URL || '').replace(/\/$/, '');
-          const link = baseUrl ? `${baseUrl}/reset-password?token=${rawToken}` : rawToken;
+          const link = baseUrl ? `${baseUrl}/reset-password?token=${rawToken}` : null;
+          const text = `5TRADE — Réinitialisation de mot de passe.\nJeton (valide 30 min, jusqu'à ${expiresAt}) : ${rawToken}${link ? `\nLien : ${link}` : ''}`;
+          const html = `<div style="font-family:-apple-system,Segoe UI,sans-serif;max-width:480px;margin:auto;background:#0b0e14;color:#e6edf3;padding:28px;border-radius:14px">
+            <h2 style="margin:0 0 6px"><span style="color:#ff824c">5</span>TRADE</h2>
+            <p style="color:#9db0b8;font-size:14px;margin:4px 0 12px">Réinitialisation de votre mot de passe</p>
+            <p style="font-size:13px;color:#cbd5e1">Copiez ce jeton dans l'écran « Mot de passe oublié » (valide 30 min) :</p>
+            <div style="font-family:monospace;font-size:14px;word-break:break-all;background:#142127;padding:14px;border-radius:10px;margin:14px 0;color:#fff;border:1px solid #253740">${rawToken}</div>
+            ${link ? `<p style="font-size:12px;color:#9db0b8">Lien direct : <a href="${link}" style="color:#ff824c">${link}</a></p>` : ''}
+            <p style="font-size:12px;color:#7a8e96;margin-top:14px">Expire le ${expiresAt}. Si vous n'êtes pas à l'origine de cette demande, ignorez cet email.</p>
+          </div>`;
           await sendMail({
-            to: user.email,
+            to: target.email,
             subject: '5TRADE — Réinitialisation de votre mot de passe',
-            text: `Utilisez ce lien (valide jusqu'à ${expiresAt}) pour définir un nouveau mot de passe : ${link}`
-          }).catch(() => {});
+            text,
+            html
+          }).catch((err) => { console.error('[Auth] Échec envoi email forgot-password:', err?.message || err); });
         }
       }
       return res.json({
         success: true,
-        message: 'Si un compte correspond à cet email, un lien de réinitialisation a été envoyé.'
+        message: 'Si un compte correspond à cet email, un jeton de réinitialisation a été envoyé.'
       });
-    } catch {
+    } catch (err) {
+      console.error('[Auth] Erreur forgot-password:', err?.message || err);
       return res.status(500).json({ success: false, error: 'Erreur lors de la demande de réinitialisation.' });
     }
   });
@@ -117,7 +143,13 @@ function registerCommercialAuthRoutes(app, {
         return res.status(400).json({ success: false, error: 'Lien invalide, déjà utilisé ou expiré.' });
       }
       const { salt, hash } = Users.hashPassword(newPassword);
-      await Users.updateUser(consumed.userId, { salt, passwordHash: hash });
+      if (consumed.userId === 'owner' && typeof getOwnerAccount === 'function' && typeof saveOwnerAccount === 'function') {
+        const owner = await getOwnerAccount().catch(() => null);
+        if (owner) {
+          await saveOwnerAccount({ ...owner, salt, hash, updatedAt: new Date().toISOString() });
+        }
+      }
+      await Users.updateUser(consumed.userId, { salt, passwordHash: hash }).catch(() => {});
       await clearSessionsForUser(consumed.userId);
       return res.json({ success: true, message: 'Mot de passe mis à jour. Vous pouvez vous connecter.' });
     } catch {

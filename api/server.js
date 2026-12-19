@@ -1262,15 +1262,18 @@ async function envoyerParApiHttp({ to, subject, html }) {
   return null;
 }
 
-async function sendMail({ to, subject, html, singleAttempt = false }) {
+async function sendMail({ to, subject, html, text, singleAttempt = false }) {
   const from = expediteur();
+  const safeHtml = html || (text
+    ? `<pre style="font-family:-apple-system,Segoe UI,sans-serif;white-space:pre-wrap">${String(text).replace(/[<>&]/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;' }[c]))}</pre>`
+    : '');
   let erreurHttp = null;
 
   // 1. API HTTPS si une clé est présente (seule voie sur un hébergeur qui filtre
   //    le SMTP). Si elle échoue, on tente quand même le SMTP : mieux vaut deux
   //    tentatives qu'un abandon.
   try {
-    const r = await envoyerParApiHttp({ to, subject, html });
+    const r = await envoyerParApiHttp({ to, subject, html: safeHtml });
     if (r && r.ok) return r;
   } catch (e) {
     // A timeout after submission can mean the provider accepted the email.
@@ -1281,7 +1284,7 @@ async function sendMail({ to, subject, html, singleAttempt = false }) {
 
   // 2. SMTP.
   try {
-    const info = await getMailer().sendMail({ from, to, subject, html });
+    const info = await getMailer().sendMail({ from, to, subject, html: safeHtml, ...(text ? { text } : {}) });
     if(singleAttempt&&(!Array.isArray(info?.accepted)||!info.accepted.length||!info.messageId))throw Error('Acceptation SMTP non confirmée');
     return { via: 'smtp', ok: true, id: info && info.messageId };
   } catch (e) {
@@ -1883,13 +1886,12 @@ app.post('/api/strategies/complete-all', requireAuth, async (req, res) => {
   try {
     const { autoCompleteAllStrategies } = require('./strategy-engine/auto-completer');
     const { completeStrategyContract,completee,necessaire } = require('./strategy-engine/contract-completer');
-    const iaFn = (process.env.NVIDIA_API_KEY || process.env.GEMINI_API_KEY) ? analyserIA : null;
     const autoRes = await autoCompleteAllStrategies({
       loadStrategies: () => DB.listStrategies(),
-      saveStrategy,
-      analyserIA: iaFn
+      saveStrategy
     });
     const docs = await DB.listStrategies();
+    const iaFn = (process.env.NVIDIA_API_KEY || process.env.GEMINI_API_KEY) ? analyserIA : null;
     const updated = [], concurrents=[];
     const aRevoir=docs.filter(doc=>necessaire(doc)&&!completee(doc));
     for (const doc of aRevoir.slice(0,5)) {
@@ -1969,19 +1971,20 @@ app.post('/api/knowledge', requireAuth, async (req, res) => {
     let finalStrategy = strategy;
     let completion = null;
     if (strategy.type==='strategy' && req.body?.autoComplete !== false) {
-      const iaFn = (process.env.NVIDIA_API_KEY || process.env.GEMINI_API_KEY) ? analyserIA : null;
       try {
-        const { autoCompleteStrategyAsync } = require('./strategy-engine/auto-completer');
-        const autoOut = await autoCompleteStrategyAsync(finalStrategy, { analyserIA: iaFn });
+        const { autoCompleteStrategy } = require('./strategy-engine/auto-completer');
+        const autoOut = autoCompleteStrategy(finalStrategy);
         if (autoOut.changed) {
           finalStrategy = autoOut.strategy;
-          completion = { mode: autoOut.usedAI ? 'ia+auto-completer' : 'auto-completer', addedFields: autoOut.addedFields };
+          completion = { mode: 'auto-completer', addedFields: autoOut.addedFields };
         }
       } catch (_) {}
       if (!finalStrategy.moteur || !Array.isArray(finalStrategy.marches) || !finalStrategy.marches.length) {
         try {
           const { completeStrategyContract } = require('./strategy-engine/contract-completer');
-          const out = await completeStrategyContract(finalStrategy, { analyserIA: iaFn });
+          const out = await completeStrategyContract(finalStrategy, {
+            analyserIA: (process.env.NVIDIA_API_KEY || process.env.GEMINI_API_KEY) ? analyserIA : null
+          });
           finalStrategy = out.strategy;
           completion = { mode: out.mode, addedFields: [...(completion?.addedFields || []), ...out.addedFields] };
         } catch (_) {}
@@ -2985,10 +2988,9 @@ app.post('/api/strategies/:id/valider', requireAuth, async (req, res) => {
       candidat.supportedMarkets = m;
       candidat.marches = m;
     }
-    // Auto-complétion automatique (IA si dispo + repli déterministe) avant validation
-    const { autoCompleteStrategyAsync } = require('./strategy-engine/auto-completer');
-    const iaFn = (process.env.NVIDIA_API_KEY || process.env.GEMINI_API_KEY) ? analyserIA : null;
-    const autoDone = await autoCompleteStrategyAsync(candidat, { analyserIA: iaFn });
+    // Auto-complétion automatique des champs manquants avant validation
+    const { autoCompleteStrategy } = require('./strategy-engine/auto-completer');
+    const autoDone = autoCompleteStrategy(candidat);
     if (autoDone.changed) candidat = autoDone.strategy;
     if (candidat.moteur?.regles?.length && candidat.moteur.seuilRegles > candidat.moteur.regles.length) {
       candidat.moteur = { ...candidat.moteur, seuilRegles: candidat.moteur.regles.length };
@@ -4486,6 +4488,8 @@ require('./routes/commercial-auth').registerCommercialAuthRoutes(app,{
   sendMail:typeof sendMail==='function'?sendMail:null,
   loadAllStrategies:typeof loadAllStrategies==='function'?loadAllStrategies:async()=>[],
   loadAllTrades:typeof DB!=='undefined'&&typeof DB.getTrades==='function'?()=>DB.getTrades():async()=>[],
+  getOwnerAccount:typeof DB!=='undefined'&&typeof DB.getAccount==='function'?()=>DB.getAccount():null,
+  saveOwnerAccount:typeof DB!=='undefined'&&typeof DB.saveAccount==='function'?(acc)=>DB.saveAccount(acc):null,
   createSession,
   setSessionCookie,
   clearSessionsForUser
@@ -5280,11 +5284,9 @@ async function start() {
     const bootCompleteTimer = setTimeout(async () => {
       try {
         const { autoCompleteAllStrategies } = require('./strategy-engine/auto-completer');
-        const iaFn = (process.env.NVIDIA_API_KEY || process.env.GEMINI_API_KEY) ? analyserIA : null;
         const res = await autoCompleteAllStrategies({
           loadStrategies: () => DB.listStrategies(),
-          saveStrategy,
-          analyserIA: iaFn
+          saveStrategy
         });
         if (res.completed > 0) {
           console.log(`   Stratégies : ${res.completed}/${res.total} fiche(s) auto-complétée(s) au démarrage`);

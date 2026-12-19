@@ -298,6 +298,38 @@ async function recordBillingEventOnce(stripeEventId, { userId = null, eventType,
   return true;
 }
 
+async function ensureOwnerUser(ownerAccount) {
+  if (!ownerAccount || !ownerAccount.email) return null;
+  const email = String(ownerAccount.email).trim().toLowerCase();
+  const username = String(ownerAccount.username || 'owner').trim();
+  const salt = ownerAccount.salt || crypto.randomBytes(16).toString('hex');
+  const hash = ownerAccount.hash || ownerAccount.passwordHash || crypto.scryptSync(crypto.randomBytes(24).toString('hex'), salt, 64).toString('hex');
+  if (DB.isPg()) {
+    const rows = await DB.client()`
+      INSERT INTO users (id, email, username, password_hash, salt, role, plan, email_verified, updated_at)
+      VALUES ('owner', ${email}, ${username}, ${hash}, ${salt}, 'owner', 'elite', TRUE, NOW())
+      ON CONFLICT (id) DO UPDATE SET email = EXCLUDED.email, username = EXCLUDED.username, updated_at = NOW()
+      RETURNING *
+    `;
+    return sanitizeUser(rows[0]);
+  }
+  const store = await readStore();
+  store.users.owner = {
+    ...(store.users.owner || {}),
+    id: 'owner',
+    email,
+    username,
+    passwordHash: hash,
+    salt,
+    role: 'owner',
+    plan: 'elite',
+    emailVerified: true,
+    updatedAt: new Date().toISOString()
+  };
+  await writeStore(store);
+  return sanitizeUser(store.users.owner);
+}
+
 module.exports = {
   validatePassword,
   hashPassword,
@@ -305,6 +337,7 @@ module.exports = {
   sanitizeUser,
   monthKey,
   createUser,
+  ensureOwnerUser,
   findByEmail,
   findById,
   updateUser,

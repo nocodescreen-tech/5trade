@@ -234,3 +234,45 @@ test('POST /api/auth/register enforces termsAccepted and creates isolated free u
     assert.equal(createdSessionMeta.userId, resOk.body.user.id);
   });
 });
+
+test('forgot-password & reset-password send HTML email and reset owner account password', async () => {
+  await withTempUsersStore(async () => {
+    const { registerCommercialAuthRoutes } = require('../routes/commercial-auth');
+    const routes = new Map();
+    const fakeApp = {
+      post: (p, ...handlers) => routes.set(`POST ${p}`, handlers.at(-1)),
+      get: (p, ...handlers) => routes.set(`GET ${p}`, handlers.at(-1)),
+      delete: (p, ...handlers) => routes.set(`DELETE ${p}`, handlers.at(-1))
+    };
+    let ownerAccount = { id: 'owner', username: 'boss', email: 'boss@gmail.com', salt: 'old', hash: 'old' };
+    const sent = [];
+    registerCommercialAuthRoutes(fakeApp, {
+      requireAuth: (_req, _res, next) => next(),
+      sendMail: async (msg) => { sent.push(msg); return { ok: true }; },
+      getOwnerAccount: async () => ownerAccount,
+      saveOwnerAccount: async (acc) => { ownerAccount = acc; return acc; }
+    });
+
+    const mockRes = () => {
+      const r = { statusCode: 200, body: null };
+      r.status = (c) => { r.statusCode = c; return r; };
+      r.json = (b) => { r.body = b; return r; };
+      return r;
+    };
+
+    const resForgot = mockRes();
+    await routes.get('POST /api/auth/forgot-password')({ body: { email: 'boss@gmail.com' } }, resForgot);
+    assert.equal(resForgot.statusCode, 200);
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0].to, 'boss@gmail.com');
+    assert.ok(sent[0].html && sent[0].html.includes('5</span>TRADE'));
+
+    const tokenMatch = sent[0].text.match(/:\s*([a-f0-9]{48,128})/);
+    assert.ok(tokenMatch, 'reset token must be present in email');
+
+    const resReset = mockRes();
+    await routes.get('POST /api/auth/reset-password')({ body: { token: tokenMatch[1], password: 'NewPassword2026' } }, resReset);
+    assert.equal(resReset.statusCode, 200);
+    assert.equal(Users.verifyPassword('NewPassword2026', ownerAccount.salt, ownerAccount.hash), true);
+  });
+});
