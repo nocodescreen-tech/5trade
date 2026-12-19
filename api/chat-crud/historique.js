@@ -85,13 +85,15 @@ async function enregistrer({ role, texte, verbe = null, sujet = null, action = n
   utilisateur = scope(utilisateur);
   conversation = conversationId(conversation);
   if (!['user','assistant'].includes(role) || !texte) return { ok: false, raison: 'role et texte requis' };
+  const contenu = String(texte);
+  if (contenu.length > (role === 'user' ? 8000 : 32000)) return {ok:false,raison:'Message trop long pour être conservé intégralement'};
   await assurer();
   if (dispo() && pret) {
     try {
       const sql = DB.client();
       await sql`
         insert into ${sql(TABLE)} (utilisateur, conversation, role, texte, verbe, sujet, action)
-        values (${utilisateur}, ${conversation}, ${role}, ${String(texte).slice(0, role === 'assistant' ? 64000 : 8000)}, ${verbe}, ${sujet},
+        values (${utilisateur}, ${conversation}, ${role}, ${contenu}, ${verbe}, ${sujet},
           ${action ? sql.json(action) : null})`;
       return { ok: true, stockage: 'postgresql' };
     } catch (e) { return { ok:false, raison:'Écriture PostgreSQL impossible' }; }
@@ -99,7 +101,7 @@ async function enregistrer({ role, texte, verbe = null, sujet = null, action = n
   if (dispo()) return {ok:false,raison:'Initialisation historique indisponible'};
   const liste = lireFichier();
   liste.push({
-    id:require('node:crypto').randomUUID(), utilisateur, conversation, role, texte: String(texte).slice(0, role === 'assistant' ? 64000 : 8000), verbe, sujet, action,
+    id:require('node:crypto').randomUUID(), utilisateur, conversation, role, texte: contenu, verbe, sujet, action,
     cree_at: new Date().toISOString()
   });
   const propres = liste.filter(m => (m.utilisateur ?? null) === utilisateur);
@@ -175,7 +177,7 @@ function echangeEditable(rows, id, assistantId, ancien, ancienneReponse) {
 }
 async function modifierDernierEchange({utilisateur, conversation='legacy', id, assistantId, ancien, ancienneReponse, texte, reponse}) {
   utilisateur=scope(utilisateur); conversation=conversationId(conversation);
-  if (!utilisateur || !texte || texte.length>8000 || !reponse || reponse.length>64000) return {ok:false};
+  if (!utilisateur || !texte || texte.length>8000 || !reponse || reponse.length>32000) return {ok:false};
   await assurer();
   if(dispo() && pret) {
     const sql=DB.client();

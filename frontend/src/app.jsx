@@ -9514,24 +9514,6 @@ const piloteHeure = (iso) => {
   return d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
 };
 
-function PiloteMarkdown({texte}) {
-  const inline = (s) => String(s).split(/(\*\*[^*]+\*\*|`[^`]+`)/g).map((part,k)=>part.startsWith('**')&&part.endsWith('**')?<strong key={k}>{part.slice(2,-2)}</strong>:part.startsWith('`')&&part.endsWith('`')?<code key={k}>{part.slice(1,-1)}</code>:part);
-  const blocks=[]; let code=null;
-  for (const line of String(texte||'').split('\n')) {
-    if (/^\s*```/.test(line)) {
-      if(code===null)code=[];else{blocks.push(<pre key={blocks.length} style={{overflowX:'auto',whiteSpace:'pre'}}><code>{code.join('\n')}</code></pre>);code=null;} continue;
-    }
-    if(code!==null){code.push(line);continue;}
-    const heading=line.match(/^\s*#{1,6}\s+(.+)$/);
-    const bullet=line.match(/^\s*[-*+]\s+(.+)$/);
-    if(heading)blocks.push(<div key={blocks.length} role="heading" aria-level={3} style={{fontWeight:700,fontSize:15,margin:'12px 0 5px'}}>{inline(heading[1])}</div>);
-    else if(bullet)blocks.push(<div key={blocks.length} style={{paddingLeft:12,textIndent:-10}}>• {inline(bullet[1])}</div>);
-    else blocks.push(<div key={blocks.length} style={{minHeight:line.trim()?undefined:7}}>{inline(line)}</div>);
-  }
-  if(code!==null)blocks.push(<pre key={blocks.length} style={{overflowX:'auto'}}><code>{code.join('\n')}</code></pre>);
-  return <div style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{blocks}</div>;
-}
-
 function Pilote() {
   const [messages, setMessages] = useState([]);
   const [conversation,setConversation]=useState('legacy');
@@ -9635,7 +9617,7 @@ function Pilote() {
             Analyse · recherche · pilotage
           </div>
         </div>
-        <div style={{ marginLeft:'auto', display:'flex', alignItems:'center', gap:10 }}>
+        <div style={{ marginLeft:'auto', display:'flex', alignItems:'center', gap:8, flexWrap:'wrap' }}>
           <span style={{ display:'inline-flex', alignItems:'center', gap:7, fontSize:12, color:'var(--muted)' }}>
             <span style={{ width:7, height:7, borderRadius:'50%', background:point }}></span>
             {etat}
@@ -9694,7 +9676,9 @@ function Pilote() {
                     );
                   })()}
                   {m.evenement && <br />}
-                  {moi ? m.texte : <PiloteMarkdown texte={m.texte}/>}
+                  {!moi && !m.evenement && window.PiloteMessage
+                    ? <div className="pilote-message">{window.PiloteMessage.render(m.texte, React.createElement)}</div>
+                    : m.texte}
                 </div>
                 <div style={{ fontSize:11, color:'var(--dim)', marginTop:5, textAlign: moi ? 'right' : 'left' }}>
                   {m.heure}

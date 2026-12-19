@@ -18039,6 +18039,11 @@ const piloteHeure = iso => {
 };
 function Pilote() {
   const [messages, setMessages] = useState([]);
+  const [conversation, setConversation] = useState('legacy');
+  const [conversations, setConversations] = useState([]);
+  const [historiqueOuvert, setHistoriqueOuvert] = useState(false);
+  const [recherche, setRecherche] = useState('');
+  const [edition, setEdition] = useState(null);
   const [saisie, setSaisie] = useState('');
   const [busy, setBusy] = useState(false);
   const [etat, setEtat] = useState('connexion'); // connexion | en ligne | hors ligne
@@ -18053,10 +18058,36 @@ function Pilote() {
   const generation = useRef(0);
   const nonPersiste = useRef([]);
   const [confirmationActive, setConfirmationActive] = useState(false);
+  const chargerConversations = useCallback(async () => {
+    try {
+      const r = await api('/chat/conversations');
+      const d = await r.json();
+      if (!r.ok || !d.success) throw Error(d.error || 'Historique indisponible');
+      setConversations(d.conversations || []);
+    } catch (e) {
+      setErreur(e.message);
+    }
+  }, []);
+  const changerFil = id => {
+    if (verrou.current) return;
+    if (id === conversation) {
+      setHistoriqueOuvert(false);
+      return;
+    }
+    setEdition(null);
+    generation.current++;
+    nonPersiste.current = [];
+    setMessages([]);
+    setSaisie('');
+    setConfirmationActive(false);
+    setErreur('');
+    setConversation(id);
+    setHistoriqueOuvert(false);
+  };
   const chargerFil = useCallback(async () => {
     const version = ++generation.current;
     try {
-      const r = await api('/chat/historique?limite=80');
+      const r = await api('/chat/historique?limite=80&conversation=' + encodeURIComponent(conversation));
       const d = await r.json();
       if (!r.ok || !d.success || !Array.isArray(d.messages)) throw Error(d.error || 'Historique indisponible');
       if (version !== generation.current) return;
@@ -18065,6 +18096,7 @@ function Pilote() {
         role: m.role,
         texte: m.texte,
         heure: piloteHeure(m.creeAt),
+        verbe: m.verbe,
         action: m.action,
         evenement: m.verbe === 'ÉVÉNEMENT'
       }));
@@ -18077,9 +18109,10 @@ function Pilote() {
         setErreur(e.message);
       }
     }
-  }, []);
+  }, [conversation]);
   useEffect(() => {
     chargerFil();
+    chargerConversations();
     const timer = setInterval(() => {
       if (!verrou.current) chargerFil();
     }, 10000);
@@ -18087,7 +18120,7 @@ function Pilote() {
       clearInterval(timer);
       generation.current++;
     };
-  }, [chargerFil]);
+  }, [chargerFil, chargerConversations]);
   useEffect(descendre, [messages, busy]);
   const envoyer = async texte => {
     const t = String(texte || '').trim();
@@ -18111,7 +18144,8 @@ function Pilote() {
           'Content-Type': 'application/json'
         },
         body: JSON.stringify({
-          message: t
+          message: t,
+          conversation
         })
       });
       const d = await r.json();
@@ -18124,7 +18158,10 @@ function Pilote() {
       };
       setMessages(m => [...m, answer]);
       setConfirmationActive(d.confirmation_requise === true);
-      if (d.historiquePersiste === true) await chargerFil();else {
+      if (d.historiquePersiste === true) {
+        await chargerFil();
+        await chargerConversations();
+      } else {
         nonPersiste.current.push(question, answer);
         setErreur('Réponse reçue, historique non confirmé.');
       }
@@ -18145,14 +18182,48 @@ function Pilote() {
       champRef.current?.focus();
     }
   };
+  const modifier = async () => {
+    const texte = saisie.trim();
+    if (!edition || !texte || verrou.current) return;
+    verrou.current = true;
+    generation.current++;
+    setBusy(true);
+    setErreur('');
+    try {
+      const r = await api('/chat/message', {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          id: String(edition),
+          message: texte,
+          conversation
+        })
+      });
+      const d = await r.json();
+      if (!r.ok || !d.success) throw Error(d.error || 'Modification non confirmée');
+      setEdition(null);
+      setSaisie('');
+      await chargerFil();
+      await chargerConversations();
+    } catch (e) {
+      setErreur(e.message);
+    } finally {
+      verrou.current = false;
+      setBusy(false);
+    }
+  };
   const effacer = async () => {
-    if (verrou.current || !window.confirm('Effacer tout l’historique de conversation ?')) return;
+    if (verrou.current || !window.confirm('Supprimer définitivement cette conversation ?')) return;
     verrou.current = true;
     generation.current++;
     setBusy(true);
     setConfirmationActive(false);
+    setEdition(null);
+    setSaisie('');
     try {
-      const r = await api('/chat/historique', {
+      const r = await api('/chat/historique?conversation=' + encodeURIComponent(conversation), {
         method: 'DELETE'
       });
       const d = await r.json();
@@ -18160,6 +18231,8 @@ function Pilote() {
       nonPersiste.current = [];
       setMessages([]);
       setErreur('');
+      await chargerConversations();
+      setConversation(crypto.randomUUID());
     } catch (e) {
       setErreur('Effacement impossible : ' + e.message);
     } finally {
@@ -18207,17 +18280,18 @@ function Pilote() {
       fontWeight: 650,
       letterSpacing: '-.01em'
     }
-  }, "Pilote IA"), /*#__PURE__*/React.createElement("div", {
+  }, "Quant AI \xB7 Pilote"), /*#__PURE__*/React.createElement("div", {
     style: {
       fontSize: 12,
       color: 'var(--muted)'
     }
-  }, "Supervision \xB7 diagnostic \xB7 administration \u2014 commandes en langage naturel")), /*#__PURE__*/React.createElement("div", {
+  }, "Analyse \xB7 recherche \xB7 pilotage")), /*#__PURE__*/React.createElement("div", {
     style: {
       marginLeft: 'auto',
       display: 'flex',
       alignItems: 'center',
-      gap: 10
+      gap: 8,
+      flexWrap: 'wrap'
     }
   }, /*#__PURE__*/React.createElement("span", {
     style: {
@@ -18236,11 +18310,66 @@ function Pilote() {
     }
   }), etat), /*#__PURE__*/React.createElement("button", {
     className: "btn ghost sm",
-    onClick: effacer,
+    onClick: () => changerFil(crypto.randomUUID()),
+    disabled: busy,
+    "aria-label": "Nouvelle conversation"
+  }, /*#__PURE__*/React.createElement("i", {
+    className: "fas fa-plus"
+  }), " Nouveau"), /*#__PURE__*/React.createElement("button", {
+    className: "btn ghost sm",
+    onClick: () => {
+      setHistoriqueOuvert(v => !v);
+      chargerConversations();
+    },
+    "aria-expanded": historiqueOuvert,
     disabled: busy
   }, /*#__PURE__*/React.createElement("i", {
-    className: "fas fa-eraser"
-  }), "Effacer"))), /*#__PURE__*/React.createElement("div", {
+    className: "fas fa-clock-rotate-left"
+  }), " Historique"), /*#__PURE__*/React.createElement("button", {
+    className: "btn ghost sm",
+    onClick: effacer,
+    disabled: busy || !messages.length,
+    "aria-label": "Supprimer la conversation"
+  }, /*#__PURE__*/React.createElement("i", {
+    className: "fas fa-trash"
+  })))), historiqueOuvert && /*#__PURE__*/React.createElement("section", {
+    "aria-label": "Historique des conversations",
+    style: {
+      padding: 14,
+      borderBottom: '1px solid var(--border)',
+      background: 'var(--panel)',
+      maxHeight: 280,
+      overflowY: 'auto'
+    }
+  }, /*#__PURE__*/React.createElement("input", {
+    className: "fld",
+    type: "search",
+    value: recherche,
+    onChange: e => setRecherche(e.target.value),
+    placeholder: "Rechercher une conversation",
+    "aria-label": "Rechercher une conversation"
+  }), conversations.filter(c => c.titre.toLowerCase().includes(recherche.toLowerCase())).map(c => /*#__PURE__*/React.createElement("button", {
+    key: c.id,
+    className: "btn ghost",
+    onClick: () => changerFil(c.id),
+    "aria-current": c.id === conversation ? 'true' : undefined,
+    style: {
+      width: '100%',
+      justifyContent: 'space-between',
+      textAlign: 'left',
+      marginTop: 5
+    }
+  }, /*#__PURE__*/React.createElement("span", {
+    style: {
+      overflow: 'hidden',
+      textOverflow: 'ellipsis',
+      whiteSpace: 'nowrap'
+    }
+  }, c.titre), /*#__PURE__*/React.createElement("small", null, c.total, " msg"))), !conversations.length && /*#__PURE__*/React.createElement("p", {
+    style: {
+      color: 'var(--muted)'
+    }
+  }, "Aucune conversation enregistr\xE9e.")), /*#__PURE__*/React.createElement("div", {
     className: "pilote-thread",
     ref: filRef,
     role: "log",
@@ -18296,8 +18425,8 @@ function Pilote() {
         wordBreak: 'break-word',
         fontSize: 14,
         lineHeight: 1.5,
-        background: moi ? '#39291e' : 'var(--panel2)',
-        color: moi ? '#ffe1c9' : 'var(--txt)',
+        background: moi ? 'var(--panel2)' : 'transparent',
+        color: 'var(--txt)',
         border: moi ? '1px solid transparent' : '1px solid var(--border)',
         borderBottomRightRadius: moi ? 5 : 14,
         borderBottomLeftRadius: moi ? 14 : 5
@@ -18323,14 +18452,27 @@ function Pilote() {
           fontSize: 10
         }
       }), "\xE9v\xE9nement");
-    })(), m.evenement && /*#__PURE__*/React.createElement("br", null), m.texte), /*#__PURE__*/React.createElement("div", {
+    })(), m.evenement && /*#__PURE__*/React.createElement("br", null), !moi && !m.evenement && window.PiloteMessage ? /*#__PURE__*/React.createElement("div", {
+      className: "pilote-message"
+    }, window.PiloteMessage.render(m.texte, React.createElement)) : m.texte), /*#__PURE__*/React.createElement("div", {
       style: {
         fontSize: 11,
         color: 'var(--dim)',
         marginTop: 5,
         textAlign: moi ? 'right' : 'left'
       }
-    }, m.heure, m.action && m.action.verbe && /*#__PURE__*/React.createElement("span", {
+    }, m.heure, moi && m.id && i === messages.length - 2 && !m.verbe && !m.action && messages[i + 1]?.id && messages[i + 1]?.role === 'assistant' && !messages[i + 1]?.verbe && !messages[i + 1]?.action && /*#__PURE__*/React.createElement("button", {
+      className: "btn ghost sm",
+      disabled: busy,
+      onClick: () => {
+        setEdition(m.id);
+        setSaisie(m.texte);
+        champRef.current?.focus();
+      },
+      "aria-label": "Modifier le message"
+    }, /*#__PURE__*/React.createElement("i", {
+      className: "fas fa-pen"
+    }), " Modifier"), m.action && m.action.verbe && /*#__PURE__*/React.createElement("span", {
       style: {
         marginLeft: 8,
         opacity: .85
@@ -18386,7 +18528,7 @@ function Pilote() {
     }
   }, /*#__PURE__*/React.createElement("i", {
     className: "fas fa-circle-notch fa-spin"
-  }), " analyse\u2026"))), /*#__PURE__*/React.createElement("div", {
+  }), " Traitement de la demande\u2026"))), /*#__PURE__*/React.createElement("div", {
     style: {
       borderTop: '1px solid var(--border)',
       background: 'var(--panel)',
@@ -18405,14 +18547,28 @@ function Pilote() {
       fontSize: 12
     },
     onClick: () => envoyer(r.t),
-    disabled: busy
+    disabled: busy || !!edition
   }, r.l)))), erreur && /*#__PURE__*/React.createElement("div", {
     style: {
       fontSize: 12,
       color: 'var(--bad)',
       marginBottom: 8
     }
-  }, erreur), /*#__PURE__*/React.createElement("div", {
+  }, erreur), edition && /*#__PURE__*/React.createElement("div", {
+    style: {
+      display: 'flex',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      marginBottom: 8
+    }
+  }, /*#__PURE__*/React.createElement("span", null, "Modification du dernier message \xB7 r\xE9ponse r\xE9g\xE9n\xE9r\xE9e"), /*#__PURE__*/React.createElement("button", {
+    className: "btn ghost sm",
+    onClick: () => {
+      setEdition(null);
+      setSaisie('');
+    },
+    disabled: busy
+  }, "Annuler")), /*#__PURE__*/React.createElement("div", {
     style: {
       display: 'flex',
       gap: 10,
@@ -18424,7 +18580,7 @@ function Pilote() {
     rows: 1,
     "aria-label": "Message au pilote IA",
     value: saisie,
-    placeholder: "\xC9cris une commande\u2026 (\xAB montre les sc\xE9narios \xBB, \xAB d\xE9sactive strategy_trend \xBB)",
+    placeholder: "Demander \xE0 Quant AI\u2026",
     style: {
       flex: 1,
       minHeight: 46,
@@ -18436,19 +18592,19 @@ function Pilote() {
     onKeyDown: e => {
       if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent?.isComposing) {
         e.preventDefault();
-        envoyer(saisie);
+        edition ? modifier() : envoyer(saisie);
       }
     }
   }), /*#__PURE__*/React.createElement("button", {
     className: "btn",
-    onClick: () => envoyer(saisie),
+    onClick: () => edition ? modifier() : envoyer(saisie),
     disabled: busy || !saisie.trim(),
     style: {
       minHeight: 46
     }
   }, /*#__PURE__*/React.createElement("i", {
     className: `fas ${busy ? 'fa-circle-notch fa-spin' : 'fa-paper-plane'}`
-  }), "Envoyer")), /*#__PURE__*/React.createElement("div", {
+  }), edition ? 'Renvoyer' : 'Envoyer')), /*#__PURE__*/React.createElement("div", {
     style: {
       display: 'flex',
       justifyContent: 'space-between',
