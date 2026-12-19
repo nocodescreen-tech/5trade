@@ -4443,6 +4443,7 @@ app.post('/api/backtest/walk-forward/universal',requireAuth,async(req,res)=>{
     if(blocage)return res.status(422).json({success:false,code:blocage.code,error:blocage.message});
     const uni=UniversalWalkForward.decrire(doc,{symbol,provider,tf});
     if(!uni)return res.status(422).json({success:false,error:'Cette fiche ne peut pas encore être compilée par le moteur universel.'});
+    if(!uni.eligible)return res.status(422).json({success:false,code:UniversalWalkForward.TIMEFRAME_MISMATCH,error:uni.motif});
     const O=require('./strategy-engine/orchestrateur-tf');
     const archive=archived?require('./data-engine/provider-candles').repository():null;
     if(archive)await archive.init();

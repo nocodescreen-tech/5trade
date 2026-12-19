@@ -111,3 +111,62 @@ test('alerts encrypts telegramToken at rest with AES-256-GCM and decrypts on rel
   }
 });
 
+
+const timeframeFixture = {
+  id: 'universal-m15-scope',
+  title: 'EMA 9/21 + RSI + Retest M15',
+  type: 'strategy',
+  actif: true,
+  content: 'Sur 15m, utiliser EMA 9/21, RSI et retest de zone avec stop structurel et objectif 2R.'
+};
+const wrongTf = { symbol: 'R_75', provider: 'deriv', tf: '5m' };
+
+test('universal engine refuses a mismatched trigger even if the real trigger series is supplied', async () => {
+  const described = UniversalWF.decrire(timeframeFixture, wrongTf);
+  assert.equal(described.eligible, false);
+  await assert.rejects(UniversalWF.executer({
+    doc: timeframeFixture, ...wrongTf, candles: makeSeries(750, 300000),
+    seriesByTf: { '15m': makeSeries(300, 900000) },
+    fees: Frais.configuration(), train: 300, test: 150
+  }), { status: 422, code: 'WALK_FORWARD_TIMEFRAME_MISMATCH', message: described.motif });
+});
+
+test('actual universal research POST rejects the same mismatch as its candidate GET before archive or provider access', async () => {
+  const routes = new Map();
+  const auth = () => {};
+  const app = {
+    get: (url, ...handlers) => routes.set(url, handlers),
+    post: (url, ...handlers) => routes.set(url, handlers)
+  };
+  let historyReads = 0;
+  const unexpectedHistory = () => { historyReads++; throw Error('history boundary'); };
+  const market = { TF_MS: { '5m': 300000, '15m': 900000 }, getCandles: unexpectedHistory };
+  const fees = { configuration: () => ({}), fraisPour: () => ({ connu: true }) };
+  const server = fs.readFileSync(require.resolve('../server'), 'utf8');
+  const handlers = server.slice(server.indexOf('const WFCandidate=require('), server.indexOf("require('./routes/strategies-research')"));
+  new Function('app', 'requireAuth', 'loadAllStrategies', 'Market', 'Registry', 'Signals', 'require',
+    'let validationChronologiqueEnCours=false;\n' + handlers)(
+    app, auth, async () => [timeframeFixture], market, { carteVersions: async () => ({}) },
+    require('../engine/signals'), (id) => id === './core/frais' ? fees :
+      id === './data-engine/provider-candles' ? { repository: unexpectedHistory } : require('../' + id.slice(2))
+  );
+  const invoke = async (url, req) => {
+    let status = 200, payload;
+    const res = { status(n) { status = n; return this; }, json(x) { payload = x; return this; } };
+    const [middleware, handler] = routes.get('/api/backtest/walk-forward/' + url);
+    assert.equal(middleware, auth);
+    await handler(req, res);
+    return { status, ...payload };
+  };
+  const { candidats } = await invoke('candidates', { query: wrongTf });
+  assert.equal(candidats[0].eligible, false);
+  const body = { ...wrongTf, strategyId: timeframeFixture.id };
+  for (const source of ['archive', 'live']) {
+    const result = await invoke('universal', { body: { ...body, source } });
+    assert.deepEqual(result, { status: 422, success: false, code: 'WALK_FORWARD_TIMEFRAME_MISMATCH', error: candidats[0].motif });
+  }
+  assert.equal(historyReads, 0);
+  const matching = await invoke('universal', { body: { ...body, tf: '15m' } });
+  assert.match(matching.error, /history boundary/);
+  assert.equal(historyReads, 1);
+});
