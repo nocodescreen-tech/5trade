@@ -16,3 +16,57 @@
   background:var(--bg,var(--fond)); white-space:pre; overflow-wrap:normal; word-break:normal;
 }
 .pilote-message pre code { white-space:inherit; }
+
+.pilote-modern{padding:0;overflow:hidden}
+.pilote-toolbar{display:flex;align-items:center;gap:12px;padding:12px 16px;border-bottom:1px solid var(--border);background:var(--panel2);flex-wrap:wrap}
+.pilote-toolbar-icon{display:grid;place-items:center;width:36px;height:36px;flex:none;border-radius:11px;color:var(--accent);background:var(--bg);border:1px solid var(--border)}
+.pilote-toolbar-copy{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
+.pilote-toolbar-copy strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pilote-toolbar-copy small{color:var(--muted);font-size:11px}
+.pilote-columns{display:grid;grid-template-columns:minmax(190px,245px) minmax(0,1fr)}
+.pilote-history{border-right:1px solid var(--border);background:var(--panel);padding:12px 10px;max-height:calc(100dvh - 140px);overflow:auto}
+.pilote-sidebar-head{display:flex;align-items:center;justify-content:space-between;gap:4px;margin:0 4px 10px;color:var(--muted);font-size:12px}
+.pilote-history p{color:var(--muted);font-size:12px;padding:0 4px}
+.pilote-history-row{display:flex;align-items:center;gap:2px;border:1px solid transparent;border-radius:9px;margin:2px 0;min-width:0}
+.pilote-history-row:hover,.pilote-history-row.is-selected{background:var(--panel2)}
+.pilote-history-row.is-selected{border-color:var(--border)}
+.pilote-history-open{background:none;border:0;color:var(--txt);text-align:left;padding:10px 8px;min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer}
+.pilote-history-open:disabled{cursor:default}
+.pilote-history-delete.btn{width:34px;height:36px;flex:none;justify-content:center;padding:0;color:var(--muted);margin-right:2px}
+.pilote-history-delete.btn:hover{color:var(--bad)}
+.pilote-history-toggle.btn{display:none}
+.pilote-main{min-width:0;display:flex;flex-direction:column}
+.pilote-modern .pilote-thread{min-height:300px;height:clamp(320px,56dvh,710px);overflow-y:auto;overscroll-behavior:contain;padding:16px;background:var(--bg)}
+.pilote-edit{padding:8px 10px;border:1px solid var(--border);border-radius:12px;background:var(--panel2)}
+.pilote-edit textarea{width:100%;margin:0;resize:vertical}
+.pilote-edit-actions{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:5px;margin-top:5px}
+.pilote-edit-trigger.btn{padding:4px 5px;min-height:28px;color:var(--muted)}
+.pilote-error{font-size:12px;color:var(--bad);margin-bottom:8px;overflow-wrap:anywhere}
+@media(max-width:720px){
+ .pilote-toolbar{padding:8px;gap:6px}
+ .pilote-toolbar-icon{display:none}
+ .pilote-toolbar-copy small{display:none}
+ .pilote-toolbar-copy{min-width:90px}
+ .pilote-toolbar .btn{font-size:11px;min-height:38px;padding:6px}
+ .pilote-history-delete.btn{width:44px;height:44px}
+}
+@media(prefers-reduced-motion:reduce){
+ .pilote-modern .fa-spin{animation:none}
+}
+.pilote-readonly{margin:4px 0;color:var(--muted);font-size:13px}
+.pilote-readonly a{color:var(--accent)}
+@media(max-width:400px){
+ .pilote-toolbar-copy{order:-1;flex:1 0 100%;padding:3px 2px}
+}
+.pilote-composer{border-top:1px solid var(--border);background:var(--panel);padding:10px 18px 14px;min-width:0}
+@media(max-width:820px){
+ .pilote-modern{display:flex;flex-direction:column;height:var(--pilote-available,calc(100dvh - 190px));min-height:0}
+ .pilote-toolbar{flex:none}
+ .pilote-columns{display:grid;position:relative;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto;flex:1;min-height:0}
+ .pilote-main{display:contents}
+ .pilote-history-toggle.btn{display:inline-flex}
+ .pilote-history{display:none}
+ .pilote-history.is-open{display:block;grid-area:1/1;z-index:2;align-self:start;max-height:100%;border-right:0;border-bottom:1px solid var(--border);border-radius:0 0 10px 10px;box-shadow:0 6px 12px #0003}
+ .pad-mobile .pilote-modern .pilote-thread{grid-area:1/1;height:100%;min-height:0!important;max-height:none!important;overflow-y:auto;overscroll-behavior:contain;padding:10px 8px!important}
+ .pilote-composer{grid-area:2/1;padding:8px}
+}

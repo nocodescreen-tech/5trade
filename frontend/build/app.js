@@ -18038,229 +18038,344 @@ const piloteHeure = iso => {
   });
 };
 function Pilote() {
+  const [conversations, setConversations] = useState([]);
+  const [active, setActive] = useState(null);
   const [messages, setMessages] = useState([]);
   const [saisie, setSaisie] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [etat, setEtat] = useState('connexion'); // connexion | en ligne | hors ligne
+  const [edition, setEdition] = useState(null);
+  const [busy, setBusy] = useState('');
+  const [historique, setHistorique] = useState(false);
   const [erreur, setErreur] = useState('');
-  const filRef = useRef(null);
-  const champRef = useRef(null);
-  const descendre = () => {
-    const el = filRef.current;
-    if (el) el.scrollTop = el.scrollHeight;
-  };
-  const verrou = useRef(false);
-  const generation = useRef(0);
-  const nonPersiste = useRef([]);
   const [confirmationActive, setConfirmationActive] = useState(false);
-  const chargerFil = useCallback(async () => {
-    const version = ++generation.current;
-    try {
-      const r = await api('/chat/historique?limite=80');
-      const d = await r.json();
-      if (!r.ok || !d.success || !Array.isArray(d.messages)) throw Error(d.error || 'Historique indisponible');
-      if (version !== generation.current) return;
-      const liste = d.messages.map(m => ({
-        id: m.id,
-        role: m.role,
-        texte: m.texte,
-        heure: piloteHeure(m.creeAt),
-        action: m.action,
-        evenement: m.verbe === 'ÉVÉNEMENT'
-      }));
-      const next = [...liste, ...nonPersiste.current];
-      setMessages(prev => JSON.stringify(prev) === JSON.stringify(next) ? prev : next);
-      setEtat('en ligne');
-    } catch (e) {
-      if (version === generation.current) {
-        setEtat('hors ligne');
-        setErreur(e.message);
-      }
+  const cadreRef = useRef(null),
+    filRef = useRef(null),
+    champRef = useRef(null),
+    historiqueRef = useRef(null),
+    editionRef = useRef(null);
+  const verrou = useRef(false),
+    generation = useRef(0),
+    activeRef = useRef(null),
+    drafts = useRef(new Map());
+  const base = '/chat/conversations';
+  const requete = async (path, method = 'GET', data) => {
+    const options = {
+      method
+    };
+    if (data !== undefined) {
+      options.headers = {
+        'Content-Type': 'application/json'
+      };
+      options.body = JSON.stringify(data);
     }
-  }, []);
+    return lireJsonApi(await api(path, options), 'Pilote IA');
+  };
+  const url = id => base + '/' + encodeURIComponent(id);
+  const ranger = liste => setConversations([...liste].sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || ''))));
+  const rafraichir = async () => {
+    const d = await requete(base);
+    if (!Array.isArray(d.conversations)) throw Error('Historique indisponible');
+    ranger(d.conversations);
+    return d.conversations;
+  };
+  const appliquer = (d, id) => {
+    if (!d.conversation || d.conversation.id !== id || !Array.isArray(d.messages)) throw Error('Conversation indisponible');
+    activeRef.current = d.conversation;
+    setActive(d.conversation);
+    setMessages(d.messages);
+    setConfirmationActive(d.confirmation_requise === true);
+  };
+  const defiler = () => {
+    if (filRef.current) filRef.current.scrollTop = filRef.current.scrollHeight;
+  };
+  const selectionner = async id => {
+    if (!id || verrou.current) return;
+    const ticket = ++generation.current;
+    setBusy('lecture');
+    setErreur('');
+    try {
+      const d = await requete(url(id));
+      if (ticket === generation.current) {
+        appliquer(d, id);
+        setSaisie(drafts.current.get(id) || '');
+        setEdition(null);
+        setHistorique(false);
+      }
+    } catch (e) {
+      if (ticket === generation.current) setErreur(e.message);
+    } finally {
+      if (ticket === generation.current) setBusy('');
+    }
+  };
+  const initialiser = async () => {
+    if (verrou.current) return;
+    const ticket = ++generation.current;
+    setBusy('historique');
+    setErreur('');
+    try {
+      const liste = await rafraichir();
+      if (ticket !== generation.current) return;
+      if (liste[0]?.id) await selectionner(liste[0].id);
+    } catch (e) {
+      if (ticket === generation.current) setErreur(e.message);
+    } finally {
+      if (ticket === generation.current) setBusy('');
+    }
+  };
   useEffect(() => {
-    chargerFil();
-    const timer = setInterval(() => {
-      if (!verrou.current) chargerFil();
-    }, 10000);
+    initialiser();
     return () => {
-      clearInterval(timer);
       generation.current++;
     };
-  }, [chargerFil]);
-  useEffect(descendre, [messages, busy]);
-  const envoyer = async texte => {
-    const t = String(texte || '').trim();
-    if (!t || verrou.current) return;
-    verrou.current = true;
-    generation.current++;
-    setConfirmationActive(false);
-    setErreur('');
-    setSaisie('');
-    setBusy(true);
-    const question = {
-      role: 'user',
-      texte: t,
-      heure: piloteHeure()
+  }, []);
+  useEffect(() => {
+    if (!edition) defiler();
+  }, [messages, busy]);
+  useEffect(() => {
+    if (edition) editionRef.current?.focus({
+      preventScroll: true
+    });
+  }, [edition?.id]);
+  useEffect(() => {
+    const cadre = cadreRef.current;
+    if (!cadre) return;
+    const mobile = window.matchMedia('(max-width:820px)');
+    const viewport = window.visualViewport;
+    let frame = 0;
+    const mesurer = () => {
+      window.cancelAnimationFrame(frame);
+      frame = window.requestAnimationFrame(() => {
+        if (!mobile.matches) {
+          cadre.style.removeProperty('--pilote-available');
+          return;
+        }
+        const debut = cadre.getBoundingClientRect().top;
+        const viewportBas = viewport ? viewport.offsetTop + viewport.height : window.innerHeight;
+        const menu = cadre.closest('.pad-mobile')?.querySelector('.mobile-nav');
+        const menuHaut = menu?.getBoundingClientRect().top;
+        const bas = menuHaut > 0 ? Math.min(menuHaut, viewportBas) : viewportBas;
+        const hauteur = Math.max(160, Math.floor(bas - Math.max(debut, 0) - 8));
+        const valeur = hauteur + 'px';
+        if (cadre.style.getPropertyValue('--pilote-available') !== valeur) cadre.style.setProperty('--pilote-available', valeur);
+      });
     };
-    setMessages(m => [...m, question]);
-    try {
-      const r = await api('/chat', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({
-          message: t
-        })
-      });
-      const d = await r.json();
-      if (!r.ok || !d.success) throw Error(d.error || 'Commande refusée');
-      const answer = {
-        role: 'assistant',
-        texte: d.texte || d.resultat?.texte || 'Réponse indisponible',
-        heure: piloteHeure(),
-        action: d.action
-      };
-      setMessages(m => [...m, answer]);
-      setConfirmationActive(d.confirmation_requise === true);
-      if (d.historiquePersiste === true) await chargerFil();else {
-        nonPersiste.current.push(question, answer);
-        setErreur('Réponse reçue, historique non confirmé.');
-      }
-      if (d.action && d.resultat && !d.resultat.erreur && !d.confirmation_requise) window.dispatchEvent(new Event('5trade-refresh'));
-      setEtat('en ligne');
-    } catch (e) {
-      const answer = {
-        role: 'assistant',
-        texte: 'Résultat de la commande non confirmé : ' + e.message,
-        heure: piloteHeure()
-      };
-      nonPersiste.current.push(question, answer);
-      setMessages(m => [...m, answer]);
-      setEtat('hors ligne');
-    } finally {
-      verrou.current = false;
-      setBusy(false);
-      champRef.current?.focus();
-    }
-  };
-  const effacer = async () => {
-    if (verrou.current || !window.confirm('Effacer tout l’historique de conversation ?')) return;
+    mesurer();
+    window.addEventListener('resize', mesurer, {
+      passive: true
+    });
+    window.addEventListener('scroll', mesurer, {
+      passive: true
+    });
+    viewport?.addEventListener('resize', mesurer, {
+      passive: true
+    });
+    viewport?.addEventListener('scroll', mesurer, {
+      passive: true
+    });
+    return () => {
+      window.cancelAnimationFrame(frame);
+      window.removeEventListener('resize', mesurer);
+      window.removeEventListener('scroll', mesurer);
+      viewport?.removeEventListener('resize', mesurer);
+      viewport?.removeEventListener('scroll', mesurer);
+    };
+  }, []);
+  const operation = async (nom, fn) => {
+    if (verrou.current) return;
     verrou.current = true;
     generation.current++;
-    setBusy(true);
-    setConfirmationActive(false);
+    setBusy(nom);
+    setErreur('');
     try {
-      const r = await api('/chat/historique', {
-        method: 'DELETE'
-      });
-      const d = await r.json();
-      if (!r.ok || !d.success) throw Error(d.raison || d.error || 'Suppression non confirmée');
-      nonPersiste.current = [];
-      setMessages([]);
-      setErreur('');
+      await fn();
     } catch (e) {
-      setErreur('Effacement impossible : ' + e.message);
+      setErreur(e.message);
     } finally {
       verrou.current = false;
-      setBusy(false);
+      setBusy('');
     }
   };
-  const point = etat === 'en ligne' ? 'var(--ok)' : etat === 'hors ligne' ? 'var(--bad)' : 'var(--warn)';
+  const nouvelle = () => operation('création', async () => {
+    const d = await requete(base, 'POST', {});
+    const id = d.conversation?.id;
+    if (!id) throw Error('Création non confirmée');
+    const detail = await requete(url(id));
+    appliquer(detail, id);
+    setSaisie(drafts.current.get(id) || '');
+    setEdition(null);
+    setHistorique(false);
+    await rafraichir();
+    if (!window.matchMedia('(max-width:820px)').matches) champRef.current?.focus({
+      preventScroll: true
+    });
+  });
+  const effacer = conversation => {
+    if (busy || !window.confirm('Supprimer uniquement « ' + (conversation.title || 'cette conversation') + ' » ? Cette action ne peut pas être annulée.')) return;
+    operation('suppression', async () => {
+      await requete(url(conversation.id), 'DELETE');
+      const etaitActive = activeRef.current?.id === conversation.id;
+      drafts.current.delete(conversation.id);
+      if (etaitActive) {
+        activeRef.current = null;
+        setActive(null);
+        setMessages([]);
+        setSaisie('');
+        setEdition(null);
+        setConfirmationActive(false);
+      }
+      const liste = await rafraichir();
+      if (etaitActive && liste[0]?.id) {
+        const id = liste[0].id;
+        appliquer(await requete(url(id)), id);
+        setSaisie(drafts.current.get(id) || '');
+      }
+    });
+  };
+  const modifierSaisie = texte => {
+    setSaisie(texte);
+    if (activeRef.current?.id) drafts.current.set(activeRef.current.id, texte);
+  };
+  const envoyer = texte => {
+    const conversation = activeRef.current,
+      message = String(texte || '').trim();
+    if (!conversation || conversation.readOnly || !message || busy || edition) return;
+    operation('réponse', async () => {
+      const data = {
+        message
+      };
+      if (conversation.revision !== undefined) data.revision = conversation.revision;
+      const answer = await requete(url(conversation.id) + '/messages', 'POST', data);
+      // The server is authoritative. A lost refresh must not invite a duplicate resend.
+      modifierSaisie('');
+      try {
+        appliquer(await requete(url(conversation.id)), conversation.id);
+      } catch (e) {
+        setErreur('Message accepté, historique non rechargé. Ouvre de nouveau la conversation.');
+        return;
+      }
+      if (answer.confirmation_requise === true) setConfirmationActive(true);
+      if (answer.action && answer.resultat && !answer.resultat.erreur && !answer.confirmation_requise) window.dispatchEvent(new Event('5trade-refresh'));
+      await rafraichir();
+      if (!window.matchMedia('(max-width:820px)').matches) champRef.current?.focus({
+        preventScroll: true
+      });
+    });
+  };
+  const renvoyer = () => {
+    const conversation = activeRef.current,
+      message = edition?.texte.trim();
+    if (!conversation || conversation.readOnly || !edition || !message || busy) return;
+    const index = messages.findIndex(m => m.id === edition.id);
+    if (index < 0 || message === messages[index].texte) return;
+    if (index < messages.length - 1 && !window.confirm('La suite de cette conversation sera remplacée par une nouvelle réponse. Les actions déjà effectuées ne seront ni rejouées ni annulées. Continuer ?')) return;
+    operation('édition', async () => {
+      const data = {
+        message
+      };
+      if (conversation.revision !== undefined) data.revision = conversation.revision;
+      await requete(url(conversation.id) + '/messages/' + encodeURIComponent(edition.id), 'PATCH', data);
+      setEdition(null);
+      try {
+        appliquer(await requete(url(conversation.id)), conversation.id);
+      } catch (e) {
+        setErreur('Modification acceptée, historique non rechargé. Ouvre de nouveau la conversation.');
+        return;
+      }
+      await rafraichir();
+    });
+  };
+  const commandes = active?.commandes === true;
+  const titre = active?.title || 'Pilote IA';
+  const lectureSeule = active?.readOnly === true;
   return /*#__PURE__*/React.createElement("div", {
-    className: "panel pilote-workspace",
-    style: {
-      padding: 0,
-      overflow: 'hidden',
-      display: 'flex',
-      flexDirection: 'column'
-    }
+    className: "panel pilote-workspace pilote-modern",
+    ref: cadreRef
   }, /*#__PURE__*/React.createElement("div", {
-    style: {
-      display: 'flex',
-      alignItems: 'center',
-      gap: 12,
-      padding: '14px 18px',
-      borderBottom: '1px solid var(--border)',
-      background: 'var(--panel2)',
-      flexWrap: 'wrap'
-    }
-  }, /*#__PURE__*/React.createElement("div", {
-    style: {
-      width: 34,
-      height: 34,
-      borderRadius: 10,
-      background: 'var(--accent)',
-      color: '#fff',
-      display: 'grid',
-      placeItems: 'center',
-      fontWeight: 800,
-      fontSize: 14
-    }
-  }, "5"), /*#__PURE__*/React.createElement("div", {
-    style: {
-      minWidth: 0
-    }
-  }, /*#__PURE__*/React.createElement("div", {
-    style: {
-      fontWeight: 650,
-      letterSpacing: '-.01em'
-    }
-  }, "Pilote IA"), /*#__PURE__*/React.createElement("div", {
-    style: {
-      fontSize: 12,
-      color: 'var(--muted)'
-    }
-  }, "Supervision \xB7 diagnostic \xB7 administration \u2014 commandes en langage naturel")), /*#__PURE__*/React.createElement("div", {
-    style: {
-      marginLeft: 'auto',
-      display: 'flex',
-      alignItems: 'center',
-      gap: 10
-    }
-  }, /*#__PURE__*/React.createElement("span", {
-    style: {
-      display: 'inline-flex',
-      alignItems: 'center',
-      gap: 7,
-      fontSize: 12,
-      color: 'var(--muted)'
-    }
-  }, /*#__PURE__*/React.createElement("span", {
-    style: {
-      width: 7,
-      height: 7,
-      borderRadius: '50%',
-      background: point
-    }
-  }), etat), /*#__PURE__*/React.createElement("button", {
-    className: "btn ghost sm",
-    onClick: effacer,
-    disabled: busy
+    className: "pilote-toolbar"
+  }, /*#__PURE__*/React.createElement("button", {
+    ref: historiqueRef,
+    className: "btn ghost pilote-history-toggle",
+    "aria-controls": "pilote-conversations",
+    "aria-expanded": historique,
+    onClick: () => setHistorique(v => !v)
   }, /*#__PURE__*/React.createElement("i", {
-    className: "fas fa-eraser"
-  }), "Effacer"))), /*#__PURE__*/React.createElement("div", {
+    className: "fas fa-clock-rotate-left",
+    "aria-hidden": "true"
+  }), "Historique"), /*#__PURE__*/React.createElement("div", {
+    className: "pilote-toolbar-icon"
+  }, /*#__PURE__*/React.createElement("i", {
+    className: "fas fa-wand-magic-sparkles",
+    "aria-hidden": "true"
+  })), /*#__PURE__*/React.createElement("div", {
+    className: "pilote-toolbar-copy"
+  }, /*#__PURE__*/React.createElement("strong", null, titre), /*#__PURE__*/React.createElement("small", null, commandes ? 'Conversation et commandes' : 'Espace de discussion · aucun ordre')), /*#__PURE__*/React.createElement("a", {
+    className: "btn ghost pilote-command-link",
+    href: "/pilote",
+    title: "Ouvrir le Pilote de supervision et ses commandes"
+  }, /*#__PURE__*/React.createElement("i", {
+    className: "fas fa-terminal",
+    "aria-hidden": "true"
+  }), "Mode commandes"), /*#__PURE__*/React.createElement("button", {
+    className: "btn ghost",
+    disabled: !!busy,
+    onClick: nouvelle
+  }, /*#__PURE__*/React.createElement("i", {
+    className: "fas fa-plus",
+    "aria-hidden": "true"
+  }), "Nouvelle conversation")), /*#__PURE__*/React.createElement("div", {
+    className: "pilote-columns"
+  }, /*#__PURE__*/React.createElement("aside", {
+    className: 'pilote-history' + (historique ? ' is-open' : ''),
+    id: "pilote-conversations",
+    "aria-label": "Historique des conversations"
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "pilote-sidebar-head"
+  }, /*#__PURE__*/React.createElement("strong", null, "Conversations"), /*#__PURE__*/React.createElement("button", {
+    className: "btn ghost pilote-history-toggle",
+    onClick: () => {
+      setHistorique(false);
+      historiqueRef.current?.focus();
+    },
+    "aria-label": "Fermer l\u2019historique"
+  }, /*#__PURE__*/React.createElement("i", {
+    className: "fas fa-xmark",
+    "aria-hidden": "true"
+  }))), busy === 'historique' && /*#__PURE__*/React.createElement("p", {
+    role: "status"
+  }, "Chargement de l\u2019historique\u2026"), !conversations.length && !busy && /*#__PURE__*/React.createElement("p", null, "Aucune conversation enregistr\xE9e."), conversations.map(c => /*#__PURE__*/React.createElement("div", {
+    className: 'pilote-history-row' + (active?.id === c.id ? ' is-selected' : ''),
+    key: c.id
+  }, /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    className: "pilote-history-open",
+    "aria-current": active?.id === c.id ? 'true' : undefined,
+    disabled: !!busy,
+    onClick: () => selectionner(c.id),
+    title: c.title || 'Conversation sans titre'
+  }, c.title || 'Conversation sans titre'), /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    className: "btn ghost pilote-history-delete",
+    disabled: !!busy,
+    onClick: () => effacer(c),
+    "aria-label": 'Supprimer ' + (c.title || 'la conversation')
+  }, /*#__PURE__*/React.createElement("i", {
+    className: "fas fa-trash",
+    "aria-hidden": "true"
+  }))))), /*#__PURE__*/React.createElement("div", {
+    className: "pilote-main"
+  }, /*#__PURE__*/React.createElement("div", {
     className: "pilote-thread",
     ref: filRef,
     role: "log",
     "aria-live": "polite",
-    style: {
-      flex: 1,
-      minHeight: 380,
-      maxHeight: 'calc(100vh - 330px)',
-      overflowY: 'auto',
-      padding: '20px 18px 10px',
-      background: 'var(--bg)'
-    }
+    "aria-busy": busy === 'lecture'
   }, !messages.length && !busy && /*#__PURE__*/React.createElement("div", {
     className: "pro-chat-empty"
   }, /*#__PURE__*/React.createElement("span", null, /*#__PURE__*/React.createElement("i", {
     className: "fas fa-comments",
     "aria-hidden": "true"
-  })), /*#__PURE__*/React.createElement("h2", null, "Votre espace de pilotage"), /*#__PURE__*/React.createElement("p", null, "Consultez les strat\xE9gies, l'\xE9tat du syst\xE8me et les sc\xE9narios. Les actions sensibles n\xE9cessitent une confirmation.")), messages.map((m, i) => {
+  })), /*#__PURE__*/React.createElement("h2", null, active ? 'Comment puis-je vous aider ?' : 'Une conversation à la fois'), /*#__PURE__*/React.createElement("p", null, active ? 'Écrivez votre premier message.' : 'Créez une conversation ou reprenez un échange enregistré.')), messages.map((m, i) => {
     const moi = m.role === 'user';
-    const confirmation = !moi && confirmationActive && i === messages.length - 1 && !!m.action;
+    const confirmation = !moi && commandes && confirmationActive && i === messages.length - 1 && !!m.action;
     return /*#__PURE__*/React.createElement("div", {
       key: m.id || i,
       style: {
@@ -18287,9 +18402,44 @@ function Pilote() {
     }, moi ? 'M' : '5'), /*#__PURE__*/React.createElement("div", {
       style: {
         minWidth: 0,
-        maxWidth: 'min(720px, 80%)'
+        maxWidth: 'min(720px, 86%)',
+        width: edition?.id === m.id ? '100%' : undefined
       }
-    }, /*#__PURE__*/React.createElement("div", {
+    }, edition?.id === m.id ? /*#__PURE__*/React.createElement("form", {
+      className: "pilote-edit",
+      onSubmit: e => {
+        e.preventDefault();
+        renvoyer();
+      }
+    }, /*#__PURE__*/React.createElement("textarea", {
+      ref: editionRef,
+      className: "fld",
+      "aria-label": "Modifier le message",
+      rows: 3,
+      maxLength: 8000,
+      value: edition.texte,
+      onChange: e => setEdition(v => ({
+        ...v,
+        texte: e.target.value
+      })),
+      disabled: !!busy,
+      onKeyDown: e => {
+        if (e.key === 'Escape' && !busy) {
+          e.preventDefault();
+          setEdition(null);
+        }
+      }
+    }), /*#__PURE__*/React.createElement("div", {
+      className: "pilote-edit-actions"
+    }, /*#__PURE__*/React.createElement("button", {
+      type: "button",
+      className: "btn ghost sm",
+      disabled: !!busy,
+      onClick: () => setEdition(null)
+    }, "Annuler"), /*#__PURE__*/React.createElement("button", {
+      className: "btn sm",
+      disabled: !!busy || !edition.texte.trim() || edition.texte.trim() === m.texte
+    }, "Modifier et renvoyer"))) : /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("div", {
       style: {
         padding: '11px 14px',
         borderRadius: 14,
@@ -18303,7 +18453,7 @@ function Pilote() {
         borderBottomRightRadius: moi ? 5 : 14,
         borderBottomLeftRadius: moi ? 14 : 5
       }
-    }, m.evenement && (() => {
+    }, m.verbe === 'ÉVÉNEMENT' && (() => {
       const g = m.action && m.action.gravite || 'info';
       const c = g === 'bad' ? 'var(--bad)' : g === 'ok' ? 'var(--ok)' : g === 'warn' ? 'var(--warn)' : 'var(--accent2)';
       return /*#__PURE__*/React.createElement("span", {
@@ -18324,7 +18474,7 @@ function Pilote() {
           fontSize: 10
         }
       }), "\xE9v\xE9nement");
-    })(), m.evenement && /*#__PURE__*/React.createElement("br", null), !moi && !m.evenement && window.PiloteMessage ? /*#__PURE__*/React.createElement("div", {
+    })(), m.verbe === 'ÉVÉNEMENT' && /*#__PURE__*/React.createElement("br", null), !moi && !(m.verbe === 'ÉVÉNEMENT') && window.PiloteMessage ? /*#__PURE__*/React.createElement("div", {
       className: "pilote-message"
     }, window.PiloteMessage.render(m.texte, React.createElement)) : m.texte), /*#__PURE__*/React.createElement("div", {
       style: {
@@ -18333,12 +18483,23 @@ function Pilote() {
         marginTop: 5,
         textAlign: moi ? 'right' : 'left'
       }
-    }, m.heure, m.action && m.action.verbe && /*#__PURE__*/React.createElement("span", {
+    }, m.creeAt ? piloteHeure(m.creeAt) : '', moi && m.id != null && !lectureSeule && m.editable !== false && /*#__PURE__*/React.createElement("button", {
+      className: "btn ghost sm pilote-edit-trigger",
+      disabled: !!busy,
+      onClick: () => setEdition({
+        id: m.id,
+        texte: m.texte
+      }),
+      "aria-label": "Modifier ce message"
+    }, /*#__PURE__*/React.createElement("i", {
+      className: "fas fa-pencil",
+      "aria-hidden": "true"
+    }), "Modifier"), m.action && m.action.verbe && /*#__PURE__*/React.createElement("span", {
       style: {
         marginLeft: 8,
         opacity: .85
       }
-    }, "\xB7 ", m.action.verbe, m.action.sujet ? ` ${m.action.sujet}` : '')), confirmation && /*#__PURE__*/React.createElement("div", {
+    }, "\xB7 ", m.action.verbe, m.action.sujet ? ` ${m.action.sujet}` : ''))), confirmation && /*#__PURE__*/React.createElement("div", {
       style: {
         display: 'flex',
         gap: 8,
@@ -18390,13 +18551,9 @@ function Pilote() {
   }, /*#__PURE__*/React.createElement("i", {
     className: "fas fa-circle-notch fa-spin",
     "aria-hidden": "true"
-  }), " En attente de la r\xE9ponse\u2026"))), /*#__PURE__*/React.createElement("div", {
-    style: {
-      borderTop: '1px solid var(--border)',
-      background: 'var(--panel)',
-      padding: '10px 18px 14px'
-    }
-  }, /*#__PURE__*/React.createElement("details", {
+  }), " ", busy === 'édition' ? 'Préparation de la nouvelle réponse…' : busy === 'réponse' ? 'En attente de la réponse…' : busy === 'suppression' ? 'Suppression de la conversation…' : 'Chargement…'))), /*#__PURE__*/React.createElement("div", {
+    className: "pilote-composer"
+  }, commandes && /*#__PURE__*/React.createElement("details", {
     className: "workspace-help",
     open: !messages.length || undefined
   }, /*#__PURE__*/React.createElement("summary", null, "Commandes rapides"), /*#__PURE__*/React.createElement("div", {
@@ -18411,24 +18568,31 @@ function Pilote() {
     onClick: () => envoyer(r.t),
     disabled: busy
   }, r.l)))), erreur && /*#__PURE__*/React.createElement("div", {
-    style: {
-      fontSize: 12,
-      color: 'var(--bad)',
-      marginBottom: 8
-    }
-  }, erreur), /*#__PURE__*/React.createElement("div", {
+    role: "alert",
+    className: "pilote-error"
+  }, erreur, !active && /*#__PURE__*/React.createElement("button", {
+    className: "btn ghost sm",
+    disabled: !!busy,
+    onClick: initialiser
+  }, "R\xE9essayer")), /*#__PURE__*/React.createElement("div", {
     style: {
       display: 'flex',
       gap: 10,
       alignItems: 'flex-end'
     }
-  }, /*#__PURE__*/React.createElement("textarea", {
+  }, lectureSeule ? /*#__PURE__*/React.createElement("p", {
+    className: "pilote-readonly"
+  }, "Historique des commandes en lecture seule. ", /*#__PURE__*/React.createElement("a", {
+    href: "/pilote"
+  }, "Ouvrir le mode commandes"), " pour poursuivre.") : /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("textarea", {
     ref: champRef,
     className: "fld",
     rows: 1,
     "aria-label": "Message au pilote IA",
     value: saisie,
-    placeholder: "\xC9cris une commande\u2026 (\xAB montre les sc\xE9narios \xBB, \xAB d\xE9sactive strategy_trend \xBB)",
+    placeholder: commandes ? 'Écris un message ou une commande…' : 'Écris ton message…',
+    maxLength: 8000,
+    disabled: !active || !!busy || !!edition,
     style: {
       flex: 1,
       minHeight: 46,
@@ -18436,7 +18600,7 @@ function Pilote() {
       resize: 'none',
       margin: 0
     },
-    onChange: e => setSaisie(e.target.value),
+    onChange: e => modifierSaisie(e.target.value),
     onKeyDown: e => {
       if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent?.isComposing) {
         e.preventDefault();
@@ -18446,13 +18610,14 @@ function Pilote() {
   }), /*#__PURE__*/React.createElement("button", {
     className: "btn",
     onClick: () => envoyer(saisie),
-    disabled: busy || !saisie.trim(),
+    disabled: !active || !!busy || !!edition || !saisie.trim(),
     style: {
       minHeight: 46
     }
   }, /*#__PURE__*/React.createElement("i", {
-    className: `fas ${busy ? 'fa-circle-notch fa-spin' : 'fa-paper-plane'}`
-  }), "Envoyer")), /*#__PURE__*/React.createElement("div", {
+    className: `fas ${busy ? 'fa-circle-notch fa-spin' : 'fa-paper-plane'}`,
+    "aria-hidden": "true"
+  }), "Envoyer"))), /*#__PURE__*/React.createElement("div", {
     style: {
       display: 'flex',
       justifyContent: 'space-between',
@@ -18461,7 +18626,7 @@ function Pilote() {
       fontSize: 11.5,
       color: 'var(--dim)'
     }
-  }, /*#__PURE__*/React.createElement("span", null, "Entr\xE9e pour envoyer \xB7 Maj+Entr\xE9e pour un retour \xE0 la ligne"), /*#__PURE__*/React.createElement("span", null, messages.length, " message", messages.length > 1 ? 's' : ''))));
+  }, /*#__PURE__*/React.createElement("span", null, lectureSeule ? 'Historique de supervision' : 'Entrée pour envoyer · Maj+Entrée pour un retour à la ligne'), /*#__PURE__*/React.createElement("span", null, messages.length, " message", messages.length > 1 ? 's' : ''))))));
 }
 
 // Shared workstation chrome: only real routes and measured terminal state.

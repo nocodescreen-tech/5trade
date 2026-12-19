@@ -165,7 +165,8 @@ async function repondreLibre(message, ctx, raison) {
   let historique = [];
   try {
     const H = require('./historique');
-    const l = await H.lister({ limite: 50, utilisateur: ctx.utilisateur || null });
+    const l = Array.isArray(ctx.historique) ? ctx.historique.slice(-50)
+      : await H.lister({ limite: 50, utilisateur: ctx.utilisateur || null });
     historique = (l || [])
       // Les anciennes réponses « je n'ai pas reconnu » n'apprennent rien au
       // modèle et l'incitaient à les recopier : on ne les renvoie pas.
@@ -180,7 +181,7 @@ async function repondreLibre(message, ctx, raison) {
       }));
   } catch { /* sans historique, on répond quand même */ }
 
-  const etat = await contexteTempsReel();
+  const etat = ctx.sansContexteGlobal === true ? null : await contexteTempsReel();
   const messages = [
     { role: 'system', content: PROMPT_SYSTEME },
     ...(etat ? [{ role: 'system',
@@ -383,4 +384,4 @@ function nettoyerConfirmations(maxAgeMs = DUREE_CONFIRMATION_MS) {
   return purgees;
 }
 
-module.exports = { executer, nettoyerConfirmations };
+module.exports = { executer, repondreLibre, nettoyerConfirmations };
