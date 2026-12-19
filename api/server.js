@@ -887,7 +887,7 @@ async function appelNvidia(modele, messages, { maxTokens = 2000, json = false, t
   let msg = choix.message || {};
   let contenu = msg.content;
 
-  if ((!contenu || !String(contenu).trim()) && choix.finish_reason === 'length') {
+  if (choix.finish_reason === 'length') {
     const elargi = budget() * 3;
     console.warn(`[IA] ${modele} : contenu vide (finish=length) — second essai à ${elargi} tokens`);
     data = await envoyer(elargi);
@@ -901,7 +901,7 @@ async function appelNvidia(modele, messages, { maxTokens = 2000, json = false, t
     throw new Error(`NVIDIA ${modele} : réponse vide (finish=${choix.finish_reason || '?'})`);
   }
   contenu = String(contenu);
-  if (json && choix.finish_reason === 'length') {
+  if (choix.finish_reason === 'length') {
     aiModelRegistry.recordFailure(modele);
     throw new Error('Réponse IA tronquée');
   }
@@ -950,7 +950,7 @@ async function appelGeminiTexte(messages, { maxTokens = 2000, json = false, sign
   const cand = data?.candidates?.[0];
   const text = (cand?.content?.parts || []).filter(p => !p.thought).map(p => p.text || '').join('');
   if (!text) throw new Error('Réponse vide de Gemini');
-  if (strictJson && cand.finishReason === 'MAX_TOKENS') throw new Error('Réponse IA tronquée');
+  if (cand.finishReason === 'MAX_TOKENS') throw new Error('Réponse IA tronquée');
   return strictJson ? text : (json ? extraireJSON(text) : text);
 }
 
@@ -5063,15 +5063,18 @@ async function start() {
       if (!req.session?.username) return res.status(403).json({error:'Identité de conversation absente'});
       const message = String(req.body.message || '').trim();
       if (!message || message.length > 8000) return res.status(400).json({ error: 'message requis (8000 caractères maximum)' });
+      const H = require('./chat-crud/historique');
+      let conversation;
+      try { conversation = H.conversationId(req.body.conversation); } catch(e) { return res.status(400).json({error:e.message}); }
       const r = await ChatCrud.executer(message, {
-        utilisateur: req.session.username,
+        utilisateur: req.session.username, conversation,
         ip: req.ip,
         // CONVERSATION LIBRE : le chat n'est pas limité aux commandes. Tout ce
         // qui n'est pas reconnu part vers l'IA de l'application (même cascade
         // NVIDIA que l'analyse), avec l'historique récent : « hi », une question
         // de trading, une question hors sujet — elle répond.
         ia: (messages, opts = {}) => analyserIA(messages, {
-          maxTokens: opts.maxTokens || 900,
+          maxTokens: opts.maxTokens || 3000,
           route: opts.route || 'chat'
         })
       });
@@ -5079,8 +5082,8 @@ async function start() {
       try {
         const H=require('./chat-crud/historique');
         const texteReponse=(r && (r.texte || r.resultat?.texte)) || '';
-        const u=await H.enregistrer({utilisateur:req.session.username,role:'user',texte:message,verbe:r?.action?.verbe || null,sujet:r?.action?.sujet || null});
-        const v=texteReponse ? await H.enregistrer({utilisateur:req.session.username,role:'assistant',texte:texteReponse,verbe:r?.action?.verbe || null,action:r?.action || null}) : {ok:false};
+        const u=await H.enregistrer({utilisateur:req.session.username,conversation,role:'user',texte:message,verbe:r?.action?.verbe || null,sujet:r?.action?.sujet || null});
+        const v=texteReponse ? await H.enregistrer({utilisateur:req.session.username,conversation,role:'assistant',texte:texteReponse,verbe:r?.action?.verbe || null,action:r?.action || null}) : {ok:false};
         historiquePersiste=u.ok===true && v.ok===true;
       } catch(e){console.error('chat/historique :',e.message);}
       res.json({success:true,...r,historiquePersiste});
@@ -5094,7 +5097,9 @@ async function start() {
     try {
       if (!req.session?.username) return res.status(403).json({error:'Identité de conversation absente'});
       const H = require('./chat-crud/historique');
-      const messages = await H.lister({ utilisateur: req.session.username, limite: Number(req.query.limite) || 60 });
+      let conversation;
+      try { conversation = H.conversationId(req.query.conversation); } catch(e) { return res.status(400).json({error:e.message}); }
+      const messages = await H.lister({ utilisateur: req.session.username, conversation, limite: Number(req.query.limite) || 60 });
       res.json({ success: true, total: messages.length, messages });
     } catch (e) { res.status(500).json({ error: e.message }); }
   });
@@ -5104,9 +5109,19 @@ async function start() {
     try {
       if (!req.session?.username) return res.status(403).json({error:'Identité de conversation absente'});
       const H = require('./chat-crud/historique');
-      const result = await H.effacer({utilisateur:req.session.username});
+      let conversation = null;
+      try { if (req.query.conversation !== undefined) conversation = H.conversationId(req.query.conversation); } catch(e) { return res.status(400).json({error:e.message}); }
+      const result = await H.effacer({utilisateur:req.session.username,conversation});
       res.status(result.ok ? 200 : 503).json({success:result.ok,...result});
     } catch (e) { res.status(500).json({ error: e.message }); }
+  });
+
+  app.get('/api/chat/conversations', requireAuth, async (req,res) => {
+    try {
+      if (!req.session?.username) return res.status(403).json({error:'Identité de conversation absente'});
+      const H = require('./chat-crud/historique');
+      res.json({success:true, conversations:await H.conversations({utilisateur:req.session.username})});
+    } catch(e) { res.status(500).json({error:e.message}); }
   });
 
   // GET /api/chat/aide — liste des commandes disponibles.

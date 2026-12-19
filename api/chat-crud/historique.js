@@ -23,6 +23,11 @@ const FICHIER = process.env.CHAT_HISTORIQUE_FICHIER
 const MAX_MEMOIRE = 500;
 const scope = utilisateur => utilisateur == null ? null : (typeof utilisateur === 'string' && utilisateur.trim() && utilisateur.length <= 200 ? utilisateur : (() => { throw new Error('Identité de conversation invalide'); })());
 
+const conversationId = (value = 'legacy') => {
+  if (value === 'legacy' || (typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value))) return value;
+  throw Error('Identifiant de conversation invalide');
+};
+const fil = m => m.conversation || 'legacy';
 let pret = false;
 
 async function init() {
@@ -42,6 +47,8 @@ async function init() {
       )`;
     await sql`alter table ${sql(TABLE)} add column if not exists utilisateur text`;
     await sql`create index if not exists ${sql(TABLE + '_user_id_idx')} on ${sql(TABLE)} (utilisateur, id desc)`;
+    await sql`alter table ${sql(TABLE)} add column if not exists conversation text not null default 'legacy'`;
+    await sql`create index if not exists ${sql(TABLE + '_conversation_idx')} on ${sql(TABLE)} (utilisateur, conversation, id desc)`;
     pret = true;
     return true;
   } catch (e) {
@@ -74,16 +81,17 @@ function ecrireFichier(liste) {
 /**
  * @param {'user'|'assistant'} role
  */
-async function enregistrer({ role, texte, verbe = null, sujet = null, action = null, utilisateur = null }) {
+async function enregistrer({ role, texte, verbe = null, sujet = null, action = null, utilisateur = null, conversation = 'legacy' }) {
   utilisateur = scope(utilisateur);
+  conversation = conversationId(conversation);
   if (!['user','assistant'].includes(role) || !texte) return { ok: false, raison: 'role et texte requis' };
   await assurer();
   if (dispo() && pret) {
     try {
       const sql = DB.client();
       await sql`
-        insert into ${sql(TABLE)} (utilisateur, role, texte, verbe, sujet, action)
-        values (${utilisateur}, ${role}, ${String(texte).slice(0, 8000)}, ${verbe}, ${sujet},
+        insert into ${sql(TABLE)} (utilisateur, conversation, role, texte, verbe, sujet, action)
+        values (${utilisateur}, ${conversation}, ${role}, ${String(texte).slice(0, role === 'assistant' ? 64000 : 8000)}, ${verbe}, ${sujet},
           ${action ? sql.json(action) : null})`;
       return { ok: true, stockage: 'postgresql' };
     } catch (e) { return { ok:false, raison:'Écriture PostgreSQL impossible' }; }
@@ -91,7 +99,7 @@ async function enregistrer({ role, texte, verbe = null, sujet = null, action = n
   if (dispo()) return {ok:false,raison:'Initialisation historique indisponible'};
   const liste = lireFichier();
   liste.push({
-    id:require('node:crypto').randomUUID(), utilisateur, role, texte: String(texte).slice(0, 8000), verbe, sujet, action,
+    id:require('node:crypto').randomUUID(), utilisateur, conversation, role, texte: String(texte).slice(0, role === 'assistant' ? 64000 : 8000), verbe, sujet, action,
     cree_at: new Date().toISOString()
   });
   const propres = liste.filter(m => (m.utilisateur ?? null) === utilisateur);
@@ -100,8 +108,9 @@ async function enregistrer({ role, texte, verbe = null, sujet = null, action = n
 }
 
 /** Les N derniers messages, du plus ancien au plus récent. */
-async function lister({ limite = 60, utilisateur = null } = {}) {
+async function lister({ limite = 60, utilisateur = null, conversation = 'legacy' } = {}) {
   utilisateur = scope(utilisateur);
+  conversation = conversationId(conversation);
   const max = Math.min(300, Math.max(1, Number(limite) || 60));
   await assurer();
   if (dispo() && pret) {
@@ -109,27 +118,51 @@ async function lister({ limite = 60, utilisateur = null } = {}) {
       const sql = DB.client();
       const r = await sql`
         select id, role, texte, verbe, sujet, action, cree_at as "creeAt"
-        from ${sql(TABLE)} where utilisateur is not distinct from ${utilisateur} order by id desc limit ${max}`;
+        from ${sql(TABLE)} where utilisateur is not distinct from ${utilisateur} and conversation = ${conversation} order by id desc limit ${max}`;
       return r.map(x => ({ ...x, creeAt: x.creeAt })).reverse();
     } catch (e) { throw new Error('Lecture historique PostgreSQL impossible'); }
   }
   if (dispo()) throw new Error('Initialisation historique indisponible');
-  return lireFichier().filter(m => (m.utilisateur ?? null) === utilisateur).slice(-max).map((m,i)=>({...m,id:m.id || 'legacy:'+require('node:crypto').createHash('sha256').update(JSON.stringify(m)).digest('hex')+':'+i,creeAt:m.cree_at}));
+  return lireFichier().filter(m => (m.utilisateur ?? null) === utilisateur && fil(m) === conversation).slice(-max).map((m,i)=>({...m,id:m.id || 'legacy:'+require('node:crypto').createHash('sha256').update(JSON.stringify(m)).digest('hex')+':'+i,creeAt:m.cree_at}));
 }
 
 /** Effacer la conversation (action explicite de l'utilisateur). */
-async function effacer({ utilisateur = null } = {}) {
+async function effacer({ utilisateur = null, conversation = null } = {}) {
   utilisateur = scope(utilisateur);
+  if (conversation !== null) conversation = conversationId(conversation);
   await assurer();
   if (dispo() && pret) {
     try {
       const sql = DB.client();
-      await sql`delete from ${sql(TABLE)} where utilisateur is not distinct from ${utilisateur}`;
+      await sql`delete from ${sql(TABLE)} where utilisateur is not distinct from ${utilisateur} and (${conversation}::text is null or conversation = ${conversation})`;
       return { ok: true, stockage: 'postgresql' };
     } catch (e) { return {ok:false,raison:'Suppression PostgreSQL impossible'}; }
   }
   if (dispo()) return {ok:false,raison:'Initialisation historique indisponible'};
-  return { ok: ecrireFichier(lireFichier().filter(m => (m.utilisateur ?? null) !== utilisateur)), stockage: 'fichier' };
+  return { ok: ecrireFichier(lireFichier().filter(m => (m.utilisateur ?? null) !== utilisateur || (conversation !== null && fil(m) !== conversation))), stockage: 'fichier' };
 }
 
-module.exports = { init, enregistrer, lister, effacer, TABLE, FICHIER };
+async function conversations({ utilisateur = null } = {}) {
+  utilisateur = scope(utilisateur);
+  await assurer();
+  if (dispo() && pret) {
+    const sql = DB.client();
+    const rows = await sql`
+      select conversation as id, left((array_agg(texte order by id) filter (where role='user'))[1], 100) as titre,
+        max(cree_at) as "modifieAt", count(*)::int as total
+      from ${sql(TABLE)} where utilisateur is not distinct from ${utilisateur}
+      group by conversation order by max(id) desc limit 300`;
+    return rows.map(m => ({...m, titre: m.titre || 'Conversation'}));
+  }
+  if (dispo()) throw Error('Initialisation historique indisponible');
+  const map = new Map();
+  for (const m of lireFichier().filter(m => (m.utilisateur ?? null) === utilisateur)) {
+    const id = fil(m);
+    const item = map.get(id) || {id, titre: null, total: 0};
+    if (!item.titre && m.role === 'user') item.titre = String(m.texte).slice(0,100);
+    item.modifieAt = m.cree_at; item.total++;
+    map.delete(id); map.set(id,item);
+  }
+  return [...map.values()].reverse().slice(0,300).map(m => ({...m,titre:m.titre || 'Conversation'}));
+}
+module.exports = { init, enregistrer, lister, effacer, conversations, conversationId, TABLE, FICHIER };

@@ -165,7 +165,7 @@ async function repondreLibre(message, ctx, raison) {
   let historique = [];
   try {
     const H = require('./historique');
-    const l = await H.lister({ limite: 50, utilisateur: ctx.utilisateur || null });
+    const l = await H.lister({ limite: 50, utilisateur: ctx.utilisateur || null, conversation: ctx.conversation || 'legacy' });
     historique = (l || [])
       // Les anciennes réponses « je n'ai pas reconnu » n'apprennent rien au
       // modèle et l'incitaient à les recopier : on ne les renvoie pas.
@@ -190,7 +190,7 @@ async function repondreLibre(message, ctx, raison) {
   ];
 
   try {
-    const texte = await ctx.ia(messages, { maxTokens: 900, route: 'chat' });
+    const texte = await ctx.ia(messages, { maxTokens: 3000, route: 'chat' });
     const propre = String(texte || '').trim();
     if (!propre) throw new Error('réponse vide');
     return { texte: propre, action: null, ia: true, raison: raison || null };
@@ -243,7 +243,7 @@ function ecrireConfirmations(doc) {
 
 const cleDe = ctx => {
   if(typeof ctx.utilisateur!=='string' || !ctx.utilisateur.trim() || ctx.utilisateur.length>200) throw Error('Identité requise pour confirmer une action');
-  return ctx.utilisateur;
+  return !ctx.conversation || ctx.conversation === 'legacy' ? ctx.utilisateur : JSON.stringify([ctx.utilisateur, ctx.conversation]);
 };
 
 function poserConfirmation(ctx, action) {
