@@ -216,9 +216,15 @@ async function main(){
        await page.locator('#auth-user').fill('rcbrowser');
        await page.locator('#auth-email').fill('rcbrowser@example.invalid');
        await page.locator('#auth-password').fill('RcBrowser!2026Long');
+       const terms=page.getByRole('checkbox',{name:/J'accepte les CGU\/CGV/});
+       assert.equal(await terms.isChecked(),false,'Consent must not be preselected');
+       assert.equal(await terms.evaluate(el=>el.validity.valueMissing),true,'Consent must be required');
+       await terms.check();
+       assert.equal(await terms.isChecked(),true);
        const invalid=await page.locator('form').evaluate(form=>Array.from(form.querySelectorAll(':invalid')).map(el=>({id:el.id,message:el.validationMessage})));
        assert.deepEqual(invalid,[],'Form validation must permit submission');
        const [response]=await Promise.all([page.waitForResponse(r=>new URL(r.url()).pathname==='/api/signup'&&r.request().method()==='POST',{timeout:15000}),page.locator('form button[type=submit]').click()]);
+       assert.equal(response.request().postDataJSON().termsAccepted,true,'Signup request must carry the consent');
        assert.equal(response.status(),403);
        await page.getByText('Inscription propriétaire non autorisée',{exact:false}).waitFor({state:'visible'});
        await page.getByRole('tab',{name:'Connexion',exact:true}).click();
