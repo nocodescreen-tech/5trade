@@ -16,6 +16,7 @@ const TF_MS = Object.freeze({
   '1h': 3600000, '4h': 14400000, '1d': 86400000
 });
 const ENGINE_ID = 'universal-adaptive-walk-forward-v1';
+const TIMEFRAME_MISMATCH = 'WALK_FORWARD_TIMEFRAME_MISMATCH';
 const hash = (x) => crypto.createHash('sha256').update(JSON.stringify(x)).digest('hex');
 
 function normalizeTf(tf) {
@@ -34,20 +35,26 @@ function compilerPour(doc, { provider = '' } = {}) {
   return { compiler, compiled: compiler.compile(doc, { provider }) };
 }
 
+function motifDeclenchement(plan, tf) {
+  const declared = plan.timeframeProfile?.roles?.trigger;
+  const trigger = normalizeTf(declared);
+  const requested = normalizeTf(tf);
+  if (trigger && requested && trigger === requested) return null;
+  return `Unité de déclenchement de la fiche : ${declared || 'non définie'} (reçu : ${tf || 'non renseignée'}).`;
+}
+
 function decrire(doc, { symbol = '', provider = '', tf = '' } = {}) {
   if (!doc?.id || (doc.type && doc.type !== 'strategy') || doc.actif === false) return null;
   const { compiled } = compilerPour(doc, { provider });
   if (!compiled?.researchExecutable || !compiled.plan?.stages?.length) return null;
-  const execTf = normalizeTf(compiled.plan.timeframeProfile?.roles?.trigger);
-  const reqTf = normalizeTf(tf);
-  const tfMatch = !reqTf || !execTf || execTf === reqTf;
+  const motif = motifDeclenchement(compiled.plan, tf);
   const requiredUnits = [...new Set((compiled.plan.stages || []).map((s) => normalizeTf(s.timeframe)).filter(Boolean))];
   return {
     id: doc.id,
     titre: doc.title || doc.id,
-    eligible: tfMatch,
+    eligible: !motif,
     universal: true,
-    motif: tfMatch ? null : `Unité de déclenchement de la fiche : ${execTf || 'non définie'} (reçu : ${tf}).`,
+    motif,
     preparation: {
       id: ENGINE_ID,
       resume: `Moteur universel (${compiled.plan.stages.length} opérateurs : ${compiled.plan.stages.map((s) => s.operatorId).join(' → ')}).`
@@ -173,7 +180,10 @@ async function executer({ doc, candles, seriesByTf = {}, symbol, provider, tf, f
     const err = [...(compiled.plan?.contractErrors || []), ...(compiled.plan?.unresolvedConditions || []).map((u) => u.reason)];
     throw Object.assign(new Error(err.join(' ; ') || 'Stratégie non compilable par le moteur universel.'), { status: 422 });
   }
-  const normalizedSeries = { ...seriesByTf, [tf]: candles };
+  const motif = motifDeclenchement(compiled.plan, tf);
+  if (motif) throw Object.assign(new Error(motif), { status: 422, code: TIMEFRAME_MISMATCH });
+  const executionTf = normalizeTf(tf);
+  const normalizedSeries = { ...seriesByTf, [executionTf]: candles };
   const candidate = {
     id: doc.id,
     version: `universal-${compiled.plan.planHash}`,
@@ -187,7 +197,7 @@ async function executer({ doc, candles, seriesByTf = {}, symbol, provider, tf, f
     train,
     test,
     maxFolds,
-    run: (windowBars) => rejouerFenetre(windowBars, normalizedSeries, compiled.plan, compiler, { symbol, provider, tf, fees, pas })
+    run: (windowBars) => rejouerFenetre(windowBars, normalizedSeries, compiled.plan, compiler, { symbol, provider, tf: executionTf, fees, pas })
   });
   return {
     ...result,
@@ -202,6 +212,7 @@ async function executer({ doc, candles, seriesByTf = {}, symbol, provider, tf, f
 
 module.exports = {
   ENGINE_ID,
+  TIMEFRAME_MISMATCH,
   normalizeTf,
   decrire,
   executer,
