@@ -105,7 +105,7 @@ async function walkForward({candles,candidates,run,train=600,test=400,minTrades=
       scores.push({id:p.id,version:p.version,...m,reason:result.reason||null,integrity:result.integrity===true,coverage:result.coverage,diagnostic:result.diagnostic,selectionReasons});
     }
     scores.sort((a,b)=>(b.expectancyR??-Infinity)-(a.expectancyR??-Infinity)||String(a.id).localeCompare(String(b.id)));
-    const selected=scores.find(s=>s.n>=minTrades&&s.expectancyR>0);
+    const selected=scores.find(s=>s.integrity===true&&s.n>=minTrades&&s.expectancyR>0&&!s.reason);
     const fold={trainFrom:training[0].t,trainTo:training.at(-1).t,testFrom:validation[0].t,testTo:validation.at(-1).t,training:scores,selected:selected?{id:selected.id,version:selected.version}:null};
     if(selected){fold.trainingIntegrity=selected.integrity===true;const result=await assess(validation,fixed.find(p=>p.id===selected.id));fold.validation=result.metrics;fold.reason=result.reason||null;fold.validationIntegrity=result.integrity===true;fold.coverage=result.coverage;results.push(...result.trades);}
     else{fold.validation=null;fold.reason='Aucun candidat admissible sur entraînement';}
