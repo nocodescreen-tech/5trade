@@ -5101,6 +5101,15 @@ async function start() {
     }
   });
 
+  require('./routes/chat-conversations').register(app,{
+    requireAuth,quota:enforceAiQuota('maxAiCallsPerMonth'),
+    repo:require('./chat-crud/conversations').create(),
+    history:require('./chat-crud/historique'),
+    answer:(message,ctx)=>ChatCrud.repondreLibre(message,{...ctx,
+      ia:(messages,opts)=>analyserIA(messages,{maxTokens:opts.maxTokens,route:'chat'})
+    })
+  });
+
   // GET /api/chat/historique — les derniers échanges, du plus ancien au récent.
   app.get('/api/chat/historique', requireAuth, async (req, res) => {
     try {

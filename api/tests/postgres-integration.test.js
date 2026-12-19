@@ -217,3 +217,31 @@ test('the real startup migrator applies and rechecks the full SaaS SQL block', {
     if(old===undefined)delete process.env.DATABASE_URL;else process.env.DATABASE_URL=old;
   }
 });
+
+test('conversation threads survive PostgreSQL reconnect and refuse stale or foreign writes', {skip:!url}, async()=>{
+  assert.equal(disposableDatabase(url),true);
+  const sql=postgres(url,{max:2,onnotice:()=>{}}), second=postgres(url,{max:1,onnotice:()=>{}});
+  const suffix='ci-chat-'+require('node:crypto').randomUUID(), owner=suffix+'-owner', outsider=suffix+'-outsider';
+  const repo=require('../chat-crud/conversations').create({sqlFor:()=>sql,requireDatabase:true});
+  const otherConnection=require('../chat-crud/conversations').create({sqlFor:()=>second,requireDatabase:true});
+  const contents=[{id:'fixture',role:'user',texte:'Rejeu confirmé sans exécution',editable:true}];
+  let thread=null;
+  try{
+    thread=await repo.add(owner);
+    await assert.rejects(otherConnection.get(outsider,thread.id),e=>e.status===404);
+    const attempts=await Promise.allSettled([
+      repo.replace(owner,thread.id,0,contents),
+      otherConnection.replace(owner,thread.id,0,contents)
+    ]);
+    assert.equal(attempts.filter(a=>a.status==='fulfilled').length,1);
+    assert.equal(attempts.find(a=>a.status==='rejected').reason.status,409);
+    const saved=await otherConnection.get(owner,thread.id);
+    assert.deepEqual(saved.messages,contents);
+    assert.equal(saved.revision,1);
+    await assert.rejects(otherConnection.remove(outsider,thread.id),e=>e.status===404);
+    assert.equal((await otherConnection.list(owner)).length,1);
+  }finally{
+    if(thread)await repo.remove(owner,thread.id);
+    await Promise.all([sql.end({timeout:5}),second.end({timeout:5})]);
+  }
+});

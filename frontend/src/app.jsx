@@ -9515,112 +9515,187 @@ const piloteHeure = (iso) => {
 };
 
 function Pilote() {
-  const [messages, setMessages] = useState([]);
-  const [saisie, setSaisie] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [etat, setEtat] = useState('connexion');   // connexion | en ligne | hors ligne
-  const [erreur, setErreur] = useState('');
-  const filRef = useRef(null);
-  const champRef = useRef(null);
-
-  const descendre = () => {
-    const el = filRef.current;
-    if (el) el.scrollTop = el.scrollHeight;
-  };
-
-  const verrou=useRef(false);
-  const generation=useRef(0);
-  const nonPersiste=useRef([]);
+  const [conversations,setConversations]=useState([]);
+  const [active,setActive]=useState(null);
+  const [messages,setMessages]=useState([]);
+  const [saisie,setSaisie]=useState('');
+  const [edition,setEdition]=useState(null);
+  const [busy,setBusy]=useState('');
+  const [historique,setHistorique]=useState(false);
+  const [erreur,setErreur]=useState('');
   const [confirmationActive,setConfirmationActive]=useState(false);
-  const chargerFil=useCallback(async()=>{
-    const version=++generation.current;
+  const cadreRef=useRef(null),filRef=useRef(null), champRef=useRef(null), historiqueRef=useRef(null), editionRef=useRef(null);
+  const verrou=useRef(false), generation=useRef(0), activeRef=useRef(null), drafts=useRef(new Map());
+  const base='/chat/conversations';
+  const requete=async (path,method='GET',data)=>{
+    const options={method};
+    if(data!==undefined){options.headers={'Content-Type':'application/json'};options.body=JSON.stringify(data);}
+    return lireJsonApi(await api(path,options),'Pilote IA');
+  };
+  const url=id=>base+'/'+encodeURIComponent(id);
+  const ranger=liste=>setConversations([...liste].sort((a,b)=>String(b.updatedAt||'').localeCompare(String(a.updatedAt||''))));
+  const rafraichir=async()=>{const d=await requete(base);if(!Array.isArray(d.conversations))throw Error('Historique indisponible');ranger(d.conversations);return d.conversations;};
+  const appliquer=(d,id)=>{
+    if(!d.conversation||d.conversation.id!==id||!Array.isArray(d.messages))throw Error('Conversation indisponible');
+    activeRef.current=d.conversation;
+    setActive(d.conversation);
+    setMessages(d.messages);
+    setConfirmationActive(d.confirmation_requise===true);
+  };
+  const defiler=()=>{if(filRef.current)filRef.current.scrollTop=filRef.current.scrollHeight;};
+  const selectionner=async id=>{
+    if(!id||verrou.current)return;
+    const ticket=++generation.current;
+    setBusy('lecture');setErreur('');
     try{
-      const r=await api('/chat/historique?limite=80');
-      const d=await r.json();
-      if(!r.ok || !d.success || !Array.isArray(d.messages)) throw Error(d.error || 'Historique indisponible');
-      if(version!==generation.current)return;
-      const liste=d.messages.map(m=>({id:m.id,role:m.role,texte:m.texte,heure:piloteHeure(m.creeAt),action:m.action,evenement:m.verbe==='ÉVÉNEMENT'}));
-      const next=[...liste,...nonPersiste.current];
-      setMessages(prev=>JSON.stringify(prev)===JSON.stringify(next)?prev:next);
-      setEtat('en ligne');
-    }catch(e){if(version===generation.current){setEtat('hors ligne');setErreur(e.message);}}
-  },[]);
+      const d=await requete(url(id));
+      if(ticket===generation.current){
+        appliquer(d,id);setSaisie(drafts.current.get(id)||'');setEdition(null);setHistorique(false);
+      }
+    }catch(e){if(ticket===generation.current)setErreur(e.message);}
+    finally{if(ticket===generation.current)setBusy('');}
+  };
+  const initialiser=async()=>{
+    if(verrou.current)return;
+    const ticket=++generation.current;
+    setBusy('historique');setErreur('');
+    try{
+      const liste=await rafraichir();
+      if(ticket!==generation.current)return;
+      if(liste[0]?.id)await selectionner(liste[0].id);
+    }catch(e){if(ticket===generation.current)setErreur(e.message);}
+    finally{if(ticket===generation.current)setBusy('');}
+  };
+  useEffect(()=>{initialiser();return()=>{generation.current++;};},[]);
+  useEffect(()=>{if(!edition)defiler();},[messages,busy]);
+  useEffect(()=>{if(edition)editionRef.current?.focus({preventScroll:true});},[edition?.id]);
   useEffect(()=>{
-    chargerFil();
-    const timer=setInterval(()=>{if(!verrou.current)chargerFil();},10000);
-    return()=>{clearInterval(timer);generation.current++;};
-  },[chargerFil]);
-  useEffect(descendre,[messages,busy]);
-  const envoyer=async texte=>{
-    const t=String(texte || '').trim();
-    if(!t || verrou.current)return;
-    verrou.current=true;generation.current++;
-    setConfirmationActive(false);setErreur('');setSaisie('');setBusy(true);
-    const question={role:'user',texte:t,heure:piloteHeure()};
-    setMessages(m=>[...m,question]);
-    try{
-      const r=await api('/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({message:t})});
-      const d=await r.json();
-      if(!r.ok || !d.success)throw Error(d.error || 'Commande refusée');
-      const answer={role:'assistant',texte:d.texte || d.resultat?.texte || 'Réponse indisponible',heure:piloteHeure(),action:d.action};
-      setMessages(m=>[...m,answer]);
-      setConfirmationActive(d.confirmation_requise===true);
-      if(d.historiquePersiste===true)await chargerFil();
-      else {nonPersiste.current.push(question,answer);setErreur('Réponse reçue, historique non confirmé.');}
-      if(d.action && d.resultat && !d.resultat.erreur && !d.confirmation_requise)window.dispatchEvent(new Event('5trade-refresh'));
-      setEtat('en ligne');
-    }catch(e){
-      const answer={role:'assistant',texte:'Résultat de la commande non confirmé : '+e.message,heure:piloteHeure()};
-      nonPersiste.current.push(question,answer);
-      setMessages(m=>[...m,answer]);setEtat('hors ligne');
-    }finally{verrou.current=false;setBusy(false);champRef.current?.focus();}
+    const cadre=cadreRef.current;
+    if(!cadre)return;
+    const mobile=window.matchMedia('(max-width:820px)');
+    const viewport=window.visualViewport;
+    let frame=0;
+    const mesurer=()=>{
+      window.cancelAnimationFrame(frame);
+      frame=window.requestAnimationFrame(()=>{
+        if(!mobile.matches){cadre.style.removeProperty('--pilote-available');return;}
+        const debut=cadre.getBoundingClientRect().top;
+        const viewportBas=viewport?viewport.offsetTop+viewport.height:window.innerHeight;
+        const menu=cadre.closest('.pad-mobile')?.querySelector('.mobile-nav');
+        const menuHaut=menu?.getBoundingClientRect().top;
+        const bas=menuHaut>0?Math.min(menuHaut,viewportBas):viewportBas;
+        const hauteur=Math.max(160,Math.floor(bas-Math.max(debut,0)-8));
+        const valeur=hauteur+'px';
+        if(cadre.style.getPropertyValue('--pilote-available')!==valeur)cadre.style.setProperty('--pilote-available',valeur);
+      });
+    };
+    mesurer();
+    window.addEventListener('resize',mesurer,{passive:true});
+    window.addEventListener('scroll',mesurer,{passive:true});
+    viewport?.addEventListener('resize',mesurer,{passive:true});
+    viewport?.addEventListener('scroll',mesurer,{passive:true});
+    return()=>{
+      window.cancelAnimationFrame(frame);
+      window.removeEventListener('resize',mesurer);
+      window.removeEventListener('scroll',mesurer);
+      viewport?.removeEventListener('resize',mesurer);
+      viewport?.removeEventListener('scroll',mesurer);
+    };
+  },[]);
+  const operation=async (nom,fn)=>{
+    if(verrou.current)return;
+    verrou.current=true;generation.current++;setBusy(nom);setErreur('');
+    try{await fn();}
+    catch(e){setErreur(e.message);}
+    finally{verrou.current=false;setBusy('');}
   };
-  const effacer=async()=>{
-    if(verrou.current || !window.confirm('Effacer tout l’historique de conversation ?'))return;
-    verrou.current=true;generation.current++;setBusy(true);setConfirmationActive(false);
-    try{
-      const r=await api('/chat/historique',{method:'DELETE'});
-      const d=await r.json();
-      if(!r.ok || !d.success)throw Error(d.raison || d.error || 'Suppression non confirmée');
-      nonPersiste.current=[];setMessages([]);setErreur('');
-    }catch(e){setErreur('Effacement impossible : '+e.message);}
-    finally{verrou.current=false;setBusy(false);}
+  const nouvelle=()=>operation('création',async()=>{
+    const d=await requete(base,'POST',{});
+    const id=d.conversation?.id;
+    if(!id)throw Error('Création non confirmée');
+    const detail=await requete(url(id));appliquer(detail,id);
+    setSaisie(drafts.current.get(id)||'');setEdition(null);setHistorique(false);
+    await rafraichir();if(!window.matchMedia('(max-width:820px)').matches)champRef.current?.focus({preventScroll:true});
+  });
+  const effacer=conversation=>{
+    if(busy||!window.confirm('Supprimer uniquement « '+(conversation.title||'cette conversation')+' » ? Cette action ne peut pas être annulée.'))return;
+    operation('suppression',async()=>{
+      await requete(url(conversation.id),'DELETE');
+      const etaitActive=activeRef.current?.id===conversation.id;
+      drafts.current.delete(conversation.id);
+      if(etaitActive){activeRef.current=null;setActive(null);setMessages([]);setSaisie('');setEdition(null);setConfirmationActive(false);}
+      const liste=await rafraichir();
+      if(etaitActive&&liste[0]?.id){
+        const id=liste[0].id;appliquer(await requete(url(id)),id);setSaisie(drafts.current.get(id)||'');
+      }
+    });
   };
-
-  const point = etat === 'en ligne' ? 'var(--ok)' : etat === 'hors ligne' ? 'var(--bad)' : 'var(--warn)';
+  const modifierSaisie=texte=>{
+    setSaisie(texte);
+    if(activeRef.current?.id)drafts.current.set(activeRef.current.id,texte);
+  };
+  const envoyer=texte=>{
+    const conversation=activeRef.current, message=String(texte||'').trim();
+    if(!conversation||conversation.readOnly||!message||busy||edition)return;
+    operation('réponse',async()=>{
+      const data={message};
+      if(conversation.revision!==undefined)data.revision=conversation.revision;
+      const answer=await requete(url(conversation.id)+'/messages','POST',data);
+      // The server is authoritative. A lost refresh must not invite a duplicate resend.
+      modifierSaisie('');
+      try{appliquer(await requete(url(conversation.id)),conversation.id);}
+      catch(e){setErreur('Message accepté, historique non rechargé. Ouvre de nouveau la conversation.');return;}
+      if(answer.confirmation_requise===true)setConfirmationActive(true);
+      if(answer.action && answer.resultat && !answer.resultat.erreur && !answer.confirmation_requise)window.dispatchEvent(new Event('5trade-refresh'));
+      await rafraichir();if(!window.matchMedia('(max-width:820px)').matches)champRef.current?.focus({preventScroll:true});
+    });
+  };
+  const renvoyer=()=>{
+    const conversation=activeRef.current,message=edition?.texte.trim();
+    if(!conversation||conversation.readOnly||!edition||!message||busy)return;
+    const index=messages.findIndex(m=>m.id===edition.id);
+    if(index<0||message===messages[index].texte)return;
+    if(index<messages.length-1&&!window.confirm('La suite de cette conversation sera remplacée par une nouvelle réponse. Les actions déjà effectuées ne seront ni rejouées ni annulées. Continuer ?'))return;
+    operation('édition',async()=>{
+      const data={message};
+      if(conversation.revision!==undefined)data.revision=conversation.revision;
+      await requete(url(conversation.id)+'/messages/'+encodeURIComponent(edition.id),'PATCH',data);
+      setEdition(null);
+      try{appliquer(await requete(url(conversation.id)),conversation.id);}
+      catch(e){setErreur('Modification acceptée, historique non rechargé. Ouvre de nouveau la conversation.');return;}
+      await rafraichir();
+    });
+  };
+  const commandes=active?.commandes===true;
+  const titre=active?.title||'Pilote IA';
+  const lectureSeule=active?.readOnly===true;
 
   return (
-    <div className="panel pilote-workspace" style={{ padding:0, overflow:'hidden', display:'flex', flexDirection:'column' }}>
-      {/* En-tête */}
-      <div style={{ display:'flex', alignItems:'center', gap:12, padding:'14px 18px',
-        borderBottom:'1px solid var(--border)', background:'var(--panel2)', flexWrap:'wrap' }}>
-        <div style={{ width:34, height:34, borderRadius:10, background:'var(--accent)', color:'#fff',
-          display:'grid', placeItems:'center', fontWeight:800, fontSize:14 }}>5</div>
-        <div style={{ minWidth:0 }}>
-          <div style={{ fontWeight:650, letterSpacing:'-.01em' }}>Pilote IA</div>
-          <div style={{ fontSize:12, color:'var(--muted)' }}>
-            Supervision · diagnostic · administration — commandes en langage naturel
-          </div>
-        </div>
-        <div style={{ marginLeft:'auto', display:'flex', alignItems:'center', gap:10 }}>
-          <span style={{ display:'inline-flex', alignItems:'center', gap:7, fontSize:12, color:'var(--muted)' }}>
-            <span style={{ width:7, height:7, borderRadius:'50%', background:point }}></span>
-            {etat}
-          </span>
-          <button className="btn ghost sm" onClick={effacer} disabled={busy}>
-            <i className="fas fa-eraser"></i>Effacer
-          </button>
-        </div>
+    <div className="panel pilote-workspace pilote-modern" ref={cadreRef}>
+      <div className="pilote-toolbar">
+        <button ref={historiqueRef} className="btn ghost pilote-history-toggle" aria-controls="pilote-conversations" aria-expanded={historique}
+          onClick={()=>setHistorique(v=>!v)}><i className="fas fa-clock-rotate-left" aria-hidden="true"></i>Historique</button>
+        <div className="pilote-toolbar-icon"><i className="fas fa-wand-magic-sparkles" aria-hidden="true"></i></div>
+        <div className="pilote-toolbar-copy"><strong>{titre}</strong><small>{commandes?'Conversation et commandes':'Espace de discussion · aucun ordre'}</small></div>
+        <a className="btn ghost pilote-command-link" href="/pilote" title="Ouvrir le Pilote de supervision et ses commandes"><i className="fas fa-terminal" aria-hidden="true"></i>Mode commandes</a>
+        <button className="btn ghost" disabled={!!busy} onClick={nouvelle}><i className="fas fa-plus" aria-hidden="true"></i>Nouvelle conversation</button>
       </div>
-
-      {/* Fil de conversation */}
-      <div className="pilote-thread" ref={filRef} role="log" aria-live="polite"
-        style={{ flex:1, minHeight:380, maxHeight:'calc(100vh - 330px)', overflowY:'auto',
-          padding:'20px 18px 10px', background:'var(--bg)' }}>
-        {!messages.length && !busy && <div className="pro-chat-empty"><span><i className="fas fa-comments" aria-hidden="true"></i></span><h2>Votre espace de pilotage</h2><p>Consultez les stratégies, l'état du système et les scénarios. Les actions sensibles nécessitent une confirmation.</p></div>}
+      <div className="pilote-columns">
+      <aside className={'pilote-history'+(historique?' is-open':'')} id="pilote-conversations" aria-label="Historique des conversations">
+        <div className="pilote-sidebar-head"><strong>Conversations</strong><button className="btn ghost pilote-history-toggle" onClick={()=>{setHistorique(false);historiqueRef.current?.focus();}} aria-label="Fermer l’historique"><i className="fas fa-xmark" aria-hidden="true"></i></button></div>
+        {busy==='historique'&&<p role="status">Chargement de l’historique…</p>}
+        {!conversations.length&&!busy&&<p>Aucune conversation enregistrée.</p>}
+        {conversations.map(c=><div className={'pilote-history-row'+(active?.id===c.id?' is-selected':'')} key={c.id}>
+          <button type="button" className="pilote-history-open" aria-current={active?.id===c.id?'true':undefined} disabled={!!busy} onClick={()=>selectionner(c.id)} title={c.title||'Conversation sans titre'}>{c.title||'Conversation sans titre'}</button>
+          <button type="button" className="btn ghost pilote-history-delete" disabled={!!busy} onClick={()=>effacer(c)} aria-label={'Supprimer '+(c.title||'la conversation')}><i className="fas fa-trash" aria-hidden="true"></i></button>
+        </div>)}
+      </aside>
+      <div className="pilote-main">
+      <div className="pilote-thread" ref={filRef} role="log" aria-live="polite" aria-busy={busy==='lecture'}>
+        {!messages.length&&!busy&&<div className="pro-chat-empty"><span><i className="fas fa-comments" aria-hidden="true"></i></span><h2>{active?'Comment puis-je vous aider ?':'Une conversation à la fois'}</h2><p>{active?'Écrivez votre premier message.':'Créez une conversation ou reprenez un échange enregistré.'}</p></div>}
         {messages.map((m, i) => {
           const moi = m.role === 'user';
-          const confirmation = !moi && confirmationActive && i===messages.length-1 && !!m.action;
+          const confirmation = !moi && commandes && confirmationActive && i===messages.length-1 && !!m.action;
           return (
             <div key={m.id || i} style={{ display:'flex', gap:10, marginBottom:14,
               flexDirection: moi ? 'row-reverse' : 'row', alignItems:'flex-start' }}>
@@ -9631,7 +9706,14 @@ function Pilote() {
                 border: moi ? '1px solid transparent' : '1px solid var(--border)' }}>
                 {moi ? 'M' : '5'}
               </div>
-              <div style={{ minWidth:0, maxWidth:'min(720px, 80%)' }}>
+              <div style={{ minWidth:0, maxWidth:'min(720px, 86%)', width:edition?.id===m.id?'100%':undefined }}>
+                {edition?.id===m.id ? <form className="pilote-edit" onSubmit={e=>{e.preventDefault();renvoyer();}}>
+                  <textarea ref={editionRef} className="fld" aria-label="Modifier le message" rows={3} maxLength={8000} value={edition.texte}
+                    onChange={e=>setEdition(v=>({...v,texte:e.target.value}))} disabled={!!busy}
+                    onKeyDown={e=>{if(e.key==='Escape'&&!busy){e.preventDefault();setEdition(null);}}}/>
+                  <div className="pilote-edit-actions"><button type="button" className="btn ghost sm" disabled={!!busy} onClick={()=>setEdition(null)}>Annuler</button>
+                  <button className="btn sm" disabled={!!busy||!edition.texte.trim()||edition.texte.trim()===m.texte}>Modifier et renvoyer</button></div>
+                </form> : <>
                 <div style={{
                   padding:'11px 14px', borderRadius:14, whiteSpace:'pre-wrap', wordBreak:'break-word',
                   fontSize:14, lineHeight:1.5,
@@ -9643,7 +9725,7 @@ function Pilote() {
                   {/* Événement du moteur : ce n'est pas une phrase de l'assistant,
                       c'est un fait constaté (stop touché, objectif, retournement).
                       La pastille le dit, la couleur suit la gravité. */}
-                  {m.evenement && (() => {
+                  {(m.verbe==='ÉVÉNEMENT') && (() => {
                     const g = (m.action && m.action.gravite) || 'info';
                     const c = g === 'bad' ? 'var(--bad)' : g === 'ok' ? 'var(--ok)'
                       : g === 'warn' ? 'var(--warn)' : 'var(--accent2)';
@@ -9655,19 +9737,22 @@ function Pilote() {
                       </span>
                     );
                   })()}
-                  {m.evenement && <br />}
-                  {!moi && !m.evenement && window.PiloteMessage
+                  {(m.verbe==='ÉVÉNEMENT') && <br />}
+                  {!moi && !(m.verbe==='ÉVÉNEMENT') && window.PiloteMessage
                     ? <div className="pilote-message">{window.PiloteMessage.render(m.texte, React.createElement)}</div>
                     : m.texte}
                 </div>
                 <div style={{ fontSize:11, color:'var(--dim)', marginTop:5, textAlign: moi ? 'right' : 'left' }}>
-                  {m.heure}
+                  {m.creeAt ? piloteHeure(m.creeAt) : ''}
+                  {moi&&m.id!=null&&!lectureSeule&&m.editable!==false&&<button className="btn ghost sm pilote-edit-trigger" disabled={!!busy}
+                    onClick={()=>setEdition({id:m.id,texte:m.texte})} aria-label="Modifier ce message"><i className="fas fa-pencil" aria-hidden="true"></i>Modifier</button>}
                   {m.action && m.action.verbe && (
                     <span style={{ marginLeft:8, opacity:.85 }}>
                       · {m.action.verbe}{m.action.sujet ? ` ${m.action.sujet}` : ''}
                     </span>
                   )}
                 </div>
+                </>}
                 {confirmation && (
                   <div style={{ display:'flex', gap:8, marginTop:8 }}>
                     <button className="btn sm" onClick={() => envoyer('oui')} disabled={busy}>
@@ -9689,40 +9774,43 @@ function Pilote() {
               color:'var(--muted)', border:'1px solid var(--border)' }}>5</div>
             <div style={{ padding:'14px 16px', borderRadius:14, background:'var(--panel2)',
               border:'1px solid var(--border)', color:'var(--muted)', fontSize:13 }}>
-              <i className="fas fa-circle-notch fa-spin" aria-hidden="true"></i> En attente de la réponse…
+              <i className="fas fa-circle-notch fa-spin" aria-hidden="true"></i> {busy==='édition'?'Préparation de la nouvelle réponse…':busy==='réponse'?'En attente de la réponse…':busy==='suppression'?'Suppression de la conversation…':'Chargement…'}
             </div>
           </div>
         )}
       </div>
 
       {/* Raccourcis + saisie */}
-      <div style={{ borderTop:'1px solid var(--border)', background:'var(--panel)', padding:'10px 18px 14px' }}>
-        <details className="workspace-help" open={!messages.length||undefined}><summary>Commandes rapides</summary>
+      <div className="pilote-composer">
+        {commandes&&<details className="workspace-help" open={!messages.length||undefined}><summary>Commandes rapides</summary>
         <div className="workspace-command-list">
           {PILOTE_RACCOURCIS.map((r, i) => (
             <button key={i} className="btn ghost sm" style={{ padding:'5px 11px', fontSize:12 }}
               onClick={() => envoyer(r.t)} disabled={busy}>{r.l}</button>
           ))}
-        </div></details>
-        {erreur && <div style={{ fontSize:12, color:'var(--bad)', marginBottom:8 }}>{erreur}</div>}
+        </div></details>}
+        {erreur && <div role="alert" className="pilote-error">{erreur}{!active&&<button className="btn ghost sm" disabled={!!busy} onClick={initialiser}>Réessayer</button>}</div>}
         <div style={{ display:'flex', gap:10, alignItems:'flex-end' }}>
+          {lectureSeule ? <p className="pilote-readonly">Historique des commandes en lecture seule. <a href="/pilote">Ouvrir le mode commandes</a> pour poursuivre.</p> : <>
           <textarea ref={champRef} className="fld" rows={1} aria-label="Message au pilote IA" value={saisie}
-            placeholder="Écris une commande… (« montre les scénarios », « désactive strategy_trend »)"
+            placeholder={commandes?'Écris un message ou une commande…':'Écris ton message…'} maxLength={8000} disabled={!active||!!busy||!!edition}
             style={{ flex:1, minHeight:46, maxHeight:150, resize:'none', margin:0 }}
-            onChange={e => setSaisie(e.target.value)}
+            onChange={e => modifierSaisie(e.target.value)}
             onKeyDown={e => {
               if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent?.isComposing) { e.preventDefault(); envoyer(saisie); }
             }} />
-          <button className="btn" onClick={() => envoyer(saisie)} disabled={busy || !saisie.trim()}
+          <button className="btn" onClick={() => envoyer(saisie)} disabled={!active || !!busy || !!edition || !saisie.trim()}
             style={{ minHeight:46 }}>
-            <i className={`fas ${busy ? 'fa-circle-notch fa-spin' : 'fa-paper-plane'}`}></i>Envoyer
-          </button>
+            <i className={`fas ${busy ? 'fa-circle-notch fa-spin' : 'fa-paper-plane'}`} aria-hidden="true"></i>Envoyer
+          </button></>}
         </div>
         <div style={{ display:'flex', justifyContent:'space-between', gap:10, marginTop:8,
           fontSize:11.5, color:'var(--dim)' }}>
-          <span>Entrée pour envoyer · Maj+Entrée pour un retour à la ligne</span>
+          <span>{lectureSeule?'Historique de supervision':'Entrée pour envoyer · Maj+Entrée pour un retour à la ligne'}</span>
           <span>{messages.length} message{messages.length > 1 ? 's' : ''}</span>
         </div>
+      </div>
+      </div>
       </div>
     </div>
   );
