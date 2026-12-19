@@ -1,5 +1,5 @@
 'use strict';
-const {inputScope,evidenceScopes,marketReadiness}=require('../strategy-engine/operational-qualification');
+const {inputScope,evidenceScopes,marketReadiness,matchesProofScope}=require('../strategy-engine/operational-qualification');
 
 function registerQualificationV4Routes(app, { requireAuth, market, service, repository, feesFor, riskFor, limit } = {}) {
  if(typeof requireAuth!=='function')throw Error('Authentification requise pour la qualification V4');
@@ -21,6 +21,7 @@ function registerQualificationV4Routes(app, { requireAuth, market, service, repo
    if(!readiness.admissibleAuRejeu)return res.status(422).json({success:false,error:'Contexte historique non validé pour ce marché et ce fournisseur',readiness});
    const db=await repository(),proof=await db.latest(scope);
    if(!proof)return res.status(404).json({success:false,error:'Aucune preuve serveur pour ce marché et cette unité'});
+   if(!matchesProofScope(proof,scope,market))return res.status(409).json({success:false,error:'La preuve historique ne correspond plus au périmètre demandé ; une nouvelle qualification est nécessaire.'});
    const current=await service.binding(scope).catch(()=>null);
    const monitor=current&&evidenceScopes([{proof_id:proof.id,evidence:proof}],{id:scope.id,executable:true,monitoringEnabled:true,version:current.version,ficheHash:current.hash},feesFor(),riskFor()).length>0;
    return res.json({success:true,record:{...proof,operationalQualified:Boolean(monitor),monitoringState:monitor?'MONITORING_ACTIVE':proof.qualified?'SUSPENDED':'RESEARCH_ONLY',publicationAuthorized:false,noRealOrders:true}});
