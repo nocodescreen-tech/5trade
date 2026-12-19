@@ -10,14 +10,14 @@
 # Valeurs volontairement basses ; à augmenter seulement en pay-as-you-go.
 build:
   system: auto
-  command: "npm --prefix api ci --omit=dev && node frontend/build.js && node api/tools/stamp-build.js"
+  command: "node api/tools/stamp-build.js --hostless && npm --prefix api ci --omit=dev && node frontend/build.js"
   min_cpu: 0.1
   max_cpu: 0.25
   min_memory: 256
   max_memory: 512
 
 # Le proxy Hostless doit pouvoir joindre le port injecté par la plateforme.
-start_command: "env HOST=0.0.0.0 NODE_ENV=production node api/server.js"
+start_command: "env HOST=0.0.0.0 NODE_ENV=production BUILD_REQUIRE_STAMP=1 node api/server.js"
 
 # /healthz touche réellement PostgreSQL : un 503 signale une vraie panne.
 health_check:
