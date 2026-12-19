@@ -9631,7 +9631,7 @@ function Pilote() {
                 border: moi ? '1px solid transparent' : '1px solid var(--border)' }}>
                 {moi ? 'M' : '5'}
               </div>
-              <div style={{ maxWidth:'min(720px, 80%)' }}>
+              <div style={{ minWidth:0, maxWidth:'min(720px, 80%)' }}>
                 <div style={{
                   padding:'11px 14px', borderRadius:14, whiteSpace:'pre-wrap', wordBreak:'break-word',
                   fontSize:14, lineHeight:1.5,
@@ -9656,7 +9656,9 @@ function Pilote() {
                     );
                   })()}
                   {m.evenement && <br />}
-                  {m.texte}
+                  {!moi && !m.evenement && window.PiloteMessage
+                    ? <div className="pilote-message">{window.PiloteMessage.render(m.texte, React.createElement)}</div>
+                    : m.texte}
                 </div>
                 <div style={{ fontSize:11, color:'var(--dim)', marginTop:5, textAlign: moi ? 'right' : 'left' }}>
                   {m.heure}
@@ -9687,7 +9689,7 @@ function Pilote() {
               color:'var(--muted)', border:'1px solid var(--border)' }}>5</div>
             <div style={{ padding:'14px 16px', borderRadius:14, background:'var(--panel2)',
               border:'1px solid var(--border)', color:'var(--muted)', fontSize:13 }}>
-              <i className="fas fa-circle-notch fa-spin"></i> analyse…
+              <i className="fas fa-circle-notch fa-spin" aria-hidden="true"></i> En attente de la réponse…
             </div>
           </div>
         )}

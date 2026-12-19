@@ -4,6 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>5trade — Pilote</title>
+<link rel="stylesheet" href="/pilote-message.css?v=1">
+<script src="/src/features/pilote-message.js?v=1"></script>
 <style>
   /* Bulles de conversation. Palette alignée sur l'application : fond profond,
      accent unique, aucune couleur décorative en plus. */
@@ -155,9 +157,16 @@ function bulle(role, texte, quand, options = {}) {
   av.textContent = role === 'user' ? 'M' : '5';
 
   const bloc = document.createElement('div');
+  bloc.style.cssText = 'min-width:0;max-width:78%';
   const b = document.createElement('div');
   b.className = 'bulle';
-  b.textContent = texte;
+  b.style.maxWidth = '100%';
+  if (role === 'assistant' && window.PiloteMessage) {
+    const message = document.createElement('div');
+    message.className = 'pilote-message';
+    window.PiloteMessage.appendTo(message, texte);
+    b.appendChild(message);
+  } else b.textContent = texte;
   bloc.appendChild(b);
 
   const meta = document.createElement('div');

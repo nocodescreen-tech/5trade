@@ -816,7 +816,7 @@ function appendHistory(entry) {
 // DeepSeek a été retiré du chemin d'analyse : il n'y a plus d'appel payant.
 // Le nettoyage JSON vit dans json-ia.js.
 
-async function appelNvidia(modele, messages, { maxTokens = 2000, json = false, timeoutMs, signal, strictJson = false } = {}) {
+async function appelNvidia(modele, messages, { maxTokens = 2000, json = false, timeoutMs, signal, strictJson = false, completeText = false } = {}) {
   const key = process.env.NVIDIA_API_KEY;
   if (!key) {
     const e = new Error('NVIDIA_API_KEY non configurée dans .env');
@@ -887,7 +887,7 @@ async function appelNvidia(modele, messages, { maxTokens = 2000, json = false, t
   let msg = choix.message || {};
   let contenu = msg.content;
 
-  if ((!contenu || !String(contenu).trim()) && choix.finish_reason === 'length') {
+  if ((completeText || !contenu || !String(contenu).trim()) && choix.finish_reason === 'length') {
     const elargi = budget() * 3;
     console.warn(`[IA] ${modele} : contenu vide (finish=length) — second essai à ${elargi} tokens`);
     data = await envoyer(elargi);
@@ -896,6 +896,10 @@ async function appelNvidia(modele, messages, { maxTokens = 2000, json = false, t
     contenu = msg.content;
   }
 
+  if (completeText && ['length', 'content_filter'].includes(choix.finish_reason)) {
+    aiModelRegistry.recordFailure(modele);
+    throw Object.assign(Error('Réponse IA incomplète'), { code: 'AI_CHAT_INCOMPLETE' });
+  }
   if (!contenu || !String(contenu).trim()) {
     aiModelRegistry.recordFailure(modele);
     throw new Error(`NVIDIA ${modele} : réponse vide (finish=${choix.finish_reason || '?'})`);
@@ -924,7 +928,7 @@ async function appelNvidia(modele, messages, { maxTokens = 2000, json = false, t
 /**
  * Repli ultrarapide Google Gemini pour texte et JSON (si NVIDIA est lent ou saturé).
  */
-async function appelGeminiTexte(messages, { maxTokens = 2000, json = false, signal, strictJson = false } = {}) {
+async function appelGeminiTexte(messages, { maxTokens = 2000, json = false, signal, strictJson = false, completeText = false } = {}) {
   const key = process.env.GEMINI_API_KEY;
   if (!key) throw new Error('GEMINI_API_KEY non configurée');
   const modele = process.env.GEMINI_TEXT_MODEL || process.env.GEMINI_VISION_MODEL || 'gemini-1.5-flash';
@@ -949,6 +953,9 @@ async function appelGeminiTexte(messages, { maxTokens = 2000, json = false, sign
   const data = await res.json();
   const cand = data?.candidates?.[0];
   const text = (cand?.content?.parts || []).filter(p => !p.thought).map(p => p.text || '').join('');
+  if (completeText && cand?.finishReason && cand.finishReason !== 'STOP') {
+    throw Object.assign(Error('Réponse IA incomplète'), { code: 'AI_CHAT_INCOMPLETE' });
+  }
   if (!text) throw new Error('Réponse vide de Gemini');
   if (strictJson && cand.finishReason === 'MAX_TOKENS') throw new Error('Réponse IA tronquée');
   return strictJson ? text : (json ? extraireJSON(text) : text);
@@ -961,6 +968,8 @@ let dernierFournisseur = 'aucun';
 async function analyserIA(messages, { maxTokens = 2000, json = false, route = 'ia', deadline, valider, tentative = 0 } = {}) {
   const raisons = [], erreursNews = [];
   const newsRoute=route==='news-impact';
+  const completeText=route==='chat';
+  let chatIncomplet=false;
   const debut = Date.now();
   const reste = () => deadline == null ? Infinity : deadline - Date.now();
   // Knowledge uses the same NVIDIA model chain as chat, without Gemini.
@@ -990,7 +999,7 @@ async function analyserIA(messages, { maxTokens = 2000, json = false, route = 'i
         break;
       }
       try {
-        const r = await appelNvidia(modele, messages, { maxTokens, json, timeoutMs: restant, strictJson,
+        const r = await appelNvidia(modele, messages, { maxTokens, json, timeoutMs: restant, strictJson, completeText,
           signal: AbortSignal.timeout(Math.floor(restant)) });
         const contenuValide = verifier(r.contenu);
         try {
@@ -1009,6 +1018,7 @@ async function analyserIA(messages, { maxTokens = 2000, json = false, route = 'i
         return contenuValide;
       } catch (e) {
         if (e.status === 400) throw e;
+        chatIncomplet ||= completeText && e.code==='AI_CHAT_INCOMPLETE';
         if(newsRoute)erreursNews.push(e);
         raisons.push(`${modele}: ${e.message}`);
         console.warn(`[IA] ${modele} indisponible — ${e.message.slice(0, 140)}`);
@@ -1019,12 +1029,13 @@ async function analyserIA(messages, { maxTokens = 2000, json = false, route = 'i
   // 2. Repli immédiat sur Google Gemini si disponible (temps de réponse < 2s)
   if (geminiAutorise && reste() > 500) {
     try {
-      const rGemini = verifier(await appelGeminiTexte(messages, { maxTokens, json, strictJson,
+      const rGemini = verifier(await appelGeminiTexte(messages, { maxTokens, json, strictJson, completeText,
         signal: deadline == null ? undefined : AbortSignal.timeout(Math.floor(Math.min(10000, reste()))) }));
       dernierFournisseur = 'gemini:flash';
       console.log(`[IA] Gemini Flash a pris le relais avec succès (${route}).`);
       return rGemini;
     } catch (e) {
+      chatIncomplet ||= completeText && e.code==='AI_CHAT_INCOMPLETE';
       if(newsRoute)erreursNews.push(e);
       raisons.push(`gemini: ${e.message}`);
       console.warn(`[IA] Repli Gemini échec : ${e.message}`);
@@ -1042,6 +1053,7 @@ async function analyserIA(messages, { maxTokens = 2000, json = false, route = 'i
     `Aucune IA disponible (${NVIDIA_MODELS.length} modèle(s) essayé(s)). ${raisons.join(' | ')}`
   );
   e.status = 503;
+  if(chatIncomplet)e.code='AI_CHAT_INCOMPLETE';
   if(newsRoute)e.code=NewsImpact.codeEchecIA(erreursNews,{delaiDepasse:reste()<=500});
   throw e;
 }

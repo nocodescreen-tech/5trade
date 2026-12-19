@@ -77,13 +77,15 @@ function ecrireFichier(liste) {
 async function enregistrer({ role, texte, verbe = null, sujet = null, action = null, utilisateur = null }) {
   utilisateur = scope(utilisateur);
   if (!['user','assistant'].includes(role) || !texte) return { ok: false, raison: 'role et texte requis' };
+  const contenu = String(texte);
+  if (contenu.length > (role === 'user' ? 8000 : 32000)) return {ok:false,raison:'Message trop long pour être conservé intégralement'};
   await assurer();
   if (dispo() && pret) {
     try {
       const sql = DB.client();
       await sql`
         insert into ${sql(TABLE)} (utilisateur, role, texte, verbe, sujet, action)
-        values (${utilisateur}, ${role}, ${String(texte).slice(0, 8000)}, ${verbe}, ${sujet},
+        values (${utilisateur}, ${role}, ${contenu}, ${verbe}, ${sujet},
           ${action ? sql.json(action) : null})`;
       return { ok: true, stockage: 'postgresql' };
     } catch (e) { return { ok:false, raison:'Écriture PostgreSQL impossible' }; }
@@ -91,7 +93,7 @@ async function enregistrer({ role, texte, verbe = null, sujet = null, action = n
   if (dispo()) return {ok:false,raison:'Initialisation historique indisponible'};
   const liste = lireFichier();
   liste.push({
-    id:require('node:crypto').randomUUID(), utilisateur, role, texte: String(texte).slice(0, 8000), verbe, sujet, action,
+    id:require('node:crypto').randomUUID(), utilisateur, role, texte: contenu, verbe, sujet, action,
     cree_at: new Date().toISOString()
   });
   const propres = liste.filter(m => (m.utilisateur ?? null) === utilisateur);
