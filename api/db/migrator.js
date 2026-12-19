@@ -15,7 +15,7 @@ const MIGRATIONS_DIR = path.join(__dirname, 'migrations');
 const DESTRUCTIVE_RE = /\b(DROP\s+(TABLE|SCHEMA|DATABASE|COLUMN|INDEX|VIEW)|TRUNCATE\s+TABLE|ALTER\s+TABLE\b[^;]*\bDROP\b)/i;
 
 function sha256(content) {
-  return crypto.createHash('sha256').update(content, 'utf8').digest('hex');
+  return crypto.createHash('sha256').update(String(content).replace(/\r\n/g, '\n'), 'utf8').digest('hex');
 }
 
 function splitStatements(sql) {
@@ -78,7 +78,9 @@ async function runMigrations(sqlClient, { dir = MIGRATIONS_DIR, allowDestructive
 
     for (const m of migrations) {
       if (existing.has(m.version)) {
-        if (existing.get(m.version) !== m.checksum) {
+        const stored = existing.get(m.version);
+        const legacyCrlf = crypto.createHash('sha256').update(String(m.sql).replace(/\r\n/g, '\n').replace(/\n/g, '\r\n'), 'utf8').digest('hex');
+        if (stored !== m.checksum && stored !== legacyCrlf) {
           throw new Error(`Empreinte modifiée pour la migration déjà appliquée : ${m.version}`);
         }
         skipped.push(m.version);
