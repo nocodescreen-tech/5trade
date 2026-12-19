@@ -816,7 +816,7 @@ function appendHistory(entry) {
 // DeepSeek a été retiré du chemin d'analyse : il n'y a plus d'appel payant.
 // Le nettoyage JSON vit dans json-ia.js.
 
-async function appelNvidia(modele, messages, { maxTokens = 2000, json = false, timeoutMs, signal, strictJson = false } = {}) {
+async function appelNvidia(modele, messages, { maxTokens = 2000, json = false, timeoutMs, signal, strictJson = false, requireComplete = false } = {}) {
   const key = process.env.NVIDIA_API_KEY;
   if (!key) {
     const e = new Error('NVIDIA_API_KEY non configurée dans .env');
@@ -887,7 +887,7 @@ async function appelNvidia(modele, messages, { maxTokens = 2000, json = false, t
   let msg = choix.message || {};
   let contenu = msg.content;
 
-  if (choix.finish_reason === 'length') {
+  if (choix.finish_reason === 'length' && (requireComplete || !contenu || !String(contenu).trim())) {
     const elargi = budget() * 3;
     console.warn(`[IA] ${modele} : contenu vide (finish=length) — second essai à ${elargi} tokens`);
     data = await envoyer(elargi);
@@ -901,7 +901,7 @@ async function appelNvidia(modele, messages, { maxTokens = 2000, json = false, t
     throw new Error(`NVIDIA ${modele} : réponse vide (finish=${choix.finish_reason || '?'})`);
   }
   contenu = String(contenu);
-  if (choix.finish_reason === 'length') {
+  if ((json || requireComplete) && choix.finish_reason === 'length') {
     aiModelRegistry.recordFailure(modele);
     throw new Error('Réponse IA tronquée');
   }
@@ -924,7 +924,7 @@ async function appelNvidia(modele, messages, { maxTokens = 2000, json = false, t
 /**
  * Repli ultrarapide Google Gemini pour texte et JSON (si NVIDIA est lent ou saturé).
  */
-async function appelGeminiTexte(messages, { maxTokens = 2000, json = false, signal, strictJson = false } = {}) {
+async function appelGeminiTexte(messages, { maxTokens = 2000, json = false, signal, strictJson = false, requireComplete = false } = {}) {
   const key = process.env.GEMINI_API_KEY;
   if (!key) throw new Error('GEMINI_API_KEY non configurée');
   const modele = process.env.GEMINI_TEXT_MODEL || process.env.GEMINI_VISION_MODEL || 'gemini-1.5-flash';
@@ -950,7 +950,7 @@ async function appelGeminiTexte(messages, { maxTokens = 2000, json = false, sign
   const cand = data?.candidates?.[0];
   const text = (cand?.content?.parts || []).filter(p => !p.thought).map(p => p.text || '').join('');
   if (!text) throw new Error('Réponse vide de Gemini');
-  if (cand.finishReason === 'MAX_TOKENS') throw new Error('Réponse IA tronquée');
+  if ((strictJson || requireComplete) && cand.finishReason === 'MAX_TOKENS') throw new Error('Réponse IA tronquée');
   return strictJson ? text : (json ? extraireJSON(text) : text);
 }
 
@@ -990,7 +990,7 @@ async function analyserIA(messages, { maxTokens = 2000, json = false, route = 'i
         break;
       }
       try {
-        const r = await appelNvidia(modele, messages, { maxTokens, json, timeoutMs: restant, strictJson,
+        const r = await appelNvidia(modele, messages, { maxTokens, json, timeoutMs: restant, strictJson, requireComplete: route === 'chat',
           signal: AbortSignal.timeout(Math.floor(restant)) });
         const contenuValide = verifier(r.contenu);
         try {
@@ -1019,7 +1019,7 @@ async function analyserIA(messages, { maxTokens = 2000, json = false, route = 'i
   // 2. Repli immédiat sur Google Gemini si disponible (temps de réponse < 2s)
   if (geminiAutorise && reste() > 500) {
     try {
-      const rGemini = verifier(await appelGeminiTexte(messages, { maxTokens, json, strictJson,
+      const rGemini = verifier(await appelGeminiTexte(messages, { maxTokens, json, strictJson, requireComplete: route === 'chat',
         signal: deadline == null ? undefined : AbortSignal.timeout(Math.floor(Math.min(10000, reste()))) }));
       dernierFournisseur = 'gemini:flash';
       console.log(`[IA] Gemini Flash a pris le relais avec succès (${route}).`);
@@ -5116,6 +5116,29 @@ async function start() {
     } catch (e) { res.status(500).json({ error: e.message }); }
   });
 
+  // Editing is intentionally limited to the latest completed free-text turn.
+  // An operational command can have irreversible effects; never replay it here.
+  app.patch('/api/chat/message', requireAuth, enforceAiQuota('maxAiCallsPerMonth'), async (req,res) => {
+    try {
+      const utilisateur=req.session?.username;
+      if(!utilisateur)return res.status(403).json({error:'Identité de conversation absente'});
+      const H=require('./chat-crud/historique');
+      let conversation;
+      try{conversation=H.conversationId(req.body.conversation);}catch(e){return res.status(400).json({error:e.message});}
+      const texte=typeof req.body.message==='string'?req.body.message.trim():'';
+      if(!texte || texte.length>8000 || typeof req.body.id!=='string')return res.status(400).json({error:'Message invalide'});
+      const rows=await H.lister({utilisateur,conversation,limite:52});
+      const u=rows[rows.length-2],a=rows[rows.length-1];
+      if(!u||!a||String(u.id)!==req.body.id||u.role!=='user'||a.role!=='assistant'||u.verbe||a.verbe||u.action||a.action)
+        return res.status(409).json({error:'Seul le dernier échange libre peut être modifié. Les commandes exécutées restent dans l’audit.'});
+      const result=await ChatCrud.repondreLibre(texte,{utilisateur,conversation,historiqueEdition:rows.slice(0,-2),
+        ia:(messages,opts={})=>analyserIA(messages,{maxTokens:opts.maxTokens||3000,route:'chat'})},'édition de conversation');
+      if(result.erreurIA||!result.texte)return res.status(503).json({error:'Réponse IA non confirmée. Le message original est conservé.'});
+      const saved=await H.modifierDernierEchange({utilisateur,conversation,id:u.id,assistantId:a.id,ancien:u.texte,ancienneReponse:a.texte,texte,reponse:result.texte});
+      if(!saved.ok)return res.status(409).json({error:'Conversation modifiée entre-temps. Rechargez le fil.'});
+      res.json({success:true});
+    }catch(e){res.status(500).json({error:e.message});}
+  });
   app.get('/api/chat/conversations', requireAuth, async (req,res) => {
     try {
       if (!req.session?.username) return res.status(403).json({error:'Identité de conversation absente'});

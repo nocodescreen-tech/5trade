@@ -165,4 +165,37 @@ async function conversations({ utilisateur = null } = {}) {
   }
   return [...map.values()].reverse().slice(0,300).map(m => ({...m,titre:m.titre || 'Conversation'}));
 }
-module.exports = { init, enregistrer, lister, effacer, conversations, conversationId, TABLE, FICHIER };
+// Edit only a completed free-text exchange. Never replay an operational command.
+function echangeEditable(rows, id, assistantId, ancien, ancienneReponse) {
+  const [a,u] = rows;
+  return rows.length===2 && u.role==='user' && a.role==='assistant'
+    && !u.verbe && !a.verbe && !u.action && !a.action
+    && String(u.id)===String(id) && String(a.id)===String(assistantId)
+    && u.texte===ancien && a.texte===ancienneReponse;
+}
+async function modifierDernierEchange({utilisateur, conversation='legacy', id, assistantId, ancien, ancienneReponse, texte, reponse}) {
+  utilisateur=scope(utilisateur); conversation=conversationId(conversation);
+  if (!utilisateur || !texte || texte.length>8000 || !reponse || reponse.length>64000) return {ok:false};
+  await assurer();
+  if(dispo() && pret) {
+    const sql=DB.client();
+    return sql.begin(async tx=>{
+      // Serialize the short compare-and-update against concurrent inserts/deletes.
+      // The provider call happens before this transaction.
+      await tx`lock table ${tx(TABLE)} in share row exclusive mode`;
+      const rows=await tx`select id,role,texte,verbe,action from ${tx(TABLE)}
+        where utilisateur=${utilisateur} and conversation=${conversation} order by id desc limit 2`;
+      if(!echangeEditable(rows,id,assistantId,ancien,ancienneReponse))return {ok:false};
+      await tx`update ${tx(TABLE)} set texte=${texte} where utilisateur=${utilisateur} and conversation=${conversation} and id=${rows[1].id}`;
+      await tx`update ${tx(TABLE)} set texte=${reponse} where utilisateur=${utilisateur} and conversation=${conversation} and id=${rows[0].id}`;
+      return {ok:true};
+    });
+  }
+  if(dispo())return {ok:false};
+  const all=lireFichier();
+  const rows=all.filter(m=>(m.utilisateur??null)===utilisateur && fil(m)===conversation).slice(-2).reverse();
+  if(!echangeEditable(rows,id,assistantId,ancien,ancienneReponse))return {ok:false};
+  rows[1].texte=texte; rows[0].texte=reponse;
+  return {ok:ecrireFichier(all)};
+}
+module.exports = { init, enregistrer, lister, effacer, conversations, conversationId, modifierDernierEchange, TABLE, FICHIER };

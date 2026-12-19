@@ -9538,6 +9538,7 @@ function Pilote() {
   const [conversations,setConversations]=useState([]);
   const [historiqueOuvert,setHistoriqueOuvert]=useState(false);
   const [recherche,setRecherche]=useState('');
+  const [edition,setEdition]=useState(null);
   const [saisie, setSaisie] = useState('');
   const [busy, setBusy] = useState(false);
   const [etat, setEtat] = useState('connexion');   // connexion | en ligne | hors ligne
@@ -9557,7 +9558,7 @@ function Pilote() {
   const chargerConversations=useCallback(async()=>{
     try { const r=await api('/chat/conversations'); const d=await r.json(); if(!r.ok||!d.success)throw Error(d.error||'Historique indisponible');setConversations(d.conversations||[]); }catch(e){setErreur(e.message);}
   },[]);
-  const changerFil=id=>{if(verrou.current)return;generation.current++;nonPersiste.current=[];setMessages([]);setSaisie('');setConfirmationActive(false);setErreur('');setConversation(id);setHistoriqueOuvert(false);};
+  const changerFil=id=>{if(verrou.current)return;if(id===conversation){setHistoriqueOuvert(false);return;}setEdition(null);generation.current++;nonPersiste.current=[];setMessages([]);setSaisie('');setConfirmationActive(false);setErreur('');setConversation(id);setHistoriqueOuvert(false);};
   const chargerFil=useCallback(async()=>{
     const version=++generation.current;
     try{
@@ -9565,7 +9566,7 @@ function Pilote() {
       const d=await r.json();
       if(!r.ok || !d.success || !Array.isArray(d.messages)) throw Error(d.error || 'Historique indisponible');
       if(version!==generation.current)return;
-      const liste=d.messages.map(m=>({id:m.id,role:m.role,texte:m.texte,heure:piloteHeure(m.creeAt),action:m.action,evenement:m.verbe==='ÉVÉNEMENT'}));
+      const liste=d.messages.map(m=>({id:m.id,role:m.role,texte:m.texte,heure:piloteHeure(m.creeAt),verbe:m.verbe,action:m.action,evenement:m.verbe==='ÉVÉNEMENT'}));
       const next=[...liste,...nonPersiste.current];
       setMessages(prev=>JSON.stringify(prev)===JSON.stringify(next)?prev:next);
       setEtat('en ligne');
@@ -9601,9 +9602,15 @@ function Pilote() {
       setMessages(m=>[...m,answer]);setEtat('hors ligne');
     }finally{verrou.current=false;setBusy(false);champRef.current?.focus();}
   };
+  const modifier=async()=>{
+    const texte=saisie.trim();if(!edition||!texte||verrou.current)return;
+    verrou.current=true;generation.current++;setBusy(true);setErreur('');
+    try{const r=await api('/chat/message',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:String(edition),message:texte,conversation})});const d=await r.json();if(!r.ok||!d.success)throw Error(d.error||'Modification non confirmée');setEdition(null);setSaisie('');await chargerFil();await chargerConversations();}
+    catch(e){setErreur(e.message);}finally{verrou.current=false;setBusy(false);}
+  };
   const effacer=async()=>{
     if(verrou.current || !window.confirm('Supprimer définitivement cette conversation ?'))return;
-    verrou.current=true;generation.current++;setBusy(true);setConfirmationActive(false);
+    verrou.current=true;generation.current++;setBusy(true);setConfirmationActive(false);setEdition(null);setSaisie('');
     try{
       const r=await api('/chat/historique?conversation='+encodeURIComponent(conversation),{method:'DELETE'});
       const d=await r.json();
@@ -9691,6 +9698,7 @@ function Pilote() {
                 </div>
                 <div style={{ fontSize:11, color:'var(--dim)', marginTop:5, textAlign: moi ? 'right' : 'left' }}>
                   {m.heure}
+                  {moi && m.id && i===messages.length-2 && !m.verbe && !m.action && messages[i+1]?.id && messages[i+1]?.role==='assistant' && !messages[i+1]?.verbe && !messages[i+1]?.action && <button className="btn ghost sm" disabled={busy} onClick={()=>{setEdition(m.id);setSaisie(m.texte);champRef.current?.focus();}} aria-label="Modifier le message"><i className="fas fa-pen"></i> Modifier</button>}
                   {m.action && m.action.verbe && (
                     <span style={{ marginLeft:8, opacity:.85 }}>
                       · {m.action.verbe}{m.action.sujet ? ` ${m.action.sujet}` : ''}
@@ -9730,21 +9738,22 @@ function Pilote() {
         <div className="workspace-command-list">
           {PILOTE_RACCOURCIS.map((r, i) => (
             <button key={i} className="btn ghost sm" style={{ padding:'5px 11px', fontSize:12 }}
-              onClick={() => envoyer(r.t)} disabled={busy}>{r.l}</button>
+              onClick={() => envoyer(r.t)} disabled={busy||!!edition}>{r.l}</button>
           ))}
         </div></details>
         {erreur && <div style={{ fontSize:12, color:'var(--bad)', marginBottom:8 }}>{erreur}</div>}
+        {edition && <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:8}}><span>Modification du dernier message · réponse régénérée</span><button className="btn ghost sm" onClick={()=>{setEdition(null);setSaisie('');}} disabled={busy}>Annuler</button></div>}
         <div style={{ display:'flex', gap:10, alignItems:'flex-end' }}>
           <textarea ref={champRef} className="fld" rows={1} aria-label="Message au pilote IA" value={saisie}
             placeholder="Demander à Quant AI…"
             style={{ flex:1, minHeight:46, maxHeight:150, resize:'none', margin:0 }}
             onChange={e => setSaisie(e.target.value)}
             onKeyDown={e => {
-              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent?.isComposing) { e.preventDefault(); envoyer(saisie); }
+              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent?.isComposing) { e.preventDefault(); edition?modifier():envoyer(saisie); }
             }} />
-          <button className="btn" onClick={() => envoyer(saisie)} disabled={busy || !saisie.trim()}
+          <button className="btn" onClick={() => edition?modifier():envoyer(saisie)} disabled={busy || !saisie.trim()}
             style={{ minHeight:46 }}>
-            <i className={`fas ${busy ? 'fa-circle-notch fa-spin' : 'fa-paper-plane'}`}></i>Envoyer
+            <i className={`fas ${busy ? 'fa-circle-notch fa-spin' : 'fa-paper-plane'}`}></i>{edition?'Renvoyer':'Envoyer'}
           </button>
         </div>
         <div style={{ display:'flex', justifyContent:'space-between', gap:10, marginTop:8,

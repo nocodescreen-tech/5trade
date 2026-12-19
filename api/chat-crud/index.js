@@ -165,7 +165,7 @@ async function repondreLibre(message, ctx, raison) {
   let historique = [];
   try {
     const H = require('./historique');
-    const l = await H.lister({ limite: 50, utilisateur: ctx.utilisateur || null, conversation: ctx.conversation || 'legacy' });
+    const l = Array.isArray(ctx.historiqueEdition) ? ctx.historiqueEdition : await H.lister({ limite: 50, utilisateur: ctx.utilisateur || null, conversation: ctx.conversation || 'legacy' });
     historique = (l || [])
       // Les anciennes réponses « je n'ai pas reconnu » n'apprennent rien au
       // modèle et l'incitaient à les recopier : on ne les renvoie pas.
@@ -381,4 +381,4 @@ function nettoyerConfirmations(maxAgeMs = DUREE_CONFIRMATION_MS) {
   return purgees;
 }
 
-module.exports = { executer, nettoyerConfirmations };
+module.exports = { executer, nettoyerConfirmations, repondreLibre };

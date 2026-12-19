@@ -24,10 +24,17 @@ test('chat history isolates users, deletion and unassigned legacy records', asyn
     assert.equal((await H.enregistrer({utilisateur:'alice',conversation:thread,role:'user',texte:'autre fil'})).ok,true);
     assert.deepEqual((await H.lister({utilisateur:'alice',conversation:thread})).map(m=>m.texte),['autre fil']);
     assert.equal((await H.lister({utilisateur:'bob',conversation:thread})).length,0);
+    await H.enregistrer({utilisateur:'alice',conversation:thread,role:'assistant',texte:'réponse'});
+    const [u,a]=await H.lister({utilisateur:'alice',conversation:thread});
+    const edit={conversation:thread,id:u.id,assistantId:a.id,ancien:u.texte,ancienneReponse:a.texte,texte:'corrigé',reponse:'nouvelle réponse'};
+    assert.equal((await H.modifierDernierEchange({...edit,utilisateur:'bob'})).ok,false);
+    assert.equal((await H.modifierDernierEchange({...edit,utilisateur:'alice'})).ok,true);
+    assert.equal((await H.modifierDernierEchange({...edit,utilisateur:'alice'})).ok,false);
+    assert.deepEqual((await H.lister({utilisateur:'alice',conversation:thread})).map(m=>m.texte),['corrigé','nouvelle réponse']);
     assert.equal((await H.conversations({utilisateur:'alice'})).length,2);
     assert.equal((await H.conversations({utilisateur:'bob'})).length,1);
     assert.equal((await H.effacer({utilisateur:'bob',conversation:thread})).ok,true);
-    assert.equal((await H.lister({utilisateur:'alice',conversation:thread})).length,1);
+    assert.equal((await H.lister({utilisateur:'alice',conversation:thread})).length,2);
     assert.equal((await H.effacer({utilisateur:'alice',conversation:thread})).ok,true);
     assert.equal((await H.lister({utilisateur:'alice'})).length,1);
     await assert.rejects(H.lister({utilisateur:'alice',conversation:'invalid'}),/Identifiant/);
