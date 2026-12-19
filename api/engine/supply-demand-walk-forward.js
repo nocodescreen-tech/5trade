@@ -135,7 +135,8 @@ function rejouer(window,series,reglages,{symbol,fees,inspect=S.inspecter}={}){
   const key=c.zone.detectee+':'+c.direction;
   if(!utilisees.has(key)){utilisees.add(key);enAttente=c;}else diagnostic.duplicates++;
  }
- return {trades,diagnostic};
+ const eligible=Math.max(0,window.length-2);
+ return {trades,diagnostic,coverage:{pas:1,skipsSampling:0,eligible,evaluated:diagnostic.evaluated,skipsPosition:diagnostic.blockedByPosition,unprocessed:eligible-diagnostic.evaluated-diagnostic.blockedByPosition}};
 }
 async function executer({series,symbol,doc,reglages,fees,train,test,maxFolds=3,inspect,engineId}){
  const candles=series.M5,seriesValidees={};
