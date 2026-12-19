@@ -816,7 +816,7 @@ function appendHistory(entry) {
 // DeepSeek a été retiré du chemin d'analyse : il n'y a plus d'appel payant.
 // Le nettoyage JSON vit dans json-ia.js.
 
-async function appelNvidia(modele, messages, { maxTokens = 2000, json = false, timeoutMs, signal, strictJson = false, completeText = false } = {}) {
+async function appelNvidia(modele, messages, { maxTokens = 2000, json = false, timeoutMs, signal, strictJson = false, completeText = false, stream } = {}) {
   const key = process.env.NVIDIA_API_KEY;
   if (!key) {
     const e = new Error('NVIDIA_API_KEY non configurée dans .env');
@@ -867,11 +867,14 @@ async function appelNvidia(modele, messages, { maxTokens = 2000, json = false, t
         model: modele,
         messages: msgs,
         max_tokens: tokens,
-        temperature: 0.3
+        temperature: 0.3,
+        ...(stream ? {stream:true} : {})
       }),
       signal: signal || AbortSignal.timeout(delaiPour(modele, timeoutMs))
     });
 
+    if(stream && res.ok && /^text\/event-stream(?:;|$)/i.test(res.headers.get('content-type')||''))
+      return require('./chat-crud/provider-stream').readNimStream(res.body,stream.delta);
     const brut = await res.text();
     let data = {};
     try { data = JSON.parse(brut); } catch { /* réponse non JSON */ }
@@ -890,6 +893,7 @@ async function appelNvidia(modele, messages, { maxTokens = 2000, json = false, t
   if ((completeText || !contenu || !String(contenu).trim()) && choix.finish_reason === 'length') {
     const elargi = budget() * 3;
     console.warn(`[IA] ${modele} : contenu vide (finish=length) — second essai à ${elargi} tokens`);
+    if(stream)stream.reset();
     data = await envoyer(elargi);
     choix = (data.choices || [])[0] || {};
     msg = choix.message || {};
@@ -965,10 +969,12 @@ async function appelGeminiTexte(messages, { maxTokens = 2000, json = false, sign
  * Point d'entrée IA UNIQUE de l'app — NVIDIA NIM en cascade, avec repli Gemini ultra rapide.
  */
 let dernierFournisseur = 'aucun';
-async function analyserIA(messages, { maxTokens = 2000, json = false, route = 'ia', deadline, valider, tentative = 0 } = {}) {
+async function analyserIA(messages, { maxTokens = 2000, json = false, route = 'ia', deadline, valider, tentative = 0, stream, clientSignal } = {}) {
   const raisons = [], erreursNews = [];
   const newsRoute=route==='news-impact';
   const completeText=route==='chat';
+  const flux=completeText&&!json?stream:undefined;
+  const timeout=ms=>clientSignal?AbortSignal.any([clientSignal,AbortSignal.timeout(ms)]):AbortSignal.timeout(ms);
   let chatIncomplet=false;
   const debut = Date.now();
   const reste = () => deadline == null ? Infinity : deadline - Date.now();
@@ -992,6 +998,7 @@ async function analyserIA(messages, { maxTokens = 2000, json = false, route = 'i
   const modeles = knowledgeRoute && reste() > 60000 ? [...ordre, ...ordre] : ordre;
   if (process.env.NVIDIA_API_KEY) {
     for (const modele of modeles) {
+      clientSignal?.throwIfAborted();
       const reserveGemini = deadline != null && geminiAutorise ? 7000 : 0;
       const restant = Math.min(knowledgeRoute ? essaiConnaissance : 10000, budgetTotal - (Date.now() - debut), reste() - reserveGemini);
       if (restant <= 2000) {
@@ -999,8 +1006,8 @@ async function analyserIA(messages, { maxTokens = 2000, json = false, route = 'i
         break;
       }
       try {
-        const r = await appelNvidia(modele, messages, { maxTokens, json, timeoutMs: restant, strictJson, completeText,
-          signal: AbortSignal.timeout(Math.floor(restant)) });
+        const r = await appelNvidia(modele, messages, { maxTokens, json, timeoutMs: restant, strictJson, completeText, stream:flux,
+          signal: timeout(Math.floor(restant)) });
         const contenuValide = verifier(r.contenu);
         try {
           Couts.enregistrer({
@@ -1017,7 +1024,9 @@ async function analyserIA(messages, { maxTokens = 2000, json = false, route = 'i
         dernierFournisseur = `nim:${modele}`;
         return contenuValide;
       } catch (e) {
+        clientSignal?.throwIfAborted();
         if (e.status === 400) throw e;
+        flux?.reset();
         chatIncomplet ||= completeText && e.code==='AI_CHAT_INCOMPLETE';
         if(newsRoute)erreursNews.push(e);
         raisons.push(`${modele}: ${e.message}`);
@@ -1027,10 +1036,11 @@ async function analyserIA(messages, { maxTokens = 2000, json = false, route = 'i
   }
 
   // 2. Repli immédiat sur Google Gemini si disponible (temps de réponse < 2s)
+  clientSignal?.throwIfAborted();
   if (geminiAutorise && reste() > 500) {
     try {
       const rGemini = verifier(await appelGeminiTexte(messages, { maxTokens, json, strictJson, completeText,
-        signal: deadline == null ? undefined : AbortSignal.timeout(Math.floor(Math.min(10000, reste()))) }));
+        signal: deadline == null && !clientSignal ? undefined : timeout(Math.floor(Math.min(10000, reste()))) }));
       dernierFournisseur = 'gemini:flash';
       console.log(`[IA] Gemini Flash a pris le relais avec succès (${route}).`);
       return rGemini;
@@ -5106,7 +5116,7 @@ async function start() {
     repo:require('./chat-crud/conversations').create(),
     history:require('./chat-crud/historique'),
     answer:(message,ctx)=>ChatCrud.repondreLibre(message,{...ctx,
-      ia:(messages,opts)=>analyserIA(messages,{maxTokens:opts.maxTokens,route:'chat'})
+      ia:(messages,opts)=>analyserIA(messages,{maxTokens:opts.maxTokens,route:'chat',stream:ctx.stream,clientSignal:ctx.signal})
     })
   });
 
