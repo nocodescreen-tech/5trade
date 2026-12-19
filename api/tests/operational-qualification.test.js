@@ -262,3 +262,22 @@ test('PostgreSQL persists proofs, prefers newest result and rotates durable clai
   await sql.end();
  }
 });
+
+test('live evidence rejects a stale market context and lifecycle never borrows a proof from another timeframe',async()=>{
+ const f=fixture(),p=await f.s.evaluate(scope);
+ assert.equal(O.matchesProofScope(p,scope,market),true);
+ assert.equal(O.matchesProofScope(p,{...scope,tf:'1h'},market),false);
+ assert.equal(O.matchesProofScope({...p,marketContext:{mode:'continuous',venue:'binance-spot'}},scope,market),false);
+ const rows=[{proof_id:p.id,evidence:{...p,marketContext:null}}];
+ const profile={id:scope.id,executable:true,monitoringEnabled:true,version:p.version,ficheHash:p.contractHash};
+ assert.deepEqual(O.withEvidence([profile],rows,f.fees,risk,[scope],market,now)[0].qualifiedMonitoringScopes,[]);
+ const routes={};
+ require('../routes/qualification-v4').registerQualificationV4Routes({get(path,...h){routes[path]=h},post(){}},{
+  requireAuth(){},market,repository:async()=>({latest:async()=>({...p,scope:{...scope,tf:'1h'}})}),
+  service:{binding(){assert.fail('do not bind a mismatched proof');}},feesFor:()=>f.fees,riskFor:()=>risk
+ });
+ let status;
+ await routes['/api/v4/strategies/:key/lifecycle'].at(-1)({query:scope,params:{key:scope.id}},
+  {status(n){status=n;return this},json(d){assert.equal(d.success,false);}});
+ assert.equal(status,409);
+});
