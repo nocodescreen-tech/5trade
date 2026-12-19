@@ -24,8 +24,8 @@ test('the actual candidate GET and POST use the same rejection before accessing 
  const Market={TF_MS:{'5m':300000},getCandles:()=>{historyReads++;throw Error('test interrompu après éligibilité');}};
  let docs=[bad,active],historyReads=0,coutsConfigures=false;
  const Frais={configuration:()=>({}),fraisPour:()=>({connu:coutsConfigures})};
- new Function('app','requireAuth','limiteBacktest','loadAllStrategies','Market','Registry','Signals','require',
-  'let validationChronologiqueEnCours=false;\n'+code)(app,auth,()=>{},async()=>docs,Market,Registry,Signals,p=>p==='./core/frais'?Frais:require('../'+p.slice(2)));
+ new Function('app','requireAuth','limiteBacktest','loadAllStrategies','Market','Registry','Signals','createSession','setSessionCookie','clearSessionsForUser','require',
+  'let validationChronologiqueEnCours=false;\n'+code)(app,auth,()=>{},async()=>docs,Market,Registry,Signals,()=>'',()=>{},async()=>{},p=>p==='./core/frais'?Frais:require('../'+p.slice(2)));
  const base='/api/backtest/walk-forward';
  async function run(path,input){
   let status=200, body=null;
