@@ -9521,16 +9521,40 @@ function Pilote() {
   const [saisie,setSaisie]=useState('');
   const [edition,setEdition]=useState(null);
   const [busy,setBusy]=useState('');
+  const [apercu,setApercu]=useState('');
   const [historique,setHistorique]=useState(false);
   const [erreur,setErreur]=useState('');
   const [confirmationActive,setConfirmationActive]=useState(false);
   const cadreRef=useRef(null),filRef=useRef(null), champRef=useRef(null), historiqueRef=useRef(null), editionRef=useRef(null);
   const verrou=useRef(false), generation=useRef(0), activeRef=useRef(null), drafts=useRef(new Map());
+  const requeteEnCours=useRef(null);
   const base='/chat/conversations';
   const requete=async (path,method='GET',data)=>{
     const options={method};
     if(data!==undefined){options.headers={'Content-Type':'application/json'};options.body=JSON.stringify(data);}
     return lireJsonApi(await api(path,options),'Pilote IA');
+  };
+  const generer=async (path,method,data)=>{
+    if(!window.PiloteStream || typeof ReadableStream==='undefined')return requete(path,method,data);
+    const controleur=new AbortController();
+    requeteEnCours.current=controleur;
+    let longueur=0;
+    try{
+      const response=await api(path,{method,headers:{'Content-Type':'application/json','Accept':'text/event-stream'},
+        body:JSON.stringify(data),signal:controleur.signal});
+      if(!response.ok||!/^text\/event-stream(?:\s*;|$)/i.test(response.headers.get('content-type')||''))return await lireJsonApi(response,'Pilote IA');
+      return await window.PiloteStream.lire(response,{
+        onDelta:texte=>{
+          longueur+=texte.length;
+          if(longueur>65536)throw Error('Réponse en cours trop longue. Vérifie l’historique.');
+          if(!controleur.signal.aborted)setApercu(prev=>prev+texte);
+        },
+        onReset:()=>{longueur=0;if(!controleur.signal.aborted)setApercu('');}
+      });
+    }finally{
+      if(requeteEnCours.current===controleur)requeteEnCours.current=null;
+      if(!controleur.signal.aborted)setApercu('');
+    }
   };
   const url=id=>base+'/'+encodeURIComponent(id);
   const ranger=liste=>setConversations([...liste].sort((a,b)=>String(b.updatedAt||'').localeCompare(String(a.updatedAt||''))));
@@ -9566,8 +9590,8 @@ function Pilote() {
     }catch(e){if(ticket===generation.current)setErreur(e.message);}
     finally{if(ticket===generation.current)setBusy('');}
   };
-  useEffect(()=>{initialiser();return()=>{generation.current++;};},[]);
-  useEffect(()=>{if(!edition)defiler();},[messages,busy]);
+  useEffect(()=>{initialiser();return()=>{generation.current++;requeteEnCours.current?.abort();};},[]);
+  useEffect(()=>{if(!edition||apercu)defiler();},[messages,busy,apercu]);
   useEffect(()=>{if(edition)editionRef.current?.focus({preventScroll:true});},[edition?.id]);
   useEffect(()=>{
     const cadre=cadreRef.current;
@@ -9640,7 +9664,7 @@ function Pilote() {
     operation('réponse',async()=>{
       const data={message};
       if(conversation.revision!==undefined)data.revision=conversation.revision;
-      const answer=await requete(url(conversation.id)+'/messages','POST',data);
+      const answer=await generer(url(conversation.id)+'/messages','POST',data);
       // The server is authoritative. A lost refresh must not invite a duplicate resend.
       modifierSaisie('');
       try{appliquer(await requete(url(conversation.id)),conversation.id);}
@@ -9659,7 +9683,7 @@ function Pilote() {
     operation('édition',async()=>{
       const data={message};
       if(conversation.revision!==undefined)data.revision=conversation.revision;
-      await requete(url(conversation.id)+'/messages/'+encodeURIComponent(edition.id),'PATCH',data);
+      await generer(url(conversation.id)+'/messages/'+encodeURIComponent(edition.id),'PATCH',data);
       setEdition(null);
       try{appliquer(await requete(url(conversation.id)),conversation.id);}
       catch(e){setErreur('Modification acceptée, historique non rechargé. Ouvre de nouveau la conversation.');return;}
@@ -9768,13 +9792,16 @@ function Pilote() {
           );
         })}
         {busy && (
-          <div style={{ display:'flex', gap:10, marginBottom:14, alignItems:'flex-start' }}>
+          <div aria-live={apercu?'off':undefined} style={{ display:'flex', gap:10, marginBottom:14, alignItems:'flex-start' }}>
             <div style={{ width:28, height:28, borderRadius:8, flex:'0 0 auto', display:'grid',
               placeItems:'center', fontSize:12, fontWeight:700, background:'var(--panel2)',
               color:'var(--muted)', border:'1px solid var(--border)' }}>5</div>
-            <div style={{ padding:'14px 16px', borderRadius:14, background:'var(--panel2)',
+            <div style={{ padding:'14px 16px', borderRadius:14, background:'var(--panel2)', minWidth:0, maxWidth:'min(720px, 86%)',
               border:'1px solid var(--border)', color:'var(--muted)', fontSize:13 }}>
               <i className="fas fa-circle-notch fa-spin" aria-hidden="true"></i> {busy==='édition'?'Préparation de la nouvelle réponse…':busy==='réponse'?'En attente de la réponse…':busy==='suppression'?'Suppression de la conversation…':'Chargement…'}
+              {apercu&&<div className="pilote-message" style={{ marginTop:8, overflowWrap:'anywhere' }}>
+                {window.PiloteMessage?window.PiloteMessage.render(apercu,React.createElement):apercu}
+              </div>}
             </div>
           </div>
         )}

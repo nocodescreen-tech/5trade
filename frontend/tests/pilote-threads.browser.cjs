@@ -4,6 +4,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
 const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
 const root=path.resolve(__dirname,'..');
 const captures=process.env.PILOTE_CAPTURE_DIR;
+const streaming=process.env.PILOTE_TEST_STREAM==='1';
 const date='2026-12-19T09:00:00Z';
 const msg=(id,role,texte)=>({id,role,texte,creeAt:date,editable:role==='user'});
 let threads, n, changed, adds, patchCalls;
@@ -17,6 +18,17 @@ function reset(){
 }
 const summary=({messages,...d})=>d;
 const json=(res,value,status=200)=>{res.writeHead(status,{'Content-Type':'application/json'});res.end(JSON.stringify(value));};
+function echanger(req,res,d,publier){
+   if(!streaming)return json(res,publier());
+   assert.equal(req.headers.accept,'text/event-stream');
+   res.writeHead(200,{'Content-Type':'text/event-stream; charset=utf-8','Cache-Control':'no-cache'});
+   const event=(type,data)=>res.write('event: '+type+'\ndata: '+JSON.stringify(data)+'\n\n');
+   const abort=()=>{clearTimeout(reset);clearTimeout(commit);};
+   event('delta',{text:'Aperçu temporaire'});
+   const reset=setTimeout(()=>{event('reset',{});event('delta',{text:'Reprise du flux'});},850);
+   const commit=setTimeout(()=>{const d2=publier();event('done',{...d2,texte:d.messages.at(-1).texte,revision:d.revision});res.end();},1650);
+   res.on('close',abort);
+}
 const server=http.createServer(async(req,res)=>{
  let p=new URL(req.url,'http://127.0.0.1').pathname;
  if(p.startsWith('/api/')){
@@ -37,14 +49,23 @@ const server=http.createServer(async(req,res)=>{
    if(fragment==='messages'&&req.method==='PATCH'){
      patchCalls++;const i=d.messages.findIndex(x=>x.id===mid);
      if(i===-1||body.revision!==d.revision)return json(res,{error:'Conflit de version'},409);
-     d.messages=[...d.messages.slice(0,i),msg(mid,'user',body.message),msg(mid+'-generated','assistant','## Nouvelle réponse\n\n- Sans doublon\n- #Risque intact')];d.revision++;
-     return json(res,{success:true,conversation:summary(d),messages:d.messages});
+     return echanger(req,res,d,()=>{
+       d.messages=[...d.messages.slice(0,i),msg(mid,'user',body.message),msg(mid+'-generated','assistant','## Nouvelle réponse\n\n- Sans doublon\n- #Risque intact')];d.revision++;
+       return {success:true,conversation:summary(d),messages:d.messages};
+     });
    }
    if(fragment==='messages'&&req.method==='POST'){
+     if(streaming&&body.message==='Flux interrompu'){
+       assert.equal(req.headers.accept,'text/event-stream');
+       res.writeHead(200,{'Content-Type':'text/event-stream'});
+       return res.end('event: delta\ndata: {"text":"Texte non enregistré"}\n\n');
+     }
      adds.push(id);
      if(body.revision!==d.revision)return json(res,{error:'Conflit de version'},409);
-     d.messages.push(msg(id+'-user','user',body.message),msg(id+'-ai','assistant','## Réponse enregistrée'));
-     d.revision++;return json(res,{success:true,conversation:summary(d),messages:d.messages});
+     return echanger(req,res,d,()=>{
+       d.messages.push(msg(id+'-user','user',body.message),msg(id+'-ai','assistant','## Réponse enregistrée'));
+       d.revision++;return {success:true,conversation:summary(d),messages:d.messages};
+     });
    }
    return json(res,{error:'Méthode inattendue'},400);
  }
@@ -104,7 +125,14 @@ const server=http.createServer(async(req,res)=>{
    assert.equal(patchCalls,0);
    page.once('dialog',async d=>d.accept());
    await page.getByRole('button',{name:'Modifier et renvoyer'}).click();
+   if(streaming){
+     await page.getByText('Aperçu temporaire',{exact:true}).waitFor();
+     assert.equal(await page.getByText('Suite ancienne',{exact:true}).count(),1,'aucune mutation avant l’engagement');
+     await page.getByText('Reprise du flux',{exact:true}).waitFor();
+     assert.equal(await page.getByText('Aperçu temporaire',{exact:true}).count(),0);
+   }
    await page.getByRole('heading',{name:'Nouvelle réponse'}).waitFor();
+   assert.equal(await page.getByText('Reprise du flux',{exact:true}).count(),0);
    assert.equal(await page.getByText('Question corrigée',{exact:true}).count(),1);
    assert.equal(await page.getByText('Suite ancienne',{exact:true}).count(),0);
    assert.equal(await page.getByText('#Risque intact',{exact:true}).count(),1);
@@ -114,9 +142,20 @@ const server=http.createServer(async(req,res)=>{
    await composer.fill('Nouveau message');
    const oldScroll=await page.evaluate(()=>window.scrollY);
    await page.getByRole('button',{name:'Envoyer',exact:true}).click();
+   if(streaming)await page.getByText('Aperçu temporaire',{exact:true}).waitFor();
    await page.getByRole('heading',{name:'Réponse enregistrée'}).waitFor();
+   assert.equal(await page.getByText('Aperçu temporaire',{exact:true}).count(),0);
    if(mobile){await verifierCompositeur();assert.equal(await page.evaluate(()=>window.scrollY),oldScroll);}
    assert.deepEqual(adds,['new1']);
+   if(streaming){
+     await composer.fill('Flux interrompu');
+     await page.getByRole('button',{name:'Envoyer',exact:true}).click();
+     await page.getByText(/Flux de réponse interrompu/).waitFor();
+     assert.equal(await composer.inputValue(),'Flux interrompu');
+     assert.equal(await page.getByText('Texte non enregistré',{exact:true}).count(),0);
+     assert.equal(await page.getByRole('heading',{name:'Réponse enregistrée'}).count(),1);
+     assert.equal(threads.get('new1').messages.length,2);
+   }
    await open();page.once('dialog',async d=>{assert.match(d.message(),/Nouvelle discussion/);await d.accept();});
    await page.getByRole('button',{name:'Supprimer Nouvelle discussion'}).click();
    await page.getByRole('button',{name:'Supprimer Nouvelle discussion'}).waitFor({state:'hidden'});
