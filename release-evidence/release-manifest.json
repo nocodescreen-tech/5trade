@@ -52,6 +52,18 @@
       "encryptedAes256": true,
       "ephemeralRestoreVerified": true,
       "r2UploadVerified": true
+    },
+    "derivDemoExecution": {
+      "account": "DOT91990321",
+      "isVirtual": true,
+      "realAccountIsolated": "ROT90857587",
+      "symbol": "R_75",
+      "side": "CALL",
+      "minutes": 5,
+      "amountUsd": 1,
+      "contractsConfirmed": [24350061639, 24350072599],
+      "balanceBefore": 8482.93,
+      "balanceAfter": 8480.93
     }
   },
   "ciRunsOnCodeSha": {
@@ -75,7 +87,6 @@
   "remainingItems": [
     "Inject GIT_SHA / build-meta.json in Hostless build so /api/system/health exposes non-null build.commitSha",
     "Qualify and validate at least one complete strategy for autonomous publication/surveillance",
-    "Live Deriv Demo execution receipt & broker reconciliation",
     "Authenticated GitHub Issue #163 update"
   ]
 }

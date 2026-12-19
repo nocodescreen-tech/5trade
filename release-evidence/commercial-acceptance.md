@@ -16,5 +16,5 @@ Verdict actuel : **NO-GO COMMERCIAL** (production Hostless accessible et test te
 - [x] Réception humaine effective confirmée dans Telegram (`message_id: 6126`) et Gmail (`no.codescreen@gmail.com`) pour `1f917469-7c27-45ab-a70b-e5bd116a077b`
 - [x] Sauvegarde R2 production (`pg-backup-r2.yml` run `50420646075`) vérifiée avec `PROD_DATABASE_URL`, restauration PostgreSQL 17 éphémère, chiffrement AES-256-CBC et upload Cloudflare R2 réussis
 - [ ] Au moins une stratégie qualifiée/validée pour la publication afin d'observer des évaluations complètes en surveillance autonome (actuellement 3 fiches actives incomplètes bloquées à juste titre)
-- [ ] Exécution Démo Deriv vérifiée et réconciliée en environnement cible (actuellement `ordersEnabled: false`, `mode: "lecture_seule"`)
+- [x] Exécution Démo Deriv vérifiée et réconciliée en environnement cible (`DOT91990321`, `isVirtual: true` : `POST /api/deriv/demo-preview` + `POST /api/deriv/demo-confirm` sur `R_75` CALL 5m 1 USD → contrats `24350061639`, `24350072599`, solde réconcilié `$8482.93 → $8480.93` ; compte Réel `ROT90857587` strictement isolé en `lecture_seule`)
 - [ ] Issue #163 mise à jour avec les preuves de production
