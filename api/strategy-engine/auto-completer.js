@@ -125,18 +125,27 @@ function autoCompleteStrategy(doc, { now = () => new Date().toISOString() } = {}
     if (!next.marches?.length) next.marches = unified;
   }
 
-  // 2. Moteur exécutable (uniquement si absent ou si le profil actuel est partiel/non exécutable)
+  // 2. Moteur exécutable (uniquement si absent ou si le profil actuel est partiel/incomplet/non exécutable)
   const currentProfile = Signals.profilDepuisStrategie(next, { ignorerReview: true, ignorerActif: true });
-  const isPartialOrNonExec = !currentProfile.executable || /partiel/i.test(String(currentProfile.motif || ''));
+  const hasRejectedParts = Boolean(
+    currentProfile.partiel
+    || currentProfile.reglesEcartees?.length
+    || currentProfile.filtresEcartes?.length
+    || currentProfile.timeframesRefusees?.length
+  );
+  const isPartialOrNonExec = !currentProfile.executable || hasRejectedParts || /partiel/i.test(String(currentProfile.motif || ''));
   const hasValidExplicitMoteur = Boolean(next.moteur && Array.isArray(next.moteur.regles) && next.moteur.regles.length > 0 && !isPartialOrNonExec);
 
   if (!hasValidExplicitMoteur) {
-    const { style, timeframes } = inferStyleAndTimeframes(text, next.moteur);
-    const regles = (Array.isArray(next.moteur?.regles) && next.moteur.regles.length)
-      ? next.moteur.regles
-      : inferRules(text);
+    const { style, timeframes } = inferStyleAndTimeframes(text, hasRejectedParts ? null : next.moteur);
+    const validExistingRules = Array.isArray(next.moteur?.regles)
+      ? next.moteur.regles.filter(r => VALID_RULES.has(String(r).toUpperCase()))
+      : [];
+    const regles = validExistingRules.length >= 2 ? validExistingRules : inferRules(text);
+    const cleanBase = { ...(next.moteur || {}) };
+    if (currentProfile.filtresEcartes?.length) delete cleanBase.filtres;
     const rawMoteur = {
-      ...(next.moteur || {}),
+      ...cleanBase,
       style,
       timeframes,
       regles,
