@@ -2,9 +2,9 @@
 /**
  * 5TRADE PRO V2.0 — Métadonnées de build / déploiement (traçabilité SHA).
  * Résolution sans sous-processus :
- *   1. Variables d'environnement de plateforme (GIT_SHA, HOSTLESS_GIT_COMMIT, etc.)
- *   2. Fichier build-meta.json généré au build Docker
- *   3. Lecture directe de .git/HEAD (y compris worktrees .git fichier)
+ *   1. Fichier build-meta.json généré avec le code effectivement construit
+ *   2. Checkout Git ou révision développée par git archive / export-subst
+ *   3. Variable de plateforme, en dernier recours
  */
 const fs = require('node:fs');
 const path = require('node:path');
@@ -23,7 +23,7 @@ const SHA_ENV_KEYS = [
 
 function cleanSha(value) {
   const s = String(value || '').trim();
-  return /^[0-9a-f]{7,40}$/i.test(s) ? s.toLowerCase() : null;
+  return /^[0-9a-f]{40}$/i.test(s) ? s.toLowerCase() : null;
 }
 
 function resolveGitDir(rootDir) {
@@ -88,14 +88,17 @@ function readBuildMeta(rootDir) {
   }
 }
 
-function getBuildInfo({ env = process.env, rootDir = path.resolve(__dirname, '../..'), includeBuildMeta = true } = {}) {
-  for (const key of SHA_ENV_KEYS) {
-    const sha = cleanSha(env?.[key]);
-    if (sha) {
-      return { commitSha: sha, shortSha: sha.slice(0, 7), source: 'env', builtAt: null };
-    }
+function readSourceRevision(rootDir) {
+  try {
+    // GitHub remet le commit complet dans les exports qui appliquent
+    // export-subst. Un checkout ordinaire garde le marqueur non résolu.
+    return cleanSha(fs.readFileSync(path.join(rootDir, 'source-revision.txt'), 'utf8'));
+  } catch {
+    return null;
   }
+}
 
+function getBuildInfo({ env = process.env, rootDir = path.resolve(__dirname, '../..'), includeBuildMeta = true } = {}) {
   const meta = includeBuildMeta ? readBuildMeta(rootDir) : null;
   if (meta) {
     return {
@@ -109,6 +112,18 @@ function getBuildInfo({ env = process.env, rootDir = path.resolve(__dirname, '..
   const gitSha = readGitSha(rootDir);
   if (gitSha) {
     return { commitSha: gitSha, shortSha: gitSha.slice(0, 7), source: 'git', builtAt: null };
+  }
+
+  const archiveSha = readSourceRevision(rootDir);
+  if (archiveSha) {
+    return { commitSha: archiveSha, shortSha: archiveSha.slice(0, 7), source: 'archive', builtAt: null };
+  }
+
+  for (const key of SHA_ENV_KEYS) {
+    const sha = cleanSha(env?.[key]);
+    if (sha) {
+      return { commitSha: sha, shortSha: sha.slice(0, 7), source: 'env', builtAt: null };
+    }
   }
 
   return { commitSha: null, shortSha: null, source: 'unknown', builtAt: null };

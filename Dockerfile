@@ -24,7 +24,7 @@ COPY api/package.json api/package-lock.json ./api/
 RUN cd api && npm ci --omit=dev && npm cache clean --force
 
 COPY . .
-RUN node -e "const fs=require('node:fs'),{getBuildInfo}=require('./api/core/build-info');const info=getBuildInfo({env:{GIT_SHA:process.env.GIT_SHA||''},rootDir:'/app'});if(info.commitSha){fs.writeFileSync('/app/build-meta.json',JSON.stringify({commitSha:info.commitSha,builtAt:new Date().toISOString()}));}" \
+RUN node api/tools/stamp-build.js \
  && node frontend/build.js
 
 # Graines copiées dans le volume au premier démarrage : stratégies importées,
