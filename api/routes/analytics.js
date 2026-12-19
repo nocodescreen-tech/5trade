@@ -139,9 +139,16 @@ function createAnalyticsRouter({
       const closed=cloturesA(feed.candles,tf,now);
       const at=closed.length?closed.at(-1).t+TF_MS[tf]:null;
       const meta={symbol,timeframe:tf,provider:feed.provider,at,diagnosticOnly:true,autorisationExecution:false};
-      const quality=analyserClotures(closed,{timeframe:tf,maintenant:now});
-      if(closed.length<20||!quality.ok)
-        return res.json({success:true,...meta,patterns:[],dataStatus:'insuffisant',qualite:quality,reason:'Bougies clôturées insuffisantes ou qualité non vérifiée'});
+      const infoCls = require('../market-intelligence/instrument-classifier').classifier(symbol, { provider: feed.provider });
+      const ignorerFermeturesMarche = infoCls.reconnu && !infoCls.continu;
+      const quality=analyserClotures(closed,{timeframe:tf,maintenant:now,ignorerFermeturesMarche});
+      if(closed.length<20||!quality.ok){
+        const marcheFerme = ignorerFermeturesMarche && !require('../temporal/sessions').statutMarche(symbol, new Date(now)).ouvert;
+        const reason = marcheFerme
+          ? 'Marché fermé (week-end / hors séance) — aucune bougie live fraîche pour le moment'
+          : 'Bougies clôturées insuffisantes ou qualité non vérifiée';
+        return res.json({success:true,...meta,patterns:[],dataStatus:'insuffisant',qualite:quality,reason});
+      }
       res.json({success:true,...meta,patterns:detecterPatterns(closed,{patternState}),dataStatus:'observé',qualite:quality});
     } catch (e) { res.status(500).json({ error: e.message }); }
   });
