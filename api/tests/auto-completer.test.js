@@ -34,19 +34,24 @@ test('autoCompleteStrategy preserves explicit valid user moteur and respects man
     type: 'strategy',
     title: 'Custom Sweep',
     content: 'Balayage liquidité',
+    version: '1.0.0',
     actif: false,
     manuallyDeactivated: true,
     marches: ['forex'],
     supportedMarkets: ['forex'],
+    supportedRegimes: ['trending', 'ranging'],
+    structured: { rules: { entree: 'Sweep', invalidation: 'Swing', objectif: '2R' } },
     moteur: {
       style: 'scalping',
       timeframes: ['5m'],
       regles: ['R1', 'R3'],
+      obligatoires: ['R1', 'R3'],
       seuilRegles: 2,
       seuilAlignes: 1,
       seuilForce: 0.6,
       swingsWindow: 2,
-      atrStop: 1
+      atrStop: 1,
+      objectifR: 2
     }
   };
   const out = autoCompleteStrategy(doc);

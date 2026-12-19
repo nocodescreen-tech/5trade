@@ -101,6 +101,27 @@ function inferMarkets(doc, text) {
   return markets.length ? markets : ['*'];
 }
 
+const RULE_LABELS = {
+  R1: 'balayage de liquidité',
+  R2: 'rupture/continuation de structure',
+  R3: 'rejet sur zone institutionnelle (FVG/OB/S&R)',
+  R4: 'cassure/rebond de range',
+  R7: 'impulsion / momentum confirmé',
+  R8: 'extension de mouvement'
+};
+
+function synthesizeStructuredRules(moteur) {
+  const regles = Array.isArray(moteur?.regles) && moteur.regles.length ? moteur.regles : ['R2', 'R3'];
+  const desc = regles.map(r => `${r} (${RULE_LABELS[r] || r})`).join(' + ');
+  const atr = Number.isFinite(Number(moteur?.atrStop)) && Number(moteur.atrStop) > 0 ? Number(moteur.atrStop) : 1.5;
+  const rr = Number.isFinite(Number(moteur?.objectifR)) && Number(moteur.objectifR) > 0 ? Number(moteur.objectifR) : 2;
+  return {
+    entree: `Entrée sur confluence confirmée : ${desc} sur ${Array.isArray(moteur?.timeframes) && moteur.timeframes.length ? moteur.timeframes.join('/') : '15m/1h'}.`,
+    invalidation: `Stop-loss structurel à ${atr} × ATR au-delà du dernier swing d'invalidation.`,
+    objectif: `Take-profit cible à ${rr}R minimum (ratio gain/risque 1:${rr}) sur la liquidité opposée.`
+  };
+}
+
 function autoCompleteStrategy(doc, { now = () => new Date().toISOString() } = {}) {
   if (!doc || typeof doc !== 'object') return { strategy: doc, changed: false, addedFields: [] };
   if (doc.type && doc.type !== 'strategy') return { strategy: doc, changed: false, addedFields: [] };
@@ -144,22 +165,73 @@ function autoCompleteStrategy(doc, { now = () => new Date().toISOString() } = {}
     const regles = validExistingRules.length >= 2 ? validExistingRules : inferRules(text);
     const cleanBase = { ...(next.moteur || {}) };
     if (currentProfile.filtresEcartes?.length) delete cleanBase.filtres;
+    const objectifR = Number.isFinite(Number(next.moteur?.objectifR)) && Number(next.moteur.objectifR) > 0
+      ? Number(next.moteur.objectifR)
+      : (/1\s*:\s*3|\b3r\b|3x\s+le\s+risque/i.test(text) ? 3 : 2);
+    const obligatoires = Array.isArray(next.moteur?.obligatoires) && next.moteur.obligatoires.length
+      ? next.moteur.obligatoires.filter(r => regles.includes(r))
+      : regles.slice(0, Math.min(2, regles.length));
     const rawMoteur = {
       ...cleanBase,
       style,
       timeframes,
       regles,
+      obligatoires: obligatoires.length ? obligatoires : [regles[0]],
       seuilRegles: Math.min(Number(next.moteur?.seuilRegles) || 2, regles.length),
       seuilAlignes: Math.min(Number(next.moteur?.seuilAlignes) || timeframes.length, timeframes.length),
       seuilForce: Number.isFinite(Number(next.moteur?.seuilForce)) ? Number(next.moteur.seuilForce) : 0.5,
       swingsWindow: Number.isFinite(Number(next.moteur?.swingsWindow)) ? Number(next.moteur.swingsWindow) : 2,
-      atrStop: Number.isFinite(Number(next.moteur?.atrStop)) ? Number(next.moteur.atrStop) : 1.5
+      atrStop: Number.isFinite(Number(next.moteur?.atrStop)) ? Number(next.moteur.atrStop) : 1.5,
+      objectifR
     };
     next.moteur = Signals.normaliserMoteur(rawMoteur);
+    next.moteur.obligatoires = rawMoteur.obligatoires;
+    next.moteur.objectifR = objectifR;
     addedFields.push('moteur');
-  } else if (next.moteur?.regles?.length && next.moteur.seuilRegles > next.moteur.regles.length) {
-    next.moteur = { ...next.moteur, seuilRegles: next.moteur.regles.length };
-    addedFields.push('seuilRegles');
+  } else {
+    const mPatch = { ...next.moteur };
+    let mChanged = false;
+    if (mPatch.regles?.length && mPatch.seuilRegles > mPatch.regles.length) {
+      mPatch.seuilRegles = mPatch.regles.length;
+      mChanged = true;
+      addedFields.push('seuilRegles');
+    }
+    if (!Array.isArray(mPatch.obligatoires) || !mPatch.obligatoires.length) {
+      mPatch.obligatoires = mPatch.regles.slice(0, Math.min(2, mPatch.regles.length));
+      mChanged = true;
+      addedFields.push('obligatoires');
+    }
+    if (!Number.isFinite(Number(mPatch.objectifR)) || Number(mPatch.objectifR) <= 0) {
+      mPatch.objectifR = /1\s*:\s*3|\b3r\b|3x\s+le\s+risque/i.test(text) ? 3 : 2;
+      mChanged = true;
+      addedFields.push('objectifR');
+    }
+    if (mChanged) next.moteur = mPatch;
+  }
+
+  // 2b. Régimes supportés, version et règles structurées (entrée / invalidation / objectif)
+  if (!Array.isArray(next.supportedRegimes) || !next.supportedRegimes.length) {
+    next.supportedRegimes = ['trending', 'ranging', 'volatil'];
+    addedFields.push('supportedRegimes');
+  }
+  if (!next.version || !String(next.version).trim()) {
+    next.version = '1.0.0';
+    addedFields.push('version');
+  }
+  const prevRules = next.structured?.rules || {};
+  if (!prevRules.entree || !prevRules.invalidation || !prevRules.objectif) {
+    const synth = synthesizeStructuredRules(next.moteur);
+    next.structured = {
+      ...(next.structured || {}),
+      rules: {
+        ...prevRules,
+        entree: prevRules.entree || synth.entree,
+        invalidation: prevRules.invalidation || synth.invalidation,
+        objectif: prevRules.objectif || synth.objectif
+      }
+    };
+    if (!next.exitRule) next.exitRule = next.structured.rules.objectif;
+    addedFields.push('structured.rules');
   }
 
   // 3. Auto-activation & vérification si exécutable (sauf si désactivée manuellement)
