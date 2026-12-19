@@ -1,0 +1,18 @@
+/* Same readable message layout for the workspace and the standalone Pilot. */
+.pilote-message { min-width:0; max-width:100%; white-space:normal; overflow-wrap:anywhere; }
+.pilote-message > * { margin:0 0 .65em; }
+.pilote-message > :last-child { margin-bottom:0; }
+.pilote-message p { white-space:pre-wrap; }
+.pilote-message :is(h2,h3,h4,h5,h6) { font-size:1em; line-height:1.35; font-weight:700; }
+.pilote-message h2 { font-size:1.12em; }
+.pilote-message :is(ul,ol) { padding-inline-start:1.35em; }
+.pilote-message ul { list-style:disc; }
+.pilote-message ol { list-style:decimal; }
+.pilote-message li + li { margin-top:.25em; }
+.pilote-message code { font-size:.94em; }
+.pilote-message pre {
+  max-width:100%; overflow-x:auto; overscroll-behavior-inline:contain;
+  padding:.6em .75em; border:1px solid var(--border,var(--ligne)); border-radius:8px;
+  background:var(--bg,var(--fond)); white-space:pre; overflow-wrap:normal; word-break:normal;
+}
+.pilote-message pre code { white-space:inherit; }

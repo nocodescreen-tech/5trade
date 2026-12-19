@@ -18286,6 +18286,7 @@ function Pilote() {
       }
     }, moi ? 'M' : '5'), /*#__PURE__*/React.createElement("div", {
       style: {
+        minWidth: 0,
         maxWidth: 'min(720px, 80%)'
       }
     }, /*#__PURE__*/React.createElement("div", {
@@ -18323,7 +18324,9 @@ function Pilote() {
           fontSize: 10
         }
       }), "\xE9v\xE9nement");
-    })(), m.evenement && /*#__PURE__*/React.createElement("br", null), m.texte), /*#__PURE__*/React.createElement("div", {
+    })(), m.evenement && /*#__PURE__*/React.createElement("br", null), !moi && !m.evenement && window.PiloteMessage ? /*#__PURE__*/React.createElement("div", {
+      className: "pilote-message"
+    }, window.PiloteMessage.render(m.texte, React.createElement)) : m.texte), /*#__PURE__*/React.createElement("div", {
       style: {
         fontSize: 11,
         color: 'var(--dim)',
@@ -18385,8 +18388,9 @@ function Pilote() {
       fontSize: 13
     }
   }, /*#__PURE__*/React.createElement("i", {
-    className: "fas fa-circle-notch fa-spin"
-  }), " analyse\u2026"))), /*#__PURE__*/React.createElement("div", {
+    className: "fas fa-circle-notch fa-spin",
+    "aria-hidden": "true"
+  }), " En attente de la r\xE9ponse\u2026"))), /*#__PURE__*/React.createElement("div", {
     style: {
       borderTop: '1px solid var(--border)',
       background: 'var(--panel)',
