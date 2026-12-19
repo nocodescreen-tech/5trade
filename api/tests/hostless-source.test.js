@@ -17,9 +17,14 @@ test('Hostless matches raw source to a complete, unique Git tree and never trust
     fs.mkdirSync(path.join(rootDir,'api'));
     fs.writeFileSync(path.join(rootDir,'source-revision.txt'),'$Format:%H$\n');
     fs.writeFileSync(path.join(rootDir,'api/a.js'),'module.exports=42;\n');
+    fs.writeFileSync(path.join(rootDir,'api/package-lock.json'),'{}\n');
     git('add','.');
     const tree=git('write-tree'),sha='a'.repeat(40),other='b'.repeat(40);
     fs.rmSync(path.join(rootDir,'.git'),{recursive:true,force:true});
+    fs.mkdirSync(path.join(rootDir,'.cache'));
+    fs.writeFileSync(path.join(rootDir,'.cache','compiler-state'),'generated');
+    for(const name of ['package-lock.json','railpack-info.json','railpack-plan.json'])
+      fs.writeFileSync(path.join(rootDir,name),'generated metadata');
     assert.equal(sourceTree(rootDir),tree);
     const commit=(sha, t=tree, parents=[])=>({sha,commit:{tree:{sha:t}},parents:parents.map(sha=>({sha}))});
     const fetcher=(...records)=>async(url,opts)=>{
@@ -34,6 +39,9 @@ test('Hostless matches raw source to a complete, unique Git tree and never trust
     assert.equal(getBuildInfo({rootDir,env}).commitSha,sha);
     assert.equal(await stampHostless({rootDir,env,fetchImpl:fetcher(commit(sha,tree,[other]),commit(other))}),null);
     assert.equal(getBuildInfo({rootDir,env}).commitSha,null);
+    fs.writeFileSync(path.join(rootDir,'api/package-lock.json'),'{"unexpected":"change"}\n');
+    assert.equal(await resolveHostlessSource({rootDir,fetchImpl:fetcher(commit(sha))}),null);
+    fs.writeFileSync(path.join(rootDir,'api/package-lock.json'),'{}\n');
     fs.writeFileSync(path.join(rootDir,'api/extra.js'),'extra source');
     assert.equal(await resolveHostlessSource({rootDir,fetchImpl:fetcher(commit(sha))}),null);
     assert.equal(await stampHostless({rootDir,env,fetchImpl:async()=>{throw Error('offline');}}),null);

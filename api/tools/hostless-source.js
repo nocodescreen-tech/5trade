@@ -7,6 +7,9 @@ const COMMITS = 'https://api.github.com/repos/nocodescreen-tech/5trade/commits?s
 const EXACT = /^[0-9a-f]{40}$/;
 const MAX_FILES = 5000;
 const MAX_BYTES = 80 * 1024 * 1024;
+// Hostless/Railpack embeds these generated root entries outside the Git source.
+// The real api/package-lock.json is tracked and remains part of verification.
+const RAILPACK_ROOT_FILES = new Set(['package-lock.json', 'railpack-info.json', 'railpack-plan.json']);
 function gitObject(type, bytes) {
   return createHash('sha1').update(type + ' ' + bytes.length + '\0').update(bytes).digest();
 }
@@ -22,6 +25,7 @@ function sourceTree(root) {
       const name = entry.name;
       if (name === 'node_modules' && entry.isDirectory()) continue;
       if (depth === 0 && (name === '.git' || name === 'build-meta.json')) continue;
+      if (depth === 0 && ((name === '.cache' && entry.isDirectory()) || (RAILPACK_ROOT_FILES.has(name) && entry.isFile()))) continue;
       if (/^\.env(?:\.|$)/.test(name) && !/^\.env\.(?:deploy\.)?example$/.test(name)) {
         throw new Error('non-source environment file in build context');
       }
