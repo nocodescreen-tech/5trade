@@ -119,7 +119,7 @@ function getBuildInfo({ env = process.env, rootDir = path.resolve(__dirname, '..
     return { commitSha: archiveSha, shortSha: archiveSha.slice(0, 7), source: 'archive', builtAt: null };
   }
 
-  for (const key of SHA_ENV_KEYS) {
+  for (const key of env?.BUILD_REQUIRE_STAMP === '1' ? [] : SHA_ENV_KEYS) {
     const sha = cleanSha(env?.[key]);
     if (sha) {
       return { commitSha: sha, shortSha: sha.slice(0, 7), source: 'env', builtAt: null };
