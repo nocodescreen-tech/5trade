@@ -12,7 +12,7 @@ const { createV2Router } = require('../routes/v2');
 const { createModelRegistry } = require('../ai/model-registry');
 const { createJobQueue } = require('../queues/job-queue');
 
-test('getBuildInfo resolves env > build-meta.json > .git worktree > unknown', () => {
+test('getBuildInfo prefers build metadata and repository over mutable runtime env', () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), '5trade-build-info-'));
   try {
     // 1. Unknown when nothing is present
@@ -44,12 +44,12 @@ test('getBuildInfo resolves env > build-meta.json > .git worktree > unknown', ()
     assert.equal(fromMeta.source, 'build-meta');
     assert.equal(fromMeta.builtAt, '2026-12-15T00:00:00.000Z');
 
-    // 4. Environment variable overrides build-meta.json
+    // 4. A stale environment value must not masquerade as the stamped build.
     const envSha = 'a1b2c3d4e5f60718293a4b5c6d7e8f9012345678';
     const fromEnv = getBuildInfo({ env: { HOSTLESS_GIT_COMMIT: envSha }, rootDir: tmp });
-    assert.equal(fromEnv.commitSha, envSha);
-    assert.equal(fromEnv.shortSha, 'a1b2c3d');
-    assert.equal(fromEnv.source, 'env');
+    assert.equal(fromEnv.commitSha, metaSha);
+    assert.equal(fromEnv.shortSha, '9c2c6bd');
+    assert.equal(fromEnv.source, 'build-meta');
 
     // 5. Invalid non-hex env value is ignored cleanly
     const fallbackMeta = getBuildInfo({ env: { GIT_SHA: 'not-a-sha!!' }, rootDir: tmp });
@@ -113,4 +113,26 @@ test('Railpack stamp survives checkout removal and never reuses stale or short m
   assert.equal(getBuildInfo({env:{},rootDir:tmp}).source,'unknown');
   assert.equal(stampBuild({env:{HOSTLESS_GIT_COMMIT:other},rootDir:tmp}).commitSha,other);
  }finally{fs.rmSync(tmp,{recursive:true,force:true});}
+});
+
+test('source archive stamps the exported revision without .git or runtime variables', () => {
+  const { stampBuild } = require('../tools/stamp-build');
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), '5trade-archive-meta-'));
+  const marker = path.join(tmp, 'source-revision.txt');
+  const revision = 'ab'.repeat(20), stale = 'cd'.repeat(20);
+  try {
+    fs.writeFileSync(marker, '$Format:%H$\n');
+    assert.equal(stampBuild({ rootDir: tmp, env: { GIT_SHA: stale.slice(0, 7) } }), null);
+    fs.writeFileSync(marker, revision + '\n');
+    const info = getBuildInfo({ rootDir: tmp, env: { GIT_SHA: stale } });
+    assert.equal(info.source, 'archive');
+    assert.equal(info.commitSha, revision);
+    assert.equal(stampBuild({ rootDir: tmp, env: { GIT_SHA: stale } }).commitSha, revision);
+    fs.unlinkSync(marker);
+    assert.equal(getBuildInfo({ rootDir: tmp, env: { GIT_SHA: stale } }).commitSha, revision);
+    assert.equal(stampBuild({ rootDir: tmp, env: {} }), null);
+    assert.equal(getBuildInfo({ rootDir: tmp, env: {} }).source, 'unknown');
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
 });

@@ -3,7 +3,7 @@ const fs=require('node:fs');
 const path=require('node:path');
 const {getBuildInfo}=require('../core/build-info');
 
-// Persist the immutable build input while the checkout is still present.
+// Persist the immutable revision from the checkout or exported source archive.
 // A previous generated file, an abbreviated SHA or a mutable branch is not proof.
 function stampBuild({env=process.env,rootDir=path.resolve(__dirname,'../..'),now=()=>new Date()}={}){
  const file=path.join(rootDir,'build-meta.json');
@@ -19,6 +19,6 @@ function stampBuild({env=process.env,rootDir=path.resolve(__dirname,'../..'),now
 
 if(require.main===module){
  const result=stampBuild();
- console.log(result?'Build SHA persisted: '+result.commitSha:'Build SHA unavailable: no exact Git checkout or build environment value.');
+ console.log(result?'Build SHA persisted: '+result.commitSha:'Build SHA unavailable: no exact Git checkout, archive revision or build environment value.');
 }
 module.exports={stampBuild};
