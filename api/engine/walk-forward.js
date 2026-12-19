@@ -42,9 +42,9 @@ function qualificationRecherche(candidats,folds,m,{varianteFigee=false}={}){
   const motifs=[];
   if(!c||c.version==='snapshot-non-publie'||(!c.etatVersion&&!(varianteFigee&&/^recherche-[a-f0-9]{16}$/.test(c.version)&&/^[a-f0-9]{64}$/.test(c.sha256))))
     motifs.push('Version de la fiche non confirmée dans le registre');
-  if(folds.filter(x=>x.selected?.id===c?.id&&x.validation?.n>0&&!x.reason).length<2)
+  if(folds.filter(x=>x.selected?.id===c?.id&&x.trainingIntegrity===true&&x.validationIntegrity===true&&x.validation?.n>0&&!x.reason).length<2)
     motifs.push('Moins de deux fenêtres de validation avec des résultats nets');
-  if(folds.some(x=>x.selected&&(x.validationIntegrity===false||x.trainingIntegrity===false)))motifs.push('Au moins une fenêtre sélectionnée présente un rejeu incomplet ou échantillonné');
+  if(folds.some(x=>x.selected&&(x.validationIntegrity!==true||x.trainingIntegrity!==true)))motifs.push('Au moins une fenêtre sélectionnée présente un rejeu incomplet ou échantillonné');
   if(!Number.isFinite(m.n)||m.n<=0) {
     motifs.push('Aucun résultat clôturé hors échantillon : résultat net, Profit Factor et drawdown non mesurables.');
   } else {
@@ -88,7 +88,8 @@ async function walkForward({candles,candidates,run,train=600,test=400,minTrades=
     if(keys.size!==valid.length)return {metrics:Performance.metriques([]),trades:[],reason:'Rejeu incomplet : résultats potentiellement dupliqués'};
     const errors=(r.etapes||[]).filter(e=>e.erreur).length;
     if(errors)return {metrics:Performance.metriques([]),trades:[],reason:'Rejeu incomplet : '+errors+' erreur(s) moteur'};
-    const integrity=!r.coverage||(r.coverage.pas===1&&r.coverage.skipsSampling===0&&r.coverage.unprocessed===0);
+    const integrity=r.coverage?.pas===1&&r.coverage.skipsSampling===0&&r.coverage.unprocessed===0;
+    if(!integrity)return {metrics:Performance.metriques([]),trades:[],integrity:false,coverage:r.coverage,diagnostic:r.diagnostic,reason:'Couverture du rejeu absente, incomplète ou échantillonnée'};
     return {metrics:Performance.metriques(valid),trades:valid,integrity,coverage:r.coverage,diagnostic:r.diagnostic,reason:valid.length?null:'Aucun résultat net clôturé avec frais connus'};
   }
   for(let offset=0;offset+train+test<=series.length&&folds.length<limit;offset+=test){
@@ -107,7 +108,7 @@ async function walkForward({candles,candidates,run,train=600,test=400,minTrades=
     scores.sort((a,b)=>(b.expectancyR??-Infinity)-(a.expectancyR??-Infinity)||String(a.id).localeCompare(String(b.id)));
     const selected=scores.find(s=>s.integrity===true&&s.n>=minTrades&&s.expectancyR>0&&!s.reason);
     const fold={trainFrom:training[0].t,trainTo:training.at(-1).t,testFrom:validation[0].t,testTo:validation.at(-1).t,training:scores,selected:selected?{id:selected.id,version:selected.version}:null};
-    if(selected){fold.trainingIntegrity=selected.integrity===true;const result=await assess(validation,fixed.find(p=>p.id===selected.id));fold.validation=result.metrics;fold.reason=result.reason||null;fold.validationIntegrity=result.integrity===true;fold.coverage=result.coverage;results.push(...result.trades);}
+    if(selected){fold.trainingIntegrity=selected.integrity===true;const result=await assess(validation,fixed.find(p=>p.id===selected.id));fold.validationIntegrity=result.integrity===true;fold.validation=fold.validationIntegrity?result.metrics:null;fold.reason=result.reason||null;fold.coverage=result.coverage;if(fold.validationIntegrity)results.push(...result.trades);}
     else{fold.validation=null;fold.reason='Aucun candidat admissible sur entraînement';}
     folds.push(fold);
   }

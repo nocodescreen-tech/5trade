@@ -2,9 +2,10 @@
 const test=require('node:test'),assert=require('node:assert/strict');
 const WF=require('../engine/walk-forward');
 const Sel=require('../strategy-engine/selector'),Signals=require('../engine/signals');
+const completeCoverage={pas:1,skipsSampling:0,unprocessed:0};
 const bars=Array.from({length:400},(_,i)=>({t:i*60000,o:100,h:101,l:99,c:100,closed:true}));
 test('walk-forward preserves disjoint windows, rejects unknown fees and never changes live settings',async()=>{
- const res=await WF.walkForward({candles:bars,candidates:[{id:'a',version:'1'},{id:'b',version:'1'}],train:200,test:100,minTrades:10,run:async(window,p)=>({trades:Array.from({length:20},(_,i)=>({at:window[i].t,clotureAt:window[i+1].t,resultat:'tp1',rNet:p.id==='a'?1:10,fraisConnus:p.id==='a'}))})});
+ const res=await WF.walkForward({candles:bars,candidates:[{id:'a',version:'1'},{id:'b',version:'1'}],train:200,test:100,minTrades:10,run:async(window,p)=>({trades:Array.from({length:20},(_,i)=>({at:window[i].t,clotureAt:window[i+1].t,resultat:'tp1',rNet:p.id==='a'?1:10,fraisConnus:p.id==='a'})),coverage:completeCoverage})});
  assert.equal(res.ok,true);assert.equal(res.folds.length,2);
  assert.ok(res.folds.every(f=>f.trainTo<f.testFrom&&f.selected.id==='a'));
  assert.equal(res.outOfSample.n,40);assert.equal(res.selectionAppliedToLive,false);
@@ -36,7 +37,7 @@ test('walk-forward refuses ambiguous historical chronology and incomplete net ev
 test('historical verdict requires the exact saved version and multiple usable validation windows',()=>{
  const wf=require('../engine/walk-forward');
  const c={id:'library-id',version:'1.0.0',etatVersion:'brouillon'};
- const fold={selected:{id:c.id},validation:{n:12},reason:null};
+ const fold={selected:{id:c.id},validation:{n:12},reason:null,validationIntegrity:true,trainingIntegrity:true};
  const m={n:24,rTotal:4,profitFactor:1.4,maxDrawdownR:2};
  assert.deepEqual(wf.qualificationRecherche([c],[fold,fold],m),
    {statut:'criteres_atteints',motifs:[],publicationAutorisee:false});
@@ -59,12 +60,12 @@ test('a profitable replay cannot qualify if a selected validation is sampled or 
  const makeTrades=window=>Array.from({length:20},(_,i)=>({at:window[i].t,clotureAt:window[i+1].t,resultat:i%4?'tp2':'sl',rNet:i%4?1:-1,fraisConnus:true}));
  const opts={candles:bars,candidates:[{id:'a',version:'1.0.0',etatVersion:'brouillon'}],train:200,test:100,minTrades:10};
  const sampled=await WF.walkForward({...opts,run:async window=>({trades:makeTrades(window),coverage:{pas:window.length===100?5:1,skipsSampling:window.length===100?40:0,unprocessed:0}})});
- assert.equal(sampled.outOfSample.n,40);
+ assert.equal(sampled.outOfSample.n,0);
  assert.equal(sampled.coverage.validationCandles,200);
  assert.equal(sampled.coverage.failedValidation,2);
  assert.equal(sampled.qualificationRecherche.statut,'non_etablie');
  assert.match(sampled.qualificationRecherche.motifs.join(' '),/échantillonné/);
- const ambiguous=await WF.walkForward({...opts,run:async window=>({trades:window.length===100?[...makeTrades(window),{resultat:'ambigu'}]:makeTrades(window)})});
+ const ambiguous=await WF.walkForward({...opts,run:async window=>({trades:window.length===100?[...makeTrades(window),{resultat:'ambigu'}]:makeTrades(window),coverage:completeCoverage})});
  assert.equal(ambiguous.coverage.failedValidation,2);
  assert.equal(ambiguous.outOfSample.n,0);
  assert.equal(ambiguous.qualificationRecherche.statut,'non_etablie');
@@ -92,7 +93,7 @@ test('sampled training cannot qualify despite complete profitable validation',as
 test('training rejection explains insufficient sample and negative expectancy; skipped OOS is not executed',async()=>{
  const r=await WF.walkForward({candles:bars,candidates:[{id:'a',version:'1'},{id:'b',version:'1'}],train:200,test:100,run:async(w,p)=>({
   trades:Array.from({length:p.id==='a'?3:20},(_,i)=>({at:w[i].t,clotureAt:w[i+1].t,resultat:p.id==='a'?'tp1':'sl',rNet:p.id==='a'?1:-1,fraisConnus:true})),
-  diagnostic:{evaluated:180,candidates:3,entries:3}
+  diagnostic:{evaluated:180,candidates:3,entries:3},coverage:completeCoverage
  })});
  assert.equal(r.coverage.validationCandlesExecuted,0);
  assert.equal(r.coverage.validationWindowsExecuted,0);
@@ -109,3 +110,22 @@ test('training rejection explains insufficient sample and negative expectancy; s
  assert.ok(r.folds.every(f=>f.selected?.id==='complete'));
  assert.equal(r.outOfSample.n,40);
  });
+
+
+test('missing or incomplete coverage cannot contribute to net OOS or bootstrap',async()=>{
+ const opts={candles:bars,candidates:[{id:'a',version:'1.0.0',etatVersion:'brouillon'}],train:200,test:100,minTrades:10};
+ const makeTrades=w=>Array.from({length:10},(_,i)=>({at:w[i].t,clotureAt:w[i+1].t,resultat:i<8?'tp2':'sl',rNet:i<8?1:-1,fraisConnus:true}));
+ const complete=await WF.walkForward({...opts,run:w=>({trades:makeTrades(w),coverage:completeCoverage})});
+ assert.equal(complete.outOfSample.n,20);
+ assert.equal(complete.qualificationRecherche.statut,'criteres_atteints');
+ const missing=await WF.walkForward({...opts,run:w=>({trades:makeTrades(w)})});
+ assert.equal(missing.coverage.validationWindowsExecuted,0);
+ assert.equal(missing.qualificationRecherche.statut,'non_etablie');
+ const partial=await WF.walkForward({...opts,run:w=>({trades:makeTrades(w),coverage:{...completeCoverage,unprocessed:w[0].t===bars[300].t?1:0}})});
+ assert.equal(partial.coverage.failedValidation,1);
+ assert.equal(partial.folds[1].validation,null);
+ assert.match(partial.folds[1].reason,/incomplète/);
+ assert.equal(partial.outOfSample.n,10);
+ assert.equal(partial.outOfSample.rTotal,6);
+ assert.equal(partial.qualificationRecherche.statut,'non_etablie');
+});

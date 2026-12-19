@@ -108,6 +108,7 @@ function rejouerFenetre(windowBars, seriesByTf, compiledPlan, compiler, { symbol
     evaluated: 0, candidates: 0, entries: 0, rejectedAtOpen: 0, blockedByPosition: 0,
     byReason: {}
   };
+  let skipsSampling=0;
   let ouverte = null;
   let enAttente = null;
 
@@ -153,11 +154,12 @@ function rejouerFenetre(windowBars, seriesByTf, compiledPlan, compiler, { symbol
       fermer(bar, 'expire');
     }
 
+    if (i < 50 || i >= windowBars.length - 2) continue;
     if (ouverte) {
       diagnostic.blockedByPosition++;
       continue;
     }
-    if (i < 50 || i >= windowBars.length - 2 || i % pas !== 0) continue;
+    if(i % pas !== 0){skipsSampling++;continue;}
 
     const nowMs = bar.t + step;
     const evaluation = compiler.evaluate(compiledPlan, { seriesByTf, symbol, provider, nowMs });
@@ -171,7 +173,8 @@ function rejouerFenetre(windowBars, seriesByTf, compiledPlan, compiler, { symbol
     }
   }
 
-  return { trades, diagnostic };
+  const eligible=Math.max(0,windowBars.length-52);
+  return {trades,diagnostic,coverage:{pas,skipsSampling,eligible,evaluated:diagnostic.evaluated,skipsPosition:diagnostic.blockedByPosition,unprocessed:eligible-diagnostic.evaluated-diagnostic.blockedByPosition}};
 }
 
 async function executer({ doc, candles, seriesByTf = {}, symbol, provider, tf, fees, train, test, maxFolds = 3, pas = 1 }) {
