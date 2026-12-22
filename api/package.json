@@ -22,7 +22,6 @@
     "preverify": "node ../frontend/build.js"
   },
   "dependencies": {
-    "cheerio": "1.0.0",
     "cloudinary": "^2.10.0",
     "cors": "^2.8.5",
     "dotenv": "^16.0.0",
