@@ -60,10 +60,12 @@ function createV2Router({ requireAuth, db, news, refreshNewsImpact, apiLatencyTr
 const { requireAdmin } = require('../security/rbac');
 
   router.get('/api/system/metrics', requireAuth, requireAdmin, (req, res) => {
+    const { heavyLatencyTracker } = require('../http/request-context');
     res.json({
       success: true,
       build: getBuildInfo(),
       latency: apiLatencyTracker.snapshot(),
+      heavyLatency: heavyLatencyTracker.snapshot(),
       aiModels: aiModelRegistry.status(),
       jobQueueReady: !!jobQueue(),
       workerReady: !!jobWorker(),
