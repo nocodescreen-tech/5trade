@@ -299,6 +299,7 @@
     const [wfResult, setWfResult] = useState(null);
     const [wfCandidates, setWfCandidates] = useState(null);
     const [wfRefresh, setWfRefresh] = useState(0);
+    const [wfCatalog, setWfCatalog] = useState([]);
     const [wfSyncing, setWfSyncing] = useState(false);
     const [historyLength,setHistoryLength]=useState('2400');
     const [mtfLength,setMtfLength]=useState('2400');
@@ -339,6 +340,13 @@
       a.href=url;a.download='5trade-backtest-'+String(id).slice(0,12)+'.json';a.click();
       setTimeout(()=>URL.revokeObjectURL(url),1000);
     };
+    useEffect(() => {
+      let current = true;
+      batchRequest(api, '/market/symbols')
+        .then(d => { if (current) setWfCatalog(batchCatalogue(d.symbols)); })
+        .catch(() => {});
+      return () => { current = false; };
+    }, [api]);
     useEffect(() => {
       const ls = global.FiveTradeLiveStream;
       if (!ls || typeof ls.subscribe !== 'function') return undefined;
@@ -579,8 +587,36 @@
         ),
         e('form', { onSubmit: runWalkForward, style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10, alignItems: 'end' } },
           e('label', { htmlFor: 'wf-symbol', style: { display: 'grid', gap: 4, fontSize: 12 } },
-            'Instrument',
-            e('input', { id: 'wf-symbol', name: 'wfSymbol', disabled: wfRunning, className: 'inp', value: wfSymbol, onChange: (ev) => setWfSymbol(ev.target.value) })
+            'Instrument (liste ou saisie)',
+            e('select', { id: 'wf-symbol-list', 'aria-label': 'Choisir une paire ou un instrument', disabled: wfRunning, className: 'inp',
+              value: wfCatalog.some(x => x.symbol === wfSymbol && x.provider === wfProvider) ? `${wfProvider}|${wfSymbol}` : '',
+              onChange: (ev) => {
+                const v = ev.target.value;
+                if (!v) return;
+                const sep = v.indexOf('|');
+                const prov = v.slice(0, sep), sym = v.slice(sep + 1);
+                if (prov) setWfProvider(prov);
+                if (sym) setWfSymbol(sym);
+                setWfError(''); setWfResult(null);
+              } },
+              e('option', { value: '' }, wfCatalog.length ? 'Choisir dans la liste…' : 'Chargement des paires…'),
+              ...wfCatalog
+                .filter(x => !wfProvider || x.provider === wfProvider)
+                .map(x => e('option', { key: `${x.provider}|${x.symbol}`, value: `${x.provider}|${x.symbol}` }, `${x.label} (${x.symbol})`)),
+              ...wfCatalog
+                .filter(x => wfProvider && x.provider !== wfProvider)
+                .map(x => e('option', { key: `${x.provider}|${x.symbol}`, value: `${x.provider}|${x.symbol}` }, `${x.label} (${x.symbol} · ${x.provider})`))
+            ),
+            e('input', { id: 'wf-symbol', name: 'wfSymbol', list: 'wf-symbols-datalist', placeholder: 'ex. frxEURUSD, frxXAUUSD, R_75, BTCUSDT', disabled: wfRunning, className: 'inp', value: wfSymbol,
+              onChange: (ev) => {
+                const val = ev.target.value;
+                setWfSymbol(val);
+                const hit = wfCatalog.find(x => x.symbol.toUpperCase() === val.trim().toUpperCase());
+                if (hit && hit.provider !== wfProvider) setWfProvider(hit.provider);
+              } }),
+            e('datalist', { id: 'wf-symbols-datalist' },
+              ...wfCatalog.map(x => e('option', { key: `dl-${x.provider}|${x.symbol}`, value: x.symbol }, `${x.label} (${x.provider})`))
+            )
           ),
           e('label', { htmlFor: 'wf-provider', style: { display: 'grid', gap: 4, fontSize: 12 } },
             'Fournisseur',
