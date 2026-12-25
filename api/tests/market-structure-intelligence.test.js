@@ -51,6 +51,25 @@ describe('5Trade Market Structure Intelligence Engine', () => {
     assert.equal(res.latestClosed.isOpen, false);
   });
 
+  it('does not confirm future, unknown-closure or malformed candles and never substitutes a timeframe', () => {
+    const start = 1_700_000_000_000, step = 900_000;
+    const bar = (t, closed, h=103) => ({t,o:100,h,l:99,c:101,closed});
+    const now = start + 2 * step + 100;
+    const closed = bar(start, true);
+    const unknown = bar(start + step, undefined);
+    const falselyClosed = bar(start + 2 * step, true);
+    const result = analyzeCandles([closed, unknown, falselyClosed], '15m', now);
+    assert.deepEqual(result.closedCandles, [closed]);
+    assert.equal(result.atr14, 0);
+    assert.equal(result.openCandle, null);
+    assert.equal(analyzeCandles([closed, bar(start+step, true, 98)], '15m', now).closedCandles.length, 0);
+    assert.equal(analyzeCandles([closed, closed], '15m', now).closedCandles.length, 0);
+    assert.equal(analyzeCandles([closed], 'unknown', now).closedCandles.length, 0);
+    const forming=analyzeCandles([closed, unknown, bar(start+2*step,false,1000)],'15m',now);
+    assert.equal(forming.awaitingClose,true);
+    assert.equal(forming.atr14,0);
+  });
+
   it('detects HH/HL/LH/LL, protected levels, and enforces CHoCH != confirmed reversal', () => {
     const candles = makeBullishCandles(35, 100);
     const st = analyzeMarketStructure(candles);

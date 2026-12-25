@@ -138,12 +138,22 @@ describe('5Trade Autonomous Adaptive Intelligence V3', () => {
       nowMs
     });
     assert.equal(okRes.evaluated, true);
-    assert.equal(okRes.confirmed, true);
+    // This formerly positive fixture incorrectly copied M15 bars into H4.
+    // The last purported H4 candles have not closed at the evaluation time.
+    assert.equal(okRes.confirmed, false);
+    assert.equal(okRes.status, 'AWAITING_OB');
     assert.equal(okRes.noRealOrders, true);
-    assert.equal(okRes.researchOnly, true);
-    assert.equal(okRes.qualificationEligible, false);
-    assert.ok(okRes.entry > okRes.invalidation);
-    assert.ok(okRes.tp1 > okRes.entry);
+
+    // A separately declared single-timeframe research fixture remains positive.
+    const single=compiler.compile({id:'eval-sweep-ob-retest-m15',
+      title:'Liquidity Sweep + OB + Retest',content:'Sweep, OB et Retest sur M15.'},{provider:'deriv'});
+    const singleRes=compiler.evaluate(single.plan,{seriesByTf:{'15m':candles},symbol:'R_75',provider:'deriv',nowMs});
+    assert.equal(singleRes.confirmed,true);
+    assert.equal(singleRes.noRealOrders,true);
+    assert.equal(singleRes.researchOnly,true);
+    assert.equal(singleRes.qualificationEligible,false);
+    assert.ok(singleRes.entry > singleRes.invalidation);
+    assert.ok(singleRes.tp1 > singleRes.entry);
 
     const emptyRes = compiler.evaluate(compiled.plan, { seriesByTf: { '15m': [] }, nowMs });
     assert.equal(emptyRes.confirmed, false);
