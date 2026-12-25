@@ -629,7 +629,7 @@
           e('label', { htmlFor: 'wf-tf', style: { display: 'grid', gap: 4, fontSize: 12 } },
             'Timeframe',
             e('select', { id: 'wf-tf', name: 'wfTf', disabled: wfRunning, className: 'inp', value: wfTf, onChange: (ev) => setWfTf(ev.target.value) },
-              ['5m', '15m', '1h', '4h'].map((t) => e('option', { key: t, value: t }, t))
+              ['1m', '5m', '15m', '30m', '1h', '4h', '1d'].map((t) => e('option', { key: t, value: t }, t))
             )
           ),
           e('label', { htmlFor: 'wf-source', style: { display: 'grid', gap: 4, fontSize: 12 } },
