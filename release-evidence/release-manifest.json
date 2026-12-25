@@ -61,7 +61,10 @@
       "side": "CALL",
       "minutes": 5,
       "amountUsd": 1,
-      "contractsConfirmed": [24350061639, 24350072599],
+      "contractsConfirmed": [
+        24350061639,
+        24350072599
+      ],
       "balanceBefore": 8482.93,
       "balanceAfter": 8480.93
     }
@@ -85,8 +88,71 @@
   },
   "verdict": "NO-GO COMMERCIAL",
   "remainingItems": [
-    "Inject GIT_SHA / build-meta.json in Hostless build so /api/system/health exposes non-null build.commitSha",
-    "Qualify and validate at least one complete strategy for autonomous publication/surveillance",
-    "Authenticated GitHub Issue #163 update"
-  ]
+    "Qualify and validate at least one complete sourced strategy for autonomous publication/surveillance without changing qualification thresholds",
+    "Observe and verify a natural qualified signal with correlated evaluation/publication IDs in Journal, Telegram and Gmail",
+    "Investigate observed p95 latency outside 300 ms SLO; distinguish snapshot from load-test result"
+  ],
+  "latestAuthenticatedProductionCheck": {
+    "observedAt": "2026-12-22T00:48:12.410Z",
+    "url": "https://5trade.hostless.app/api/system/health",
+    "mainShaObserved": "1a33e211275a7ae7b865c60c6bb5bb62026bd692",
+    "expectedBuildSha": "1a33e211275a7ae7b865c60c6bb5bb62026bd692",
+    "observedBuildSha": "1a33e211275a7ae7b865c60c6bb5bb62026bd692",
+    "buildSource": "build-meta",
+    "builtAt": "2026-12-19T18:19:26.524Z",
+    "shaMatches": true,
+    "authenticated": true,
+    "stockage": "postgresql",
+    "ciPush": {
+      "verifier": {
+        "id": 50522435581,
+        "conclusion": "success"
+      },
+      "dependencySecurity": {
+        "id": 50522435575,
+        "conclusion": "success"
+      }
+    },
+    "strategies": {
+      "documents": 4,
+      "executableContracts": 0,
+      "incomplete": 3,
+      "documentation": 1,
+      "qualificationAttempt": {
+        "strategy": "S/R Retest Indices Synthétiques Deriv",
+        "marketExamined": "R_75",
+        "provider": "deriv",
+        "timeframe": "5m",
+        "exactQualificationAvailable": false,
+        "observedResult": "Qualification exacte non disponible; rejeu de recherche seulement"
+      }
+    },
+    "alerts": {
+      "active": true,
+      "deliveryMode": "enabled",
+      "telegram": true,
+      "emailConfigured": true,
+      "ready": true,
+      "strategies": 4,
+      "markets": 16,
+      "intervalSec": 60
+    },
+    "cycle": {
+      "reason": "Aucune version de stratégie validée pour la publication",
+      "plannedTargets": 0,
+      "evaluations": 0,
+      "sent": 0,
+      "evaluationIds": [],
+      "error": null
+    },
+    "naturalSignalObserved": false,
+    "ordersSentThisCheck": 0,
+    "latency": {
+      "count": 90,
+      "p95Ms": 1373,
+      "p99Ms": 2772,
+      "withinSlo300ms": false
+    },
+    "issueComment": "https://github.com/nocodescreen-tech/5trade/issues/163#issuecomment-7932219645"
+  }
 }
