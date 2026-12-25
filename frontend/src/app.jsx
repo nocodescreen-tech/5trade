@@ -5118,7 +5118,7 @@ function LiveMarket({ onToJournal }) {
     return window.FiveTradeChartSeries?.chartTpo(tpoPacket,candles,{symbol,provider,timeframe:tf})??null;
   },[calqueTpo,observedChartScope,chartScope,offline,tpoPacket,candles,symbol,provider,tf]);
   const marketKey=JSON.stringify([symbol,tf,provider,profondeur]);
-  const referenceOptions=({'1d':['1w'],'1h':['1d'],'15m':['4h'],'5m':['4h','1h'],'1m':['15m']})[tf]||[];
+  const referenceOptions=({'1d':[],'1h':['1d'],'15m':['4h'],'5m':['4h','1h'],'1m':['15m']})[tf]||[];
   const referenceTf=referenceOptions.includes(crtReference)?crtReference:'';
   const crtKey=JSON.stringify([chartScope,referenceTf]);
   useEffect(()=>{
