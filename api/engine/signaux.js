@@ -436,6 +436,15 @@ function signalStrategie(candles, meta, profil, options={}) {
     ecartes: { regles: profil.reglesEcartees || [], filtres: profil.filtresEcartes || [] },
     timeframesStrategie: profil.timeframes || null,
     regles: profil.regles || [],
+    ...(Number.isFinite(Number(v?.at)) ? {
+      at: Number(v.at),
+      candleOpenAt: Number(v.at),
+      candleCloseAt: (() => {
+        const stepMap = { '1m': 60000, '5m': 300000, '15m': 900000, '30m': 1800000, '1h': 3600000, '4h': 14400000, '1d': 86400000 };
+        const step = stepMap[String(meta?.timeframe || '').toLowerCase()];
+        return step ? Number(v.at) + step : Number(v.at);
+      })()
+    } : {}),
     // Détail du moteur, conservé pour l'écran qui affiche déjà un verdict.
     verdict: v
   };
