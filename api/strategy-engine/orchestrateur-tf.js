@@ -355,10 +355,12 @@ async function confluencesLive({profils,market,signals,quality,symbol,tf,provide
   const base = cloturesA(feed?.candles,tf,Date.now());
   const duration = minutes(tf)*60000;
   const at = base.length ? base.at(-1).t+duration : NaN;
+  const infoCls = require('../market-intelligence/instrument-classifier').classifier(symbol, { provider });
+  const ignorerFermeturesMarche = infoCls.reconnu && !infoCls.continu;
   return confluencesDecision(profils,docs,{
     tf,provider,at,symbol,signals,
     chargerBougies: unit=>unit===tf?feed:market.getCandles(symbol,unit,300,provider),
-    qualite:(bars,unit,time)=>quality.analyserClotures(bars,{timeframe:unit,maintenant:time}).ok
+    qualite:(bars,unit,time)=>quality.analyserClotures(bars,{timeframe:unit,maintenant:time,ignorerFermeturesMarche}).ok
   });
 }
 // Replay calls the same staged evaluator, but cannot acquire a live cache or
