@@ -345,7 +345,25 @@ async function confluencesDecision(profils, docs, deps) {
           parTF.push({tf,role,verdict:null,erreur:String(e.message).slice(0,160)});
         }
       }
-      result[key]={...evaluerConfluence(parTF,unites,roles,params(profil,deps)),at:deps.at};
+      const syncSeries = [];
+      for (const { tf } of unites) {
+        const unit = tfCanonique(tf);
+        if (!cache.has(unit)) continue;
+        try {
+          const feed = await cache.get(unit);
+          const bars = cloturesA(feed?.candles, unit, deps.at);
+          if (bars.length) syncSeries.push({ timeframe: unit, bougies: bars });
+        } catch {}
+      }
+      let syncWarning = null;
+      if (syncSeries.length >= 2) {
+        try {
+          const Qualite = require('../data-engine/quality');
+          const sync = Qualite.synchroniser(syncSeries, { maintenant: deps.at });
+          if (sync && sync.aligne === false) syncWarning = sync;
+        } catch {}
+      }
+      result[key]={...evaluerConfluence(parTF,unites,roles,params(profil,deps)),...(syncWarning?{sync:syncWarning}:{}),at:deps.at};
     } catch (e) { result[key] = refusal('confluence indisponible : '+String(e.message).slice(0,160)); }
   }
   return result;

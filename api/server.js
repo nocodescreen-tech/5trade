@@ -2711,7 +2711,14 @@ app.get('/api/market/candles', requireAuth, async (req, res) => {
     const provider = String(req.query.provider || '').trim() || undefined;
     const r = await Market.getCandles(symbol, tf, count, provider);
     const tpo = req.query.tpo === '1' ? projectChartTpo({ ...r, symbol, timeframe: tf }) : undefined;
-    res.json({ success: true, symbol, timeframe: tf, ...r, ...(tpo ? { tpo } : {}) });
+    let qualite = null;
+    try {
+      const infoCls = require('./market-intelligence/instrument-classifier').classifier(symbol, { provider: r.provider || provider });
+      const ignorerFermeturesMarche = infoCls.reconnu && !infoCls.continu;
+      const closedBars = (r.candles || []).filter(c => c && c.closed === true);
+      qualite = Qualite.analyserClotures(closedBars, { timeframe: tf, ignorerFermeturesMarche });
+    } catch {}
+    res.json({ success: true, symbol, timeframe: tf, ...r, ...(qualite ? { qualite } : {}), ...(tpo ? { tpo } : {}) });
   } catch (e) { res.status(400).json({ error: e.message }); }
 });
 
@@ -2740,9 +2747,17 @@ app.get('/api/market/structure', requireAuth, async (req, res) => {
       });
     }
     const report = Structure.analyze(candles, { symbol, timeframe: tf });
+    let qualite = null;
+    try {
+      const infoCls = require('./market-intelligence/instrument-classifier').classifier(symbol, { provider });
+      const ignorerFermeturesMarche = infoCls.reconnu && !infoCls.continu;
+      const closedBars = (candles || []).filter(c => c && c.closed === true);
+      qualite = Qualite.analyserClotures(closedBars, { timeframe: tf, ignorerFermeturesMarche });
+    } catch {}
     // Le vocabulaire évalué accompagne le rapport : chaque terme avec ce que CE
     // graphique montre, pour que le raisonnement soit vérifiable brique par brique.
     res.json({
+      ...(qualite ? { qualite } : {}),
       success: true, symbol, timeframe: tf, provider, source, offline: !!offline,
       report,
       vocabulaire: Structure.vocabulaire(report),
@@ -3482,7 +3497,7 @@ async function alignementMtf(symbol, tfBase, provider, options = {}) {
   for (const unite of tfs) {
     try {
       const r = await Market.getCandles(symbol, unite, 300, provider);
-      const closes = (r.candles || []).filter(c => c.closed !== false);
+      const closes = (r.candles || []).filter(c => c && c.closed === true);
       parTF.push(closes.length < 20
         ? { tf: unite, verdict: null }
         : { tf: unite, verdict: Signals.detect(closes, { symbol, timeframe: unite }, options) });
