@@ -80,21 +80,21 @@ function computeAtr(candles, period = 14) {
  * and computes candlestick body/wick/strength/volatility metrics.
  */
 function analyzeCandles(candles = [], tf = '15m', nowMs = Date.now()) {
-  const valid = (Array.isArray(candles) ? candles : [])
-    .filter((c) => c && Number.isFinite(c.o) && Number.isFinite(c.h) && Number.isFinite(c.l) && Number.isFinite(c.c) && Number.isFinite(c.t))
-    .slice()
-    .sort((a, b) => a.t - b.t);
-
-  if (!valid.length) {
-    return { closedCandles: [], openCandle: null, atr14: 0, latestClosed: null, awaitingClose: false };
-  }
-
-  const tfMs = TF_MS[tf] || 900_000;
-  const isCandleOpen = (c) => c.closed === false || (c.t + tfMs > nowMs && c.closed !== true);
-  const closedCandles = valid.filter((c) => !isCandleOpen(c));
-  const openCandidates = valid.filter(isCandleOpen);
+  const tfMs = Object.hasOwn(TF_MS, tf) ? TF_MS[tf] : null;
+  const empty = { closedCandles: [], openCandle: null, atr14: 0, latestClosed: null, awaitingClose: false };
+  if (!tfMs || !Number.isFinite(nowMs) || !Array.isArray(candles)) return empty;
+  // Fail closed on ambiguous timestamps, incomplete/contradictory OHLC or a
+  // provider that marks a candle closed before its actual interval ends.
+  const valid = candles.filter((c) => c && Number.isSafeInteger(c.t) && c.t >= 0 && c.t <= nowMs &&
+    [c.o, c.h, c.l, c.c].every(x => Number.isFinite(x) && x > 0) &&
+    c.l <= Math.min(c.o, c.c) && c.h >= Math.max(c.o, c.c));
+  if (valid.length !== candles.length || valid.some((c, i) => i > 0 && c.t <= valid[i - 1].t)) return empty;
+  const closedCandles = valid.filter(c => c.closed === true && c.t + tfMs <= nowMs);
+  const openCandidates = valid.filter(c => c.closed === false && c.t + tfMs > nowMs);
+  if (!closedCandles.length && !openCandidates.length) return empty;
   const openCandle = openCandidates.length ? openCandidates[openCandidates.length - 1] : null;
-  const atr14 = computeAtr(closedCandles.length >= 2 ? closedCandles : valid, 14);
+  // Forming bars can be displayed, never used to calculate confirmed ATR.
+  const atr14 = computeAtr(closedCandles, 14);
 
   function metricsFor(c, isOpen) {
     if (!c) return null;
