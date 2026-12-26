@@ -5,7 +5,8 @@ const crypto=require('node:crypto'),BLS=require('./bls-schedule');
 const MONTHS=['January','February','March','April','May','June','July','August','September','October','November','December'];
 const DAYS=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
 const VERSION='bls-monthly-observed-v1',MAX_ROWS=128;
-const invalid=()=>Error('Liste mensuelle BLS non vérifiée.');
+const sourceError=(code,message)=>Object.assign(Error(message),{code});
+const invalid=()=>sourceError('BLS_MONTHLY_FORMAT','Liste mensuelle BLS non vérifiée.');
 const strip=s=>s.replace(/<[^>]*>/g,' ').replace(/&nbsp;|&#160;/gi,' ').replace(/&amp;/gi,'&').replace(/\s+/g,' ').trim();
 const monthFmt=new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York',year:'numeric',month:'2-digit'});
 function validMonth(month){return typeof month==='string'&&/^20\d{2}-(?:0[1-9]|1[0-2])$/.test(month);}
@@ -66,9 +67,16 @@ function adapter(month){
  }
  async function observe({fetcher=globalThis.fetch,clock=Date.now}={}){
   if(!allowedMonth(month,clock()))throw invalid();
-  const response=await fetcher(url,{redirect:'error',signal:AbortSignal.timeout(8000),headers:{Accept:'text/html','Cache-Control':'no-cache'}});
-  if(!response?.ok||(response.url&&response.url!==url))throw Error('Liste mensuelle BLS indisponible.');
-  const body=await BLS.boundedBody(response);return parseSnapshot(body,clock());
+  let response;
+  try{response=await fetcher(url,{redirect:'error',signal:AbortSignal.timeout(8000),headers:{Accept:'text/html','Cache-Control':'no-cache'}});}
+  catch(e){throw sourceError(e?.name==='TimeoutError'||e?.name==='AbortError'?'BLS_MONTHLY_TIMEOUT':'BLS_MONTHLY_NETWORK','Liste mensuelle BLS indisponible.');}
+  if(!response?.ok||(response.url&&response.url!==url))throw sourceError('BLS_MONTHLY_RESPONSE','Réponse officielle mensuelle BLS non conforme.');
+  let body;
+  try{body=await BLS.boundedBody(response);}catch(e){
+   if(e?.name==='TimeoutError'||e?.name==='AbortError')throw sourceError('BLS_MONTHLY_TIMEOUT','Liste mensuelle BLS indisponible.');
+   throw invalid();
+  }
+  return parseSnapshot(body,clock());
  }
  return {SOURCE:source,URL:url,parseSnapshot,observe,publicSnapshot:BLS.publicSnapshot};
 }
