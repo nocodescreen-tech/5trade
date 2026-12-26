@@ -4,6 +4,7 @@ const DB = require('../core/db');
 const Historique = require('../sources/historique');
 const Market = require('../sources/market');
 const Archive = require('../data-engine/provider-candles');
+const OHLCV=require('../data-engine/ohlcv-proof');
 const EventBus = require('../core/event-bus');
 const { runAutoQualification } = require('../strategy-engine/auto-qualifier');
 const { runOosBacktestLoop } = require('../engine/oos-backtest-loop');
@@ -145,7 +146,7 @@ function registerArchiveSyncRoutes(app, { requireAuth, loadAllStrategies, saveSt
         if(nombre>2400&&fenetre.length<nombre)throw Error('M5 : archive incomplète '+fenetre.length+'/'+nombre);
         if(fenetre.length<800)throw Error('M5 : historique continu insuffisant');
         const start=fenetre[0].t,end=fenetre.at(-1).t+step;
-        const coverage=[{timeframe:'5m',count:m5.length,first:m5[0].t,last:m5.at(-1).t+step}];
+        const coverage=[{timeframe:'5m',count:m5.length,first:m5[0].t,last:m5.at(-1).t+step,ohlcvProof:OHLCV.fingerprint(m5,{symbol,provider,tf:'5m',asOf})}];
         for(const unit of ['4h','1h','15m']){
           const s=Market.TF_MS[unit],count=Math.ceil((asOf-start)/s)+101;
           if(count>10000)throw Error('Historique trop ancien : '+unit);
@@ -153,7 +154,7 @@ function registerArchiveSyncRoutes(app, { requireAuth, loadAllStrategies, saveSt
           const rows=prefix(await repo.read(symbol,unit,provider,{limite:count,jusqua:end-s}),{step:s,asOf:end});
           if(rows.filter(x=>x.t+s<=start+step).length<20||end-(rows.at(-1)?.t+s)>=s)
             throw Error('Couverture '+unit+' insuffisante au début ou à la fin');
-          coverage.push({timeframe:unit,count:rows.length,first:rows[0].t,last:rows.at(-1).t+s});
+          coverage.push({timeframe:unit,count:rows.length,first:rows[0].t,last:rows.at(-1).t+s,ohlcvProof:OHLCV.fingerprint(rows,{symbol,provider,tf:unit,asOf:end})});
         }
         return res.json({success:true,provider,symbol,tf,obtenues:fenetre.length,jours:+((end-start)/86400000).toFixed(1),pgSynced:true,coverage});
       }catch(e){return res.status(422).json({success:false,error:String(e.message).slice(0,220)});}
@@ -167,12 +168,16 @@ function registerArchiveSyncRoutes(app, { requireAuth, loadAllStrategies, saveSt
 
       let pgSynced = false;
       let ecrites = 0;
+      const scope={symbol,provider:meta.provider,tf,asOf:Date.now()};
+      const ohlcvProof=OHLCV.fingerprint(candles,scope);
+      let archiveParity={status:'unavailable',reason:'PostgreSQL non confirmé'};
       if (DB.isPg()) {
         const repo = Archive.repository();
         await repo.init();
         const wr = await repo.write(symbol, tf, meta.provider, candles);
         pgSynced = !!wr.ok;
         ecrites = wr.ecrites || 0;
+        if(pgSynced)archiveParity=await OHLCV.compareArchiveWindow(candles,scope,repo);
       }
 
       try {
@@ -209,6 +214,7 @@ function registerArchiveSyncRoutes(app, { requireAuth, loadAllStrategies, saveSt
         obtenues: candles.length,
         ecrites,
         pgSynced,
+        ohlcvProof,archiveParity,
         debut: meta.debut,
         fin: meta.fin,
         jours: meta.jours,
