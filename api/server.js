@@ -4362,6 +4362,7 @@ const operationalQualification=OperationalQualification.create({
 });
 require('./routes/research-market-sessions').registerResearchMarketSessions(app,{requireAuth,
   sessionRepository:async()=>{const repo=require('./data-engine/deriv-session-archive').repository(DB.client());await repo.init();return repo;},
+  macroRepository:async()=>{const repo=require('./data-engine/macro-schedule-observations').repository(DB.client());await repo.init();return repo;},
   candleArchive:async()=>{const repo=require('./data-engine/provider-candles').repository();await repo.init();return repo;}
 });
 require('./routes/qualification-v4').registerQualificationV4Routes(app,{requireAuth,market:Market,

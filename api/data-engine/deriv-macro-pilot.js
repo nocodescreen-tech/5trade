@@ -30,7 +30,7 @@ function audit({start,end,step,provider,symbol}, candles, days, hash) {
    ...POLICY,revisions:[RELEASE]});
   if(decision.state==='restricted')restrictedAt.push(decisionAt);
  }
- return {mode:'source_officielle_partielle',calendarComplete:false,researchOnly:true,
+ return {mode:'source_officielle_partielle',calendarComplete:false,researchOnly:true,evidenceBasis:'reconstitution_documentaire_non_observee_point_in_time',
   event:{...RELEASE,releaseSource:'https://www.bls.gov/news.release/archives/ppi_12152026.htm'},
   policy:POLICY, eventSha256:hash({event:RELEASE,policy:POLICY}),
   evaluated,excluded,restrictedAt,unknown:evaluated-restrictedAt.length};

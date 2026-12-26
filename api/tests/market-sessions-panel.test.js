@@ -1,6 +1,6 @@
 'use strict';
 const {test}=require('node:test'),assert=require('node:assert/strict');
-const {defaults,scope,load}=require('../../frontend/src/pages/market-sessions-panel');
+const {defaults,scope,load,observeMacro}=require('../../frontend/src/pages/market-sessions-panel');
 const now=Date.UTC(2026,11,17,17,30),form=defaults(now);
 const summary={clotures:220,ouvertAttendu:225,absentesPendantOuverture:5,fermeturesConfirmees:63,absentesNonVerifiees:0,presentsHorsSeance:0};
 const response={success:true,joursNonSynchronises:[],result:{...scope(form,now),mode:'diagnostic_structurel_sessions',macroPointInTime:false,qualification:false,publication:false,ordres:false,perDay:[],summary}};
@@ -40,4 +40,23 @@ test('supports fixed native research units, blocks unfinished dates and excessiv
  for(const tf of ['1m','5m','15m','30m','1h','2h','4h','8h','1d'])assert.equal(scope({...form,tf},now).tf,tf);
  assert.equal(scope({...form,tf:'1h',from:'2026-11-01'},now).from,'2026-11-01');
  assert.throws(()=>scope({...form,tf:'1m',from:'2026-11-01'},now),/50 000/);
+});
+
+
+test('BLS observer posts only fixed source and rejects unexpected qualification or complete calendar',async()=>{
+ const calls=[];
+ const body={success:true,calendarComplete:false,qualification:false,publication:false,ordres:false,coverage:{source:'bls-ics',calendarComplete:false},
+   snapshot:{calendarComplete:false,bodySha256:'a'.repeat(64),observedAt:now,eventCount:0,events:[]}};
+ const got=await observeMacro(async(...args)=>{calls.push(args);return {ok:true,json:async()=>body}});
+ assert.equal(JSON.parse(calls[0][1].body).source,'bls');assert.deepEqual(Object.keys(JSON.parse(calls[0][1].body)),['source']);
+ assert.equal(got.calendarComplete,false);
+ for(const patch of [{qualification:true},{calendarComplete:true},{ordres:true}])
+   await assert.rejects(observeMacro(async()=>({ok:true,json:async()=>({...body,...patch})})),/incompatible/);
+});
+test('prospective macro audit never renders missing coverage as a complete calendar',async()=>{
+ const audit={mode:'observations_prospectives_bls',calendarComplete:false,researchOnly:true,qualification:false,publication:false,ordres:false,coverage:{source:'bls-ics',calendarComplete:false},
+ status:'aucune_observation',restricted:[],snapshots:[],sessionVerified:220,sessionExcluded:0,observedDecisions:0,withoutRecentObservation:220,ambiguousDecisions:0,unknown:220};
+ const run=async patch=>load(async()=>({ok:true,json:async()=>({...response,result:{...response.result,macroObservationAudit:{...audit,...patch}}})}),form,false,now);
+ assert.equal((await run({})).result.macroObservationAudit.unknown,220);
+ for(const patch of [{calendarComplete:true},{qualification:true},{unknown:0},{observedDecisions:220}])await assert.rejects(run(patch),/inattendue/);
 });
