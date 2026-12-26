@@ -1,7 +1,8 @@
 'use strict';
 const Sessions=require('../data-engine/deriv-session-archive');
 const Macro=require('../data-engine/macro-schedule-observations');
-function registerResearchMarketSessions(app,{requireAuth,sessionRepository,candleArchive,macroRepository=null,observer,clock=Date.now}){
+const Monthly=require('../sources/bls-monthly-schedule');
+function registerResearchMarketSessions(app,{requireAuth,sessionRepository,candleArchive,macroRepository=null,monthlyRepository=null,monthlyObserver,observer,clock=Date.now}){
  if(typeof requireAuth!=='function')throw Error('Authentification requise pour le diagnostic de séances.');
  const endpoint='/api/backtest/imported-research/market-sessions';
  let busy=false;
@@ -41,6 +42,25 @@ function registerResearchMarketSessions(app,{requireAuth,sessionRepository,candl
     return res.set('Cache-Control','no-store').json({success:true,...observation,calendarComplete:false,coverage:Macro.SOURCE_COVERAGE,qualification:false,publication:false,ordres:false});
    }catch{return res.status(503).json({success:false,error:'Observation macro officielle non confirmée.',calendarComplete:false,qualification:false,publication:false,ordres:false});}
    finally{observing=false;}
+  });
+ }
+ if(typeof monthlyRepository==='function'){
+  let monthlyBusy=false;
+  app.post(endpoint+'/macro-monthly-observation',requireAuth,async(req,res)=>{
+   const month=req.body?.month;
+   if(!Monthly.allowedMonth(month,clock())||Object.keys(req.body).some(k=>k!=='month'))return res.status(422).json({success:false,error:'Mois BLS courant ou suivant uniquement (Eastern Time).'});
+   if(monthlyBusy)return res.status(429).json({success:false,error:'Observation mensuelle déjà en cours.'});
+   monthlyBusy=true;
+   try{
+    const adapter=Monthly.adapter(month),repo=await monthlyRepository(adapter);
+    const before=await repo.latest(clock());
+    const observation=await Macro.capture(repo,{clock,adapter,observer:monthlyObserver?opts=>monthlyObserver(adapter,opts):adapter.observe});
+    let ics=null;try{if(macroRepository)ics=await (await macroRepository()).latest(clock());}catch{}
+    const comparison=Monthly.compare(observation.snapshot,ics,clock());
+    const revisionEvents=observation.reused||before?.conflict?[]:Macro.changes(before,observation.snapshot);
+    return res.set('Cache-Control','no-store').json({success:true,...observation,comparison,revisionEvents,calendarComplete:false,qualification:false,publication:false,ordres:false});
+   }catch{return res.status(503).json({success:false,error:'Observation mensuelle BLS non confirmée.',calendarComplete:false,qualification:false,publication:false,ordres:false});}
+   finally{monthlyBusy=false;}
   });
  }
 }
