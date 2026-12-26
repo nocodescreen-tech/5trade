@@ -2,6 +2,8 @@
 const crypto=require('node:crypto');
 const O=require('./orchestrateur-tf');
 const Monitoring=require('./monitoring-profile');
+const Sessions=require('./research-session-gaps');
+const describe=q=>q.problemes.filter(p=>p.gravite==='critique').map(p=>p.detail).join(' ; ');
 const error=(message,code=422)=>Object.assign(new Error(message),{code});
 function sourceUnits(profiles,tf){
   if(!Array.isArray(profiles)||!profiles.length||profiles.length>4)throw error('1 à 4 profils exécutables requis');
@@ -20,13 +22,14 @@ function sourceUnits(profiles,tf){
   return [...units.values()];
 }
 function requiredUnits(profiles,tf){return sourceUnits(profiles,tf).filter(unit=>unit.required).map(x=>x.unit);}
-async function prepare({candles,profiles,symbol,tf,provider,archive=null,market,quality,signals,fenetre=60,rolePipeline=signals===require('../engine/signals')}){
+async function prepare({candles,profiles,symbol,tf,provider,archive=null,market,quality,signals,fenetre=60,allowVerifiedClosures=false,rolePipeline=signals===require('../engine/signals')}){
   if(!symbol||!provider||!market.TF_MS[tf]||!Number.isInteger(fenetre)||fenetre<60||!Array.isArray(candles)||candles.length<=fenetre)
     throw error('Historique de base ou fournisseur insuffisant');
   const units=sourceUnits(profiles,tf);
   const lastClose=candles.at(-1).t+market.TF_MS[tf];
-  if(lastClose>Date.now()||!quality.analyserClotures(candles,{timeframe:tf,maintenant:lastClose,historique:true}).ok)
-    throw error('Historique de base non fiable');
+  const baseQuality=quality.analyserClotures(candles,{timeframe:tf,maintenant:lastClose,historique:true});
+  if(lastClose>Date.now()||!baseQuality.ok)
+    throw error('Historique de base non fiable : '+tf+' — '+(describe(baseQuality)||'clôture future'));
   const firstDecision=candles[fenetre-1].t+market.TF_MS[tf];
   const series=Object.create(null),dataMtf=[];
   for(const {unit,required} of units){
@@ -44,10 +47,18 @@ async function prepare({candles,profiles,symbol,tf,provider,archive=null,market,
       }
       bars=O.cloturesA(bars,unit,lastClose);
       if(O.cloturesA(bars,unit,firstDecision).length<20)throw error('Couverture historique MTF insuffisante : '+unit);
-      if(!quality.analyserClotures(bars,{timeframe:unit,maintenant:lastClose,historique:true}).ok)throw error('Historique MTF non fiable : '+unit);
-      series[unit]={provider,candles:bars};
+      const q=quality.analyserClotures(bars,{timeframe:unit,maintenant:lastClose,historique:true});
+      let receipts=[];
+      if(!q.ok){
+        const proof=allowVerifiedClosures?await Sessions.verify({market,symbol,provider,rows:bars,step:duration,quality:q}):{receipts:[]};
+        receipts=proof.receipts;
+        if(!Sessions.permit(bars,duration,q,receipts))
+          throw error('Historique MTF non fiable : '+unit+' — '+describe(q)+(proof.reason?' ; '+proof.reason:''));
+      }
+      series[unit]={provider,candles:bars,...(receipts.length?{sessionClosureReceipts:receipts}:{})};
       dataMtf.push({timeframe:unit,count:bars.length,first:bars[0].t,last:bars.at(-1).t,
-        sha256:crypto.createHash('sha256').update(JSON.stringify(bars)).digest('hex')});
+        sha256:crypto.createHash('sha256').update(JSON.stringify(bars)).digest('hex'),
+        ...(receipts.length?{fermeturesConfirmees:receipts}:{})});
     }catch(e){
       if(required)throw e;
       dataMtf.push({timeframe:unit,optional:true,unavailable:true,reason:String(e.message).slice(0,160)});
@@ -74,7 +85,12 @@ function createConfluence({tf,provider,symbol,series,quality,signals,rolePipelin
   return (base,at,ps)=>O.confluencesHistoriques(ps,{
     tf,at,provider,base,series:Object.fromEntries(entries.map(({unit,feed,step,bars})=>[unit,{...feed,candles:closedWindow(bars,step,at)}])),
     ...(rolePipeline?{symbol,signals}:{}),
-    qualite:(bars,unit,time)=>quality.analyserClotures(bars,{timeframe:unit,maintenant:time}).ok,
+    qualite:(bars,unit,time)=>{
+      const q=quality.analyserClotures(bars,{timeframe:unit,maintenant:time});
+      const receipts=series?.[unit]?.sessionClosureReceipts;
+      return q.ok||(provider==='deriv'&&Array.isArray(receipts)&&receipts.every(r=>r.symbol===symbol)&&
+        Sessions.permit(bars,O.minutes(unit)*60000,q,receipts));
+    },
     detecter:(bars,unit,profil)=>signals.detect(bars,{symbol,timeframe:unit},{...profil,strict:true})
   });
 }
