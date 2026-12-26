@@ -45,13 +45,35 @@
    r.qualification!==false||r.publication!==false||r.ordres!==false||
    Object.keys(body).some(k=>r[k]!==body[k])||
    !Array.isArray(r.perDay)||!Array.isArray(data.joursNonSynchronises)||
-   !KEYS.every(([k])=>Number.isSafeInteger(r.summary?.[k])&&r.summary[k]>=0)||!validMacro(r.macroPilot,r.summary))
+   !KEYS.every(([k])=>Number.isSafeInteger(r.summary?.[k])&&r.summary[k]>=0)||!validMacro(r.macroPilot,r.summary)||!validMacroAudit(r.macroObservationAudit,r.summary))
    throw Error('Réponse de diagnostic inattendue. Aucun résultat exploitable.');
   return {...data,scope:body};
  }
+ function validMacroAudit(a,summary){
+  if(a==null)return true;
+  if(a.mode!=='observations_prospectives_bls'||a.calendarComplete!==false||a.researchOnly!==true||a.qualification!==false||
+     a.publication!==false||a.ordres!==false||a.coverage?.source!=='bls-ics'||a.coverage?.calendarComplete!==false)return false;
+  if(a.status==='indisponible')return typeof a.reason==='string'&&!Object.hasOwn(a,'restricted');
+  if(!['partiel','aucune_observation'].includes(a.status)||!Array.isArray(a.restricted)||!Array.isArray(a.snapshots)||
+    ![a.sessionVerified,a.sessionExcluded,a.observedDecisions,a.withoutRecentObservation,a.ambiguousDecisions,a.unknown].every(n=>Number.isSafeInteger(n)&&n>=0))return false;
+  return a.sessionVerified+a.sessionExcluded===summary.clotures&&
+   a.observedDecisions+a.withoutRecentObservation+a.ambiguousDecisions===a.sessionVerified&&
+   a.restricted.length+a.unknown===a.sessionVerified&&a.restricted.length<=a.observedDecisions;
+ }
+ async function observeMacro(api){
+  const r=await api(ENDPOINT+'/macro-observation',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({source:'bls'})});
+  let data;try{data=await r.json()}catch{throw Error('Observation BLS non confirmée.');}
+  if(!r.ok||data?.success!==true)throw Error(data?.error||'Observation BLS non confirmée.');
+  if(data.calendarComplete!==false||data.qualification!==false||data.publication!==false||data.ordres!==false||
+     data.coverage?.source!=='bls-ics'||data.coverage?.calendarComplete!==false||data.snapshot?.calendarComplete!==false||
+     !Number.isSafeInteger(data.snapshot?.observedAt)||!/^[a-f0-9]{64}$/.test(data.snapshot?.bodySha256||'')||
+     !Array.isArray(data.snapshot?.events)||data.snapshot.events.length!==data.snapshot.eventCount)
+   throw Error('Observation BLS incompatible avec la recherche.');
+  return data;
+ }
  function Panel({api,exportProof}){
   const {createElement:e,useState,useRef}=global.React;
-  const [input,setInput]=useState(()=>defaults()),[mode,setMode]=useState(''),[error,setError]=useState(''),[report,setReport]=useState(null);
+  const [input,setInput]=useState(()=>defaults()),[mode,setMode]=useState(''),[error,setError]=useState(''),[report,setReport]=useState(null),[observation,setObservation]=useState(null);
   const pending=useRef(false);
   const change=(k,v)=>{setInput(s=>({...s,[k]:v}));setReport(null);setError('');};
   const run=async sync=>{
@@ -59,6 +81,8 @@
    try{setReport(await load(api,input,sync));}catch(err){setError(err.message);}
    finally{pending.current=false;setMode('');}
   };
+  const collect=async()=>{if(pending.current)return;pending.current=true;setMode('macro');setError('');setObservation(null);
+   try{setObservation(await observeMacro(api));}catch(err){setError(err.message);}finally{pending.current=false;setMode('');}};
   const r=report?.result;
   const field=(k,label,choices)=>e('label',{style:{display:'grid',gap:5}},label,choices
    ?e('select',{className:'inp',value:input[k],disabled:!!mode,onChange:ev=>change(k,ev.target.value)},...choices.map(([value,name])=>e('option',{key:value,value},name)))
@@ -74,6 +98,11 @@
       e('button',{type:'button',className:'btn ghost',disabled:!!mode,onClick:()=>run(false)},mode==='read'?'Lecture…':'Lire les archives'),
       e('button',{type:'button',className:'btn primary',disabled:!!mode,onClick:()=>run(true)},mode==='sync'?'Synchronisation…':'Synchroniser les horaires')),
     e('p',{className:'research-muted'},'La synchronisation télécharge au plus 7 nouvelles dates par clic et réutilise les reçus contrôlés depuis moins de 7 jours. Elle ne télécharge pas les bougies : le diagnostic utilise les archives Quant Lab, sur 60 jours UTC terminés maximum et 50 000 créneaux.'),
+    e('button',{type:'button',className:'btn ghost',disabled:!!mode,onClick:collect},mode==='macro'?'Observation BLS…':'Observer le calendrier BLS maintenant'),
+    e('p',{className:'research-muted'},'Collecte USD partielle (CPI, PPI, Employment Situation), bornée à 31 jours prospectifs; la même observation est réutilisée pendant 6 h. Une lecture actuelle ne renseigne pas le passé. Aucun calendrier EUR/BEA/Fed complet.'),
+    observation&&e('div',null,e('p',{role:'status'},(observation.reused?'Observation existante réutilisée':'Observation enregistrée')+' · '+new Date(observation.snapshot.observedAt).toISOString()+' · '+observation.snapshot.eventCount+' événement(s) sélectionné(s) · calendrier incomplet.'),
+      e('small',{style:{overflowWrap:'anywhere'}},'SHA-256 source : '+observation.snapshot.bodySha256),
+      e('ul',null,...observation.snapshot.events.map(ev=>e('li',{key:ev.id},ev.title+' · '+(ev.scheduledAt||'date non fournie')+' · '+ev.status)))),
     error&&e('p',{role:'alert',className:'research-error'},error),
     r&&e('div',null,
       e('p',{role:'status'},r.couvertureVerifiee===true?'Couverture structurelle vérifiée.':'Couverture structurelle non établie.'),
@@ -86,15 +115,19 @@
         (day.receiptVersion?' · '+day.receiptVersion:'')+
         (Number.isFinite(day.lastObservedAt)?' · revalidé '+new Date(day.lastObservedAt).toISOString():'')+
         (Number.isFinite(day.expiresAt)?' · expiration '+new Date(day.expiresAt).toISOString():''))))),
-      r.macroPilot&&e('details',null,e('summary',null,'Annonce macro vérifiée : PPI américain du 15 décembre'),
+      r.macroPilot&&e('details',null,e('summary',null,'Pilote documentaire : PPI américain du 15 décembre (non point-in-time)'),
         e('p',null,r.macroPilot.restrictedAt.length+' en fenêtre PPI · '+r.macroPilot.unknown+
           ' sans verdict macro · '+r.macroPilot.excluded+' écartées faute de séance couverte.'),
         e('p',null,'Clôtures réellement archivées. Un seul événement officiel, pas un calendrier complet.'),
         r.macroPilot.restrictedAt.length>0&&e('ul',null,...r.macroPilot.restrictedAt.map(at=>
           e('li',{key:at},at.slice(0,10)+' à '+at.slice(11,16)+' UTC')))),
+      r.macroObservationAudit&&e('details',null,e('summary',null,'Observations prospectives BLS (recherche partielle)'),
+       e('p',null,r.macroObservationAudit.reason),
+       r.macroObservationAudit.status!=='indisponible'&&e('p',null,r.macroObservationAudit.restricted.length+' clôture(s) restreinte(s) selon une observation déjà disponible · '+r.macroObservationAudit.unknown+' sans verdict macro complet · '+r.macroObservationAudit.withoutRecentObservation+' sans observation récente. Aucun feu vert.'),
+       Array.isArray(r.macroObservationAudit.revisionEvents)&&r.macroObservationAudit.revisionEvents.length>0&&e('ul',null,...r.macroObservationAudit.revisionEvents.map((x,i)=>e('li',{key:i},x.id+' · '+x.change+' · '+new Date(x.observedAt).toISOString())))),
       e('p',{className:'research-muted'},'Les horaires sont observés après la séance, sans preuve point-in-time. Le calendrier macro historique reste distinct et n’est pas validé par ce diagnostic.'),
       exportProof&&e('button',{type:'button',className:'btn ghost sm',onClick:()=>exportProof(report,'seances-'+report.scope.symbol+'-'+report.scope.from)},'Exporter le diagnostic JSON')));
  }
  global.MarketSessionsPanel=Panel;
- if(typeof module!=='undefined')module.exports={defaults,scope,load};
+ if(typeof module!=='undefined')module.exports={defaults,scope,load,observeMacro};
 })(typeof window!=='undefined'?window:globalThis);
