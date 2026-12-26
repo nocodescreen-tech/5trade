@@ -32,11 +32,7 @@ const path = require('path');
 const CACHE_FILE = process.env.MARKET_CACHE_FICHIER || path.join(__dirname, '..', '..', 'data', 'market-cache.json');
 const CACHE_KEEP = 1500;   // de quoi servir une demande de 1000 bougies
 
-const TF_MS = {
-  '1m': 60e3, '5m': 300e3, '15m': 900e3, '30m': 1800e3,
-  '1h': 3600e3, '4h': 14400e3, '1d': 86400e3
-};
-const TIMEFRAMES = Object.keys(TF_MS);
+const { TF_MS, TIMEFRAMES } = require('../core/timeframes');
 
 // ─────────────────────────────────────────────────────────────
 // Fournisseur : Binance
@@ -167,6 +163,7 @@ const deriv = {
   // clé, aucune authentification. (Le trading, lui, exige un token via OTP.)
   ws: 'wss://api.derivws.com/trading/v1/options/ws/public',
   granularity: tf => Math.round(TF_MS[tf] / 1000),
+  historicalSession(date,symbol){return require('./deriv-historical-sessions').fetchDay({date,symbol},{timeoutMs:6000});},
   /** Un aller-retour sur le WebSocket public, en attendant `want`. */
   _askOnce(payload, want, ms = 12000) {
     return new Promise((resolve, reject) => {
@@ -296,8 +293,12 @@ const twelvedata = {
   async candles(symbol, tf, count) {
     const key = process.env.TWELVEDATA_API_KEY;
     if (!key) throw new Error('TWELVEDATA_API_KEY absente');
+    // Twelve Data's intraday timestamp defaults depend on the asset class.
+    // Request UTC explicitly and use the provider's native interval spelling.
+    const interval = tf.endsWith('m') ? tf + 'in' : tf === '1d' ? '1day' : tf;
+    const timezone = tf === '1d' ? '' : '&timezone=UTC';
     const url = `https://api.twelvedata.com/time_series?symbol=${encodeURIComponent(symbol)}` +
-      `&interval=${tf}&outputsize=${count}&apikey=${key}`;
+      `&interval=${interval}${timezone}&outputsize=${count}&apikey=${key}`;
     const r = await fetchAvecReprise(url);
     const d = await r.json();
     if (d.status === 'error' || !d.values) throw new Error('Twelve Data : ' + (d.message || 'réponse invalide'));
@@ -510,6 +511,18 @@ function assainirBougies(liste, tf) {
 }
 
 const requetesHistorique = new Map();
+// Quantitative research reads native closed history rather than relying on
+// the bounded chart cache. The public provider is still exactly the selected one.
+async function getResearchCandles(symbol,tf,count,provider){
+  if(!Number.isInteger(count)||count<1||count>10000||!Object.hasOwn(TF_MS,tf))throw Error('Portée historique invalide');
+  const p=providerById(provider);verifierSymbole(p,symbol);
+  if(provider==='deriv'||provider==='binance'){
+    const H=require('./historique');
+    const candles=await (provider==='deriv'?H.telechargerDeriv:H.telechargerBinance)(symbol,tf,count);
+    return {candles,provider,source:'provider'};
+  }
+  return getCandles(symbol,tf,count,provider);
+}
 async function getCandles(symbol, tf, count = 300, providerId) {
   if (!Number.isInteger(count) || count < 1 || count > 10000) throw new Error('Nombre de bougies invalide');
   const p = providerId ? providerById(providerId) : fournisseurPour(symbol);
@@ -793,7 +806,7 @@ function createMarketProviderAdapter(providerId) {
 }
 
 module.exports = {
-  TIMEFRAMES, TF_MS,
+  TIMEFRAMES, TF_MS, getResearchCandles,
   listSymbols, getCandles, watch, watchTicks, probe, providerStatus,
   // Exposés pour les tests et pour l'écran : la résolution d'un fournisseur et
   // la vérification d'appartenance d'un symbole doivent être vérifiables.

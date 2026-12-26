@@ -164,7 +164,7 @@
               value: tf,
               onChange: ev => setTf(ev.target.value),
               style: { width: 'auto', margin: 0 }
-            }, ['5m', '15m', '30m', '1h', '4h'].map(u => e('option', { key: u, value: u }, u))),
+            }, ['5m', '15m', '30m', '1h', '2h', '4h', '8h'].map(u => e('option', { key: u, value: u }, u))),
             e('button', { type: 'button', className: 'btn ghost sm', disabled: loading || busy, onClick: loadAll },
               loading ? 'Chargement…' : 'Actualiser'
             )

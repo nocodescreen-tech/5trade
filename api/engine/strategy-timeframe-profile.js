@@ -2,12 +2,14 @@
 
 const crypto = require('node:crypto');
 
-const TF_ORDER = Object.freeze(['1w', '1d', '4h', '1h', '30m', '15m', '5m', '1m']);
+const TF_ORDER = Object.freeze(['1w', '1d', '8h', '4h', '2h', '1h', '30m', '15m', '5m', '1m']);
 
 const TF_ALIASES = Object.freeze({
   W1: '1w', '1W': '1w', WEEKLY: '1w',
   D1: '1d', '1D': '1d', DAILY: '1d',
+  H8: '8h', '8H': '8h',
   H4: '4h', '4H': '4h',
+  H2: '2h', '2H': '2h',
   H1: '1h', '1H': '1h',
   M30: '30m', '30M': '30m',
   M15: '15m', '15M': '15m',
@@ -160,7 +162,7 @@ const PRESET_PROFILES = Object.freeze({
     label: 'Swing · W1 → D1 → H4',
     strategy: 'SWING',
     roles: { context: '1w', structure: '1d', zones: '1d', confirmation: '4h', trigger: '4h' },
-    required: ['1w', '1d', '4h']
+    required: ['1w', '1d', '8h', '4h']
   }),
   SCALP_M15_M5_M1: createStrategyTimeframeProfile({
     id: 'SCALP_M15_M5_M1',
@@ -179,7 +181,7 @@ const PRESET_PROFILES = Object.freeze({
 });
 
 function detectAllTfsInText(text) {
-  const re = /\b(W1|D1|H4|H1|M30|M15|M5|M1|1w|1d|4h|1h|30m|15m|5m|1m)\b/gi;
+  const re = /\b(W1|D1|H8|H4|H2|H1|M30|M15|M5|M1|1w|1d|8h|4h|2h|1h|30m|15m|5m|1m)\b/gi;
   const found = [];
   let m;
   while ((m = re.exec(String(text || ''))) !== null) {

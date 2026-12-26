@@ -12,10 +12,10 @@
 
 const CLASSES_CONNUES = ['forex', 'indices', 'metaux', 'energies', 'crypto', 'synthetique'];
 const REGIMES_CONNUS = ['trending', 'ranging', 'volatil', 'faible volatilite', 'reversal'];
-const TF_VALIDES = ['1m', '5m', '15m', '30m', '1h', '4h', '1d', '1w'];
+const TF_VALIDES = [...require('../core/timeframes').TIMEFRAMES, '1w'];
 const PROVIDER_UNSUPPORTED_TFS = Object.freeze({
   deriv: new Set(['1w']),
-  yahoo: new Set([])
+  yahoo: new Set(['2h','8h'])
 });
 function checkProviderTfSupport(tf, provider = '') {
   const { tfCanonique } = require('./orchestrateur-tf');

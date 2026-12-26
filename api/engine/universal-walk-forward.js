@@ -11,12 +11,10 @@ const { AdaptiveCompiler } = require('./adaptive-compiler');
 const WF = require('./walk-forward');
 const Frais = require('../core/frais');
 
-const TF_MS = Object.freeze({
-  '1m': 60000, '5m': 300000, '15m': 900000, '30m': 1800000,
-  '1h': 3600000, '4h': 14400000, '1d': 86400000
-});
+const { TF_MS } = require('../core/timeframes');
 const ENGINE_ID = 'universal-adaptive-walk-forward-v1';
 const TIMEFRAME_MISMATCH = 'WALK_FORWARD_TIMEFRAME_MISMATCH';
+const TIMEFRAME_UNSUPPORTED = 'WALK_FORWARD_TIMEFRAME_UNSUPPORTED';
 const hash = (x) => crypto.createHash('sha256').update(JSON.stringify(x)).digest('hex');
 
 function normalizeTf(tf) {
@@ -43,18 +41,34 @@ function motifDeclenchement(plan, tf) {
   return `Unité de déclenchement de la fiche : ${declared || 'non définie'} (reçu : ${tf || 'non renseignée'}).`;
 }
 
+// Include every required unit of the original profile as well as every compiled
+// operator. Never silently discard an unsupported higher unit before replay.
+function unitsForPlan(plan, provider) {
+  const {checkProviderTfSupport}=require('../strategy-engine/strategy-contract');
+  const values=[...(plan?.timeframeProfile?.required || []),plan?.timeframeProfile?.roles?.trigger,
+    ...(plan?.stages || []).map(s=>s.timeframe)];
+  const missing=values.filter(x=>!x||!normalizeTf(x)||!checkProviderTfSupport(x,provider).supported);
+  const requiredUnits=[...new Set(values.map(normalizeTf).filter(Boolean))];
+  const motif=missing.length?'Unités requises indisponibles pour le rejeu universel sur '+(provider||'ce fournisseur')+' : '+[...new Set(missing.map(x=>x||'non déclarée'))].join(', ')+'.':null;
+  return {requiredUnits,motif};
+}
+
 function decrire(doc, { symbol = '', provider = '', tf = '' } = {}) {
   if (!doc?.id || (doc.type && doc.type !== 'strategy') || doc.actif === false) return null;
   const { compiled } = compilerPour(doc, { provider });
-  if (!compiled?.researchExecutable || !compiled.plan?.stages?.length) return null;
-  const motif = motifDeclenchement(compiled.plan, tf);
-  const requiredUnits = [...new Set((compiled.plan.stages || []).map((s) => normalizeTf(s.timeframe)).filter(Boolean))];
+  if (!compiled.plan?.stages?.length) return null;
+  const units=unitsForPlan(compiled.plan,provider);
+  if(!compiled.researchExecutable&&!units.motif)return null;
+  const triggerMismatch=motifDeclenchement(compiled.plan,tf);
+  const motif=units.motif||triggerMismatch;
+  const requiredUnits=units.requiredUnits;
   return {
     id: doc.id,
     titre: doc.title || doc.id,
     eligible: !motif,
     universal: true,
     motif,
+    ...(motif?{code:units.motif?TIMEFRAME_UNSUPPORTED:TIMEFRAME_MISMATCH}:{}),
     preparation: {
       id: ENGINE_ID,
       resume: `Moteur universel (${compiled.plan.stages.length} opérateurs : ${compiled.plan.stages.map((s) => s.operatorId).join(' → ')}).`
@@ -179,6 +193,8 @@ function rejouerFenetre(windowBars, seriesByTf, compiledPlan, compiler, { symbol
 
 async function executer({ doc, candles, seriesByTf = {}, symbol, provider, tf, fees, train, test, maxFolds = 3, pas = 1 }) {
   const { compiler, compiled } = compilerPour(doc, { provider });
+  const units=unitsForPlan(compiled.plan,provider);
+  if(units.motif)throw Object.assign(new Error(units.motif),{status:422,code:TIMEFRAME_UNSUPPORTED});
   if (!compiled.researchExecutable) {
     const err = [...(compiled.plan?.contractErrors || []), ...(compiled.plan?.unresolvedConditions || []).map((u) => u.reason)];
     throw Object.assign(new Error(err.join(' ; ') || 'Stratégie non compilable par le moteur universel.'), { status: 422 });
@@ -187,6 +203,8 @@ async function executer({ doc, candles, seriesByTf = {}, symbol, provider, tf, f
   if (motif) throw Object.assign(new Error(motif), { status: 422, code: TIMEFRAME_MISMATCH });
   const executionTf = normalizeTf(tf);
   const normalizedSeries = { ...seriesByTf, [executionTf]: candles };
+  const missingSeries=units.requiredUnits.filter(unit=>!Array.isArray(normalizedSeries[unit])||!normalizedSeries[unit].length);
+  if(missingSeries.length)throw Object.assign(Error('Historique requis indisponible : '+missingSeries.join(', ')+'.'),{status:422,code:'WALK_FORWARD_TIMEFRAME_DATA_REQUIRED'});
   const candidate = {
     id: doc.id,
     version: `universal-${compiled.plan.planHash}`,
@@ -216,6 +234,7 @@ async function executer({ doc, candles, seriesByTf = {}, symbol, provider, tf, f
 module.exports = {
   ENGINE_ID,
   TIMEFRAME_MISMATCH,
+  TIMEFRAME_UNSUPPORTED,
   normalizeTf,
   decrire,
   executer,

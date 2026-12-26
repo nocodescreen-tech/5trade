@@ -766,7 +766,7 @@ function Analyzer({ onDone }) {
     if (active.current) return;
     if (!files.length) { setErr('Ajoutez au moins une capture.'); return; }
     const units = autoTf ? ['AUTO'] : tfs.split(',').map(x=>x.trim().toUpperCase()).filter(Boolean);
-    if (!autoTf && (units.length!==files.length || units.some(x=>!['M1','M5','M15','M30','H1','H4','D1'].includes(x)))) {setErr('Indiquez une unité de temps valide par capture.');return;}
+    if (!autoTf && (units.length!==files.length || units.some(x=>!['M1','M5','M15','M30','H1','H2','H4','H8','D1'].includes(x)))) {setErr('Indiquez une unité de temps valide par capture.');return;}
     const controller=new AbortController();active.current=controller;
     setBusy(true); setErr(''); setPhase('Analyse envoyée au serveur (auto-détection TF + données live)');
     const fd = new FormData();
@@ -1567,7 +1567,7 @@ function Strategies({ strategies, onDelete, onSaved, onAdd }) {
     { id:'R3', label:'Zone réactive (OB / FVG)' },
     { id:'R4', label:'Position premium / discount' }
   ];
-  const TF_INFO = ['1m','5m','15m','30m','1h','4h','1d'];
+  const TF_INFO = ['1m','5m','15m','30m','1h','2h','4h','8h','1d'];
   const STYLES_INFO = [
     { id:'', label:'— aucun (déduit du texte) —' },
     { id:'scalping', label:'Scalping (1m / 5m / 15m, stop serré)' },
@@ -2190,7 +2190,7 @@ function PriceChart({ candles, levels, signal, height, symbol, tf, provider, rep
     const graph=window.FiveTradeChartSeries;
     const known=new Set((candles||[]).filter(b=>b.closed===true).map(b=>Math.floor(b.t/1000)));
     const marks=(aiAnnotations?.markers||[]).filter(m=>known.has(Number(m.time))).slice(-4).map(m=>({time:Number(m.time),position:m.position||'belowBar',shape:m.shape||'circle',color:m.color||'#a78bfa',text:m.text||'Motif'}));
-    const step=({'1m':60000,'5m':300000,'15m':900000,'30m':1800000,'1h':3600000,'4h':14400000,'1d':86400000})[tf];
+    const step=({'1m':60000,'5m':300000,'15m':900000,'30m':1800000,'1h':3600000,'2h':7200000,'4h':14400000,'8h':28800000,'1d':86400000})[tf];
     const tAt=signal&&graph?.markerTime(candles,signal,step);
     if(Number.isFinite(tAt)){
       const buy=signal.direction==='BUY'||signal.sens==='long'||signal.direction==='long';
@@ -4728,7 +4728,7 @@ function MarketScreenerBar({ actifs, currentSymbol, onSelect }) {
 
 // ── Matrice de Confluence Multi-Timeframe ──────────────────────────────
 function MultiTimeframeBar({ currentTf, onSelectTf, confluence }) {
-  const tfs = ['1m', '5m', '15m', '1h', '4h'];
+  const tfs = ['1m', '5m', '15m', '30m', '1h', '2h', '4h', '8h', '1d'];
   const confScore = confluence && Number.isFinite(confluence.score) ? Math.round(confluence.score * 100) : null;
   const sensConf = confluence && confluence.direction ? confluence.direction : null;
   const colSens = sensConf === 'BUY' || sensConf === 'long' ? 'var(--ok)' : sensConf === 'SELL' || sensConf === 'short' ? 'var(--bad)' : 'var(--muted)';
@@ -4825,7 +4825,7 @@ function StrategyAlignmentPanel({snapshot,symbol,tf,provider}){
   const rows=Object.entries(data?.confluencesStrategie||{});
   const roles={contexte:'Contexte',setup:'Zone / préparation',confirmation:'Confirmation',execution:'Entrée',refinement:'Affinement facultatif',surveillance:'Surveillance'};
   const direction=d=>d==='BUY'||d==='BULLISH'?'Haussier':d==='SELL'||d==='BEARISH'?'Baissier':d==='MIXED'?'Mixte':'Neutre / absent';
-  const unit=x=>({ '1m':'M1','5m':'M5','15m':'M15','30m':'M30','1h':'H1','4h':'H4','1d':'D1'})[x]||String(x||'').toUpperCase();
+  const unit=x=>({ '1m':'M1','5m':'M5','15m':'M15','30m':'M30','1h':'H1','2h':'H2','4h':'H4','8h':'H8','1d':'D1'})[x]||String(x||'').toUpperCase();
   const macro=data?.fundamentalContext;
   const candidateName=id=>data?.selection?.candidates?.find(x=>x.id===id)?.titre||(data?.strategieAppliquee?.id===id?data.strategieAppliquee.titre:null)||id;
   return <section className="panel" style={{padding:14,display:'grid',gap:10}} aria-label="Alignement par stratégie">
@@ -5118,7 +5118,7 @@ function LiveMarket({ onToJournal }) {
     return window.FiveTradeChartSeries?.chartTpo(tpoPacket,candles,{symbol,provider,timeframe:tf})??null;
   },[calqueTpo,observedChartScope,chartScope,offline,tpoPacket,candles,symbol,provider,tf]);
   const marketKey=JSON.stringify([symbol,tf,provider,profondeur]);
-  const referenceOptions=({'1d':[],'1h':['1d'],'15m':['4h'],'5m':['4h','1h'],'1m':['15m']})[tf]||[];
+  const referenceOptions=({'1d':[],'8h':['1d'],'2h':['1d','4h'],'1h':['1d'],'15m':['4h'],'5m':['4h','1h'],'1m':['15m']})[tf]||[];
   const referenceTf=referenceOptions.includes(crtReference)?crtReference:'';
   const crtKey=JSON.stringify([chartScope,referenceTf]);
   useEffect(()=>{
@@ -6636,7 +6636,7 @@ function ResearchWorkbench() {
     h('div',{className:'research-head'},h('div',null,h('div',{className:'research-eyebrow'},'RECHERCHE QUANTITATIVE'),h('h2',null,'Laboratoire de stratégies'),h('p',null,'Comparer sans modifier le moteur live. Les résultats restent exploratoires.')),h('span',{className:'research-state'},'OBSERVATION UNIQUEMENT')),
     h('div',{className:'research-controls'},
       h('label',null,'Instrument',h('select',{className:'fld',value:market,disabled:!!busy||loading,onChange:e=>chooseMarket(e.target.value)},h('option',{value:''},'Choisir un marché'),markets.map(m=>h('option',{key:m.provider+'|'+m.symbol,value:m.provider+'|'+m.symbol},(m.label||m.symbol)+' · '+m.provider)))),
-      h('label',null,'Unité',h('select',{className:'fld',value:tf,disabled:!!busy,onChange:e=>{setTf(e.target.value);reset();}},['1m','5m','15m','30m','1h','4h','1d'].map(t=>h('option',{key:t,value:t},t)))),
+      h('label',null,'Unité',h('select',{className:'fld',value:tf,disabled:!!busy,onChange:e=>{setTf(e.target.value);reset();}},['1m','5m','15m','30m','1h','2h','4h','8h','1d'].map(t=>h('option',{key:t,value:t},t)))),
       h('label',null,'Historique',h('select',{className:'fld',value:source,disabled:!!busy,onChange:e=>{setSource(e.target.value);setResult(null);}},h('option',{value:'provider'},'Fournisseur · 800'),h('option',{value:'archive'},'Archive PostgreSQL · 2 400')))),
     h('div',{className:'research-actions'},h('button',{type:'button',className:'btn sm',disabled:!selected||!!busy,onClick:()=>run('context')},busy==='context'?'Analyse…':'Vérifier le marché'),h('button',{type:'button',className:'btn sm',disabled:!selected||!ids.length||!!busy,onClick:()=>run('research')},busy==='research'?'Simulation…':'Lancer walk-forward')),
     h('div',{className:'research-strategies'},h('strong',null,'Stratégies · '+ids.length+'/4'),loading?h('p',null,'Chargement…'):profiles.length?profiles.map(p=>h('label',{key:p.id,className:'research-strategy'},h('input',{type:'checkbox',checked:ids.includes(p.id),disabled:!!busy||(!ids.includes(p.id)&&ids.length>=4),onChange:()=>toggle(p.id)}),h('span',null,p.titre||p.id,h('small',null,(p.marches||[]).join(', ')||'Marchés non déclarés')))):h('p',null,'Aucune stratégie exécutable.')),
@@ -6754,7 +6754,7 @@ function BacktestPanel() {
             ))}
         </select>
         <select className="fld" aria-label="Unité de temps du backtest" style={{ width:90, fontSize:12 }} value={tf} disabled={busy} onChange={e => {setTf(e.target.value);setRes(null);}}>
-          {['1m','5m','15m','30m','1h','4h','1d'].map(t => <option key={t} value={t}>{t}</option>)}
+          {['1m','5m','15m','30m','1h','2h','4h','8h','1d'].map(t => <option key={t} value={t}>{t}</option>)}
         </select>
         <select className="fld" aria-label="Pas d'évaluation" style={{ width:150, fontSize:12 }} value={pas} disabled={busy} onChange={e => {setPas(Number(e.target.value));setRes(null);}}>
           <option value={1}>pas 1 (précis, lent)</option>
@@ -7610,7 +7610,7 @@ function TradingViewChart({ symbole, tf, height }) {
       </div>
     );
   }
-  const intervalle = ({ '1m':'1', '5m':'5', '15m':'15', '30m':'30', '1h':'60', '4h':'240', '1d':'D' })[tf] || '5';
+  const intervalle = ({ '1m':'1', '5m':'5', '15m':'15', '30m':'30', '1h':'60', '2h':'120', '4h':'240', '8h':'480', '1d':'D' })[tf] || '5';
   const src = 'https://s.tradingview.com/widgetembed/'
     + `?symbol=${encodeURIComponent(symbole)}`
     + `&interval=${intervalle}`
@@ -7736,7 +7736,7 @@ function PanneauScan() {
       <div style={{ display: 'flex', gap: 9, alignItems: 'center', flexWrap: 'wrap', marginBottom: 12 }}>
         <select className="fld" aria-label="Unité du scan" style={{ margin: 0, width: 'auto' }}
           value={tf} onChange={e => setTf(e.target.value)}>
-          {['5m', '15m', '1h', '4h'].map(t => <option key={t} value={t}>{t}</option>)}
+          {['5m', '15m', '1h', '2h', '4h', '8h'].map(t => <option key={t} value={t}>{t}</option>)}
         </select>
         <select className="fld" aria-label="Stratégie appliquée au scan" style={{ margin: 0, width: 'auto', maxWidth: 260 }}
           value={choix} onChange={e => setChoix(e.target.value)}>
@@ -9238,7 +9238,7 @@ function Outils() {
           <div>
             <label className="lbl">Unité</label>
             <select className="fld" aria-label="Unité de temps de l'outil" value={tf} onChange={e=>setTf(e.target.value)}>
-              {['1m','5m','15m','1h','4h','1d'].map(t => <option key={t} value={t}>{t}</option>)}
+              {['1m','5m','15m','30m','1h','2h','4h','8h','1d'].map(t => <option key={t} value={t}>{t}</option>)}
             </select>
           </div>
           {/* Les signaux de stratégie perdent de l'argent en quotidien

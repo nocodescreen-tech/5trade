@@ -1,6 +1,6 @@
 'use strict';
 (function(root){
- const steps={'1m':60000,'5m':300000,'15m':900000,'30m':1800000,'1h':3600000,'4h':14400000,'1d':86400000};
+ const steps={'1m':60000,'5m':300000,'15m':900000,'30m':1800000,'1h':3600000,'2h':7200000,'4h':14400000,'8h':28800000,'1d':86400000};
  const valid=v=>Number.isFinite(v)&&v>0;
  const same=(a,b)=>a&&b&&a.symbol===b.symbol&&a.provider===b.provider&&a.timeframe===b.timeframe;
  function inspect({scope,candles=[],drawings,quote,snapshot,offline=false,now=Date.now()}={}){

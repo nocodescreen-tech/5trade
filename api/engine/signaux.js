@@ -440,7 +440,7 @@ function signalStrategie(candles, meta, profil, options={}) {
       at: Number(v.at),
       candleOpenAt: Number(v.at),
       candleCloseAt: (() => {
-        const stepMap = { '1m': 60000, '5m': 300000, '15m': 900000, '30m': 1800000, '1h': 3600000, '4h': 14400000, '1d': 86400000 };
+        const { TF_MS: stepMap } = require('../core/timeframes');
         const step = stepMap[String(meta?.timeframe || '').toLowerCase()];
         return step ? Number(v.at) + step : Number(v.at);
       })()

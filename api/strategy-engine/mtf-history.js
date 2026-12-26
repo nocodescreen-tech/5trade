@@ -3,6 +3,9 @@ const crypto=require('node:crypto');
 const O=require('./orchestrateur-tf');
 const Monitoring=require('./monitoring-profile');
 const Sessions=require('./research-session-gaps');
+async function fetchResearchSeries(market,symbol,tf,count,provider){
+  return typeof market.getResearchCandles==='function'?market.getResearchCandles(symbol,tf,count,provider):market.getCandles(symbol,tf,count,provider);
+}
 const describe=q=>q.problemes.filter(p=>p.gravite==='critique').map(p=>p.detail).join(' ; ');
 const error=(message,code=422)=>Object.assign(new Error(message),{code});
 function sourceUnits(profiles,tf){
@@ -22,14 +25,26 @@ function sourceUnits(profiles,tf){
   return [...units.values()];
 }
 function requiredUnits(profiles,tf){return sourceUnits(profiles,tf).filter(unit=>unit.required).map(x=>x.unit);}
-async function prepare({candles,profiles,symbol,tf,provider,archive=null,market,quality,signals,fenetre=60,allowVerifiedClosures=false,rolePipeline=signals===require('../engine/signals')}){
+async function prepare({candles,profiles,symbol,tf,provider,archive=null,market,quality,signals,fenetre=60,allowVerifiedClosures=false,fetchSeries=null,calendar=new Map(),repairEvidence={},rolePipeline=signals===require('../engine/signals')}){
   if(!symbol||!provider||!market.TF_MS[tf]||!Number.isInteger(fenetre)||fenetre<60||!Array.isArray(candles)||candles.length<=fenetre)
     throw error('Historique de base ou fournisseur insuffisant');
   const units=sourceUnits(profiles,tf);
   const lastClose=candles.at(-1).t+market.TF_MS[tf];
   const baseQuality=quality.analyserClotures(candles,{timeframe:tf,maintenant:lastClose,historique:true});
-  if(lastClose>Date.now()||!baseQuality.ok)
-    throw error('Historique de base non fiable : '+tf+' — '+(describe(baseQuality)||'clôture future'));
+  async function checked(bars,unit,q,kind,requested){
+    const duration=market.TF_MS[unit];
+    const proof=allowVerifiedClosures?await Sessions.inspect({market,symbol,provider,rows:bars,step:duration,quality:q,calendar}):{receipts:[]};
+    const aligned=!allowVerifiedClosures||!['deriv','binance'].includes(provider)||bars.every(b=>b.t%duration===0);
+    const tailCovered=unit===tf||!allowVerifiedClosures||lastClose-(bars.at(-1)?.t+duration)<duration;
+    const ok=aligned&&tailCovered&&Sessions.permit(bars,duration,q,proof.receipts,{strict:allowVerifiedClosures,symbol});
+    const meta={timeframe:unit,requested,count:bars.length,first:bars[0]?.t,last:bars.at(-1)?.t,
+      sha256:crypto.createHash('sha256').update(JSON.stringify(bars)).digest('hex'),
+      ...(allowVerifiedClosures?{fermeturesConfirmees:proof.receipts,trousReels:proof.trousReels,trousNonVerifies:proof.trousNonVerifies,
+        segmentsRepares:repairEvidence[unit]||[],etatSynchronisation:ok?'verifie':'incomplet'}:{})};
+    if(!ok||lastClose>Date.now())throw Object.assign(error(kind+' non fiable : '+unit+' — '+(describe(q)||proof.reason||(!aligned?'horodatage UTC hors grille':!tailCovered?'couverture de fin insuffisante':'clôture future'))+(describe(q)&&proof.reason?' ; '+proof.reason:'')),{historyQuality:meta});
+    return {meta,receipts:proof.receipts};
+  }
+  const base=await checked(candles,tf,baseQuality,'Historique de base',candles.length);
   const firstDecision=candles[fenetre-1].t+market.TF_MS[tf];
   const series=Object.create(null),dataMtf=[];
   for(const {unit,required} of units){
@@ -41,30 +56,22 @@ async function prepare({candles,profiles,symbol,tf,provider,archive=null,market,
       let bars;
       if(archive)bars=await archive.read(symbol,unit,provider,{limite:needed,jusqua:lastClose-duration});
       else{
-        const feed=await market.getCandles(symbol,unit,needed,provider);
+        const feed=await (fetchSeries?fetchSeries(symbol,unit,needed,provider):market.getCandles(symbol,unit,needed,provider));
         if(!feed||feed.offline||feed.source==='cache'||feed.provider!==provider)throw error('Historique MTF indisponible : '+unit,503);
         bars=feed.candles;
       }
       bars=O.cloturesA(bars,unit,lastClose);
       if(O.cloturesA(bars,unit,firstDecision).length<20)throw error('Couverture historique MTF insuffisante : '+unit);
       const q=quality.analyserClotures(bars,{timeframe:unit,maintenant:lastClose,historique:true});
-      let receipts=[];
-      if(!q.ok){
-        const proof=allowVerifiedClosures?await Sessions.verify({market,symbol,provider,rows:bars,step:duration,quality:q}):{receipts:[]};
-        receipts=proof.receipts;
-        if(!Sessions.permit(bars,duration,q,receipts))
-          throw error('Historique MTF non fiable : '+unit+' — '+describe(q)+(proof.reason?' ; '+proof.reason:''));
-      }
-      series[unit]={provider,candles:bars,...(receipts.length?{sessionClosureReceipts:receipts}:{})};
-      dataMtf.push({timeframe:unit,count:bars.length,first:bars[0].t,last:bars.at(-1).t,
-        sha256:crypto.createHash('sha256').update(JSON.stringify(bars)).digest('hex'),
-        ...(receipts.length?{fermeturesConfirmees:receipts}:{})});
+      const {meta,receipts}=await checked(bars,unit,q,'Historique MTF',needed);
+      series[unit]={provider,candles:bars,...(allowVerifiedClosures?{sessionClosureReceipts:receipts,strictSessionCoverage:true}:{})};
+      dataMtf.push(meta);
     }catch(e){
       if(required)throw e;
-      dataMtf.push({timeframe:unit,optional:true,unavailable:true,reason:String(e.message).slice(0,160)});
+      dataMtf.push({...e.historyQuality,timeframe:unit,optional:true,unavailable:true,reason:String(e.message).slice(0,160)});
     }
   }
-  return {dataMtf,series,confluenceHistorique:createConfluence({tf,provider,symbol,series,quality,signals,rolePipeline})};
+  return {dataBase:base.meta,dataMtf,series,baseReceipts:allowVerifiedClosures?base.receipts:undefined,confluenceHistorique:createConfluence({tf,provider,symbol,series,baseReceipts:allowVerifiedClosures?base.receipts:undefined,quality,signals,rolePipeline})};
 }
 // Validated archives are strictly chronological. Limit each lookup to the
 // exact same last 300 closed bars consumed by the historical orchestrator.
@@ -76,7 +83,7 @@ function closedWindow(bars,step,at,limit=300){
   }
   return bars.slice(Math.max(0,lo-limit),lo);
 }
-function createConfluence({tf,provider,symbol,series,quality,signals,rolePipeline=signals===require('../engine/signals')}){
+function createConfluence({tf,provider,symbol,series,baseReceipts,quality,signals,rolePipeline=signals===require('../engine/signals')}){
   const entries=Object.entries(series||{}).map(([unit,feed])=>{
     const step=O.minutes(unit)*60000,bars=feed.candles;
     if(!Number.isFinite(step)||step<=0||!Array.isArray(bars)||bars.some((c,i)=>!c||c.closed!==true||!Number.isFinite(c.t)||(i>0&&c.t<=bars[i-1].t)))throw error('Historique MTF non chronologique : '+unit);
@@ -87,11 +94,13 @@ function createConfluence({tf,provider,symbol,series,quality,signals,rolePipelin
     ...(rolePipeline?{symbol,signals}:{}),
     qualite:(bars,unit,time)=>{
       const q=quality.analyserClotures(bars,{timeframe:unit,maintenant:time});
-      const receipts=series?.[unit]?.sessionClosureReceipts;
+      const receipts=unit===tf?baseReceipts:series?.[unit]?.sessionClosureReceipts;
+      const strict=unit===tf?Array.isArray(baseReceipts):series?.[unit]?.strictSessionCoverage===true;
+      if(strict)return Array.isArray(receipts)&&receipts.every(r=>r.symbol===symbol)&&Sessions.permit(bars,O.minutes(unit)*60000,q,receipts,{strict:true,symbol});
       return q.ok||(provider==='deriv'&&Array.isArray(receipts)&&receipts.every(r=>r.symbol===symbol)&&
         Sessions.permit(bars,O.minutes(unit)*60000,q,receipts));
     },
     detecter:(bars,unit,profil)=>signals.detect(bars,{symbol,timeframe:unit},{...profil,strict:true})
   });
 }
-module.exports={requiredUnits,prepare,createConfluence,closedWindow};
+module.exports={requiredUnits,prepare,createConfluence,closedWindow,fetchResearchSeries};

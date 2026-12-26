@@ -8,7 +8,7 @@ const EventBus = require('../core/event-bus');
 const { runAutoQualification } = require('../strategy-engine/auto-qualifier');
 const { runOosBacktestLoop } = require('../engine/oos-backtest-loop');
 
-function registerArchiveSyncRoutes(app, { requireAuth, loadAllStrategies, saveStrategy } = {}) {
+function registerArchiveSyncRoutes(app, { requireAuth, loadAllStrategies, saveStrategy, qualifyExact } = {}) {
   if (!app || typeof app.post !== 'function') throw Error('Express app requis');
   const auth = typeof requireAuth === 'function' ? requireAuth : (_req, _res, next) => next();
 
@@ -90,13 +90,17 @@ function registerArchiveSyncRoutes(app, { requireAuth, loadAllStrategies, saveSt
         if(!candidate.ok)throw Error(candidate.motif);
         const profiles=[{...candidate.profil,id:doc.id}];
         const repo=Archive.repository();await repo.init();
-        const asOf=Date.now(),step=Market.TF_MS[tf];
+        const Quality=require('../data-engine/quality'), Repair=require('../strategy-engine/history-repair');
+        const asOf=Date.now(),step=Market.TF_MS[tf],calendar=new Map(),repairEvidence={};
         async function sync(unit,count){
           const meta=await Historique.telecharger({symbol,tf:unit,nombre:count,provider});
           if(meta.provider!==provider)throw Error('Historique hors fournisseur');
           const bars=Historique.charger(provider,symbol,unit).filter(x=>x.closed===true&&Number.isFinite(x.t)&&x.t+Market.TF_MS[unit]<=asOf);
-          const written=await repo.write(symbol,unit,provider,bars);
+          const written=await repo.write(symbol,unit,provider,bars,asOf,{preserveRevisions:true});
           if(!written?.ok)throw Error('Écriture PostgreSQL non confirmée : '+unit);
+          const result=await Repair.repair({repo,history:Historique,market:Market,quality:Quality,symbol,provider,tf:unit,limit:count,asOf,calendar});
+          repairEvidence[unit]=result.segmentsRepares;
+          if(!result.ok)throw Object.assign(Error('Historique MTF non fiable : '+unit+' — '+(result.proof.reason||result.q.problemes.filter(x=>x.gravite==='critique').map(x=>x.detail).join(' ; '))),{historyQuality:{timeframe:unit,requested:count,count:result.rows.length,first:result.rows[0]?.t,last:result.rows.at(-1)?.t,fermeturesConfirmees:result.proof.receipts,trousReels:result.proof.trousReels,trousNonVerifies:result.proof.trousNonVerifies,segmentsRepares:result.segmentsRepares,etatSynchronisation:'incomplet'}});
         }
         await sync(tf,nombre+1);
         const candles=await repo.read(symbol,tf,provider,{limite:nombre,jusqua:asOf-step});
@@ -109,10 +113,14 @@ function registerArchiveSyncRoutes(app, { requireAuth, loadAllStrategies, saveSt
           if(count>50000)throw Error('Historique trop ancien : '+unit);
           await sync(unit,count);
         }
-        const verified=await MTF.prepare({candles,profiles,symbol,tf,provider,archive:repo,market:Market,quality:require('../data-engine/quality'),signals:Signals});
+        const verified=await MTF.prepare({candles,profiles,symbol,tf,provider,archive:repo,market:Market,quality:Quality,signals:Signals,allowVerifiedClosures:true,calendar,repairEvidence});
+        let qualification=null;
+        // Never promote the research replay by itself. Only the independent
+        // operational evaluator may issue a formal proof; its gates remain intact.
+        if(typeof qualifyExact==='function')try{const result=await qualifyExact({id:doc.id,symbol,provider,tf});qualification={attempted:true,qualified:result.qualified===true,id:result.id,reasons:result.reasons};}catch(e){qualification={attempted:true,qualified:false,reason:String(e.message).slice(0,220)};}
         return res.json({success:true,symbol,provider,tf,obtenues:candles.length,pgSynced:true,jours:+((end-start)/86400000).toFixed(1),
-          coverage:[{timeframe:tf,count:candles.length,first:start,last:candles.at(-1).t},...verified.dataMtf],publicationAutorisee:false});
-      }catch(e){return res.status(422).json({success:false,error:String(e.message).slice(0,220)});}
+          coverage:[{...verified.dataBase,requested:nombre},...verified.dataMtf],qualification,publicationAutorisee:false});
+      }catch(e){return res.status(422).json({success:false,error:String(e.message).slice(0,300),...(e.historyQuality?{historyQuality:e.historyQuality}:{})});}
     }
 
     if(b.multiTimeframe===true){

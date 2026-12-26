@@ -108,7 +108,7 @@ module.exports=function monter(app,{requireAuth,Market,actifs=Instruments.obteni
       doc:{id:doc.id,title:doc.title,content:doc.content},reglages,fees,train,test,maxFolds},{signal:abort.signal});
    }finally{res.removeListener?.('close',cancel);}
    if(res.destroyed)return;
-   const report={success:result.ok,...result,mode:'variante_recherche',publicationAutorisee:false,liaison,instrument:{symbol,provider:'deriv',timeframe:'5m'},
+   const report={success:result.ok,...result,mode:'variante_recherche',publicationAutorisee:false,liaison,fees,instrument:{symbol,provider:'deriv',timeframe:'5m'},
     data:{count:fenetre.length,requested:n,source,from:start,to:end,sha256:W.hash(fenetre)},
     evidence:{schema:1,ficheId:doc.id,ficheHash:liaison.ficheSha256,feeHash:W.hash(fees),train,test,maxFolds,publicationAutorisee:false},
     preparation:{origine,reglages,...(regle?{regle}:{})},

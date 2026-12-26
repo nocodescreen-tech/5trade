@@ -103,7 +103,7 @@ async function lire(symbole, timeframe, options = {}) {
 async function couverture(symbole = null) {
   if (!(await disponible())) return { disponible: false, series: [] };
   const sql = DB.client();
-  const TF_MS = { '1m': 60000, '5m': 300000, '15m': 900000, '30m': 1800000, '1h': 3600000, '4h': 14400000, '1d': 86400000 };
+  const { TF_MS } = require('../core/timeframes');
   try {
     const lignes = symbole
       ? await sql`select symbole, timeframe, count(*)::int as n, min(t) as premier, max(t) as dernier

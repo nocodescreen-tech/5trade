@@ -1,7 +1,7 @@
 'use strict';
 (function(root){
- const durations={'1m':60e3,'5m':300e3,'15m':900e3,'30m':1800e3,'1h':3600e3,'4h':14400e3,'1d':86400e3,'1w':604800e3};
- const labels={'1m':'M1','5m':'M5','15m':'M15','30m':'M30','1h':'H1','4h':'H4','1d':'D1','1w':'W1'};
+ const durations={'1m':60e3,'5m':300e3,'15m':900e3,'30m':1800e3,'1h':3600e3,'2h':7200e3,'4h':14400e3,'8h':28800e3,'1d':86400e3,'1w':604800e3};
+ const labels={'1m':'M1','5m':'M5','15m':'M15','30m':'M30','1h':'H1','2h':'H2','4h':'H4','8h':'H8','1d':'D1','1w':'W1'};
  const version='crt-observation-v1';
  const sane=x=>Number.isSafeInteger(x.t)&&[x.o,x.h,x.l,x.c].every(p=>Number.isFinite(p)&&p>0)&&x.h>=Math.max(x.o,x.c,x.l)&&x.l<=Math.min(x.o,x.c,x.h);
  function closedAt(bars,d,now){

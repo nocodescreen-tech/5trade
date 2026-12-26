@@ -6,7 +6,9 @@ const TF_ALIASES = {
   M15: '15m', '15M': '15m',
   M30: '30m', '30M': '30m',
   H1: '1h', '1H': '1h', '60': '1h',
+  H2: '2h', '2H': '2h', '120': '2h',
   H4: '4h', '4H': '4h', '240': '4h',
+  H8: '8h', '8H': '8h', '480': '8h',
   D1: '1d', '1D': '1d', D: '1d'
 };
 
@@ -16,7 +18,9 @@ const MARKET_TO_LABEL = {
   '15m': 'M15',
   '30m': 'M30',
   '1h': 'H1',
+  '2h': 'H2',
   '4h': 'H4',
+  '8h': 'H8',
   '1d': 'D1'
 };
 
@@ -38,7 +42,7 @@ function resolvePairSymbol(pair) {
 
 function buildVisionPrompt({ pair, timeframes = [], autoDetect = false, notes = '', fileCount = 1 } = {}) {
   const tfLine = autoDetect || !timeframes.length || timeframes.includes('AUTO')
-    ? `AUTO-DÉTECTION REQUISE : lis le symbole exact et l'unité de temps (M1, M5, M15, M30, H1, H4, D1) affichés dans l'en-tête de CHAQUE capture (dans l'ordre des ${fileCount} image(s)).`
+    ? `AUTO-DÉTECTION REQUISE : lis le symbole exact et l'unité de temps (M1, M5, M15, M30, H1, H2, H4, H8, D1) affichés dans l'en-tête de CHAQUE capture (dans l'ordre des ${fileCount} image(s)).`
     : `Timeframes fournis (dans l'ordre des images) : ${timeframes.join(', ')}`;
 
   const headerBlock = autoDetect || !timeframes.length || timeframes.includes('AUTO')
@@ -90,7 +94,7 @@ function parseAutoDetect(visionText, fallbackPair = 'XAUUSD', fallbackTimeframes
   }
 
   if (!detectedTfs.length) {
-    const found = text.match(/\b(M1|M5|M15|M30|H1|H4|D1|1m|5m|15m|30m|1h|4h|1d)\b/g) || [];
+    const found = text.match(/\b(M1|M5|M15|M30|H1|H2|H4|H8|D1|1m|5m|15m|30m|1h|2h|4h|8h|1d)\b/g) || [];
     const seen = [];
     for (const tok of found) {
       const norm = normalizeTimeframe(tok);

@@ -266,7 +266,7 @@ function autoCompleteStrategy(doc, { now = () => new Date().toISOString() } = {}
   return { strategy: next, changed: true, addedFields };
 }
 
-const VALID_TFS = new Set(['1m', '5m', '15m', '30m', '1h', '4h', '1d']);
+const VALID_TFS = new Set(require('../core/timeframes').TIMEFRAMES);
 const VALID_RULES = new Set(['R1', 'R2', 'R3', 'R4', 'R7', 'R8']);
 const VALID_STYLES = new Set(['scalping', 'intraday', 'swing']);
 const VALID_MARKETS = new Set(['forex', 'crypto', 'indices', 'metaux', 'synthetique', '*']);
@@ -290,7 +290,7 @@ async function inferWithAI(doc, analyserIA) {
     'Tu es un ingénieur quantitatif. Extrais UNIQUEMENT un objet JSON valide pour rendre cette stratégie de trading exécutable.',
     'Champs attendus :',
     '- style: "scalping" | "intraday" | "swing"',
-    '- timeframes: tableau de 1 à 3 valeurs parmi ["1m","5m","15m","30m","1h","4h","1d"]',
+    '- timeframes: tableau de 1 à 3 valeurs parmi ["1m","5m","15m","30m","1h","2h","4h","8h","1d"]',
     '- regles: tableau de 2 à 4 valeurs parmi ["R1","R2","R3","R4","R7","R8"] (R1=balayage liquidité, R2=structure/tendance/MA/BOS, R3=zone FVG/OB/S&R/retest, R4=range, R7=momentum/impulsion/RSI/MACD, R8=extension)',
     '- marches: tableau parmi ["forex","crypto","indices","metaux","synthetique","*"]',
     '- atrStop: nombre entre 0.5 et 4',

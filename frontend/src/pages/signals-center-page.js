@@ -58,8 +58,8 @@
     const formatScope=s=>({'symbol:xauusd':'XAUUSD seulement','synthetique:deriv':'Synthétiques Deriv seulement','*':'Sans restriction déclarée'})[s]||s;
     const activeProfile=profiles.find(p=>p.id===profile);
     const declaration=activeProfile?.timeframesDeclares;
-    const canonical=u=>{const raw=String(u||'').toLowerCase();const alias={m1:'1m',m5:'5m',m15:'15m',m30:'30m',h1:'1h',h4:'4h',d1:'1d'};return alias[raw]||raw;};
-    const available=['1m','5m','15m','30m','1h','4h','1d'];
+    const canonical=u=>{const raw=String(u||'').toLowerCase();const alias={m1:'1m',m5:'5m',m15:'15m',m30:'30m',h1:'1h',h2:'2h',h4:'4h',h8:'8h',d1:'1d'};return alias[raw]||raw;};
+    const available=['1m','5m','15m','30m','1h','2h','4h','8h','1d'];
     const explicit=declaration&&!Array.isArray(declaration)?(declaration.execution??declaration.entree):null;
     const ranked=Array.isArray(declaration)?declaration.map(canonical).filter(x=>available.includes(x)).sort((a,b)=>available.indexOf(a)-available.indexOf(b)):[];
     const units=explicit?(Array.isArray(explicit)?explicit:[explicit]).map(canonical).filter(x=>available.includes(x)):ranked.length?[ranked[0]]:available;
