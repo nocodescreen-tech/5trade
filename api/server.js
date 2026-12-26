@@ -4406,6 +4406,7 @@ app.get('/api/backtest/walk-forward/candidates',requireAuth,async(req,res)=>{
 app.post('/api/backtest/walk-forward',requireAuth,async(req,res)=>{
   if(validationChronologiqueEnCours)return res.status(429).json({success:false,error:'Recherche déjà en cours'});
   const b=req.body||{},symbol=typeof b.symbol==='string'?b.symbol.trim():'',provider=typeof b.provider==='string'?b.provider.trim():'',tf=typeof b.tf==='string'?b.tf:'5m';
+  if(tf==='1w')return res.status(422).json({success:false,code:'W1_RESEARCH_DATA_ONLY',error:'W1 Binance : données et archives disponibles dans Quant Lab, rejeu causal et qualification non validés.',publicationAutorisee:false});
   if(b.source!==undefined && !['archive','live'].includes(b.source))
     return res.status(400).json({success:false,code:'WALK_FORWARD_SOURCE_INVALID',error:'Source historique invalide : choisissez Fournisseur live ou Archive locale.'});
   const archived=b.source==='archive';
@@ -4465,6 +4466,7 @@ app.post('/api/backtest/walk-forward',requireAuth,async(req,res)=>{
 app.post('/api/backtest/walk-forward/universal',requireAuth,async(req,res)=>{
   if(validationChronologiqueEnCours)return res.status(429).json({success:false,error:'Recherche déjà en cours'});
   const b=req.body||{},symbol=typeof b.symbol==='string'?b.symbol.trim():'',provider=typeof b.provider==='string'?b.provider.trim():'',tf=typeof b.tf==='string'?b.tf:'5m';
+  if(tf==='1w')return res.status(422).json({success:false,code:'W1_RESEARCH_DATA_ONLY',error:'W1 Binance : données et archives disponibles dans Quant Lab, rejeu causal et qualification non validés.',publicationAutorisee:false});
   const id=typeof b.strategyId==='string'?b.strategyId.trim():(Array.isArray(b.strategyIds)?String(b.strategyIds[0]||'').trim():'');
   if(!symbol||!provider||!Market.TF_MS[tf]||!id)return res.status(400).json({success:false,error:'Instrument, fournisseur, unité et stratégie requis'});
   if(b.source!==undefined&&!['archive','live'].includes(b.source))return res.status(400).json({success:false,error:'Source historique invalide'});
@@ -4527,6 +4529,7 @@ app.post('/api/backtest/walk-forward/universal',requireAuth,async(req,res)=>{
   finally{validationChronologiqueEnCours=false;}
 });
 require('./routes/strategies-research')(app,{requireAuth,Market});
+require('./routes/weekly-research').registerWeeklyResearchRoutes(app,{requireAuth});
 require('./routes/archive-sync').registerArchiveSyncRoutes(app,{requireAuth,loadAllStrategies:typeof loadAllStrategies==='function'?loadAllStrategies:undefined,saveStrategy:typeof saveStrategy==='function'?saveStrategy:undefined,qualifyExact:scope=>operationalQualification.evaluate(scope)});
 require('./routes/chart-ai').registerChartAiRoutes(app,{requireAuth,Market,Patterns:require('./engine/patterns'),analyserIA:(typeof analyserIA==='function'&&(process.env.NVIDIA_API_KEY||process.env.GEMINI_API_KEY))?analyserIA:null,filtreCalendrier:typeof filtreCalendrier==='function'?filtreCalendrier:undefined,loadAllStrategies:typeof loadAllStrategies==='function'?loadAllStrategies:undefined});
 require('./routes/stream').registerStreamRoutes(app,{requireAuth});

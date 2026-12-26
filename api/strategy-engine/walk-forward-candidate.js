@@ -11,6 +11,7 @@ function inspecter(doc,{symbol,provider,tf},profileFor,version=null){
   const roles=O.rolesDe({timeframes:p.timeframesDeclares??p.timeframes});
   const units=O.ORDRE_ROLES.flatMap(role=>roles[role]).map(O.tfCanonique);
   const manquants=[...(p.manquants||[])];
+  if(units.includes('1w')||tf==='1w')manquants.push('W1 : lecture native Binance seulement ; parcours MTF causal non validé pour le rejeu.');
   const liaison=Specialist.decrire(doc);
   if(liaison)manquants.push('Moteur spécialiste de recherche uniquement : contrat exact non pris en charge',...liaison.manquantsExact);
   if(doc.actif===false && !manquants.includes('stratégie désactivée'))manquants.push('stratégie désactivée');

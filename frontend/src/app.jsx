@@ -4727,8 +4727,8 @@ function MarketScreenerBar({ actifs, currentSymbol, onSelect }) {
 }
 
 // ── Matrice de Confluence Multi-Timeframe ──────────────────────────────
-function MultiTimeframeBar({ currentTf, onSelectTf, confluence }) {
-  const tfs = ['1m', '5m', '15m', '30m', '1h', '2h', '4h', '8h', '1d'];
+function MultiTimeframeBar({ currentTf, onSelectTf, confluence, provider }) {
+  const tfs = ['1m', '5m', '15m', '30m', '1h', '2h', '4h', '8h', '1d', ...(provider==='binance'?['1w']:[])];
   const confScore = confluence && Number.isFinite(confluence.score) ? Math.round(confluence.score * 100) : null;
   const sensConf = confluence && confluence.direction ? confluence.direction : null;
   const colSens = sensConf === 'BUY' || sensConf === 'long' ? 'var(--ok)' : sensConf === 'SELL' || sensConf === 'short' ? 'var(--bad)' : 'var(--muted)';
@@ -4754,7 +4754,7 @@ function MultiTimeframeBar({ currentTf, onSelectTf, confluence }) {
                 color: sel ? 'var(--brand-ink)' : 'var(--txt)',
                 borderColor: sel ? 'var(--brand)' : 'var(--border)'
               }}>
-              {t}
+              {t==='1w'?'W1 · données':t}
             </button>
           );
         })}
@@ -4887,6 +4887,8 @@ function LiveMarket({ onToJournal }) {
   const [symbol, setSymbol] = useState('frxXAUUSD');
   const [provider, setProvider] = useState('deriv');
   const [tf, setTf] = useState('5m');
+  const [weeklyView,setWeeklyView]=useState(false);
+  useEffect(()=>{if(provider!=='binance')setWeeklyView(false);},[provider]);
   const [liveWatches, setLiveWatches] = useState([]);
   const [liveEvents, setLiveEvents] = useState([]);
   const [mtfProfile, setMtfProfile] = useState('INTRADAY');
@@ -4895,14 +4897,16 @@ function LiveMarket({ onToJournal }) {
   const marketIntel=marketIntelResponse?.scope===intelScope?marketIntelResponse.data:null;
   const [intelRefreshKey, setIntelRefreshKey] = useState(0);
   useEffect(() => {
+    if(weeklyView)return;
     let active = true;
     api(`/market/intelligence?symbol=${encodeURIComponent(symbol)}&provider=${encodeURIComponent(provider)}&profile=${encodeURIComponent(mtfProfile)}`)
       .then(r => r.ok ? r.json().catch(() => null) : null)
       .then(d => { if (active && d?.success) setMarketIntel({scope:intelScope,data:d.intelligence || null}); })
       .catch(() => {});
     return () => { active = false; };
-  }, [symbol, provider, mtfProfile, intelRefreshKey]);
+  }, [symbol, provider, mtfProfile, intelRefreshKey,weeklyView]);
   useEffect(() => {
+    if(weeklyView){setAiAnnotations(null);setLiveWatches([]);setLiveEvents([]);return;}
     let active = true;
     setAiAnnotations(null);
     api(`/chart/annotations?symbol=${encodeURIComponent(symbol)}&tf=${encodeURIComponent(tf)}&provider=${encodeURIComponent(provider)}`)
@@ -4941,7 +4945,7 @@ function LiveMarket({ onToJournal }) {
         })
       : null;
     return () => { active = false; if (unsub) unsub(); };
-  }, [symbol, tf,provider]);
+  }, [symbol, tf,provider,weeklyView]);
   const [profondeur, setProfondeur] = useState(300);
   const [mode, setMode] = useState('auto');
   const [strategiesChoisies, setStrategiesChoisies] = useState([]);
@@ -5000,7 +5004,10 @@ function LiveMarket({ onToJournal }) {
   }, [decision, symbol]);
 
   // L’unité du graphique ne change pas la surveillance.
-  const changerTf = setTf;
+  const changerTf = unit => {
+    if(unit==='1w'){if(provider==='binance')setWeeklyView(true);return;}
+    setWeeklyView(false);setTf(unit);
+  };
 
   // Calques visuels SMC interactifs sur le graphique
   const [calqueAutoDraw,setCalqueAutoDraw]=useState(true);
@@ -5122,7 +5129,7 @@ function LiveMarket({ onToJournal }) {
   const referenceTf=referenceOptions.includes(crtReference)?crtReference:'';
   const crtKey=JSON.stringify([chartScope,referenceTf]);
   useEffect(()=>{
-    if(!geometry.crt||!calqueAutoDraw||!referenceTf)return;
+    if(weeklyView||!geometry.crt||!calqueAutoDraw||!referenceTf)return;
     const controller=new AbortController();
     let active=true;
     const pull=async()=>{try{
@@ -5134,7 +5141,7 @@ function LiveMarket({ onToJournal }) {
     }catch{if(active)setCrtSource({key:crtKey,bars:[]});}};
     pull();const interval=setInterval(pull,60_000);
     return()=>{active=false;controller.abort();clearInterval(interval);};
-  },[crtKey,geometry.crt,calqueAutoDraw]);
+  },[crtKey,geometry.crt,calqueAutoDraw,weeklyView]);
   const crtProjection=useMemo(()=>{
     if(!referenceTf)return null;
     if(crtSource?.key!==crtKey||!crtSource.bars.length||offline||observedChartScope!==chartScope)return {levels:[],reason:'Flux de référence non confirmé'};
@@ -5147,6 +5154,7 @@ function LiveMarket({ onToJournal }) {
   },[referenceTf,crtSource,crtKey,offline,observedChartScope,chartScope,candles,tf]);
   const marketKeyRef=useRef(marketKey);marketKeyRef.current=marketKey;
   const load = useCallback(async () => {
+    if(weeklyView)return;
     if(marketRequest.current?.key===marketKey)return;
     marketRequest.current?.controller.abort();
     const controller=new AbortController();
@@ -5180,16 +5188,17 @@ function LiveMarket({ onToJournal }) {
       }else{setReport(null);setVocabulaire(null);setPlaybooks(null);}
     } catch (e) { if(valid())setErr(String(e.message || e)); }
     finally{if(marketRequest.current===request)marketRequest.current=null;}
-  }, [symbol, tf, provider, profondeur,marketKey,chartScope]);
+  }, [symbol, tf, provider, profondeur,marketKey,chartScope,weeklyView]);
 
   useEffect(() => {
+    if(weeklyView)return;
     let vivant = true;
     const recharger = () => { if (vivant) load(); };
     setCandles([]);setTpoPacket(null);setReport(null);setVocabulaire(null);setPlaybooks(null);setLastUpdate(null);setOffline(true);setResult(null);
     recharger();
     const it = setInterval(recharger, 5000);
     return () => { vivant = false; clearInterval(it);marketRequest.current?.controller.abort();marketRequest.current=null; };
-  }, [load]);
+  }, [load,weeklyView]);
 
   // Raccourcis clavier pro en direct (UT 1-5, Catalogue C, Deriv D, Rafraîchir R)
   useEffect(() => {
@@ -5211,6 +5220,7 @@ function LiveMarket({ onToJournal }) {
 
   // Décision complète du moteur (arbitrage 5 niveaux) — et alignement MTF.
   useEffect(() => {
+    if(weeklyView){setDecision(null);setDecisionSnapshot(null);setConfluence(null);setVerdict(null);return;}
     let vivant = true;
     const inflight=new Set();const controller=new AbortController();
     const once=(key,fn)=>async()=>{if(inflight.has(key)||!vivant)return;inflight.add(key);try{await fn();}finally{inflight.delete(key);}};
@@ -5256,11 +5266,12 @@ function LiveMarket({ onToJournal }) {
       clearInterval(iDec); clearInterval(iVer); clearInterval(iConf);
       clearInterval(iStat); clearInterval(iJour);
     };
-  }, [paramsCommuns]);
+  }, [paramsCommuns,weeklyView]);
 
   // Le flux ne peut alimenter le graphique qu'après un hello du périmètre demandé.
   useEffect(() => {
     setLive(false);
+    if(weeklyView)return;
     let alive=true,verified=false;
     const es = new EventSource(`/api/market/stream?symbol=${encodeURIComponent(symbol)}&tf=${tf}&provider=${provider}`);
     es.addEventListener('hello', event => {
@@ -5296,11 +5307,11 @@ function LiveMarket({ onToJournal }) {
     });
     es.addEventListener('error', () => {verified=false;if(alive)setLive(false);});
     return () => {alive=false;es.close();};
-  }, [symbol, tf, provider, profondeur, chartScope]);
+  }, [symbol, tf, provider, profondeur, chartScope,weeklyView]);
 
   // Ticks bruts (prix réel).
   useEffect(() => {
-    if (!symbol) return;
+    if (!symbol||weeklyView) return;
     setTick(null); setTickRate(0); tickPrec.current = null;
     const es = new EventSource(`/api/market/ticks?symbol=${encodeURIComponent(symbol)}&provider=${provider}`);
     let recus = 0;
@@ -5316,17 +5327,18 @@ function LiveMarket({ onToJournal }) {
     es.addEventListener('error', () => {});
     const compteur = setInterval(() => { setTickRate(recus); recus = 0; }, 1000);
     return () => { clearInterval(compteur); es.close(); };
-  }, [symbol, provider]);
+  }, [symbol, provider,weeklyView]);
 
   // Verdict en direct (SSE) : repli immédiat du Decision Center.
   useEffect(() => {
     setSse(null);
+    if(weeklyView)return;
     const es = new EventSource(`/api/signals/stream?${paramsCommuns()}`);
     es.addEventListener('signal', ev => {
       try { setSse(JSON.parse(ev.data)); } catch (e) { /* trame illisible */ }
     });
     return () => es.close();
-  }, [paramsCommuns]);
+  }, [paramsCommuns,weeklyView]);
 
   const analyser = async () => {
     setBusy(true); setErr('');
@@ -5363,6 +5375,24 @@ function LiveMarket({ onToJournal }) {
       target1: (plein.objectifs || [])[0], target2: (plein.objectifs || [])[1], target3:(plein.objectifs||[])[2]
     } } : s;
   })();
+
+  // W1 observation is isolated from the operational execution timeframe.
+  if(weeklyView&&provider==='binance')return <div className="workspace-page">
+    <section className="panel" style={{padding:12,marginBottom:12}}>
+      <div style={{display:'flex',flexWrap:'wrap',gap:8,alignItems:'center'}}>
+        <b>{symbol} · Binance · W1 observation</b>
+        <select className="fld" aria-label="Instrument W1 Binance" value={symbol} onChange={ev=>setSymbol(ev.target.value)}>
+          {(meta.symbols||[]).filter(s=>s.provider==='binance').map(s=><option key={s.symbol} value={s.symbol}>{s.label} ({s.symbol})</option>)}
+        </select>
+        <button type="button" className="btn ghost sm" onClick={()=>setWeeklyView(false)}>Retour au moteur de décision</button>
+      </div>
+      <MultiTimeframeBar currentTf="1w" provider={provider} onSelectTf={changerTf} confluence={null}/>
+    </section>
+    {typeof window.WeeklyNativePanel==='function'?<window.WeeklyNativePanel key={symbol+'|'+provider} api={api} symbol={symbol} provider={provider}
+      renderChart={rows=><PriceChart candles={rows} levels={[]} signal={null} report={null} symbol={symbol} tf="1w" provider="binance"
+        height={etroi?300:430} calques={{autoDraw:false,structure:false,sweeps:false,zones:false,niveaux:false,orderflow:false,tpo:false,ema:false}}/>}/>:
+      <p role="alert">Module d’observation W1 indisponible.</p>}
+  </div>;
 
   return (
     <>
@@ -5599,7 +5629,7 @@ function LiveMarket({ onToJournal }) {
             </select>
             <select className="fld" aria-label="Unité de temps" style={{ width: 92 }}
               value={tf} onChange={e => changerTf(e.target.value)}>
-              {(meta.timeframes || []).map(t => <option key={t} value={t}>{t}</option>)}
+              {[...(meta.timeframes || []),...(provider==='binance'?['1w']:[])].map(t => <option key={t} value={t}>{t==='1w'?'W1 · données':t}</option>)}
             </select>
             <select className="fld" aria-label="Mode d'analyse" style={{ width: 148 }}
               value={mode} onChange={e => setMode(e.target.value)}
@@ -5697,7 +5727,7 @@ function LiveMarket({ onToJournal }) {
         <div className="workstation-left">
           {/* Matrice de Confluence Multi-Timeframe */}
           <div className="workspace-pane" hidden={workspaceView!=='chart'}>
-          <MultiTimeframeBar currentTf={tf} onSelectTf={t => changerTf(t)} confluence={confluence} />
+          <MultiTimeframeBar currentTf={tf} provider={provider} onSelectTf={t => changerTf(t)} confluence={confluence} />
 
           {/* Panneau Graphique Pro & Calques SMC */}
           <div className="chart-pro-panel">

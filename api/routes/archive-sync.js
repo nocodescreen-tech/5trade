@@ -71,6 +71,7 @@ function registerArchiveSyncRoutes(app, { requireAuth, loadAllStrategies, saveSt
     if (!symbol || !/^[A-Za-z0-9_.=^/-]{1,80}$/.test(symbol)) {
       return res.status(400).json({ success: false, error: 'Symbole invalide' });
     }
+    if(tf==='1w')return res.status(422).json({success:false,error:'W1 : utiliser la synchronisation hebdomadaire dédiée dans Quant Lab, sans qualification.',publicationAutorisee:false});
     if (!Object.hasOwn(Market.TF_MS, tf)) {
       return res.status(400).json({ success: false, error: 'Unité de temps invalide : ' + tf });
     }

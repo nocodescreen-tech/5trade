@@ -11,12 +11,17 @@ for(const file of ['src/app.jsx','build/app.js']){
   const start=source.indexOf('  const changerTf =');
   const end=source.indexOf('  // Calques visuels SMC',start);
   assert.ok(start!==-1&&end>start);
-  const changes=[];
+  const changes=[],weekly=[];
   const handler=vm.runInNewContext(source.slice(start,end)+'\nchangerTf',{
-   setTf:tf=>changes.push(tf),
+   setTf:tf=>changes.push(tf),setWeeklyView:v=>weekly.push(v),provider:'binance',
    api:()=>assert.fail('chart selector must not write surveillance')
   });
   for(const unit of ['1m','5m','15m','1h','4h'])handler(unit);
   assert.deepEqual(changes,['1m','5m','15m','1h','4h']);
+  handler('1w');
+  assert.deepEqual(changes,['1m','5m','15m','1h','4h']);
+  assert.equal(weekly.at(-1),true);
+  const derive=vm.runInNewContext(source.slice(start,end)+'\nchangerTf',{setTf:()=>assert.fail('W1 must not set Deriv execution'),setWeeklyView:()=>assert.fail('Deriv W1 unavailable'),provider:'deriv'});
+  derive('1w');
  });
 }

@@ -89,7 +89,9 @@ test('integrated 90-day depth respects supported timeframes and the server’s b
  assert.equal(ctx.testHistoryCount('90d','30m'),4320);
  assert.equal(ctx.testHistoryCount('90d','1d'),1000);
  assert.equal(ctx.testHistoryCount('2400','2h'),2400);
- assert.equal((source.match(/Object.keys\(quantTimeframes\)\.map/g)||[]).length,2);
+ assert.equal((source.match(/Object.keys\(quantTimeframes\)\.map/g)||[]).length,1); // integrated batch stays fixed
+ assert.equal(ctx.testTimeframes['1w'],undefined);
+ assert.match(source,/Object.keys\(quantTimeframes\),\.\.\.\(wfProvider==='binance'\?\['1w'\]:\[\]\)/);
 });
 
 test('research report distinguishes mandated volatility no-entry from a real engine error',()=>{

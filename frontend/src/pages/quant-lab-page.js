@@ -414,7 +414,9 @@
     const [proofRefresh,setProofRefresh]=useState(0);
     const [batchBusy,setBatchBusy]=useState(false);
     const [section,setSection]=useState('qualification');
-    const scope = wfSymbol.trim() ? new URLSearchParams({symbol:wfSymbol.trim(),provider:wfProvider,tf:wfTf}).toString() : '';
+    const weeklyOnly=wfTf==='1w';
+    useEffect(()=>{if(weeklyOnly&&wfProvider!=='binance')setWfTf('5m');},[wfProvider,weeklyOnly]);
+    const scope = !weeklyOnly&&wfSymbol.trim() ? new URLSearchParams({symbol:wfSymbol.trim(),provider:wfProvider,tf:wfTf}).toString() : '';
     const scoped = scope && wfCandidates?.scope === scope ? wfCandidates : null;
     const fiches = scoped?.list || [];
     const eligible = fiches.filter(p => p.eligible === true);
@@ -474,8 +476,8 @@
 
     useEffect(() => {
       setWfError('');
-      setWfResult(null);
-    }, [scope]);
+      setWfResult(null);setQualResults(null);setLoopResults(null);setWfSyncMsg('');
+    }, [scope,weeklyOnly]);
 
     const load = useCallback(async () => {
       setLoading(true);
@@ -503,7 +505,7 @@
 
     const runWalkForward = async (ev, regleRechercheId) => {
       ev.preventDefault();
-      if (wfRunning||batchBusy) return;
+      if (weeklyOnly||wfRunning||batchBusy) return;
       if (!selected) {
         setWfError('Choisissez une stratégie admissible pour ce marché et cette unité.');
         return;
@@ -545,7 +547,7 @@
     };
 
     const syncArchive = async () => {
-      if (wfSyncing || batchBusy || !wfSymbol.trim()) return;
+      if (weeklyOnly||wfSyncing || batchBusy || !wfSymbol.trim()) return;
       setWfSyncing(true);
       setWfSyncMsg('');
       setWfError('');
@@ -570,7 +572,7 @@
     };
 
     const runAutoQualify = async () => {
-      if (qualifying || batchBusy || !wfSymbol.trim()) return;
+      if (weeklyOnly||qualifying || batchBusy || !wfSymbol.trim()) return;
       setQualifying(true);
       setWfError('');
       try {
@@ -591,7 +593,7 @@
     };
 
     const runOosLoop = async () => {
-      if (loopRunning || batchBusy || !wfSymbol.trim()) return;
+      if (weeklyOnly||loopRunning || batchBusy || !wfSymbol.trim()) return;
       setLoopRunning(true);
       setWfError('');
       try {
@@ -730,9 +732,11 @@
           e('label', { htmlFor: 'wf-tf', style: { display: 'grid', gap: 4, fontSize: 12 } },
             'Timeframe',
             e('select', { id: 'wf-tf', name: 'wfTf', disabled: wfRunning, className: 'inp', value: wfTf, onChange: (ev) => setWfTf(ev.target.value) },
-              Object.keys(quantTimeframes).map((t) => e('option', { key: t, value: t }, t))
+              [...Object.keys(quantTimeframes),...(wfProvider==='binance'?['1w']:[])].map((t) => e('option', { key: t, value: t }, t==='1w'?'W1 · données Binance':t))
             )
           ),
+          weeklyOnly&&typeof global.WeeklyNativePanel==='function'&&e('div',{style:{gridColumn:'1 / -1',minWidth:0}},e(global.WeeklyNativePanel,{key:wfProvider+'|'+wfSymbol,api,symbol:wfSymbol.trim(),provider:wfProvider})),
+          !weeklyOnly&&e(React.Fragment,null,
           e('label', { htmlFor: 'wf-source', style: { display: 'grid', gap: 4, fontSize: 12 } },
             'Source historique',
             e('select', { id: 'wf-source', name: 'wfSource', disabled: wfRunning, className: 'inp', value: wfSource, onChange: (ev) => { setWfSource(ev.target.value); setWfError(''); setWfResult(null); } },
@@ -808,10 +812,10 @@
           ),
           e('button', { type: 'button', className: 'btn ghost', disabled: batchBusy || loopRunning || wfSyncing || !wfSymbol.trim(), onClick: runOosLoop },
             loopRunning ? 'Backtest Loop…' : 'Backtest Loop OOS (Vela)'
-          )
+          ))
         ),
-        wfSyncMsg && e('p', { role: 'status', className: 'research-muted', style: { marginTop: 8, color: 'var(--green)' } }, wfSyncMsg),
-        loopResults?.leaderboard?.length > 0 && e('div', { style: { marginTop: 12, padding: 12, borderRadius: 8, background: 'var(--panel2)', border: '1px solid var(--border)' } },
+        !weeklyOnly&&wfSyncMsg && e('p', { role: 'status', className: 'research-muted', style: { marginTop: 8, color: 'var(--green)' } }, wfSyncMsg),
+        !weeklyOnly&&loopResults?.leaderboard?.length > 0 && e('div', { style: { marginTop: 12, padding: 12, borderRadius: 8, background: 'var(--panel2)', border: '1px solid var(--border)' } },
           e('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8, fontSize: 12.5 } },
             e('strong', null, `Backtest Loop OOS · ${loopResults.testedVariants} variantes de modèles intégrés`),
             e('span', { style: { color: loopResults.qualifiedCount > 0 ? 'var(--green)' : 'var(--dim)' } }, `${loopResults.qualifiedCount} variante(s) aux critères historiques atteints`)
@@ -833,7 +837,7 @@
             )
           )
         ),
-        loopResults?.leaderboard?.some(r=>r.robustness) && e('section',{className:'research-panel'},
+        !weeklyOnly&&loopResults?.leaderboard?.some(r=>r.robustness) && e('section',{className:'research-panel'},
           e('h4',null,'Robustesse des variantes (recherche uniquement)'),
           e('p',{className:'research-muted'},'Monte Carlo par permutation : total historique inchangé. Bootstrap par blocs : scénarios conditionnels, pas une prévision. Stress : rejeu intégral avec coûts majorés.'),
           ...loopResults.leaderboard.filter(r=>r.robustness).map(r=>e('details',{key:r.strategyId+'-'+r.modeSortie},
@@ -853,23 +857,23 @@
                 e('td',null,'×'+s.factor),e('td',null,s.trades),e('td',null,Number.isFinite(s.netR)?s.netR.toFixed(3):'—'),
                 e('td',null,Number.isFinite(s.profitFactor)?s.profitFactor.toFixed(3):'—'),e('td',null,Number.isFinite(s.drawdownR)?s.drawdownR.toFixed(3)+' R':'—'),
                 e('td',null,s.gapPositions+s.gapEntrees+s.suspens))))))))),
-        loopResults?.quality && e('p',{className:'research-muted'},
+        !weeklyOnly&&loopResults?.quality && e('p',{className:'research-muted'},
           'Couverture : '+(loopResults.quality.requestedComplete?'nombre demandé atteint':loopResults.quality.missingRequested+' bougies manquantes par rapport à la demande')+
           ' · interruptions OOS : '+loopResults.quality.oosGapCount+' · coûts estimés avant OOS.'),
-        loopResults?.robustnessRanking?.length>0 && e('section',{className:'research-panel'},
+        !weeklyOnly&&loopResults?.robustnessRanking?.length>0 && e('section',{className:'research-panel'},
           e('h4',null,'Classement par robustesse historique'),
           e('p',{className:'research-muted'},'Ordre : contrôles historiques, critères OOS, fenêtres positives, stress réussis, drawdown P95 puis Net R. Aucune autorisation de publication.'),
           ...loopResults.robustnessRanking.map((r,i)=>e('details',{key:r.strategyId+'-'+r.modeSortie},
             e('summary',null,(i+1)+'. '+r.strategyId+' · '+r.modeSortie+' · '+(r.status==='HISTORICAL_CHECKS_PASSED'?'Contrôles historiques atteints':'Robustesse non établie')),
             e('p',null,'Stress réussis : '+r.stressPassed+'/3'),
             ...r.reasons.map((reason,j)=>e('p',{key:j,className:'research-muted'},reason))))),
-        loopResults?.rolling?.length>0 && e('section',{className:'research-panel'},
+        !weeklyOnly&&loopResults?.rolling?.length>0 && e('section',{className:'research-panel'},
           e('h4',null,'Walk-Forward : sélection sur entraînement'),
           e('p',{className:'research-muted'},'Sélection du mode de sortie par modèle, sur données antérieures uniquement. Aucun ordre ni validation prospective.'),
           ...loopResults.rolling.map(r=>e('details',{key:r.strategyId},
             e('summary',null,r.strategyId+' · '+r.folds.filter(f=>f.selected).length+'/'+r.folds.length+' fenêtres sélectionnées'),
             ...r.folds.map((f,i)=>e('p',{key:f.testHash},'Fenêtre '+(i+1)+' · '+new Date(f.testFrom).toISOString().slice(0,10)+' → '+new Date(f.testTo).toISOString().slice(0,10)+' · '+(f.selected??'aucun candidat admissible')+' · '+(f.validation?f.validation.trades+' trades, Net R '+(f.validation.netR?.toFixed(3)??'—'):'validation non exécutée')))))),
-        qualResults?.results?.length > 0 && e('div', { style: { marginTop: 12, padding: 12, borderRadius: 8, background: 'var(--panel2)', border: '1px solid var(--border)' } },
+        !weeklyOnly&&qualResults?.results?.length > 0 && e('div', { style: { marginTop: 12, padding: 12, borderRadius: 8, background: 'var(--panel2)', border: '1px solid var(--border)' } },
           e('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8, fontSize: 12.5 } },
             e('strong', null, `Modèles intégrés (OOS), pas tes fiches · ${qualResults.results[0]?.symbol} ${qualResults.results[0]?.tf}`),
             e('span', { style: { color: 'var(--dim)' } }, `${qualResults.results.filter(r => r.verdict === 'QUALIFIED').length} / ${qualResults.results.length} aux critères historiques atteints`)
@@ -888,23 +892,23 @@
             ))
           )
         ),
-        !scope && e('p', {className:'research-muted'}, 'Saisissez un instrument.'),
+        !weeklyOnly&&!scope && e('p', {className:'research-muted'}, 'Saisissez un instrument.'),
         scope && !scoped && e('p', {role:'status',className:'research-muted'}, 'Vérification des stratégies pour ce marché…'),
-        scoped?.error && e('div', {role:'alert',className:'research-error'}, scoped.error,' ',
+        !weeklyOnly&&scoped?.error && e('div', {role:'alert',className:'research-error'}, scoped.error,' ',
           e('button',{type:'button',className:'btn ghost sm',onClick:()=>{setWfCandidates(null);setWfRefresh(n=>n+1);}},'Recharger les fiches')),
-        scoped?.blocage && e('div',{role:'status',className:'research-muted'},scoped.blocage.message,' ',
+        !weeklyOnly&&scoped?.blocage && e('div',{role:'status',className:'research-muted'},scoped.blocage.message,' ',
           e('button',{type:'button',className:'btn ghost sm',onClick:()=>setWfRefresh(n=>n+1)},'Revérifier les coûts')),
         scoped && !scoped.error && !eligible.length && e('p',{className:'research-muted'}, fiches.some(p=>(p.supplyDemand||p.srRetest)&&p.instrument)
           ?'Aucune fiche testable dans ce périmètre. Sélectionne une fiche proposant un test M5 pour passer automatiquement sur son instrument et en M5.'
           :'Aucune stratégie testable sur cet instrument, ce fournisseur et cette unité.'),
-        selected && !selected.eligible && e('p',{role:'status',className:'research-error'},
+        !weeklyOnly&&selected && !selected.eligible && e('p',{role:'status',className:'research-error'},
           (selected.titre||selected.id)+' ne peut pas être testée sur ce marché : '+(selected.motif||'contrat incomplet')),
-        blocked.length>0 && e('details', {style:{marginTop:12},open:!eligible.length || undefined},
+        !weeklyOnly&&blocked.length>0 && e('details', {style:{marginTop:12},open:!eligible.length || undefined},
           e('summary', null, 'Fiches non admissibles (' + blocked.length + ')'),
           e('ul', null, ...blocked.map(p=>e('li',{key:p.id},e('strong',null,p.titre||p.id), ' : ' + (p.motif || 'contrat incomplet'))))),
-        wfError && e('p', { role: 'alert', className: 'research-error', style: { marginTop: 10 } }, wfError),
-        wfResult && WalkForwardReport(e,wfResult,{nameFor:id=>fiches.find(p=>p.id===id)?.titre||id,exportProof}),
-        proofScope && proofHistory?.id===proofScope && e('details',{style:{marginTop:12}},
+        !weeklyOnly&&wfError && e('p', { role: 'alert', className: 'research-error', style: { marginTop: 10 } }, wfError),
+        !weeklyOnly&&wfResult && WalkForwardReport(e,wfResult,{nameFor:id=>fiches.find(p=>p.id===id)?.titre||id,exportProof}),
+        !weeklyOnly&&proofScope && proofHistory?.id===proofScope && e('details',{style:{marginTop:12}},
           e('summary',null,'Historique des preuves de recherche'),
           e('p',{className:'research-muted'},'Les 20 dernières preuves enregistrées pour cette fiche, tous instruments confondus. Registre de recherche exploratoire distinct de la qualification opérationnelle : aucune autorisation de publication.'),
           e('button',{type:'button',className:'btn ghost sm',disabled:proofHistory.loading,onClick:()=>setProofRefresh(n=>n+1)},'Actualiser les preuves'),
@@ -915,16 +919,16 @@
       )),
       pane('models',
         e('div',{className:'workspace-scope'},e('span',null,'Périmètre sélectionné : '+[wfSymbol,wfProvider,wfTf].filter(Boolean).join(' · ')),e('button',{type:'button',className:'btn ghost sm',onClick:()=>setSection('qualification')},'Modifier le périmètre')),
-        typeof global.StrategyResearchPanel==='function'&&e(global.StrategyResearchPanel,{
+        !weeklyOnly&&typeof global.StrategyResearchPanel==='function'&&e(global.StrategyResearchPanel,{
         key:'strategy-research:'+scope,api,symbol:wfSymbol.trim(),provider:wfProvider,tf:wfTf})),
       pane('tools',
         typeof global.MarketSessionsPanel==='function'&&e(global.MarketSessionsPanel,{api,exportProof}),
         e('div',{className:'workspace-scope'},e('span',null,'Périmètre sélectionné : '+[wfSymbol,wfProvider,wfTf].filter(Boolean).join(' · ')),e('button',{type:'button',className:'btn ghost sm',onClick:()=>setSection('qualification')},'Modifier le périmètre')),
-      typeof global.PaperTicketPanel==='function'&&e(global.PaperTicketPanel,{
+      !weeklyOnly&&typeof global.PaperTicketPanel==='function'&&e(global.PaperTicketPanel,{
         key:'paper-ticket:'+scope,api,symbol:wfSymbol.trim(),provider:wfProvider,tf:wfTf}),
-      typeof global.SupplyDemandResearchPanel==='function'&&e(global.SupplyDemandResearchPanel,{
+      !weeklyOnly&&typeof global.SupplyDemandResearchPanel==='function'&&e(global.SupplyDemandResearchPanel,{
         key:'supply-demand:'+scope,api,symbol:wfSymbol.trim(),provider:wfProvider}),
-      typeof global.ObFiveReplayPanel==='function'&&e(global.ObFiveReplayPanel,{
+      !weeklyOnly&&typeof global.ObFiveReplayPanel==='function'&&e(global.ObFiveReplayPanel,{
         key:JSON.stringify([wfSymbol.trim(),wfProvider]),api,symbol:wfSymbol.trim(),provider:wfProvider})),
       pane('reports',!loading && quant && e('section', { className: 'panel', style: { padding: 18 } },
         e('h3', { style: { marginTop: 0, fontSize: 15, color: 'var(--txt)' } }, 'Séparation stricte des registres & discipline'),
