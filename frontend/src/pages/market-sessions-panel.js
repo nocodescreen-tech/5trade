@@ -71,9 +71,25 @@
    throw Error('Observation BLS incompatible avec la recherche.');
   return data;
  }
+ function months(now=Date.now()){
+  const parts=Object.fromEntries(new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York',year:'numeric',month:'2-digit'}).formatToParts(now).map(x=>[x.type,x.value]));
+  return [parts.year+'-'+parts.month,new Date(Date.UTC(+parts.year,+parts.month,1)).toISOString().slice(0,7)];
+ }
+ async function observeMonthly(api,month){
+  const r=await api(ENDPOINT+'/macro-monthly-observation',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({month})});
+  let data;try{data=await r.json()}catch{throw Error('Observation mensuelle non confirmée.');}
+  if(!r.ok||data?.success!==true)throw Error(data?.error||'Observation mensuelle non confirmée.');
+  if(data.calendarComplete!==false||data.qualification!==false||data.publication!==false||data.ordres!==false||
+     data.snapshot?.source!=='bls-monthly:'+month||data.snapshot?.month!==month||data.snapshot?.calendarComplete!==false||
+     !Number.isSafeInteger(data.snapshot?.observedAt)||!/^[a-f0-9]{64}$/.test(data.snapshot?.bodySha256||'')||
+     !Array.isArray(data.snapshot?.events)||data.snapshot.events.length!==data.snapshot.eventCount||
+     data.comparison?.calendarComplete!==false||!Array.isArray(data.revisionEvents))throw Error('Preuve mensuelle incompatible.');
+  return data;
+ }
  function Panel({api,exportProof}){
   const {createElement:e,useState,useRef}=global.React;
   const [input,setInput]=useState(()=>defaults()),[mode,setMode]=useState(''),[error,setError]=useState(''),[report,setReport]=useState(null),[observation,setObservation]=useState(null);
+  const [month,setMonth]=useState(()=>months()[1]),[monthly,setMonthly]=useState(null);
   const pending=useRef(false);
   const change=(k,v)=>{setInput(s=>({...s,[k]:v}));setReport(null);setError('');};
   const run=async sync=>{
@@ -83,6 +99,8 @@
   };
   const collect=async()=>{if(pending.current)return;pending.current=true;setMode('macro');setError('');setObservation(null);
    try{setObservation(await observeMacro(api));}catch(err){setError(err.message);}finally{pending.current=false;setMode('');}};
+  const collectMonthly=async()=>{if(pending.current)return;pending.current=true;setMode('monthly');setError('');setMonthly(null);
+   try{setMonthly(await observeMonthly(api,month));}catch(err){setError(err.message);}finally{pending.current=false;setMode('');}};
   const r=report?.result;
   const field=(k,label,choices)=>e('label',{style:{display:'grid',gap:5}},label,choices
    ?e('select',{className:'inp',value:input[k],disabled:!!mode,onChange:ev=>change(k,ev.target.value)},...choices.map(([value,name])=>e('option',{key:value,value},name)))
@@ -105,6 +123,17 @@
       observation.snapshot.sourceSelectedEventBounds&&e('p',{className:'research-muted'},'Dernier événement sélectionné présent dans le flux complet : '+observation.snapshot.sourceSelectedEventBounds.last+' (UTC).'),
       e('small',{style:{overflowWrap:'anywhere'}},'SHA-256 source : '+observation.snapshot.bodySha256),
       e('ul',null,...observation.snapshot.events.map(ev=>e('li',{key:ev.id},ev.title+' · '+(ev.scheduledAt||'date non fournie')+' · '+ev.status)))),
+    e('div',{style:{display:'flex',gap:8,flexWrap:'wrap',alignItems:'center'}},
+      e('label',null,'Mois de la liste officielle BLS ',e('select',{className:'inp',value:month,disabled:!!mode,onChange:ev=>{setMonth(ev.target.value);setMonthly(null);}},...months().map(m=>e('option',{key:m,value:m},m)))),
+      e('button',{type:'button',className:'btn ghost',disabled:!!mode,onClick:collectMonthly},mode==='monthly'?'Observation mensuelle…':'Observer la liste mensuelle')),
+    e('p',{className:'research-muted'},'Source HTML officielle distincte, mois courant ou suivant, 31 jours prospectifs maximum. Pas de couverture historique rétroactive ; un événement absent du flux ICS ou de la liste n’est pas une annulation.'),
+    monthly&&e('div',null,e('p',{role:'status'},'Liste '+month+' · '+new Date(monthly.snapshot.observedAt).toISOString()+' · '+monthly.snapshot.eventCount+' événement(s) retenu(s) · recherche uniquement'),
+      e('small',{style:{overflowWrap:'anywhere'}},'SHA-256 brut : '+monthly.snapshot.bodySha256),
+      e('ul',null,...monthly.snapshot.events.map(ev=>e('li',{key:ev.id},ev.title+' · '+ev.referencePeriod+' · '+ev.scheduledAt))),
+      e('p',null,'Comparaison ICS : '+monthly.comparison.status),
+      e('ul',null,...(monthly.comparison.result||[]).map(x=>e('li',{key:x.monthlyId},x.family+' · '+x.status))),
+      e('ul',null,...monthly.revisionEvents.map((x,i)=>e('li',{key:i},x.id+' · '+x.change))),
+      exportProof&&e('button',{type:'button',className:'btn ghost sm',onClick:()=>exportProof(monthly,'bls-mensuel-'+month)},'Exporter la preuve mensuelle JSON')),
     error&&e('p',{role:'alert',className:'research-error'},error),
     r&&e('div',null,
       e('p',{role:'status'},r.couvertureVerifiee===true?'Couverture structurelle vérifiée.':'Couverture structurelle non établie.'),
@@ -132,5 +161,5 @@
       exportProof&&e('button',{type:'button',className:'btn ghost sm',onClick:()=>exportProof(report,'seances-'+report.scope.symbol+'-'+report.scope.from)},'Exporter le diagnostic JSON')));
  }
  global.MarketSessionsPanel=Panel;
- if(typeof module!=='undefined')module.exports={defaults,scope,load,observeMacro};
+ if(typeof module!=='undefined')module.exports={defaults,scope,load,observeMacro,months,observeMonthly};
 })(typeof window!=='undefined'?window:globalThis);
