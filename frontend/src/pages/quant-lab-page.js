@@ -262,10 +262,17 @@
     }
     return [...unique.values()];
   }
+  function archiveSyncError(response,d,scope){
+    const h=d?.historyQuality;
+    const rawId=d?.requestId||response?.headers?.get?.('X-Request-ID');
+    const id=typeof rawId==='string'&&/^[a-zA-Z0-9-]{1,80}$/.test(rawId)?rawId:null;
+    const reason=typeof d?.error==='string'&&d.error.trim()?d.error:`Synchronisation refusée (HTTP ${response.status}) : le serveur n’a pas fourni de diagnostic exploitable.`;
+    return reason+' · '+[scope.symbol,scope.provider,scope.tf,scope.requested+' bougies'].join(' / ')+(h?' · '+h.timeframe+' : '+h.count+'/'+h.requested+' bougies, '+(h.trousReels?.length??0)+' trous réels, '+(h.trousNonVerifies?.length??0)+' intervalles non vérifiés, '+(h.segmentsRepares?.length??0)+' réparations':'')+(Number.isInteger(d?.vendorStatus)?' · Fournisseur HTTP '+d.vendorStatus:'')+(typeof d?.providerCode==='string'&&/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(d.providerCode)?' · Code fournisseur '+d.providerCode:'')+(id?' · Réf. '+id:'');
+  }
   async function batchRequest(api,path,body){
     const r=await api(path,body===undefined?{cache:'no-store'}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
     const d=await r.json().catch(()=>({}));
-    if(!r.ok||d.success===false)throw Error(d.error||('HTTP '+r.status));
+    if(!r.ok||d.success===false)throw Error(path==='/market/archive/sync'?archiveSyncError(r,d,{...body,requested:body?.nombre}):d.error||('HTTP '+r.status));
     return d;
   }
   async function runInstrumentBatch(api,{instruments,strategyId,tf,source,count,sync},update=()=>{}){
@@ -568,7 +575,7 @@
           body: JSON.stringify({ symbol: wfSymbol.trim(), tf: wfTf, provider: wfProvider, nombre: selected?Number(mtfLength):historyCount, multiTimeframe: !!(selected?.supplyDemand || selected?.srRetest), ...(selected && !selected.supplyDemand && !selected.srRetest ? {strategyId:selected.id}: {}) })
         });
         const d = await r.json().catch(() => ({}));
-        if (!r.ok || d.success === false) { const h=d.historyQuality; throw new Error((d.error || `Synchronisation refusée (HTTP ${r.status})`)+(h?' · '+h.timeframe+' : '+h.count+'/'+h.requested+' bougies, '+(h.trousReels?.length??0)+' trous réels, '+(h.trousNonVerifies?.length??0)+' intervalles non vérifiés, '+(h.segmentsRepares?.length??0)+' réparations':'') ); }
+        if (!r.ok || d.success === false) throw new Error(archiveSyncError(r,d,{symbol:wfSymbol.trim(),provider:wfProvider,tf:wfTf,requested:selected?Number(mtfLength):historyCount}));
         setWfSource('archive');
         setWfResult(null);setQualResults(null);setLoopResults(null);
         setWfSyncMsg(`Archive synchronisée : ${d.obtenues} bougies (${d.jours} j)${d.pgSynced ? ' · PostgreSQL OK' : ''}${d.coverage ? ' · '+d.coverage.map(x=>x.timeframe+': '+x.count+(Array.isArray(x.fermeturesConfirmees)?' ('+x.fermeturesConfirmees.length+' fermetures, '+(x.segmentsRepares?.length??0)+' segments réparés)':'')).join(' / ') : ''}${d.qualification?.attempted?' · Qualification indépendante : '+(d.qualification.qualified?'critères atteints':(d.qualification.reason||d.qualification.reasons?.join(' ; ')||'non établie')):''}`);

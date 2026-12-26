@@ -129,3 +129,60 @@ it('rejects invalid exact strategy archive parameters before provider access', a
    assert.equal(res.statusCode,400);
  }
 });
+
+it('rejects unsupported native Yahoo history before a provider call', async()=>{
+ const app=makeMockApp();registerArchiveSyncRoutes(app);
+ for(const tf of ['2h','4h','8h']){
+  const res=makeMockRes();await app.routes['/api/market/archive/sync']({body:{symbol:'GC=F',provider:'yahoo',tf,nombre:2400}},res);
+  assert.equal(res.statusCode,422);assert.equal(res.body.code,'ARCHIVE_UNIT_UNSUPPORTED');assert.match(res.body.error,/Aucun autre fournisseur/);
+ }
+});
+
+it('classifies provider errors and does not leak external exception text', async(t)=>{
+ const H=require('../sources/historique');
+ const app=makeMockApp();registerArchiveSyncRoutes(app);
+ for(const [error,status,code,vendorStatus] of [
+  [Error('Binance 451 pour BTCUSDT 5m'),422,'ARCHIVE_PROVIDER_REFUSED',451],
+  [Error('Binance 503 pour BTCUSDT 5m'),503,'ARCHIVE_PROVIDER_TEMPORARY',503],
+  [Error('Deriv : délai dépassé'),503,'ARCHIVE_PROVIDER_TEMPORARY',undefined],
+  [Object.assign(Error('write private/path secret'),{code:'EROFS'}),503,'ARCHIVE_STORAGE',undefined],
+  [Error('unexpected private/path secret'),503,'ARCHIVE_PROVIDER_UNKNOWN',undefined],
+  [Error('Horodatage UTC ou OHLCV historique invalide : deriv'),422,'ARCHIVE_PROVIDER_INVALID',undefined],
+  [Error('Aucune bougie reçue pour R_75'),422,'ARCHIVE_PROVIDER_EMPTY',undefined],
+  [Object.assign(Error('Deriv : contenu externe'),{providerCode:'InvalidSymbol'}),422,'ARCHIVE_PROVIDER_REFUSED',undefined]
+ ]){
+  const fetch=t.mock.method(H,'telecharger',async()=>{throw error;});
+  const logs=[];const log=t.mock.method(console,'warn',m=>logs.push(JSON.parse(m)));
+  try{
+   const res=makeMockRes();await app.routes['/api/market/archive/sync']({requestId:'test-request',body:{symbol:'BTCUSDT',provider:'binance',tf:'5m',nombre:2400}},res);
+   assert.equal(res.statusCode,status);assert.equal(res.body.success,false);assert.equal(res.body.code,code);assert.equal(res.body.requestId,'test-request');assert.equal(res.body.vendorStatus,vendorStatus);
+   assert.equal(logs[0].event,'archive_sync_failed');assert.equal(logs[0].requested,2400);assert.equal(logs[0].code,code);assert.doesNotMatch(JSON.stringify([res.body,logs]),/private\/path|secret/);
+  }finally{fetch.mock.restore();log.mock.restore();}
+ }
+});
+
+it('does not qualify a revised or unreadable canonical archive; preserves existing candles',async(t)=>{
+ const H=require('../sources/historique'),DB=require('../core/db'),A=require('../data-engine/provider-candles'),E=require('../core/event-bus');
+ const bars=makeTrendingCandles(1200,TF_MS['5m']).map(b=>({...b,provider:'deriv'}));
+ t.mock.method(H,'telecharger',async()=>({provider:'deriv',demandees:1200}));t.mock.method(H,'charger',()=>bars);t.mock.method(DB,'isPg',()=>true);
+ const publish=t.mock.method(E,'publish',()=>{});let loads=0;const app=makeMockApp();registerArchiveSyncRoutes(app,{loadAllStrategies:async()=>{loads++;return [];}});
+ const altered=bars.map(b=>({...b}));altered[0].c+=.001;const write=t.mock.fn(async()=>({ok:true,ecrites:5}));
+ for(const [read,status,code] of [[async()=>altered,409,'ARCHIVE_PARITY'],[async()=>{throw Error('PG unavailable');},503,'ARCHIVE_POSTGRES']]){
+  const repo=t.mock.method(A,'repository',()=>({init:async()=>{},write,read}));
+  try{const res=makeMockRes();await app.routes['/api/market/archive/sync']({body:{symbol:'frxXAUUSD',provider:'deriv',tf:'5m',nombre:1200}},res);assert.equal(res.statusCode,status);assert.equal(res.body.code,code);assert.equal(res.body.success,false);}
+  finally{repo.mock.restore();}
+ }
+ assert.equal(loads,0);assert.equal(publish.mock.calls.length,0);
+ assert.ok(write.mock.calls.every(c=>c.arguments[5].preserveRevisions===true));
+});
+
+it('returns a successful archive only after exact PostgreSQL reread',async(t)=>{
+ const H=require('../sources/historique'),DB=require('../core/db'),A=require('../data-engine/provider-candles'),E=require('../core/event-bus');
+ const bars=makeTrendingCandles(500,TF_MS['5m']).map(b=>({...b,provider:'deriv'}));
+ t.mock.method(H,'telecharger',async()=>({provider:'deriv',demandees:500,jours:1.7}));t.mock.method(H,'charger',()=>bars);t.mock.method(DB,'isPg',()=>true);
+ const emit=t.mock.method(E,'publish',()=>{});
+ t.mock.method(A,'repository',()=>({init:async()=>{},write:async()=>({ok:true,ecrites:500}),read:async()=>bars}));
+ const app=makeMockApp();registerArchiveSyncRoutes(app);const res=makeMockRes();
+ await app.routes['/api/market/archive/sync']({body:{symbol:'frxXAUUSD',provider:'deriv',tf:'5m',nombre:500}},res);
+ assert.equal(res.statusCode,200);assert.equal(res.body.success,true);assert.equal(res.body.pgSynced,true);assert.equal(res.body.obtenues,500);assert.equal(res.body.archiveParity.status,'identical');assert.equal(emit.mock.calls.length,1);
+});
