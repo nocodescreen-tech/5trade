@@ -85,8 +85,8 @@
    try{setObservation(await observeMacro(api));}catch(err){setError(err.message);}finally{pending.current=false;setMode('');}};
   const r=report?.result;
   const field=(k,label,choices)=>e('label',{style:{display:'grid',gap:5}},label,choices
-   ?e('select',{className:'inp',value:input[k],disabled:!!mode,onChange:ev=>change(k,ev.target.value)},...choices.map(([value,name])=>e('option',{key:value,value},name)))
-   :e('input',{className:'inp',type:'date',value:input[k],max:dateStr(Date.now()),disabled:!!mode,onChange:ev=>change(k,ev.target.value)}));
+   ?e('select',{className:'inp','aria-label':label,value:input[k],disabled:!!mode,onChange:ev=>change(k,ev.target.value)},...choices.map(([value,name])=>e('option',{key:value,value},name)))
+   :e('input',{className:'inp',type:'date','aria-label':label,value:input[k],max:dateStr(Date.now()),disabled:!!mode,onChange:ev=>change(k,ev.target.value)}));
   const dayLabels={archive:'Séance archivée',absent:'Horaire absent',contradictoire:'Horaires contradictoires',non_verifie:'Horaire non vérifié',perime:'Horaire périmé, à revalider'};
   return e('section',{className:'panel',style:{padding:18},'aria-label':'Séances historiques Deriv','aria-busy':!!mode},
     e('h3',null,'Séances Forex et métaux · Deriv'),

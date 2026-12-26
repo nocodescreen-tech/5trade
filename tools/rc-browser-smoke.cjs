@@ -247,8 +247,9 @@ async function authenticated(browser){
           assert.equal(await tf.locator('option[value="1w"]').count(),0);
           await sections.getByRole('button',{name:'Simulations et outils',exact:true}).click();
           const sessions=page.getByRole('region',{name:'Séances historiques Deriv',exact:true});
-          await sessions.getByLabel('Instrument',{exact:true}).selectOption('frxEURUSD');
-          await sessions.getByLabel('Unité',{exact:true}).selectOption('1m');
+          await sessions.waitFor({state:'visible'});
+          await sessions.getByRole('combobox',{name:'Instrument',exact:true}).selectOption('frxEURUSD');
+          await sessions.getByRole('combobox',{name:'Unité',exact:true}).selectOption('1m');
           await sessions.getByLabel('Début UTC',{exact:true}).fill(boundaryDate);
           await sessions.getByLabel('Fin UTC (date exclue)',{exact:true}).fill('2026-12-25');
           await sessions.getByRole('button',{name:'Lire les archives',exact:true}).click();
