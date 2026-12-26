@@ -14,7 +14,7 @@ function canonical(rows,{symbol,provider,tf,asOf=Date.now()}={}){
     !Number.isSafeInteger(asOf)||!Array.isArray(rows)||!rows.length)
     throw Error('Périmètre ou série OHLCV invalide');
   const scope={symbol,provider,timeframe:tf};
-  let previous=-Infinity;
+  let previous=-Infinity,explicitRows=0;
   const tuples=rows.map(b=>{
     if(!b||b.closed!==true||!Number.isSafeInteger(b.t)||b.t<0||b.t<=previous||
       !Number.isSafeInteger(b.t+step)||b.t+step>asOf||![b.o,b.h,b.l,b.c].every(Number.isFinite)||
@@ -23,6 +23,7 @@ function canonical(rows,{symbol,provider,tf,asOf=Date.now()}={}){
       (b.v!=null&&(!Number.isFinite(b.v)||b.v<0)))
       throw Error('Bougie OHLCV ouverte, incohérente, dupliquée ou hors périmètre');
     previous=b.t;
+    if(b.provider!==undefined)explicitRows++;
     // An absent volume and the SQL NULL representing absence are equivalent;
     // zero (including Deriv's existing no-volume convention) is distinct.
     return [b.t,b.o,b.h,b.l,b.c,b.v??null,true,provider];
@@ -30,7 +31,10 @@ function canonical(rows,{symbol,provider,tf,asOf=Date.now()}={}){
   const window={from:tuples[0][0],to:tuples.at(-1)[0]+step,count:tuples.length};
   const sha256=crypto.createHash('sha256').update(JSON.stringify([VERSION,[scope.symbol,scope.provider,scope.timeframe],
     [window.from,window.to,window.count],tuples])).digest('hex');
-  return {proof:{version:VERSION,status:'available',scope,window,sha256},tuples};
+  // The enclosing market response / archive key supplies context when a row
+  // has no source marker. This is not independent authentication of a feed.
+  const providerEvidence={explicitRows,scopedRows:tuples.length-explicitRows,authenticityProven:false};
+  return {proof:{version:VERSION,status:'available',scope,window,sha256,providerEvidence},tuples};
 }
 function fingerprint(rows,scope){
   try{return canonical(rows,scope).proof;}
