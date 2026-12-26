@@ -2702,7 +2702,8 @@ app.get('/api/market/profil', requireAuth, async (req, res) => {
 
 const { projectChartTpo } = require('./engine/chart-tpo');
 
-app.get('/api/market/candles', requireAuth, async (req, res) => {
+const limitePreuveArchive=limiteurMiddleware(creerLimiteur({max:5,fenetreMs:60000}),'preuve archive');
+app.get('/api/market/candles', requireAuth, (req,res,next)=>req.query.preuveArchive==='1'?limitePreuveArchive(req,res,next):next(), async (req, res) => {
   try {
     const symbol = String(req.query.symbol || '').trim();
     const tf = String(req.query.tf || '5m').trim();
@@ -2718,7 +2719,21 @@ app.get('/api/market/candles', requireAuth, async (req, res) => {
       const closedBars = (r.candles || []).filter(c => c && c.closed === true);
       qualite = Qualite.analyserClotures(closedBars, { timeframe: tf, ignorerFermeturesMarche });
     } catch {}
-    res.json({ success: true, symbol, timeframe: tf, ...r, ...(qualite ? { qualite } : {}), ...(tpo ? { tpo } : {}) });
+    // Fingerprint only the exact closed snapshot returned with the chart.
+    // Cache provenance remains visible; a cached snapshot never proves live parity.
+    const OHLCV=require('./data-engine/ohlcv-proof');
+    const closed=(r.candles||[]).filter(c=>c?.closed!==false);
+    const scope={symbol,provider:r.provider,tf,asOf:Date.now()};
+    const ohlcvProof=OHLCV.fingerprint(closed,scope);
+    let archiveParity;
+    if(req.query.preuveArchive==='1'){
+      if(r.offline||r.source==='cache'||(provider&&provider!==r.provider)||!DB.isPg())
+        archiveParity={status:'unavailable',reason:'Source directe ou PostgreSQL non confirmé'};
+      else try{archiveParity=await OHLCV.compareArchiveWindow(closed,scope,require('./data-engine/provider-candles').repository());}
+      catch{archiveParity={status:'unavailable',reason:'Archive PostgreSQL indisponible'};}
+    }
+    res.json({ success: true, symbol, timeframe: tf, ...r, ohlcvProof,
+      ...(archiveParity?{archiveParity}:{}), ...(qualite ? { qualite } : {}), ...(tpo ? { tpo } : {}) });
   } catch (e) { res.status(400).json({ error: e.message }); }
 });
 
@@ -4504,7 +4519,7 @@ app.post('/api/backtest/walk-forward/universal',requireAuth,async(req,res)=>{
       const step=Market.TF_MS[unit],aligned=!['deriv','binance'].includes(provider)||bars.every(b=>b.t%step===0);
       const tailCovered=unit===tf||end-(bars.at(-1)?.t+step)<step;
       const valid=aligned&&tailCovered&&Sessions.permit(bars,step,q,proof.receipts,{strict:true,symbol});
-      const meta={timeframe:unit,requested,count:bars.length,first:bars[0]?.t,last:bars.at(-1)?.t,sha256:UniversalWalkForward.hash(bars),fermeturesConfirmees:proof.receipts,trousReels:proof.trousReels,trousNonVerifies:proof.trousNonVerifies,etatSynchronisation:valid?'verifie':'incomplet'};
+      const meta={timeframe:unit,requested,count:bars.length,first:bars[0]?.t,last:bars.at(-1)?.t,sha256:UniversalWalkForward.hash(bars),ohlcvProof:require('./data-engine/ohlcv-proof').fingerprint(bars,{symbol,provider,tf:unit,asOf:end}),fermeturesConfirmees:proof.receipts,trousReels:proof.trousReels,trousNonVerifies:proof.trousNonVerifies,etatSynchronisation:valid?'verifie':'incomplet'};
       if(!valid)throw Object.assign(Error('Historique MTF non fiable : '+unit+' — '+(proof.reason||q.problemes.filter(p=>p.gravite==='critique').map(p=>p.detail).join(' ; ')||(!aligned?'horodatage UTC hors grille':'couverture de fin insuffisante'))),{historyQuality:meta});
       return meta;
     }
