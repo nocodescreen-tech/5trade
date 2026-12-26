@@ -135,6 +135,14 @@ test('MTF results expose actual versioned evidence for the requested history and
  assert.equal(res.body.evidence.publicationAutorisee,false);
  assert.equal(res.body.dataMtf.length,4);
  for(const d of res.body.dataMtf){assert.match(d.sha256,/^[a-f0-9]{64}$/);assert.ok(d.to>d.from);}
+ assert.equal(res.body.data.ohlcvProof.window.count,800);
+ assert.equal(res.body.data.ohlcvProof.scope.symbol,'R_75');
+ const m5=res.body.dataMtf.find(d=>d.timeframe==='5m');
+ assert.equal(m5.requested,890);assert.equal(m5.ohlcvProof.window.count,890);
+ assert.notEqual(m5.ohlcvProof.sha256,res.body.data.ohlcvProof.sha256);
+ assert.equal(res.body.evidence.ohlcvManifest.status,'available');
+ assert.equal(res.body.outOfSample.n,0);
+ assert.equal(res.body.qualificationRecherche.statut,'non_etablie');
 });
 
 test('a confirmed sourced TP3 complement reaches the actual walk-forward, never the live registry',async()=>{

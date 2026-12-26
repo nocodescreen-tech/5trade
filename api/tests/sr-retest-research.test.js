@@ -94,6 +94,12 @@ test('the shared HTTP route runs the original S/R fiche on four clocks without a
  A.equal(r.publicationAutorisee,false);
  A.equal(r.selectionAppliedToLive,false);
  A.equal(r.qualificationRecherche.statut,'non_etablie');
+ A.equal(r.data.ohlcvProof.status,'available');
+ A.equal(r.data.ohlcvProof.scope.symbol,'R_75');
+ A.equal(r.dataMtf.length,4);
+ A.ok(r.dataMtf.every(x=>x.ohlcvProof.status==='available'&&x.segmentsRepares===null));
+ A.equal(r.evidence.ohlcvManifest.status,'available');
+ A.equal(r.outOfSample.n,0);
 });
 
 test('a bullish rebound requires a confirmed reversal, while a flip requires a new M5 break',()=>{

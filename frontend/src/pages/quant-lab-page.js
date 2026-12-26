@@ -91,7 +91,7 @@
       return e('details',null,e('summary',null,label+' : '+reportNum(spans.length,0)),
         spans.length?e('ul',null,...spans.map((g,i)=>e('li',{key:i,style:muted},renderSpan(g||{})))):paragraph('Aucun segment signalé dans ce contrôle.'));
     };
-    const status=state=>state==='verifie'?'Vérifiée lors du rejeu':state==='incomplet'?'Incomplète':'Non documentée';
+    const status=state=>state==='verifie'?'Vérifiée lors du rejeu':state==='incomplet'?'Incomplète':state==='continuite_interne_verifiee'?'Continuité interne observée (pas une synchronisation)':state==='non_verifie'?'Non vérifiée':'Non documentée';
     if(!rows.length)return paragraph('Périodes et unités historiques non documentées.');
     return e('div',{style:{display:'grid',gap:10}},
       paragraph('Les périodes sont exprimées en UTC. Les horodatages first/last représentent les ouvertures des bougies, pas leur heure de clôture.'),
@@ -102,6 +102,8 @@
           Number.isFinite(x.from)||Number.isFinite(x.to)?paragraph('Période couverte : '+interval(x.from,x.to)):
             paragraph('Première / dernière ouverture : '+interval(x.first,x.last)),
           paragraph('État de synchronisation : '+status(x.etatSynchronisation)),
+          x.raisonSynchronisation&&paragraph(x.raisonSynchronisation),
+          x.observedWindow?.scope==='interieur_de_la_serie_fournie'&&paragraph('Contrôle limité à la fenêtre réelle fournie ; couverture de profondeur : '+(x.requestedComplete===true?'complète':x.requestedComplete===false?'inférieure à la demande':'non documentée')+'. Hors fenêtre : inconnu.'),
           gapList('Fermetures normales attestées',x.fermeturesConfirmees,g=>interval(g.from,g.to)+' · '+(g.provider||'Fournisseur non documenté')+' / '+(g.source||'Source non documentée')+(g.daysSha256?' · SHA-256 '+g.daysSha256:'')),
           gapList('Trous réels détectés',x.trousReels,g=>interval(g.from,g.to)+' · '+(g.reason||'Motif non documenté')),
           gapList('Intervalles non vérifiés',x.trousNonVerifies,g=>interval(g.from,g.to)+' · '+(g.reason||'Motif non documenté')),
@@ -196,6 +198,7 @@
     for(const p of r.candidates||[])evidence.push(e('p',{key:p.id,style:{overflowWrap:'anywhere'}},nameFor(p.id)+' · '+proofVersionLabel(p)+' · '+(p.raisonVersion||'')+' · Empreinte '+(p.sha256||'—')));
     if(persistence)evidence.push(e('p',{style:{overflowWrap:'anywhere'}},persistence.persisted?'Preuve enregistrée dans PostgreSQL · '+persistence.id:'Preuve non enregistrée : '+(persistence.reason||'raison inconnue')));
     for(const [label,v] of [['SHA-256 fiche',r.evidence?.ficheHash],['SHA-256 frais',r.evidence?.feeHash],['SHA-256 données',r.data?.sha256]])if(v)evidence.push(e('p',{key:label,style:{overflowWrap:'anywhere'}},label+' : '+v));
+    if(r.evidence?.ohlcvManifest)evidence.push(paragraph('Manifeste des séries de recherche ('+r.evidence.ohlcvManifest.version+') : '+(r.evidence.ohlcvManifest.sha256||'empreinte canonique partielle, non consolidée')+' · fenêtre de rejeu et chauffe distinctes.'));
     if(r.evidence?.ficheId)evidence.push(paragraph('Identifiant de fiche : '+r.evidence.ficheId));
     const exportButton=label=>exportProof&&e('button',{type:'button',className:'btn ghost sm',onClick:()=>exportProof(r,evidenceId)},label);
     const reasons=r.qualificationRecherche?.motifs||[];
