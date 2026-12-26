@@ -422,7 +422,7 @@
     const [batchBusy,setBatchBusy]=useState(false);
     const [section,setSection]=useState('qualification');
     const weeklyOnly=wfTf==='1w';
-    useEffect(()=>{if(weeklyOnly&&wfProvider!=='binance')setWfTf('5m');},[wfProvider,weeklyOnly]);
+    useEffect(()=>{if(weeklyOnly&&!global.weeklyDataAvailable?.(wfProvider,wfSymbol.trim()))setWfTf('5m');},[wfProvider,wfSymbol,weeklyOnly]);
     const scope = !weeklyOnly&&wfSymbol.trim() ? new URLSearchParams({symbol:wfSymbol.trim(),provider:wfProvider,tf:wfTf}).toString() : '';
     const scoped = scope && wfCandidates?.scope === scope ? wfCandidates : null;
     const fiches = scoped?.list || [];
@@ -739,7 +739,7 @@
           e('label', { htmlFor: 'wf-tf', style: { display: 'grid', gap: 4, fontSize: 12 } },
             'Timeframe',
             e('select', { id: 'wf-tf', name: 'wfTf', disabled: wfRunning, className: 'inp', value: wfTf, onChange: (ev) => setWfTf(ev.target.value) },
-              [...Object.keys(quantTimeframes),...(wfProvider==='binance'?['1w']:[])].map((t) => e('option', { key: t, value: t }, t==='1w'?'W1 · données Binance':t))
+              [...Object.keys(quantTimeframes),...(global.weeklyDataAvailable?.(wfProvider,wfSymbol.trim())?['1w']:[])].map((t) => e('option', { key: t, value: t }, t==='1w'?(wfProvider==='deriv'?'W1 · dérivé D1 Deriv':'W1 · données Binance'):t))
             )
           ),
           weeklyOnly&&typeof global.WeeklyNativePanel==='function'&&e('div',{style:{gridColumn:'1 / -1',minWidth:0}},e(global.WeeklyNativePanel,{key:wfProvider+'|'+wfSymbol,api,symbol:wfSymbol.trim(),provider:wfProvider})),

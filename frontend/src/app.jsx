@@ -2004,7 +2004,7 @@ function History({ history }) {
    Zoom, déplacement et échelle de prix sont natifs (molette, glisser-déposer). */
 const CHART_GEOMETRY_LAYERS=[['sr','Support / résistance'],['sd','Offre / demande'],['triangle','Figures'],['sweep','Balayages'],['trend','Trendlines'],['fib','Fibonacci'],['golden','Golden Zone'],['ote','OTE'],['crt','CRT']];
 const DEFAULT_GEOMETRY_LAYERS=Object.fromEntries(CHART_GEOMETRY_LAYERS.map(([key])=>[key,!['fib','golden','ote','crt'].includes(key)]));
-function PriceChart({ candles, levels, signal, height, symbol, tf, provider, report, calques = {}, aiAnnotations = null, crtProjection = null, tpoProfile = null }) {
+function PriceChart({ candles, levels, signal, height, symbol, tf, provider, report, calques = {}, aiAnnotations = null, crtProjection = null, tpoProfile = null, showVolume = true }) {
   const boxRef = useRef(null);
   const overlayRef = useRef(null);
   const api = useRef({ chart: null, series: null, vol: null, lines: [], aiLines: [], full: true });
@@ -2063,9 +2063,9 @@ function PriceChart({ candles, levels, signal, height, symbol, tf, provider, rep
       wickUpColor: '#56D4AA', wickDownColor: '#FF8C8F',
       priceLineVisible: true, priceLineColor: 'rgba(255,255,255,.4)', priceLineStyle: LC.LineStyle.Dashed
     });
-    const vol = chart.addHistogramSeries({ priceFormat: { type: 'volume' }, priceScaleId: 'vol',
-      lastValueVisible: false, priceLineVisible: false });
-    chart.priceScale('vol').applyOptions({ scaleMargins: { top: 0.82, bottom: 0 } });
+    const vol = showVolume?chart.addHistogramSeries({ priceFormat: { type: 'volume' }, priceScaleId: 'vol',
+      lastValueVisible: false, priceLineVisible: false }):null;
+    if(vol)chart.priceScale('vol').applyOptions({ scaleMargins: { top: 0.82, bottom: 0 } });
     const line=(color)=>chart.addLineSeries({color,lineWidth:2,priceLineVisible:false,lastValueVisible:false,crosshairMarkerVisible:false});
     api.current = { chart, series, vol, ema9:line('#fbbf24'), ema21:line('#38bdf8'), lines: [], full: true };
     snapshotRef.current=null;
@@ -2086,7 +2086,7 @@ function PriceChart({ candles, levels, signal, height, symbol, tf, provider, rep
       clearTimeout(t1); clearTimeout(t2); ro.disconnect(); chart.remove();
       api.current = { chart: null, series: null, vol: null, lines: [], full: true };
     };
-  }, [libPrete]);
+  }, [libPrete,showVolume]);
 
   // setData au premier chargement (ou après changement de symbole/timeframe),
   // puis update du seul dernier point : c'est ce qui rend le direct fluide.
@@ -4727,8 +4727,8 @@ function MarketScreenerBar({ actifs, currentSymbol, onSelect }) {
 }
 
 // ── Matrice de Confluence Multi-Timeframe ──────────────────────────────
-function MultiTimeframeBar({ currentTf, onSelectTf, confluence, provider }) {
-  const tfs = ['1m', '5m', '15m', '30m', '1h', '2h', '4h', '8h', '1d', ...(provider==='binance'?['1w']:[])];
+function MultiTimeframeBar({ currentTf, onSelectTf, confluence, provider, symbol }) {
+  const tfs = ['1m', '5m', '15m', '30m', '1h', '2h', '4h', '8h', '1d', ...(window.weeklyDataAvailable?.(provider,symbol)?['1w']:[])];
   const confScore = confluence && Number.isFinite(confluence.score) ? Math.round(confluence.score * 100) : null;
   const sensConf = confluence && confluence.direction ? confluence.direction : null;
   const colSens = sensConf === 'BUY' || sensConf === 'long' ? 'var(--ok)' : sensConf === 'SELL' || sensConf === 'short' ? 'var(--bad)' : 'var(--muted)';
@@ -5005,7 +5005,7 @@ function LiveMarket({ onToJournal }) {
 
   // L’unité du graphique ne change pas la surveillance.
   const changerTf = unit => {
-    if(unit==='1w'){if(provider==='binance')setWeeklyView(true);return;}
+    if(unit==='1w'){if(window.weeklyDataAvailable?.(provider,symbol))setWeeklyView(true);return;}
     setWeeklyView(false);setTf(unit);
   };
 
@@ -5377,19 +5377,19 @@ function LiveMarket({ onToJournal }) {
   })();
 
   // W1 observation is isolated from the operational execution timeframe.
-  if(weeklyView&&provider==='binance')return <div className="workspace-page">
+  if(weeklyView&&window.weeklyDataAvailable?.(provider,symbol))return <div className="workspace-page">
     <section className="panel" style={{padding:12,marginBottom:12}}>
       <div style={{display:'flex',flexWrap:'wrap',gap:8,alignItems:'center'}}>
-        <b>{symbol} · Binance · W1 observation</b>
-        <select className="fld" aria-label="Instrument W1 Binance" value={symbol} onChange={ev=>setSymbol(ev.target.value)}>
-          {(meta.symbols||[]).filter(s=>s.provider==='binance').map(s=><option key={s.symbol} value={s.symbol}>{s.label} ({s.symbol})</option>)}
+        <b>{symbol} · {provider==='deriv'?'Deriv D1 agrégé':'Binance natif'} · W1 observation</b>
+        <select className="fld" aria-label={provider==='deriv'?'Instrument W1 Deriv':'Instrument W1 Binance'} value={symbol} onChange={ev=>setSymbol(ev.target.value)}>
+          {(meta.symbols||[]).filter(s=>s.provider===provider&&window.weeklyDataAvailable?.(provider,s.symbol)).map(s=><option key={s.symbol} value={s.symbol}>{s.label} ({s.symbol})</option>)}
         </select>
         <button type="button" className="btn ghost sm" onClick={()=>setWeeklyView(false)}>Retour au moteur de décision</button>
       </div>
-      <MultiTimeframeBar currentTf="1w" provider={provider} onSelectTf={changerTf} confluence={null}/>
+      <MultiTimeframeBar currentTf="1w" provider={provider} symbol={symbol} onSelectTf={changerTf} confluence={null}/>
     </section>
     {typeof window.WeeklyNativePanel==='function'?<window.WeeklyNativePanel key={symbol+'|'+provider} api={api} symbol={symbol} provider={provider}
-      renderChart={rows=><PriceChart candles={rows} levels={[]} signal={null} report={null} symbol={symbol} tf="1w" provider="binance"
+      renderChart={rows=><PriceChart candles={rows} levels={[]} signal={null} report={null} symbol={symbol} tf="1w" provider={provider} showVolume={provider==='binance'}
         height={etroi?300:430} calques={{autoDraw:false,structure:false,sweeps:false,zones:false,niveaux:false,orderflow:false,tpo:false,ema:false}}/>}/>:
       <p role="alert">Module d’observation W1 indisponible.</p>}
   </div>;
@@ -5629,7 +5629,7 @@ function LiveMarket({ onToJournal }) {
             </select>
             <select className="fld" aria-label="Unité de temps" style={{ width: 92 }}
               value={tf} onChange={e => changerTf(e.target.value)}>
-              {[...(meta.timeframes || []),...(provider==='binance'?['1w']:[])].map(t => <option key={t} value={t}>{t==='1w'?'W1 · données':t}</option>)}
+              {[...(meta.timeframes || []),...(window.weeklyDataAvailable?.(provider,symbol)?['1w']:[])].map(t => <option key={t} value={t}>{t==='1w'?'W1 · données':t}</option>)}
             </select>
             <select className="fld" aria-label="Mode d'analyse" style={{ width: 148 }}
               value={mode} onChange={e => setMode(e.target.value)}
@@ -5727,7 +5727,7 @@ function LiveMarket({ onToJournal }) {
         <div className="workstation-left">
           {/* Matrice de Confluence Multi-Timeframe */}
           <div className="workspace-pane" hidden={workspaceView!=='chart'}>
-          <MultiTimeframeBar currentTf={tf} provider={provider} onSelectTf={t => changerTf(t)} confluence={confluence} />
+          <MultiTimeframeBar currentTf={tf} provider={provider} symbol={symbol} onSelectTf={t => changerTf(t)} confluence={confluence} />
 
           {/* Panneau Graphique Pro & Calques SMC */}
           <div className="chart-pro-panel">

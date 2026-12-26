@@ -59,6 +59,15 @@ async function authenticated(browser){
       await page.route(/\/api\/market\/weekly\/(candles|archive\/sync)(?:\?|$)/,route=>{
         const req=route.request(),q=new URL(req.url()).searchParams,post=req.method()==='POST',body=post?req.postDataJSON():{};
         const symbol=post?body.symbol:q.get('symbol'),provider=post?body.provider:q.get('provider');
+        if(provider==='deriv'){
+          assert.equal(symbol,'R_75');const count=Number(post?body.count:q.get('count'));
+          assert.ok(count>=1&&count<=4);weeklyRequests.push({post,provider,source:q.get('source')});
+          const candles=Array.from({length:count},(_,i)=>({t:monday-(count-i)*week,o:100+i,h:102+i,l:99+i,c:101+i,v:null,closed:true,provider}));
+          const weeks=candles.map(b=>({from:b.t,to:b.t+week,dailyCount:7,dailyDates:Array.from({length:7},(_,i)=>b.t+i*86400000),days:Array.from({length:7},()=>({})),d1Sha256:'b'.repeat(64),calendarSha256:'c'.repeat(64)}));
+          return route.fulfill({json:{success:true,symbol,provider,timeframe:'1w',source:'deriv-d1-aggregate',engineSupported:false,publicationAutorisee:false,pgSynced:post,candles,history:{
+            derived:true,nativeTimeframe:'1d',openWeekAvailable:false,volumeAvailable:false,dailyCount:count*7,weeks,alignment:'monday_00_utc',requested:count,requestedBasis:'closed',count,total:count,requestedComplete:true,openWeeks:0,continuity:true,source:post?'postgresql-deriv-d1-aggregate':'deriv-d1-aggregate',first:candles[0].t,lastClose:monday,missingWeeks:0,gaps:[],sha256:'d'.repeat(64),qualification:{eligible:false,reasons:['W1 dérivé, non qualifié.']}
+          }}});
+        }
         assert.equal(provider,'binance');assert.equal(symbol,'BTCUSDT');
         weeklyRequests.push({post,source:q.get('source'),closedOnly:q.get('closedOnly')});
         const archive=post||q.get('source')==='archive',includeOpen=!archive&&q.get('closedOnly')==='0';
@@ -88,6 +97,17 @@ async function authenticated(browser){
           assert.equal(await weekly.getByText(/profondeur demandée n’est pas entièrement disponible/).count(),0);
           assert.equal(await page.getByText('Situation Live',{exact:true}).count(),0);
           await page.screenshot({path:out+'/'+name+'-weekly-chart.png',fullPage:true});
+          await page.getByRole('button',{name:'Retour au moteur de décision',exact:true}).click();
+          const derivSelect=page.getByRole('combobox',{name:'Marché analysé',exact:true});
+          if(!await derivSelect.isVisible())await page.getByTitle('Marché, unité de temps, stratégie',{exact:true}).click();
+          await derivSelect.locator('option[value="deriv|R_75"]').waitFor({state:'attached'});
+          await derivSelect.selectOption('deriv|R_75');
+          await page.getByRole('button',{name:'W1 · données',exact:true}).click();
+          const derived=page.getByRole('region',{name:'Observation hebdomadaire Deriv W1 dérivé'});
+          await derived.getByTestId('weekly-evidence').waitFor({state:'visible'});
+          await derived.getByText(/sept D1 clôturées, chaque jour attesté/).waitFor({state:'visible'});
+          await derived.locator('canvas').first().waitFor({state:'visible'});
+          await page.screenshot({path:out+'/'+name+'-deriv-weekly-chart.png',fullPage:true});
           await page.getByRole('button',{name:'Retour au moteur de décision',exact:true}).click();
         }
 
@@ -190,6 +210,20 @@ async function authenticated(browser){
           await page.screenshot({path:out+'/'+name+'-weekly-archive.png',fullPage:true});
           await page.locator('#wf-provider').selectOption('deriv');
           await weekly.waitFor({state:'detached'});
+          assert.equal(await tf.locator('option[value="1w"]').count(),0);
+          await symbols.locator('option[value="deriv|R_75"]').waitFor({state:'attached'});
+          await symbols.selectOption('deriv|R_75');
+          await tf.selectOption('1w');
+          const derived=page.getByRole('region',{name:'Observation hebdomadaire Deriv W1 dérivé'});
+          await derived.getByTestId('weekly-evidence').waitFor({state:'visible'});
+          await derived.getByRole('button',{name:'Synchroniser l’archive W1',exact:true}).click();
+          await derived.getByText(/PostgreSQL vérifié/).waitFor({state:'visible'});
+          await derived.getByText(/7 D1 natives et 7 jours calendaires attestés/).waitFor({state:'visible'});
+          assert.equal(await page.getByRole('button',{name:'Qualifier ma stratégie (Walk-Forward)',exact:true}).count(),0);
+          await page.screenshot({path:out+'/'+name+'-deriv-weekly-archive.png',fullPage:true});
+          await symbols.locator('option[value="deriv|frxXAUUSD"]').waitFor({state:'attached'});
+          await symbols.selectOption('deriv|frxXAUUSD');
+          await derived.waitFor({state:'detached'});
           assert.equal(await tf.locator('option[value="1w"]').count(),0);
         }
         await page.waitForTimeout(350);
