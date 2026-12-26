@@ -51,7 +51,7 @@ function compare(left,right,scope){
   const firstDifference=x.findIndex((r,i)=>r.some((v,k)=>v!==y[i][k]));
   if(firstDifference!==-1)return {status:'different_values',left:a,right:b,
     firstDifference:{t:x[firstDifference][0],fields:FIELDS.filter((_,k)=>x[firstDifference][k]!==y[firstDifference][k])}};
-  return {status:'identical',left:a,right:b};
+  return {status:'identical',left:a,right:b,reason:'Valeurs OHLCV identiques sur la même fenêtre ; ni provenance indépendamment authentifiée, ni qualification.'};
 }
 // Use the entire requested reference window (not merely the intersection).
 // Read at most one extra row to detect interior additions; filtering the extra
