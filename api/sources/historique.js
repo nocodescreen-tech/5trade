@@ -21,7 +21,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { TF_MS } = require('./market');
+const { TF_MS,intervalSpec,isNativeGrid,floorNativeOpen } = require('../core/timeframes');
 const { fetchAvecReprise } = require('../core/reseau');
 
 const DOSSIER = process.env.HISTORIQUE_DOSSIER
@@ -44,13 +44,13 @@ const DERIV_GRANULARITES = new Set([60,120,180,300,600,900,1800,3600,7200,14400,
 
 function intervalleBinance(tf) {
   // Seules les unités natives et prises en charge par le moteur sont admises.
-  // Une semaine / un mois requièrent un contrat temporel calendaire distinct.
-  const valides = new Set(['1m', '3m', '5m', '15m', '30m', '1h', '2h', '4h', '6h', '8h', '12h', '1d']);
+  // W1 Binance UTC suit le contrat ancré au lundi ; MN1 reste à part.
+  const valides = new Set(['1m', '3m', '5m', '15m', '30m', '1h', '2h', '4h', '6h', '8h', '12h', '1d', '1w']);
   if (!valides.has(tf)) throw new Error(`Intervalle Binance inconnu : ${tf}`);
   return tf;
 }
 function pasPour(provider, tf) {
-  const pas = Object.hasOwn(TF_MS,tf) ? TF_MS[tf] : 0;
+  const pas = intervalSpec(provider,tf)?.step;
   if(!Number.isSafeInteger(pas)||pas<=0)throw Error('Unité historique non supportée : '+tf);
   if(provider==='binance')intervalleBinance(tf);
   else if(provider==='deriv'&&!DERIV_GRANULARITES.has(pas/1000))throw Error('Unité Deriv non native : '+tf);
@@ -65,9 +65,9 @@ function numerique(x) {
     throw Error('Valeur historique non numérique');
   return Number(x);
 }
-function bougie({t,o,h,l,c,v},provider,pas,{grille=true}={}) {
+function bougie({t,o,h,l,c,v},provider,pas,{grille=true,tf=null}={}) {
   const b={t:numerique(t),o:numerique(o),h:numerique(h),l:numerique(l),c:numerique(c),v:numerique(v),closed:true,provider};
-  if(!Number.isSafeInteger(b.t)||b.t<=0||(grille&&b.t%pas!==0)||b.l<=0||b.h<Math.max(b.o,b.c,b.l)||
+  if(!Number.isSafeInteger(b.t)||b.t<=0||(grille&&(tf?!isNativeGrid(b.t,provider,tf):b.t%pas!==0))||b.l<=0||b.h<Math.max(b.o,b.c,b.l)||
     b.l>Math.min(b.o,b.c)||b.v<0)throw Error('Horodatage UTC ou OHLCV historique invalide : '+provider);
   return b;
 }
@@ -85,6 +85,7 @@ function instant(deps) {
 }
 async function pageBinance({symbol,tf,limit,start,end,pas},deps) {
   const url = `${BINANCE}?symbol=${encodeURIComponent(symbol)}&interval=${intervalleBinance(tf)}&limit=${limit}&endTime=${end}`
+    +(tf==='1w'?'&timeZone=0':'')
     +(start===undefined?'':`&startTime=${start}`);
   const r=await (deps.fetch||fetchAvecReprise)(url);
   if(!r.ok)throw Error(`Binance ${r.status} pour ${symbol} ${tf}`);
@@ -92,7 +93,7 @@ async function pageBinance({symbol,tf,limit,start,end,pas},deps) {
   if(!Array.isArray(list)||list.length>limit)throw Error('Page historique Binance invalide');
   return list.map(l=>{
     if(!Array.isArray(l)||l.length<7)throw Error('Bougie Binance incomplète');
-    const b=bougie({t:l[0],o:l[1],h:l[2],l:l[3],c:l[4],v:l[5]},'binance',pas);
+    const b=bougie({t:l[0],o:l[1],h:l[2],l:l[3],c:l[4],v:l[5]},'binance',pas,{tf});
     // La réponse native doit attester l'heure de clôture attendue.
     if(numerique(l[6])!==b.t+pas-1)throw Error('Clôture Binance hors intervalle');
     return b;
@@ -104,7 +105,7 @@ async function pageBinance({symbol,tf,limit,start,end,pas},deps) {
 // bougie ouverte ni changement de fournisseur n'entre dans l'archive.
 async function derniereSerie({symbol,tf,nombre,provider},deps) {
   const pas=pasPour(provider,tf),but=nombreValide(nombre),now=instant(deps);
-  let cursor=Math.floor(now/pas)*pas-1;
+  let cursor=floorNativeOpen(now,provider,tf)-1;
   const parTemps=new Map(),max=provider==='binance'?MAX_APPEL_BINANCE:MAX_APPEL_DERIV;
   for(let page=0;parTemps.size<but;page++){
     if(page>=MAX_PAGES)throw Error('Pagination historique : limite de pages dépassée');
@@ -197,7 +198,7 @@ async function telechargerSegment({symbol,tf,provider,from,to},deps={}) {
   if(provider==='yahoo')throw Error('Réparation segment Yahoo non attestée : téléchargement exact indisponible');
   const pas=pasPour(provider,tf),now=instant(deps);
   if(!Number.isSafeInteger(from)||!Number.isSafeInteger(to)||from<=0||to<=from||
-    from%pas!==0||to%pas!==0||to>now)throw Error('Bornes du segment UTC non alignées ou non clôturées');
+    !isNativeGrid(from,provider,tf)||!isNativeGrid(to,provider,tf)||to>now)throw Error('Bornes du segment UTC non alignées ou non clôturées');
   nombreValide((to-from)/pas);
   const parTemps=new Map();
   // Deriv ne garantit pas le sens de sélection lorsque start ET count
@@ -283,16 +284,16 @@ function sourcePour(symbol, provider) {
 async function telecharger({ symbol, tf = '5m', nombre = 5000, provider = null }) {
   if (!symbol) throw new Error('symbol est requis');
   const src = sourcePour(symbol, provider);
-  if(!['binance','deriv','yahoo'].includes(src)||!Object.hasOwn(TF_MS,tf))throw Error('Fournisseur ou unité historique non pris en charge');
+  if(!['binance','deriv','yahoo'].includes(src)||!intervalSpec(src,tf))throw Error('Fournisseur ou unité historique non pris en charge');
   // Le chemin analyse historique utilise 0 : toute la plage Yahoo ou
   // profondeur par défaut de 1000 chez les autres fournisseurs.
   const profondeur=nombre===0&&src!=='yahoo'?1000:nombre;
   if(!(src==='yahoo'&&profondeur===0))nombreValide(profondeur);
-  const asOf=Date.now();
+  const asOf=Date.now(),pas=intervalSpec(src,tf).step;
   const received = src === 'binance' ? await telechargerBinance(symbol, tf, profondeur,{clock:()=>asOf})
     : src === 'yahoo' ? await telechargerYahoo(symbol, tf, profondeur)
     : await telechargerDeriv(symbol, tf, profondeur,{clock:()=>asOf});
-  const bougies=received.filter(c=>Number.isSafeInteger(c.t)&&c.t+TF_MS[tf]<=asOf).map(c=>({...c,provider:src,closed:true}));
+  const bougies=received.filter(c=>Number.isSafeInteger(c.t)&&c.t+pas<=asOf).map(c=>({...c,provider:src,closed:true}));
   if (!bougies.length) throw new Error(`Aucune bougie reçue pour ${symbol} ${tf} (${src})`);
 
   fs.mkdirSync(DOSSIER, { recursive: true });

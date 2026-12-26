@@ -32,7 +32,23 @@ const path = require('path');
 const CACHE_FILE = process.env.MARKET_CACHE_FICHIER || path.join(__dirname, '..', '..', 'data', 'market-cache.json');
 const CACHE_KEEP = 1500;   // de quoi servir une demande de 1000 bougies
 
-const { TF_MS, TIMEFRAMES } = require('../core/timeframes');
+const { TF_MS, TIMEFRAMES, BINANCE_WEEKLY, isNativeGrid, nativeWeeklyCapability } = require('../core/timeframes');
+
+// Native W1 source is kept separate from the generic chart cache and scanner
+// until those consumers share the same provider-specific calendar contract.
+function parseWeeklyBinanceRows(rows,now,limit){
+  if(!Array.isArray(rows)||!Number.isSafeInteger(now)||rows.length>limit)throw Error('Réponse W1 Binance invalide');
+  const numeric=x=>((typeof x==='number'||typeof x==='string')&&String(x).trim()!==''&&Number.isFinite(Number(x)))?Number(x):NaN;
+  const result=[];
+  for(const row of rows){
+    if(!Array.isArray(row)||row.length<7)throw Error('Bougie W1 Binance incomplète');
+    const [t,o,h,l,c,v,end]=row.slice(0,7).map(numeric);
+    if(!isNativeGrid(t,'binance','1w')||t<=0||t>now||end!==t+BINANCE_WEEKLY.step-1||![o,h,l,c,v].every(Number.isFinite)||l<=0||h<Math.max(o,l,c)||l>Math.min(o,c)||v<0||
+      (result.length&&t<=result.at(-1).t))throw Error('Horodatage, clôture ou OHLCV W1 Binance invalide');
+    result.push({t,o,h,l,c,v,closed:t+BINANCE_WEEKLY.step<=now,provider:'binance'});
+  }
+  return result;
+}
 
 // ─────────────────────────────────────────────────────────────
 // Fournisseur : Binance
@@ -52,11 +68,13 @@ const binance = {
     { symbol: 'GBPUSDT', tv: 'BINANCE:GBPUSDT', label: 'GBP / USD', kind: 'forex' }
   ],
   async candles(symbol, tf, count) {
+    const now=Date.now(),limit=Math.min(count,1000);
     const url = `https://api.binance.com/api/v3/klines?symbol=${encodeURIComponent(symbol)}` +
-      `&interval=${tf}&limit=${Math.min(count, 1000)}`;
+      `&interval=${tf}&limit=${limit}`+(tf==='1w'?'&timeZone=0':'');
     const r = await fetchAvecReprise(url);
     if (!r.ok) throw new Error(`Binance REST ${r.status}`);
     const rows = await r.json();
+    if(tf==='1w')return parseWeeklyBinanceRows(rows,now,limit);
     return rows.map(k => ({
       t: k[0],                      // epoch ms d'ouverture
       o: +k[1], h: +k[2], l: +k[3], c: +k[4], v: +k[5],
@@ -162,7 +180,10 @@ const deriv = {
   // L'API v1 expose un WebSocket public pour les données de marché : aucune
   // clé, aucune authentification. (Le trading, lui, exige un token via OTP.)
   ws: 'wss://api.derivws.com/trading/v1/options/ws/public',
-  granularity: tf => Math.round(TF_MS[tf] / 1000),
+  granularity: tf => {
+    if(!Object.hasOwn(TF_MS,tf))throw Error('Unité Deriv non native : '+tf);
+    return Math.round(TF_MS[tf] / 1000);
+  },
   historicalSession(date,symbol){return require('./deriv-historical-sessions').fetchDay({date,symbol},{timeoutMs:6000});},
   /** Un aller-retour sur le WebSocket public, en attendant `want`. */
   _askOnce(payload, want, ms = 12000) {
@@ -291,6 +312,7 @@ const twelvedata = {
     { symbol: 'NAS100', label: 'Nasdaq 100', kind: 'index' }
   ],
   async candles(symbol, tf, count) {
+    if(tf==='1w')throw Error('W1 Twelve Data non intégré dans le moteur 5Trade');
     const key = process.env.TWELVEDATA_API_KEY;
     if (!key) throw new Error('TWELVEDATA_API_KEY absente');
     // Twelve Data's intraday timestamp defaults depend on the asset class.
@@ -325,7 +347,8 @@ const providerStatus = () => {
     configured: !p.needsKey || !!process.env.TWELVEDATA_API_KEY,
     note: p.note,
     timeframes: TIMEFRAMES,
-    available: Object.values(PROVIDERS).map(x => ({ id: x.id, label: x.label, needsKey: x.needsKey, ticks: !!x.ticks }))
+    weeklyCapability:nativeWeeklyCapability(p.id),
+    available: Object.values(PROVIDERS).map(x => ({ id: x.id, label: x.label, needsKey: x.needsKey, ticks: !!x.ticks,weeklyCapability:nativeWeeklyCapability(x.id) }))
   };
 };
 
@@ -513,7 +536,24 @@ function assainirBougies(liste, tf) {
 const requetesHistorique = new Map();
 // Quantitative research reads native closed history rather than relying on
 // the bounded chart cache. The public provider is still exactly the selected one.
+// Internal W1 source read. Deliberately not wired into getCandles, the chart
+// route, scanner, or research replay until their provider-anchored causal
+// contract is implemented. No cache and no provider substitution.
+async function getNativeWeeklyCandles(symbol,count,provider,{closedOnly=false}={}){
+  if(!Number.isInteger(count)||count<1||count>10000)throw Error('Portée historique W1 invalide');
+  if(provider!=='binance')throw Error(nativeWeeklyCapability(provider).reason);
+  const p=providerById(provider);verifierSymbole(p,symbol);
+  const candles=closedOnly?await require('./historique').telechargerBinance(symbol,'1w',count):await p.candles(symbol,'1w',count);
+  if(!candles.length)throw Error('Historique W1 Binance vide');
+  const trous=[];
+  for(let i=1;i<candles.length;i++){
+    const d=candles[i].t-candles[i-1].t;
+    if(d>BINANCE_WEEKLY.step)trous.push({apres:candles[i-1].t,avant:candles[i].t,manquantes:d/BINANCE_WEEKLY.step-1});
+  }
+  return {candles,provider:p.id,source:closedOnly?'provider':'rest',trous,fournies:candles.length,demandees:count,engineSupported:false};
+}
 async function getResearchCandles(symbol,tf,count,provider){
+  if(tf==='1w')throw Error('W1 non intégré au rejeu : '+nativeWeeklyCapability(provider).reason);
   if(!Number.isInteger(count)||count<1||count>10000||!Object.hasOwn(TF_MS,tf))throw Error('Portée historique invalide');
   const p=providerById(provider);verifierSymbole(p,symbol);
   if(provider==='deriv'||provider==='binance'){
@@ -526,6 +566,7 @@ async function getResearchCandles(symbol,tf,count,provider){
 async function getCandles(symbol, tf, count = 300, providerId) {
   if (!Number.isInteger(count) || count < 1 || count > 10000) throw new Error('Nombre de bougies invalide');
   const p = providerId ? providerById(providerId) : fournisseurPour(symbol);
+  if(tf==='1w')throw Error('W1 non intégré au graphique : '+nativeWeeklyCapability(p.id).reason);
   const key = JSON.stringify([p.id,symbol,tf,count]);
   let task = requetesHistorique.get(key);
   if (!task) {
@@ -806,7 +847,7 @@ function createMarketProviderAdapter(providerId) {
 }
 
 module.exports = {
-  TIMEFRAMES, TF_MS, getResearchCandles,
+  TIMEFRAMES, TF_MS, getResearchCandles, getNativeWeeklyCandles,
   listSymbols, getCandles, watch, watchTicks, probe, providerStatus,
   // Exposés pour les tests et pour l'écran : la résolution d'un fournisseur et
   // la vérification d'appartenance d'un symbole doivent être vérifiables.
