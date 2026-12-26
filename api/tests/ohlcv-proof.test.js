@@ -13,7 +13,9 @@ const reordered=b=>({provider:'binance',closed:b.closed,v:b.v,c:b.c,l:b.l,h:b.h,
 const oldHash=rows=>crypto.createHash('sha256').update(JSON.stringify(rows)).digest('hex');
 test('canonical digest binds exact scope, open-to-closed bounds and candle count but not JSON order',()=>{
  const a=P.fingerprint(candles,scope),b=P.fingerprint(candles.map(reordered),scope);
- assert.equal(a.status,'available');assert.deepEqual(a,b);
+ assert.equal(a.status,'available');assert.equal(a.sha256,b.sha256);
+ assert.deepEqual(a.providerEvidence,{explicitRows:0,scopedRows:3,authenticityProven:false});
+ assert.deepEqual(b.providerEvidence,{explicitRows:3,scopedRows:0,authenticityProven:false});
  assert.equal(a.version,'ohlcv-closed-v1');assert.match(a.sha256,/^[a-f0-9]{64}$/);
  assert.deepEqual(a.window,{from:start,to:start+3*step,count:3});
  assert.deepEqual(a.scope,{symbol:'BTCUSDT',provider:'binance',timeframe:'1m'});
