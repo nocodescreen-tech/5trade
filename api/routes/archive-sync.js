@@ -9,6 +9,40 @@ const EventBus = require('../core/event-bus');
 const { runAutoQualification } = require('../strategy-engine/auto-qualifier');
 const { runOosBacktestLoop } = require('../engine/oos-backtest-loop');
 
+// Report only bounded, non-secret diagnostic fields. A vendor or database error
+// is not automatically a gateway outage; never promote an unverified archive.
+function archiveFailure(req,res,scope,phase,error){
+  const message=String(error?.message||'');
+  const vendorStatus=/^(?:Binance|Yahoo) (\d{3}) pour /.exec(message)?.[1];
+  const providerCode=typeof error?.providerCode==='string'&&/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(error.providerCode)?error.providerCode:null;
+  let status=503,code='ARCHIVE_INDISPONIBLE',detail='Synchronisation temporairement indisponible.';
+  if(phase==='provider'){
+    const network=/réseau|injoignable|délai dépassé|fetch failed|timeout|socket|Service Unavailable/i.test(message)||Number(vendorStatus)===429||Number(vendorStatus)>=500;
+    if(['EROFS','ENOSPC','EACCES','EPERM','EDQUOT'].includes(error?.code)){
+      code='ARCHIVE_STORAGE';detail='Stockage historique indisponible.';
+    }else if(network){
+      code='ARCHIVE_PROVIDER_TEMPORARY';detail='Le fournisseur historique ne répond pas actuellement.';
+    }else if(/Aucune bougie reçue|Yahoo : aucune donnée/.test(message)){
+      status=422;code='ARCHIVE_PROVIDER_EMPTY';detail='Aucune bougie historique clôturée reçue du fournisseur.';
+    }else if(/OHLCV|contradictoire|hors bornes|non clôturée|Page historique|Pagination historique|Identité de réponse|Horodatage|valeur historique|Bougie Binance|Bougie Deriv/i.test(message)){
+      status=422;code='ARCHIVE_PROVIDER_INVALID';detail='Données historiques non conformes : contrôle strict OHLCV, horodatage ou pagination refusé.';
+    }else if(vendorStatus||providerCode){
+      status=422;code='ARCHIVE_PROVIDER_REFUSED';detail='Le fournisseur a refusé la demande historique.';
+    }else{
+      code='ARCHIVE_PROVIDER_UNKNOWN';detail='Téléchargement historique non confirmé ; cause technique indéterminée.';
+    }
+  }else if(phase==='parity'||/Révision historique contradictoire|Doublon contradictoire/.test(message)){
+    status=409;code='ARCHIVE_PARITY';detail='Archive et données fournisseur différentes : aucune qualification lancée.';
+  }else if(phase==='postgres'){
+    code='ARCHIVE_POSTGRES';detail='Écriture ou lecture PostgreSQL non confirmée.';
+  }
+  const requestId=typeof req.requestId==='string'?req.requestId:null;
+  // The scope is already validated below; avoid exception messages with URLs,
+  // credentials, provider bodies or filesystem paths in either log or response.
+  console.warn(JSON.stringify({event:'archive_sync_failed',requestId,...scope,phase,code,status,...(vendorStatus?{vendorStatus:Number(vendorStatus)}:{}),...(providerCode?{providerCode}:{})}));
+  return res.status(status).json({success:false,error:detail,code,requestId,scope,...(vendorStatus?{vendorStatus:Number(vendorStatus)}:{}),...(providerCode?{providerCode}:{})});
+}
+
 function registerArchiveSyncRoutes(app, { requireAuth, loadAllStrategies, saveStrategy, qualifyExact } = {}) {
   if (!app || typeof app.post !== 'function') throw Error('Express app requis');
   const auth = typeof requireAuth === 'function' ? requireAuth : (_req, _res, next) => next();
@@ -76,6 +110,7 @@ function registerArchiveSyncRoutes(app, { requireAuth, loadAllStrategies, saveSt
     if (!Object.hasOwn(Market.TF_MS, tf)) {
       return res.status(400).json({ success: false, error: 'Unité de temps invalide : ' + tf });
     }
+    if (!Historique.supporteHistorique(provider,tf)) return res.status(422).json({success:false,code:'ARCHIVE_UNIT_UNSUPPORTED',error:'Unité historique '+tf+' non prise en charge par '+provider+'. Aucun autre fournisseur ou timeframe ne sera substitué.'});
     if (!Number.isFinite(nombre) || nombre < 200 || nombre > (b.multiTimeframe===true?10000:50000)) {
       return res.status(400).json({ success: false, error: 'Nombre de bougies hors limites (200–50000, MTF 10000 max)' });
     }
@@ -161,6 +196,8 @@ function registerArchiveSyncRoutes(app, { requireAuth, loadAllStrategies, saveSt
       }catch(e){return res.status(422).json({success:false,error:String(e.message).slice(0,220)});}
     }
 
+    let phase='provider';
+    const failureScope={symbol,provider,tf,requested:nombre};
     try {
       const meta = await Historique.telecharger({ symbol, tf, nombre, provider });
       if(meta.provider!==provider) throw Error('Historique hors fournisseur');
@@ -171,14 +208,21 @@ function registerArchiveSyncRoutes(app, { requireAuth, loadAllStrategies, saveSt
       let ecrites = 0;
       const scope={symbol,provider:meta.provider,tf,asOf:Date.now()};
       const ohlcvProof=OHLCV.fingerprint(candles,scope);
+      if(ohlcvProof.status!=='available')throw Error('Référence OHLCV invalide');
       let archiveParity={status:'unavailable',reason:'PostgreSQL non confirmé'};
+      phase='postgres';
       if (DB.isPg()) {
         const repo = Archive.repository();
         await repo.init();
-        const wr = await repo.write(symbol, tf, meta.provider, candles);
+        const wr = await repo.write(symbol, tf, meta.provider, candles, scope.asOf, {preserveRevisions:true});
         pgSynced = !!wr.ok;
         ecrites = wr.ecrites || 0;
-        if(pgSynced)archiveParity=await OHLCV.compareArchiveWindow(candles,scope,repo);
+        if(!pgSynced)throw Error('Écriture PostgreSQL non confirmée');
+        archiveParity=await OHLCV.compareArchiveWindow(candles,scope,repo);
+        if(archiveParity.status!=='identical'){
+          phase=archiveParity.status==='unavailable'?'postgres':'parity';
+          throw Error('Correspondance entre archive et fournisseur non confirmée');
+        }
       }
 
       try {
@@ -222,7 +266,7 @@ function registerArchiveSyncRoutes(app, { requireAuth, loadAllStrategies, saveSt
         qualification
       });
     } catch (e) {
-      return res.status(502).json({ success: false, error: String(e?.message || e).slice(0, 200) });
+      return archiveFailure(req,res,failureScope,phase,e);
     }
   });
 }

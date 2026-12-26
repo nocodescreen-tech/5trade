@@ -145,7 +145,7 @@ function demanderDeriv(payload, want, ms = 20000) {
     socket.onerror = e => finir(reject, new Error('Deriv : ' + (e.message || 'erreur réseau')));
     socket.onmessage = raw => {
       let d; try { d = JSON.parse(raw.data || raw); } catch { return; }
-      if (d.error) return finir(reject, new Error('Deriv : ' + d.error.message));
+      if (d.error) return finir(reject, Object.assign(new Error('Deriv : ' + d.error.message),{providerCode:d.error.code}));
       if (d.msg_type === want) finir(resolve, d);
     };
   });
@@ -243,6 +243,12 @@ async function telechargerSegment({symbol,tf,provider,from,to},deps={}) {
  */
 const YAHOO = 'https://query1.finance.yahoo.com/v8/finance/chart';
 const RANGE_YAHOO = { '1m': '7d', '5m': '60d', '15m': '60d', '30m': '60d', '1h': '2y', '1d': '10y' };
+
+function supporteHistorique(provider,tf){
+  if(provider==='yahoo')return Object.hasOwn(RANGE_YAHOO,tf);
+  if(!['deriv','binance'].includes(provider))return false;
+  try{pasPour(provider,tf);return true;}catch{return false;}
+}
 
 async function telechargerYahoo(symbol, tf, nombre) {
   const interval = tf;
@@ -359,7 +365,7 @@ function decomposer(nom) {
 
 module.exports = {
   DOSSIER, nomFichier, telecharger, telechargerBinance, telechargerDeriv, telechargerSegment,
-  charger, lister, sourcePour
+  charger, lister, sourcePour, supporteHistorique
 };
 
 // ─── Ligne de commande : node historique.js R_75 5m 20000 ────────────────

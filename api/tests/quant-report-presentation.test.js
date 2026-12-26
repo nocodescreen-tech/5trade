@@ -118,3 +118,12 @@ test('specialist proof displays exact replay and warm-up windows and no invented
  for(const x of ['Fenêtre de rejeu','Série de déclenchement (avec chauffe)','10 000','10 090','Continuité interne observée (pas une synchronisation)','Hors fenêtre : inconnu','Fermetures normales attestées : non documenté','Segments réparés : non documenté','manifest-sha'])assert.ok(txt.includes(x),x);
  assert.doesNotMatch(txt,/Fermetures normales attestées : 0|Segments réparés : 0|Résultat net 0 R/);
 });
+
+test('Archive failure displays requested scope and request id even when the proxy strips JSON',()=>{
+ const c={};vm.runInNewContext(source.replace('  async function batchRequest(api,path,body){','  global.testArchiveSyncError=archiveSyncError;\n  async function batchRequest(api,path,body){'),c);
+ const scope={symbol:'frxXAUUSD',provider:'deriv',tf:'5m',requested:25920};
+ const fallback=c.testArchiveSyncError({status:502,headers:{get:()=> 'req-502'}},{},scope);
+ assert.match(fallback,/HTTP 502/);assert.match(fallback,/frxXAUUSD \/ deriv \/ 5m \/ 25920 bougies/);assert.match(fallback,/Réf. req-502/);
+ const provider=c.testArchiveSyncError({status:422},{error:'Fournisseur refusé',vendorStatus:451,requestId:'req-provider'},scope);
+ assert.match(provider,/Fournisseur refusé/);assert.match(provider,/Fournisseur HTTP 451/);assert.match(provider,/Réf. req-provider/);
+});
