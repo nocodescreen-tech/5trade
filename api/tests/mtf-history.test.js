@@ -42,3 +42,42 @@ test('10,000-bar archive lookup matches full scan at every close, including boun
   assert.ok(bounded.every((b,j)=>b===expected[j]));
  }
 });
+
+test('research H1 admits only exact confirmed Deriv closures, including in replay windows',async()=>{
+ const day=Date.parse('2024-01-06T00:00:00Z'),hour=3600000,step=300000;
+ const mk=(t)=>({t,o:100,h:102,l:99,c:101,closed:true});
+ const series=[...Array.from({length:100},(_,i)=>mk(day-(100-i)*hour)),
+   ...Array.from({length:60},(_,i)=>mk(day+48*hour+i*hour))];
+ const e=series.at(-1).t+hour;
+ const base=Array.from({length:120},(_,i)=>mk(e-(120-i)*step));
+ const seen=[];
+ const make=(mode='closed')=>({
+   id:'deriv',symbols:[{symbol:'frxEURUSD',kind:'forex'}],
+   _askOnce:async req=>{
+     seen.push(req.trading_times);
+     const open=mode==='open'?['00:00:00']:['--'];
+     const close=mode==='open'?['23:59:59']:['--'];
+     return {msg_type:'trading_times',echo_req:{trading_times:mode==='wrong-day'?'2024-01-09':req.trading_times},
+       trading_times:{markets:[{name:'forex',submarkets:[{symbols:[{underlying_symbol:'frxEURUSD',times:{open,close}}]}]}]}};
+   }});
+ const args=(mode)=>({...input({provider:'deriv',candles:series}),candles:base,symbol:'frxEURUSD',provider:'deriv',
+    market:{TF_MS:Q.TF_MS,getCandles:async()=>({provider:'deriv',candles:series}),providerById:()=>make(mode)}});
+ await assert.rejects(H.prepare(args('closed')),/Historique MTF non fiable : 1h.*trou/);
+ assert.equal(seen.length,0); // no exception for operational/default preparation
+ const ready=await H.prepare({...args('closed'),allowVerifiedClosures:true});
+ assert.deepEqual(seen,['2024-01-06','2024-01-07']);
+ const receipt=ready.dataMtf[0].fermeturesConfirmees[0];
+ assert.ok(receipt.ok);assert.equal(receipt.to-receipt.from,48*hour);
+ assert.equal(ready.confluenceHistorique(base.slice(0,60),base[59].t+step,[p]).manquantes.length,0);
+ const plain=H.createConfluence({...args('closed'),series:{'1h':{provider:'deriv',candles:series}}});
+ assert.ok(plain(base.slice(0,60),base[59].t+step,[p]).manquantes.includes('strat:p:1h'));
+ const wrong=H.createConfluence({...args('closed'),series:ready.series,symbol:'frxGBPUSD'});
+ assert.ok(wrong(base.slice(0,60),base[59].t+step,[p]).manquantes.includes('strat:p:1h'));
+ await assert.rejects(H.prepare({...args('open'),allowVerifiedClosures:true}),/bougies absentes pendant une séance ouverte/);
+ await assert.rejects(H.prepare({...args('wrong-day'),allowVerifiedClosures:true}),/séances Deriv exactes indisponibles/);
+ const m=args('closed');
+ m.market.getCandles=async()=>({provider:'deriv',candles:series.map((r,i)=>i===4?{...r,h:98}:r)});
+ const calls=seen.length;
+ await assert.rejects(H.prepare({...m,allowVerifiedClosures:true}),/haut inférieur au bas/);
+ assert.equal(seen.length,calls);
+});

@@ -4439,7 +4439,7 @@ app.post('/api/backtest/walk-forward',requireAuth,async(req,res)=>{
       const trace=await WFCandidate.rattacherVersion(doc,profil,version,Registry);
       profiles.push({...profil,id,...trace});
     }
-    const {dataMtf,series}=await require('./strategy-engine/mtf-history').prepare({candles,profiles,symbol,tf,provider,archive,market:Market,quality:Qualite,signals:Signals});
+    const {dataMtf,series}=await require('./strategy-engine/mtf-history').prepare({candles,profiles,symbol,tf,provider,archive,market:Market,quality:Qualite,signals:Signals,allowVerifiedClosures:true});
     const risk=require('./risk/risque').configuration();
     const abort=new AbortController();
     const cancel=()=>abort.abort();
