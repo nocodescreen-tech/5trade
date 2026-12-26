@@ -62,10 +62,11 @@ async function authenticated(browser){
         assert.equal(provider,'binance');assert.equal(symbol,'BTCUSDT');
         weeklyRequests.push({post,source:q.get('source'),closedOnly:q.get('closedOnly')});
         const archive=post||q.get('source')==='archive',includeOpen=!archive&&q.get('closedOnly')==='0';
-        const candles=Array.from({length:20},(_,i)=>({t:monday-(20-i)*week,o:100+i,h:102+i,l:99+i,c:101+i,v:5,closed:true,provider:'binance'}));
+        const closedCount=includeOpen?299:20;
+        const candles=Array.from({length:closedCount},(_,i)=>({t:monday-(closedCount-i)*week,o:100+i,h:102+i,l:99+i,c:101+i,v:5,closed:true,provider:'binance'}));
         if(includeOpen)candles.push({t:monday,o:120,h:122,l:119,c:121,v:5,closed:false,provider:'binance'});
         return route.fulfill({json:{success:true,symbol,provider,timeframe:'1w',engineSupported:false,publicationAutorisee:false,pgSynced:post,candles,history:{
-          alignment:'monday_00_utc',requested:300,count:20,openWeeks:includeOpen?1:0,continuity:true,source:archive?'postgresql':'binance-native',first:candles[0].t,lastClose:monday,missingWeeks:0,gaps:[],sha256:'a'.repeat(64),segmentsRepares:post?[{from:monday-2*week,to:monday-week,count:1}]:[],qualification:{eligible:false,reasons:['Contrat causal non validé.']}
+          alignment:'monday_00_utc',requested:300,requestedBasis:includeOpen?'total':'closed',count:closedCount,total:candles.length,requestedComplete:includeOpen,openWeeks:includeOpen?1:0,continuity:true,source:archive?'postgresql':'binance-native',first:candles[0].t,lastClose:monday,missingWeeks:0,gaps:[],sha256:'a'.repeat(64),segmentsRepares:post?[{from:monday-2*week,to:monday-week,count:1}]:[],qualification:{eligible:false,reasons:['Contrat causal non validé.']}
         }}});
       });
       for(const [id,label] of [['live','Centre de trading'],['radar','Market Radar'],['signals','Signaux'],['macro','Macro'],['cot','Positionnement COT'],['analyze','Analyse'],['news','News'],['strategies','Stratégies'],['patterns','Motifs'],['quant','Quant Lab'],['add','Ajouter'],['history','Historique'],['termes','Termes'],['pilote','Pilote IA'],['risk','Risk Center'],['journal','Journal'],['alerts','Alertes'],['outils','Outils'],['systeme','Système']]){
@@ -83,6 +84,8 @@ async function authenticated(browser){
           await weekly.getByTestId('weekly-evidence').waitFor({state:'visible'});
           await weekly.getByText('Qualification W1 : non disponible',{exact:true}).waitFor({state:'visible'});
           await weekly.locator('canvas').first().waitFor({state:'visible'});
+          await weekly.getByText(/300\/300 barres W1 demandées · 299 clôtures · 1 en formation/).waitFor({state:'visible'});
+          assert.equal(await weekly.getByText(/profondeur demandée n’est pas entièrement disponible/).count(),0);
           assert.equal(await page.getByText('Situation Live',{exact:true}).count(),0);
           await page.screenshot({path:out+'/'+name+'-weekly-chart.png',fullPage:true});
           await page.getByRole('button',{name:'Retour au moteur de décision',exact:true}).click();
