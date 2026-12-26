@@ -8,6 +8,7 @@ const Worker=require('../engine/walk-forward-worker');
 const Fees=require('../core/frais');
 const DB=require('../core/db');
 const Proofs=require('../data-engine/research-proofs');
+const HistoryProof=require('../data-engine/specialist-history-proof');
 const Specialist=require('../strategy-engine/specialist-research-bridge');
 const {eligiblePrefix}=require('../engine/fractal-trend-research');
 
@@ -88,13 +89,15 @@ module.exports=function monter(app,{requireAuth,Market,actifs=Instruments.obteni
     if(!data||data.offline||data.source==='cache'||data.provider!=='deriv')throw Error('Flux historique Deriv indisponible.');
     return data.candles;
    }
-   const m5=eligiblePrefix(await read('5m',n+90),{step:Research.UT.M5,asOf});
+   const requestedByUnit={M5:n+90};
+   const m5=eligiblePrefix(await read('5m',requestedByUnit.M5),{step:Research.UT.M5,asOf});
    const fenetre=m5.slice(60).slice(-n);
    if(source==='archive'&&n>2400&&fenetre.length<n)throw Error('Archive M5 incomplète : '+fenetre.length+'/'+n+' bougies. Synchroniser les quatre unités.');
    if(fenetre.length<train+2*test)throw Error('Historique M5 insuffisant : 60 bougies de chauffe et 800 bougies d’essai requises.');
    const end=fenetre.at(-1).t+Research.UT.M5,start=fenetre[0].t;
    const higher=await Promise.all(['H4','H1','M15'].map(async k=>{
     const step=Research.UT[k],count=Math.ceil((end-start)/step)+100;
+    requestedByUnit[k]=count;
     return [k,eligiblePrefix(await read(W.units[k],count,end-step),{step,asOf:end})];
    }));
    const series={...Object.fromEntries(higher),M5:m5,fenetre};
@@ -108,11 +111,12 @@ module.exports=function monter(app,{requireAuth,Market,actifs=Instruments.obteni
       doc:{id:doc.id,title:doc.title,content:doc.content},reglages,fees,train,test,maxFolds},{signal:abort.signal});
    }finally{res.removeListener?.('close',cancel);}
    if(res.destroyed)return;
+   const history=HistoryProof.build({series,units:W.units,symbol,provider:'deriv',source,requested:n,requestedByUnit,asOf:end});
    const report={success:result.ok,...result,mode:'variante_recherche',publicationAutorisee:false,liaison,fees,instrument:{symbol,provider:'deriv',timeframe:'5m'},
-    data:{count:fenetre.length,requested:n,source,from:start,to:end,sha256:W.hash(fenetre)},
-    evidence:{schema:1,ficheId:doc.id,ficheHash:liaison.ficheSha256,feeHash:W.hash(fees),train,test,maxFolds,publicationAutorisee:false},
+    data:history.data,
+    evidence:{schema:1,ficheId:doc.id,ficheHash:liaison.ficheSha256,feeHash:W.hash(fees),train,test,maxFolds,ohlcvManifest:history.ohlcvManifest,publicationAutorisee:false},
     preparation:{origine,reglages,...(regle?{regle}:{})},
-    dataMtf:Object.entries(W.units).map(([k,timeframe])=>({timeframe,count:series[k].length,from:series[k][0]?.t,to:series[k].at(-1)?.t+Research.UT[k],sha256:W.hash(series[k])})),
+    dataMtf:history.dataMtf,
     limite:sr?'Variante S/R de recherche. Entrée à l’ouverture M5 suivante, stop prioritaire sur bougie ambiguë, sortie intégrale au TP2 (hypothèse, allocations non déclarées), frais déclarés. Aucun accès au compte de trading.':'Variante de recherche. Entrée à l’ouverture M5 suivante, stop prioritaire sur une bougie ambiguë, allocations de sortie selon les réglages et frais déclarés. Aucun accès au compte de trading.'};
    if(result.ok){
     report.persistence={persisted:false,reason:'Registre indisponible ou session non identifiée'};
