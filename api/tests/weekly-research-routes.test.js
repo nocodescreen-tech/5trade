@@ -2,7 +2,7 @@
 const test=require('node:test'),assert=require('node:assert/strict');
 const Weekly=require('../strategy-engine/weekly-research');
 const {registerWeeklyResearchRoutes}=require('../routes/weekly-research');
-const {verifyPacket}=require('../../frontend/src/pages/weekly-native-panel');
+const {verifyPacket,depthEvidence}=require('../../frontend/src/pages/weekly-native-panel');
 const week=7*86400000,start=Date.UTC(2025,10,3),asOf=start+40*week+86400000,open=start+40*week;
 const row=(t,closed=true)=>({t,o:100,h:102,l:99,c:101,v:5,closed,provider:'binance'});
 const input={symbol:'BTCUSDT',provider:'binance',count:20};
@@ -18,7 +18,8 @@ test('W1 strict quality gaps and current open week, no off-grid/future/wrong-sou
  const good=Weekly.inspect(closed,{count:20,asOf,closedOnly:true,source:'postgresql'});
  assert.equal(good.count,20);assert.equal(good.lastClose,open);assert.equal(good.continuity,true);assert.equal(good.qualification.eligible,false);
  const chart=Weekly.inspect([...closed.slice(1),row(open,false)],{count:20,asOf,source:'binance-native'});
- assert.equal(chart.openWeeks,1);assert.equal(chart.count,19);assert.equal(chart.missingWeeks,0);
+ assert.equal(chart.openWeeks,1);assert.equal(chart.count,19);assert.equal(chart.total,20);assert.equal(chart.requestedBasis,'total');assert.equal(chart.requestedComplete,true);assert.equal(chart.missingWeeks,0); assert.deepEqual(depthEvidence(chart),{summary:'20/20 barres W1 demandées · 19 clôtures · 1 en formation',missing:false});
+ const insufficient=Weekly.inspect(closed.slice(1),{count:20,asOf,closedOnly:true,source:'postgresql'}); assert.equal(insufficient.requestedBasis,'closed');assert.equal(insufficient.requestedComplete,false);assert.equal(depthEvidence(insufficient).missing,true);
  const gap=Weekly.inspect(closed.filter((_,i)=>i!==5&&i!==19),{count:20,asOf,closedOnly:true,source:'binance-native'});
  assert.equal(gap.missingWeeks,2);assert.equal(gap.continuity,false);
  for(const invalid of [[{...closed[0],t:closed[0].t+3*86400000}],[{...closed[0],provider:'deriv'}],[closed[0],closed[0]],[row(open,true)],[row(open,false)],[{...closed[0],h:98}]])

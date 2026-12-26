@@ -28,7 +28,7 @@ function inspect(rows,{count,asOf,closedOnly=false,source}){
  if(closed.length<500)reasons.push('Moins de 500 clôtures : profondeur minimale du rejeu exact (entraînement + deux fenêtres) non atteinte.');
  if(closed.length<1000)reasons.push('Moins de 1 000 clôtures : seuil minimal de qualification opérationnelle non atteint.');
  if(gaps.length)reasons.push('Historique discontinu : semaines absentes de cette série.');
- return {timeframe:'1w',provider:'binance',source,alignment:'monday_00_utc',requested:count,count:closed.length,openWeeks:rows.length-closed.length,first,last,lastClose:last===null?null:last+STEP,asOf,requestedComplete:closed.length>=count,
+ return {timeframe:'1w',provider:'binance',source,alignment:'monday_00_utc',requested:count,requestedBasis:closedOnly?'closed':'total',count:closed.length,total:rows.length,openWeeks:rows.length-closed.length,first,last,lastClose:last===null?null:last+STEP,asOf,requestedComplete:(closedOnly?closed.length:rows.length)>=count,
   gaps,missingWeeks:gaps.reduce((sum,g)=>sum+g.missing,0),continuity:closed.length>0&&gaps.length===0,sha256,engineSupported:false,publicationAutorisee:false,qualification:{eligible:false,reasons}};
 }
 async function read({symbol,provider,count,source='live',closedOnly=false},{market,repo,clock=Date.now}){

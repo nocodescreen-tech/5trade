@@ -1,10 +1,15 @@
 'use strict';
 (function(global){
  const fmt=t=>Number.isFinite(t)?new Date(t).toISOString().replace('T',' ').slice(0,16)+' UTC':'—';
+ function depthEvidence(h){
+  const closed=h.requestedBasis==='closed',total=h.total;
+  const measured=closed?h.count:total;
+  return {summary:measured+'/'+h.requested+' '+(closed?'clôtures W1 demandées':'barres W1 demandées')+' · '+(closed?'':h.count+' clôtures · ')+h.openWeeks+' en formation',missing:measured<h.requested};
+ }
  function verifyPacket(d,symbol,provider){
   if(!d||d.success!==true||d.symbol!==symbol||d.provider!==provider||provider!=='binance'||d.timeframe!=='1w'||
     d.engineSupported!==false||d.publicationAutorisee!==false||d.history?.qualification?.eligible!==false||
-    d.history?.alignment!=='monday_00_utc'||!Array.isArray(d.candles))throw Error('Réponse hebdomadaire hors périmètre.');
+    d.history?.alignment!=='monday_00_utc'||!Array.isArray(d.candles)||!['closed','total'].includes(d.history.requestedBasis)||d.history.total!==d.candles.length||d.history.count+d.history.openWeeks!==d.history.total||d.history.requestedComplete!==!depthEvidence(d.history).missing)throw Error('Réponse hebdomadaire hors périmètre.');
   return d;
  }
  function WeeklyNativePanel({api,symbol,provider,renderChart=null}){
@@ -47,7 +52,7 @@
    finally{if(alive.current)setSyncing(false);}
   };
   if(provider!=='binance')return e('p',{role:'status'},'W1 Binance seulement. Deriv : unité non native, aucune agrégation approximative.');
-  const last=packet?.candles?.at(-1);
+  const last=packet?.candles?.at(-1),depth=history&&depthEvidence(history);
   return e('section',{className:'panel','aria-label':'Observation hebdomadaire Binance W1',style:{padding:14,minWidth:0,maxWidth:'100%',overflow:'hidden',boxSizing:'border-box'}},
    e('h3',{style:{marginTop:0}},'W1 · Données natives Binance · '+symbol),
    e('p',{className:'research-muted'},'Semaine UTC : lundi 00:00 à dimanche 23:59:59.999. Lecture et archives de recherche uniquement. Le rejeu causal MTF, la qualification, les signaux et la surveillance W1 ne sont pas validés ; aucun ordre ni publication.'),
@@ -60,9 +65,9 @@
     e('button',{type:'button',className:'btn ghost sm',disabled:busy||syncing,onClick:sync},syncing?'Synchronisation W1…':'Synchroniser l’archive W1')),
    error&&e('p',{role:'alert',className:'research-error'},error),
    history&&e('div',{'data-testid':'weekly-evidence',style:{marginTop:12,minWidth:0}},
-    e('p',{role:'status'},history.count+' clôtures W1 / '+history.requested+' demandées · '+history.openWeeks+' en formation · '+(history.continuity?'Série continue':'Série incomplète')+' · '+(packet.pgSynced?'PostgreSQL vérifié':history.source)),
+    e('p',{role:'status'},depth.summary+' · '+(history.continuity?'Série continue':'Série incomplète')+' · '+(packet.pgSynced?'PostgreSQL vérifié':history.source)),
     e('p',null,'Période : '+fmt(history.first)+' → '+fmt(history.lastClose)+' · '+history.missingWeeks+' semaine(s) absente(s) de la série.'),
-    history.count<history.requested&&e('p',{className:'research-muted'},'La profondeur demandée n’est pas entièrement disponible. Aucune bougie supplémentaire n’a été fabriquée.'),
+    depth.missing&&e('p',{className:'research-muted'},'La profondeur demandée n’est pas entièrement disponible. Aucune bougie supplémentaire n’a été fabriquée.'),
     e('p',{style:{overflowWrap:'anywhere'}},'Empreinte des clôtures SHA-256 : ',e('code',null,history.sha256)),
     history.repairEvidence?.length>0&&e('details',null,e('summary',null,'Réparations W1 : '+(history.segmentsRepares?.length||0)+' segment(s) intégralement réparé(s) et relu(s)'),...history.repairEvidence.map(g=>e('p',{key:g.from},fmt(g.from)+' → '+fmt(g.to)+' · '+g.count+'/'+g.expected+' téléchargées, '+g.verified+'/'+g.expected+' relues conformes · '+(g.complete?'réparation vérifiée':g.status==='partiel_verifie'?'partiel — semaines encore absentes ou hors fenêtre relue':g.status==='hors_fenetre_relue'?'hors fenêtre relue — non attesté':'non réparé')))),
     history.gaps?.length>0&&e('details',null,e('summary',null,'Intervalles manquants'),...history.gaps.slice(0,20).map(g=>e('p',{key:g.from},fmt(g.from)+' → '+fmt(g.to)+' · '+g.missing+' semaine(s)'))),
@@ -72,5 +77,5 @@
    renderChart&&packet?.candles?.length?renderChart(packet.candles):null);
  }
  global.WeeklyNativePanel=WeeklyNativePanel;
- if(typeof module==='object'&&module.exports)module.exports={verifyPacket,fmt};
+ if(typeof module==='object'&&module.exports)module.exports={verifyPacket,fmt,depthEvidence};
 })(typeof window==='undefined'?globalThis:window);
