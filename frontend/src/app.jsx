@@ -8894,13 +8894,21 @@ function OperationsCenter({notificationsOnly=false}){
   const statuses={observed:'Observé',unavailable:'Indisponible',degraded:'Dégradé',stale:'Périmé',market_closed:'Fermeture attendue',not_checked:'Non vérifié',pending:'En attente',sending:'Envoi',sent:'Confirmé',failed:'Échec',uncertain:'Incertain',expired:'Expiré'};
   const dt=v=>v&&Number.isFinite(new Date(v).getTime())?new Date(v).toLocaleString():'—';
   const val=v=>v===null||v===undefined?'—':String(v);
+  const scannerDetail=c=>{
+    const d=window.ScanDiagnosticPresentation?.normalize(c.diagnosticsScan);
+    if(!d)return c.error||'—';
+    return h('div',{'aria-label':'Bilan du scanner automatique'},
+      h('div',null,'Planificateur · '+d.total+' motif(s) exact(s) · '+d.incidentsTechniques+' incident(s) techniques'),
+      ...d.groups.filter(g=>g.count>0).map(g=>h('div',{key:g.key},g.label+' : '+g.count)),
+      h('div',{className:'research-muted'},'Observation uniquement. Aucune publication ni ordre.'),c.lastAttemptAt&&h('small',null,'Dernière tentative : '+dt(c.lastAttemptAt)));
+  };
   const table=(columns,rows)=>h('div',{className:'research-table-wrap'},h('table',{className:'research-table'},h('thead',null,h('tr',null,...columns.map(c=>h('th',{key:c},c)))),h('tbody',null,...rows.map((row,i)=>h('tr',{key:i},...row.map((c,j)=>h('td',{key:j},c)))))));
   return h('section',{className:'panel operations-center','aria-label':notificationsOnly?'Centre de notifications':'Pilotage de l’agent'},
     h('div',{className:'research-head'},h('div',null,h('div',{className:'research-eyebrow'},notificationsOnly?'LIVRAISON':'PILOTAGE'),h('h2',null,notificationsOnly?'Centre de notifications':'Centre opérationnel'),h('p',null,'États issus du serveur · aucune exécution courtier.')),h('button',{className:'btn sm',disabled:busy,onClick:()=>load()},busy?'Chargement…':'Actualiser')),
     !notificationsOnly&&h('div',{className:'operations-tabs'},...tabs.map(([k,l])=>h('button',{type:'button',className:'strategy-filter'+(tab===k?' selected':''),key:k,disabled:busy,'aria-pressed':tab===k,onClick:()=>setTab(k)},l))),
     error&&h('p',{role:'alert',className:'research-error'},error),notice&&h('p',{role:'status',className:'research-muted'},notice),
     tab==='health'&&data&&h('div',null,h('p',{className:'research-muted'},'Mesure locale du '+dt(data.at)+' · livraison externe non vérifiée'),
-      table(['Service','État','Dernière activité','Détail'],(data.checks||[]).map(c=>[c.name,statuses[c.state]||c.state,dt(c.lastRun),c.coverage?
+      table(['Service','État','Dernière activité','Détail'],(data.checks||[]).map(c=>[c.name,statuses[c.state]||c.state,dt(c.lastRun),c.name==='Scanner'?scannerDetail(c):c.coverage?
         h('div',null,h('div',null,c.coverage.marchesSelectionnes+' marché(s) surveillé(s) sur '+c.coverage.marchesActifs+' actif(s)'),
           h('div',null,c.coverage.ciblesEvaluees+'/'+c.coverage.ciblesDuLot+' cible(s) évaluée(s) · '+c.coverage.tentatives+' lecture(s) · '+c.coverage.ciblesPlanifiees+' cible(s) au plan'),
           c.coverage.fermeturesAttendues>0&&h('div',null,c.coverage.fermeturesAttendues+' fermeture(s) attendue(s), horaire indicatif'),

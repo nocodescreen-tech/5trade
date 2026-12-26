@@ -5239,7 +5239,7 @@ async function start() {
 
   // This is a local operational snapshot, not a test of external delivery.
   app.get('/api/system/operations',requireAuth,requireAdmin,async(req,res)=>{
-    const scan=Scan.dernierScan(),paper=paperMonitorRuntime?.status()||null;
+    const scan=Scan.dernierScan({automatique:true}),paper=paperMonitorRuntime?.status()||null;
     const now=Date.now(),checks=[];
     const age=value=>{const t=typeof value==='number'?value:Date.parse(value);return Number.isFinite(t)?Math.max(0,now-t):null;};
     const worker=(name,s,maxAge)=>{
@@ -5249,7 +5249,7 @@ async function start() {
     const sql=DB.client();
     try{if(sql){await sql`select 1`;checks.push({name:'PostgreSQL',state:'observed'});}else checks.push({name:'PostgreSQL',state:'unavailable',error:'Mode fichiers'});}
     catch{checks.push({name:'PostgreSQL',state:'unavailable',error:'Lecture SQL impossible'});}
-    checks.push({name:'Scanner',state:!scan.actif?'unavailable':!scan.dernier?'not_checked':scan.erreurs?.length?'degraded':age(scan.dernier.at)>Math.max(120000,3*(Number(scan.intervalleMin)||15)*60000)?'stale':'observed',lastRun:scan.dernier?.at||null,error:scan.erreurs?.length?String(scan.erreurs.length)+' erreur(s)':'',busy:scan.enCours});
+    checks.push(require('./delivery/scanner-health').scannerStatus(scan,now));
     const alertLoop=Alerts.etatCycle(),maxAlertAge=Math.max(180000,Number(Alerts.get().intervalleSec||60)*3000);
     checks.push({name:'Surveillance alertes',...require('./delivery/surveillance-health').statut(alertLoop,age(alertLoop.fin),maxAlertAge)});
     const journal=JournalSignaux.stockage();

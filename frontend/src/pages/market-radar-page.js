@@ -29,7 +29,18 @@
     }
     return out;
   }
-  // GET /scan is a scheduler snapshot; POST /scan returns the cycle itself.
+  const SCAN_TYPES=[['fermeture_confirmee','Fermetures attestées'],['strategie_incompatible','Stratégies incompatibles'],['refus_moteur','Refus du moteur'],['configuration','Blocages de configuration'],['non_fiable','Données non fiables'],['erreur','Erreurs techniques']];
+  function scannerDiagnostics(value){
+    if(value?.version!=='scanner-diagnostics-v1'||value.publicationAutorisee!==false||value.ordres!==false||
+       !Number.isSafeInteger(value.total)||value.total<0||!SCAN_TYPES.every(([k])=>Number.isSafeInteger(value.parType?.[k])&&value.parType[k]>=0)||
+       SCAN_TYPES.reduce((sum,[k])=>sum+value.parType[k],0)!==value.total||
+       value.incidentsTechniques!==value.parType.non_fiable+value.parType.erreur||value.blocagesStrategie!==value.parType.strategie_incompatible+value.parType.configuration||
+       !Number.isSafeInteger(value.echantillonLegacy)||value.echantillonLegacy<0||value.echantillonLegacy>20||value.omisLegacy!==value.total-value.echantillonLegacy||value.omisLegacy<0||
+       !SCAN_TYPES.every(([k])=>Array.isArray(value.echantillons?.[k])&&value.echantillons[k].length<=4&&value.echantillons[k].every(x=>typeof x?.code==='string'&&typeof x?.detail==='string')&&
+        value.omis?.[k]===value.parType[k]-value.echantillons[k].length&&value.omis[k]>=0))return null;
+    return {...value,groups:SCAN_TYPES.map(([key,label])=>({key,label,count:value.parType[key],samples:value.echantillons[key],omitted:value.omis[key]}))};
+  }
+  // GET /scan?source=automatique is a scheduler snapshot; POST /scan returns the cycle itself.
   function readScanSnapshot(payload) {
     if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return null;
     const wrapped=Object.hasOwn(payload,'dernier');
@@ -38,8 +49,10 @@
     const reasons=items=>Array.isArray(items)?items.filter(item=>typeof item==='string'&&item.trim()):[];
     const errors=reasons(wrapped?payload.erreurs:undefined);
     const erreurs=errors.length?errors:reasons(record?.erreurs);
-    if(!record&&!erreurs.length)return null;
-    return {...record,erreurs};
+    const grouped=scannerDiagnostics(wrapped&&Object.hasOwn(payload,'diagnosticsScan')?payload.diagnosticsScan:record?.diagnosticsScan);
+    if(!record&&!erreurs.length&&!grouped?.total)return null;
+    const {diagnosticsScan:unused,...plain}=record||{};
+    return {...plain,erreurs,...(grouped?{diagnosticsScan:grouped}:{}),...(wrapped&&payload.source==='planificateur'?{source:'planificateur'}:{})};
   }
   function emptyRadarMessage(scanData, tf) {
     if (!scanData?.at) return 'Aucun cycle terminé disponible.';
@@ -117,7 +130,7 @@
       setLoading(true);
       setError('');
       try {
-        const [instRes, scanRes] = await Promise.all([api('/instruments/actifs'), api('/scan')]);
+        const [instRes, scanRes] = await Promise.all([api('/instruments/actifs'), api('/scan?source=automatique')]);
         const instData = await instRes.json().catch(() => ({}));
         const sData = await scanRes.json().catch(() => ({}));
         if (!scanRes.ok) throw Error(sData.error || 'Dernier scan indisponible');
@@ -157,7 +170,7 @@
         const d = await r.json().catch(() => ({}));
         if (!r.ok || d.success === false) throw new Error(d.error || 'Échec du scan multi-marchés');
         const snapshot=readScanSnapshot(d);
-        setScanData(snapshot);
+        setScanData(snapshot?{...snapshot,source:'manuel'}:snapshot);
         await rankFromScan(instruments, snapshot, tf);
       } catch (err) {
         setError(err.message || 'Échec du scan multi-marchés');
@@ -223,7 +236,7 @@
       e('section', { className: 'panel workspace-section', hidden:section!=='rank', style: { padding: 18 } },
         e('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12, gap: 10, flexWrap: 'wrap' } },
           e('h3', { style: { margin: 0, fontSize: 15, color: 'var(--txt)' } }, `Opportunités classées (${ranked.length})`),
-          scanData?.at && e('small', { style: { color: 'var(--muted)' } }, `Dernier scan (${(scanData.tfs||[]).join(', ')||scanData.tf||'UT non indiquée'}) : ${new Date(scanData.at).toLocaleString()}`)
+          scanData?.at && e('small', { style: { color: 'var(--muted)' } }, `Dernier scan ${scanData.source==='planificateur'?'automatique':scanData.source==='manuel'?'manuel':'(source non attestée)'} (${(scanData.tfs||[]).join(', ')||scanData.tf||'UT non indiquée'}) : ${new Date(scanData.at).toLocaleString()}`)
         ),
         loading
           ? e('p', { className: 'research-muted' }, 'Chargement des opportunités…')
@@ -269,10 +282,16 @@
           fiches.recent
             ? `Toutes unités · Surveillance spécialisée sur clôtures : ${fiches.technique}/${fiches.total} fiches · Admissibles au classement : ${fiches.classement}/${fiches.total}`
             : 'Dernier bilan des fiches ancien. Aucun suivi récent confirmé.'),
-        !loading && !!scanData?.erreurs?.length &&
-          e('details', { style: { marginTop: 10 } },
-            e('summary', null, `Refus et données indisponibles (${scanData.erreurs.length})`),
-            e('ul', null, scanData.erreurs.map((motif,i)=>e('li',{key:i},motif)))),
+        !loading&&scanData?.diagnosticsScan?.total>0&&e('details',{style:{marginTop:10}},
+          e('summary',null,'Diagnostics scanner ('+scanData.diagnosticsScan.total+' au total)'),
+          e('p',{className:'research-muted'},(scanData.source==='planificateur'?'Cycle automatique':'Lecture manuelle')+' · '+scanData.diagnosticsScan.incidentsTechniques+' incident(s) techniques · '+scanData.diagnosticsScan.blocagesStrategie+' blocage(s) de stratégie/configuration. Aucune publication ni ordre.'),
+          ...scanData.diagnosticsScan.groups.filter(g=>g.count>0).map(g=>e('div',{key:g.key},
+            e('strong',null,g.label+' : '+g.count),
+            e('ul',null,...g.samples.map((s,i)=>e('li',{key:i},[s.code,s.symbol,s.provider,s.tf].filter(Boolean).join(' · ')+' : '+s.detail+(s.calendar?.source==='trading_times'?' · calendrier exact '+s.calendar.day+' UTC · '+s.calendar.symbol:'')))),
+            g.omitted>0&&e('small',null,g.omitted+' autre(s) motif(s) non détaillé(s).')))),
+        !loading&&!scanData?.diagnosticsScan&&!!scanData?.erreurs?.length&&e('details',{style:{marginTop:10}},
+          e('summary',null,'Échantillon de refus ('+scanData.erreurs.length+' affichés, total non établi)'),
+          e('ul',null,...scanData.erreurs.map((motif,i)=>e('li',{key:i},motif)))),
         e('p', { className: 'research-muted', style: { marginTop: 10, fontSize: 12 } },
           'Règle V2 : un score radar mesure uniquement les critères techniques détectés ; il ne constitue ni une probabilité de gain ni un ordre.'
         )
@@ -340,7 +359,8 @@
     );
   }
 
+  global.ScanDiagnosticPresentation={normalize:scannerDiagnostics};
   global.readTradeScanSnapshot = readScanSnapshot;
   global.MarketRadarPage = MarketRadarPage;
-  if(typeof module!=='undefined'&&module.exports)module.exports={scanCandidates,readScanSnapshot,emptyRadarMessage,readResearchRows,ficheCoverage};
+  if(typeof module!=='undefined'&&module.exports)module.exports={scanCandidates,readScanSnapshot,emptyRadarMessage,readResearchRows,ficheCoverage,scannerDiagnostics};
 })(typeof window !== 'undefined' ? window : globalThis);
