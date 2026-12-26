@@ -131,4 +131,4 @@ async function observe({fetcher=globalThis.fetch,clock=Date.now}={}){
 function publicSnapshot(snapshot){
  const {body,...proof}=snapshot;return proof;
 }
-module.exports={URL,SOURCE,VERSION,FAMILIES,POLICY,MAX_BYTES,MAX_EVENT_COUNT,HORIZON,parseSnapshot,observe,publicSnapshot};
+module.exports={URL,SOURCE,VERSION,FAMILIES,POLICY,MAX_BYTES,MAX_EVENT_COUNT,HORIZON,parseSnapshot,observe,publicSnapshot,instant,boundedBody};
