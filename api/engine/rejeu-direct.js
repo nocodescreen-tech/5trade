@@ -43,6 +43,7 @@ function rejouer(candles, meta, opts = {}, reglages = {}) {
   let i = fenetre - 1;
   let n = 0;
   let skipsPosition=0,skipsSampling=0;
+  let qualityBlocked=0;const blockedReasons=Object.create(null);
 
   // Validation stricte de la stratégie demandée
   const optionsGlobales = Object.assign({}, opts, reglages.optionsDecision);
@@ -160,7 +161,19 @@ function rejouer(candles, meta, opts = {}, reglages = {}) {
         if(!Number.isFinite(duration)||duration<=0)throw Error('Unité historique invalide');
         decisionAt=tempsActuel+duration;
         const mtf=reglages.confluenceHistorique(fen,decisionAt,optionsPas.profils||[]);
-        if(!mtf?.confluencesStrategie||mtf.manquantes?.length)throw Error('Preuves MTF historiques indisponibles : '+(mtf?.manquantes||[]).join(', '));
+        if(!mtf?.confluencesStrategie||mtf.manquantes?.length){
+          const details=Object.values(mtf?.confluencesStrategie||{}).flatMap(v=>(v.detail||[]).filter(t=>t.erreur).map(t=>t.tf+' ('+t.role+') : '+String(t.erreur).slice(0,160)));
+          throw Error('Preuves MTF historiques indisponibles : '+(details.length?details.join(' ; '):(mtf?.manquantes||[]).join(', ')));
+        }
+        if(mtf.qualityBlocks?.length){
+          // The same guard forbids an entry; the historical candle was read
+          // correctly, so record a deterministic risk rejection, not an error.
+          // Only the strict research adapter emits this category.
+          const reasons=mtf.qualityBlocks.map(x=>x.unit+' — '+x.reason).join(' ; ');
+          qualityBlocked++;blockedReasons[reasons]=(blockedReasons[reasons]||0)+1;
+          etapes.push({at:tempsActuel,decision:'NO_TRADE',signaux:0,motif:'Filtre volatilité : '+reasons,qualityBlocked:true});
+          skipsSampling+=Math.max(0,Math.min(pas-1,serie.length-2-i));i+=pas;continue;
+        }
         optionsPas.confluencesStrategie=mtf.confluencesStrategie;
         optionsPas.profils=(optionsPas.profils||[]).map(p=>SignalPolicy.executionProfile(p,mtf.confluencesStrategie));
         optionsPas.exigerAlignement=true;
@@ -171,7 +184,7 @@ function rejouer(candles, meta, opts = {}, reglages = {}) {
       // convert that failure into a harmless NO_TRADE in a strict replay.
       const ids=new Set((optionsPas.profils||[]).map(p=>'strat:'+p.id));
       const failed=(verdict?.signaux||[]).filter(s=>s.status==='erreur'&&ids.has(s.id));
-      if(optionsPas.strategieStricte&&failed.length)throw Error('Évaluation stratégique incomplète : '+failed.map(s=>s.id).join(', '));
+      if(optionsPas.strategieStricte&&failed.length)throw Error('Évaluation stratégique incomplète : '+failed.map(s=>s.id+(s.raison?' : '+String(s.raison).slice(0,160):'')).join(', '));
     } catch (e) { erreur = e.message; verdict=null; }
 
     etapes.push({
@@ -277,7 +290,7 @@ function rejouer(candles, meta, opts = {}, reglages = {}) {
 
   const eligible=Math.max(0,serie.length-fenetre);
   const coverage={eligible,evaluated:n,skipsPosition,skipsSampling,unprocessed:Math.max(0,eligible-n-skipsPosition-skipsSampling),pas,warmup:Math.min(serie.length,fenetre-1)};
-  return { trades, etapes, stats: statsFinales, strategieExecutee,coverage };
+  return { trades, etapes, stats: statsFinales, strategieExecutee,coverage,...(qualityBlocked?{diagnostic:{evaluated:n,qualityBlocked,byReason:blockedReasons}}:{}) };
 }
 
 function statistiques(trades) {

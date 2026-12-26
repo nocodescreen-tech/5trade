@@ -81,3 +81,23 @@ test('research H1 admits only exact confirmed Deriv closures, including in repla
  await assert.rejects(H.prepare({...m,allowVerifiedClosures:true}),/haut inférieur au bas/);
  assert.equal(seen.length,calls);
 });
+
+test('an integrity-attested research range spike remains NO_TRADE, while ordinary replay still fails closed',()=>{
+ const step=60000,first=Date.UTC(2024,1,1),base=Array.from({length:62},(_,i)=>({t:first+i*step,o:100,h:i>=10&&i<14?130:102,l:99,c:101,closed:true}));
+ const profile={id:'vol',regles:['R1'],timeframes:['1m'],version:'1.0.0'};
+ const signals={detect:()=>{throw Error('detector must not run on quality blocked data');}};
+ const common={tf:'1m',provider:'fixture',symbol:'test',series:{},quality:Q,signals};
+ const at=base[59].t+step,window=base.slice(0,60);
+ const research=H.createConfluence({...common,baseReceipts:[]})(window,at,[profile]);
+ assert.equal(research.manquantes.length,0);assert.equal(research.qualityBlocks.length,1);assert.match(research.qualityBlocks[0].reason,/amplitude/);
+ const ordinary=H.createConfluence(common)(window,at,[profile]);
+ assert.equal(ordinary.qualityBlocks.length,0);assert.equal(ordinary.manquantes.length,1);
+ const corrupted=window.map((b,i)=>i===0?{...b,l:110}:b);
+ const invalid=H.createConfluence({...common,baseReceipts:[]})(corrupted,at,[profile]);
+ assert.equal(invalid.qualityBlocks.length,0);assert.equal(invalid.manquantes.length,1);
+ const Replay=require('../engine/rejeu-direct'),Decision=require('../engine/DecisionEngine'),original=Decision.decider;
+ try{Decision.decider=()=>{throw Error('Decision must not run for a blocked range');};
+ const replay=Replay.rejouer(base,{symbol:'test',provider:'fixture',timeframe:'1m'},{profils:[profile],strategieStricte:true},{fenetre:60,pas:1,maxEtapes:1,confluenceHistorique:H.createConfluence({...common,baseReceipts:[]}),initialCapital:1000,riskPct:1});
+ assert.equal(replay.trades.length,0);assert.equal(replay.etapes[0].decision,'NO_TRADE');assert.equal(replay.etapes[0].qualityBlocked,true);assert.equal(replay.diagnostic.qualityBlocked,1);assert.equal(replay.etapes[0].erreur,undefined);
+ }finally{Decision.decider=original;}
+});

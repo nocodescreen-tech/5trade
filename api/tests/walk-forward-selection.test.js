@@ -129,3 +129,10 @@ test('missing or incomplete coverage cannot contribute to net OOS or bootstrap',
  assert.equal(partial.outOfSample.rTotal,6);
  assert.equal(partial.qualificationRecherche.statut,'non_etablie');
 });
+
+test('engine error reasons and timestamps survive research proof while invalid windows contribute no trades',async()=>{
+ const opts={candles:bars,candidates:[{id:'a',version:'1'}],train:200,test:100,minTrades:10};
+ const result=await WF.walkForward({...opts,run:async w=>({trades:[],coverage:completeCoverage,etapes:[{at:w[0].t,erreur:'H1 : amplitude anormale'},{at:w[1].t,erreur:'H1 : amplitude anormale'},{at:w[2].t,erreur:'M15 : données absentes'}]})});
+ assert.equal(result.outOfSample.n,0);assert.equal(result.coverage.failedTraining,2);assert.equal(result.coverage.validationWindowsExecuted,0);
+ for(const f of result.folds){const t=f.training[0];assert.equal(t.integrity,false);assert.equal(t.diagnostic.engineErrors,3);assert.equal(t.diagnostic.engineErrorReasons[0].count,2);assert.equal(t.diagnostic.engineErrorReasons[0].firstAt,f.trainFrom);assert.equal(t.diagnostic.engineErrorReasons[0].lastAt,f.trainFrom+60000);}
+});

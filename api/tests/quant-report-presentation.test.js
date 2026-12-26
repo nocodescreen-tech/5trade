@@ -91,3 +91,8 @@ test('integrated 90-day depth respects supported timeframes and the server’s b
  assert.equal(ctx.testHistoryCount('2400','2h'),2400);
  assert.equal((source.match(/Object.keys\(quantTimeframes\)\.map/g)||[]).length,2);
 });
+
+test('research report distinguishes mandated volatility no-entry from a real engine error',()=>{
+ const r=structuredClone(base);r.folds[0].training[0].diagnostic={evaluated:900,qualityBlocked:8,byReason:{'M1 amplitude > 8× médiane':8},engineErrors:2,engineErrorReasons:[{reason:'H1 données absentes',count:2,firstAt:Date.UTC(2026,11,23,22),lastAt:Date.UTC(2026,11,23,22,1)}]};
+ const txt=words(ctx.testReport(e,r));assert.match(txt,/Clôtures bloquées par le filtre de volatilité 8/);assert.match(txt,/Erreurs moteur · 2/);assert.match(txt,/H1 données absentes · 2 erreur\(s\)/);assert.match(txt,/2026-12-23 22:00 UTC/);assert.match(txt,/Publication Non autorisée/);
+});

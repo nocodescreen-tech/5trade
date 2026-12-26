@@ -96,9 +96,19 @@ function createConfluence({tf,provider,symbol,series,baseReceipts,quality,signal
       const q=quality.analyserClotures(bars,{timeframe:unit,maintenant:time});
       const receipts=unit===tf?baseReceipts:series?.[unit]?.sessionClosureReceipts;
       const strict=unit===tf?Array.isArray(baseReceipts):series?.[unit]?.strictSessionCoverage===true;
-      if(strict)return Array.isArray(receipts)&&receipts.every(r=>r.symbol===symbol)&&Sessions.permit(bars,O.minutes(unit)*60000,q,receipts,{strict:true,symbol});
-      return q.ok||(provider==='deriv'&&Array.isArray(receipts)&&receipts.every(r=>r.symbol===symbol)&&
-        Sessions.permit(bars,O.minutes(unit)*60000,q,receipts));
+      const ok=strict?Array.isArray(receipts)&&receipts.every(r=>r.symbol===symbol)&&Sessions.permit(bars,O.minutes(unit)*60000,q,receipts,{strict:true,symbol}):
+        q.ok||(provider==='deriv'&&Array.isArray(receipts)&&receipts.every(r=>r.symbol===symbol)&&Sessions.permit(bars,O.minutes(unit)*60000,q,receipts));
+      // A statistical range filter on an already integrity-verified research
+      // series is a mandatory NO_TRADE, not a missing candle or engine fault.
+      // Preserve the original quality denial; only label its cause. No live or
+      // formal qualification guard is relaxed. Other faults always remain errors.
+      const critical=q.problemes.filter(p=>p.gravite==='critique');
+      const nonVolatility=q.problemes.filter(p=>p.type!=='amplitude');
+      const withoutRange={...q,problemes:nonVolatility,ok:!nonVolatility.some(p=>p.gravite==='critique')};
+      const volatilityBlocked=strict&&!ok&&critical.some(p=>p.type==='amplitude')&&
+        critical.every(p=>['amplitude','trous'].includes(p.type))&&Array.isArray(receipts)&&receipts.every(r=>r.symbol===symbol)&&
+        Sessions.permit(bars,O.minutes(unit)*60000,withoutRange,receipts,{strict:true,symbol});
+      return {ok,volatilityBlocked,reason:ok?null:(describe(q)||q.problemes.filter(p=>p.type==='trous').map(p=>p.detail).join(' ; ')||'Couverture de fermeture non attestée')};
     },
     detecter:(bars,unit,profil)=>signals.detect(bars,{symbol,timeframe:unit},{...profil,strict:true})
   });
