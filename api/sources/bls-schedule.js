@@ -58,7 +58,7 @@ function parseSnapshot(body,observedAt){
     lines.filter(x=>x==='BEGIN:VCALENDAR').length!==1||lines.filter(x=>x==='END:VCALENDAR').length!==1||
     lines.filter(x=>x==='PRODID:-//Department of Labor//Bureau of Labor Statistics//EN').length!==1||
     lines.filter(x=>x==='VERSION:2.0').length!==1)throw invalid();
- const legacyEastern=easternDefinition(lines),events=[],seen=new Set();
+ const legacyEastern=easternDefinition(lines),events=[],seen=new Set(),sourceDates=[];
  let current=null,total=0;
  const parseEvent=props=>{
   const summary=props.get('SUMMARY');
@@ -74,6 +74,7 @@ function parseSnapshot(body,observedAt){
   const cancelled=status?.value==='CANCELLED';
   const scheduledMs=date?instant(date.value,date.params,legacyEastern):null;
   if(!cancelled&&!Number.isSafeInteger(scheduledMs))throw invalid();
+  if(scheduledMs!==null)sourceDates.push(scheduledMs);
   // A selected snapshot is limited to 31 prospective days (plus the
   // existing post-event restriction window). Older schedule entries in the
   // feed are retained in the raw evidence but never backdated.
@@ -99,7 +100,10 @@ function parseSnapshot(body,observedAt){
  return {version:VERSION,source:SOURCE,sourceUrl:URL,observedAt,bodySha256:hash(Buffer.from(body,'utf8')),
   bodyBytes:Buffer.byteLength(body),selectedFamilies:[...FAMILIES],selectionWindow:{from:observedAt-POLICY.postMinutes*60000,to:observedAt+HORIZON},
   observedEventBounds:dates.length?{first:dates[0],last:dates.at(-1)}:null,
-  sourceEventCount:total,eventCount:events.length,events,policy:POLICY,calendarComplete:false,body};
+  sourceEventCount:total,sourceSelectedEventCount:seen.size,
+  sourceSelectedEventBounds:sourceDates.length?{first:new Date(Math.min(...sourceDates)).toISOString(),last:new Date(Math.max(...sourceDates)).toISOString()}:null,
+  selectionStatus:events.some(e=>e.status==='scheduled')?'observation_partielle':'aucun_evenement_prospectif_confirme_dans_le_flux',
+  eventCount:events.length,events,policy:POLICY,calendarComplete:false,body};
 }
 async function boundedBody(response){
  const advertised=Number(response.headers?.get('content-length'));
