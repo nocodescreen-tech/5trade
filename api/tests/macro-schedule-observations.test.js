@@ -45,6 +45,8 @@ test('collection never backdates to event dates and validates bounded HTTP body/
  }});
  assert.equal(s.observedAt,at(12));assert.equal(s.body,body);
  const old=B.parseSnapshot(body,day+24*hour);assert.equal(old.eventCount,0);
+ assert.equal(old.sourceSelectedEventCount,1);assert.equal(old.sourceSelectedEventBounds.last,'2027-01-08T13:30:00.000Z');
+ assert.equal(old.selectionStatus,'aucun_evenement_prospectif_confirme_dans_le_flux');assert.equal(old.calendarComplete,false);
  await assert.rejects(B.observe({clock:()=>at(12),fetcher:async()=>new Response('',{status:403})}),/indisponible/);
  await assert.rejects(B.observe({clock:()=>at(12),fetcher:async()=>new Response(body,{headers:{'Content-Length':String(B.MAX_BYTES+1)}})}),/incomplet|ambigu/);
  await assert.rejects(B.observe({clock:()=>at(12),fetcher:async()=>new Response('x'.repeat(B.MAX_BYTES+1))}),/incomplet|ambigu/);
@@ -89,6 +91,7 @@ test('capture cooldown and append-only evidence: no redundant fetch, no source b
  time+=1;assert.equal((await M.capture(repo,opts)).reused,false);assert.equal(rows.length,2);
  assert.equal(rows[0].bodySha256,rows[1].bodySha256);assert.notEqual(rows[0].observedAt,rows[1].observedAt);
  time+=M.COOLDOWN;await assert.rejects(M.capture(repo,{clock:()=>time,observer:async()=>snapshot(time+1)}),/chronologie/);
+ await assert.rejects(M.capture(repo,{clock:()=>time,observer:async()=>snapshot(time-1)}),/chronologie/);
 });
 test('authenticated route collects only explicit fixed source; historical reading never fetches BLS',async()=>{
  const register=require('../routes/research-market-sessions').registerResearchMarketSessions;
