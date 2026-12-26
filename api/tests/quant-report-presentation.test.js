@@ -107,3 +107,14 @@ test('research report preserves legacy digest and displays scoped canonical OHLC
  for(const x of ['SHA-256 données : abc','Empreinte OHLCV canonique (ohlcv-closed-v1) : canonical-fp','Périmètre exact : R_75 · deriv · 5m','2026-12-23 10:00 UTC','2026-12-23 11:00 UTC (fin exclusive) · 12 bougies','Comparer uniquement les mêmes fenêtres','Fournisseur explicite sur 8 bougies ; issu du périmètre sur 4','Aucune authentification indépendante','pas une validation de la parité'])assert.ok(txt.includes(x),x);
  assert.match(words(ctx.testReport(e,base)),/Empreinte OHLCV canonique : Non documentée/);
 });
+
+
+test('specialist proof displays exact replay and warm-up windows and no invented synchronization',()=>{
+ const r=structuredClone(base),from=Date.UTC(2026,11,23,10),to=from+10000*300000;
+ r.data={...r.data,count:10000,requested:10000,sha256:'replay-sha',from,to,etatSynchronisation:'continuite_interne_verifiee',raisonSynchronisation:'Continuité interne observée uniquement.',requestedComplete:true,observedWindow:{scope:'interieur_de_la_serie_fournie'},trousReels:[],fermeturesConfirmees:null,segmentsRepares:null};
+ r.dataMtf=[{...r.data,timeframe:'5m',count:10090,requested:10090,from:from-90*300000,sha256:'warmup-sha'}];
+ r.evidence={ohlcvManifest:{version:'specialist-replay-inputs-v1',sha256:'manifest-sha'}};
+ const txt=words(ctx.testReport(e,r)).replace(/[\u202f\u00a0]/g,' ');
+ for(const x of ['Fenêtre de rejeu','Série de déclenchement (avec chauffe)','10 000','10 090','Continuité interne observée (pas une synchronisation)','Hors fenêtre : inconnu','Fermetures normales attestées : non documenté','Segments réparés : non documenté','manifest-sha'])assert.ok(txt.includes(x),x);
+ assert.doesNotMatch(txt,/Fermetures normales attestées : 0|Segments réparés : 0|Résultat net 0 R/);
+});
