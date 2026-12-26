@@ -70,9 +70,9 @@ async function capture(repo,{clock=Date.now,observer=BLS.observe}={}){
   if(latest.conflict)throw unavailable('Observations macro contradictoires ; prochaine collecte différée.');
   return {reused:true,snapshot:BLS.publicSnapshot(latest)};
  }
- const candidate=await observer({clock});
+ const started=clock(),candidate=await observer({clock});
  const now=clock();
- if(!Number.isSafeInteger(candidate?.observedAt)||candidate.observedAt>now||
+ if(!Number.isSafeInteger(candidate?.observedAt)||candidate.observedAt<started||candidate.observedAt>now||
     latest&&candidate.observedAt<=latest.observedAt)throw unavailable('Observation macro hors chronologie.');
  return {reused:false,snapshot:BLS.publicSnapshot(await repo.save(candidate,now))};
 }
