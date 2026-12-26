@@ -278,14 +278,18 @@ test('production or configured PostgreSQL unavailable: research cannot bypass ar
  for(const env of [{NODE_ENV:'production'},{DATABASE_URL:'configured'}])
   await assert.rejects(Sessions.openForResearch(scope.symbol,'deriv',{db,env}),e=>e.status===503&&/PostgreSQL/.test(e.message));
  await assert.rejects(Sessions.openForResearch(scope.symbol,'deriv',{db:{isPg:()=>true,client:()=>null},env:{NODE_ENV:'production'}}),e=>e.status===503);
+ const brokenDb={isPg:()=>true,client:()=>async()=>{throw Error('Erreur PostgreSQL simulée');}};
+ await assert.rejects(Sessions.openForResearch(scope.symbol,'deriv',{db:brokenDb,env:{NODE_ENV:'production'}}),/Erreur PostgreSQL simulée/);
  assert.equal(await Sessions.openForResearch('R_75','deriv',{db,env:{NODE_ENV:'production'}}),null);
  const G=require('../strategy-engine/research-session-gaps'),Q=require('../data-engine/quality');
  const start=Date.parse('2026-12-12T00:00:00Z'),step=3600000,rows=[candle(start-step),candle(start+86400000)];
  let requests=0;
  const market={providerById:()=>({id:'deriv',symbols:[{symbol:scope.symbol,kind:'forex'}],historicalSession:async()=>{requests++;return interval('2026-12-12','--','--');}})};
- const result=await G.inspect({market,symbol:scope.symbol,provider:'deriv',rows,step,
-  quality:Q.analyserClotures(rows,{timeframe:'1h',maintenant:rows.at(-1).t+step,historique:true}),
-  sessionArchive:()=>Sessions.openForResearch(scope.symbol,'deriv',{db,env:{NODE_ENV:'production'}}),clock:()=>now});
- assert.equal(requests,0);assert.equal(result.receipts.length,0);assert.equal(result.trousNonVerifies.length,1);
- assert.match(result.reason,/archive des reçus de séances indisponible/);
+ for(const unavailable of [db,brokenDb]){
+  const result=await G.inspect({market,symbol:scope.symbol,provider:'deriv',rows,step,
+   quality:Q.analyserClotures(rows,{timeframe:'1h',maintenant:rows.at(-1).t+step,historique:true}),
+   sessionArchive:()=>Sessions.openForResearch(scope.symbol,'deriv',{db:unavailable,env:{NODE_ENV:'production'}}),clock:()=>now});
+  assert.equal(requests,0);assert.equal(result.receipts.length,0);assert.equal(result.trousNonVerifies.length,1);
+  assert.match(result.reason,/archive des reçus de séances indisponible/);
+ }
 });
