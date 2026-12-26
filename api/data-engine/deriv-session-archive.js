@@ -4,6 +4,7 @@ const {attestGap, fetchDay}=require('../sources/deriv-historical-sessions');
 const {prepare}=require('./research-candles');
 const MacroPilot=require('./deriv-macro-pilot');
 const MacroObservations=require('./macro-schedule-observations');
+const Boundary=require('./session-boundary-diagnostic');
 const DAY=86_400_000;
 const MAX_DAYS=60,MAX_SLOTS=50000,MAX_SYNC_DAYS=7;
 const RECEIPT_VERSION='deriv-trading-times-utc-v1';
@@ -149,7 +150,7 @@ function inspect(selected,days,raw,{macroObservations=null}={}){
   throw invalid('Archive OHLC hors de la source, de la période ou non clôturée.');
  let data;try{data=prepare(raw,{provider,step,now:end});}catch(e){throw invalid(e.message);}
  const {candles,horsGrille}=data;
- const index=new Set(candles.map(b=>b.t));
+ const index=new Map(candles.map(b=>[b.t,b]));
  if(!Array.isArray(days))throw invalid('Archive de séances illisible.');
  const receipts=new Map();
  for(const day of days)if(day?.date)receipts.set(day.date,receipts.has(day.date)?{etat:'contradictoire'}:day);
@@ -161,7 +162,8 @@ function inspect(selected,days,raw,{macroObservations=null}={}){
    ...(meta?{sha256:receipt.sha256,...meta,windows:receipt.row.windows}:
     Array.isArray(receipt?.empreintes)?{empreintes:receipt.empreintes}:{}),
    clotures:0,ouvertAttendu:0,absentesPendantOuverture:0,fermeturesConfirmees:0,
-   absentesNonVerifiees:0,presentsHorsSeance:0};
+   absentesNonVerifiees:0,presentsHorsSeance:0,presentsBorneFermeture:0,presentsHorsSeanceDetails:[],horsSeanceDetailsOmis:0};
+  const boundarySamples=[],otherSamples=[];
   const begin=dateStart(date);
   for(let t=begin;t<begin+DAY;t+=step){
    const exists=index.has(t);
@@ -171,17 +173,26 @@ function inspect(selected,days,raw,{macroObservations=null}={}){
    // as closed merely because candle open precedes the venue's session open.
    const available=receipt.row.windows.some(w=>t<w.to&&t+step>w.from);
    if(available){day.ouvertAttendu++;if(!exists)day.absentesPendantOuverture++;}
-   else if(exists)day.presentsHorsSeance++;
+   else if(exists){
+    day.presentsHorsSeance++;
+    const detail=Boundary.describe({symbol,provider,tf,step,candle:index.get(t),day});
+    if(detail){
+     const boundary=detail.sessionCloseUtc===t;if(boundary)day.presentsBorneFermeture++;
+     const sample=boundary?boundarySamples:otherSamples;if(sample.length<4)sample.push(detail);
+    }
+   }
    else day.fermeturesConfirmees++;
   }
+  day.presentsHorsSeanceDetails=[...boundarySamples,...otherSamples];
+  day.horsSeanceDetailsOmis=day.presentsHorsSeance-day.presentsHorsSeanceDetails.length;
   return day;
  });
  const summary=Object.fromEntries(['clotures','ouvertAttendu','absentesPendantOuverture','fermeturesConfirmees',
-  'absentesNonVerifiees','presentsHorsSeance'].map(key=>[key,perDay.reduce((sum,row)=>sum+row[key],0)]));
+  'absentesNonVerifiees','presentsHorsSeance','presentsBorneFermeture','horsSeanceDetailsOmis'].map(key=>[key,perDay.reduce((sum,row)=>sum+row[key],0)]));
  const sessionsCompletes=perDay.every(day=>day.etat==='archive');
  return {mode:'diagnostic_structurel_sessions',provider,symbol,tf,from:selected.from,to:selected.to,
   calendrier:'Deriv trading_times UTC, archivé après la séance',receiptVersion:RECEIPT_VERSION,receiptTtlMs:TTL_MS,asOf:selected.asOf,pointInTime:false,sessionsCompletes,horsGrille,
   couvertureVerifiee:sessionsCompletes&&horsGrille===0&&summary.ouvertAttendu>0&&summary.absentesPendantOuverture===0&&summary.presentsHorsSeance===0,
-  historySha256:hash(candles),summary,perDay,macroPilot:MacroPilot.audit(selected,candles,perDay,hash),macroObservationAudit:MacroObservations.audit(selected,candles,perDay,macroObservations),macroPointInTime:false,qualification:false,publication:false,ordres:false};
+  historySha256:hash(candles),summary,perDay,boundaryDiagnostic:{endpoint:'/api/backtest/imported-research/market-sessions/boundary-evidence',method:'GET',tf:'1m',requiresFreshCalendar:true,requiresExactTimestampUtcMs:true,exemptsCoverage:false,qualification:false},macroPilot:MacroPilot.audit(selected,candles,perDay,hash),macroObservationAudit:MacroObservations.audit(selected,candles,perDay,macroObservations),macroPointInTime:false,qualification:false,publication:false,ordres:false};
 }
 module.exports={repository,scope,sync,inspect,hash,freshDay,openForResearch,SYMBOLS,MAX_DAYS,MAX_SYNC_DAYS,MAX_SLOTS,RECEIPT_VERSION,TTL_MS};
