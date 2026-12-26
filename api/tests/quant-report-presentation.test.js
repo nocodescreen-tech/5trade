@@ -102,8 +102,8 @@ test('research report distinguishes mandated volatility no-entry from a real eng
 
 test('research report preserves legacy digest and displays scoped canonical OHLCV window without claiming parity',()=>{
  const r=structuredClone(base),from=Date.UTC(2026,11,23,10),to=Date.UTC(2026,11,23,11);
- r.data.ohlcvProof={version:'ohlcv-closed-v1',status:'available',scope:{symbol:'R_75',provider:'deriv',timeframe:'5m'},window:{from,to,count:12},sha256:'canonical-fp'};
+ r.data.ohlcvProof={version:'ohlcv-closed-v1',status:'available',scope:{symbol:'R_75',provider:'deriv',timeframe:'5m'},window:{from,to,count:12},sha256:'canonical-fp',providerEvidence:{explicitRows:8,scopedRows:4,authenticityProven:false}};
  const txt=words(ctx.testReport(e,r));
- for(const x of ['SHA-256 données : abc','Empreinte OHLCV canonique (ohlcv-closed-v1) : canonical-fp','Périmètre exact : R_75 · deriv · 5m','2026-12-23 10:00 UTC','2026-12-23 11:00 UTC (fin exclusive) · 12 bougies','Comparer uniquement les mêmes fenêtres','pas une validation de la parité'])assert.ok(txt.includes(x),x);
+ for(const x of ['SHA-256 données : abc','Empreinte OHLCV canonique (ohlcv-closed-v1) : canonical-fp','Périmètre exact : R_75 · deriv · 5m','2026-12-23 10:00 UTC','2026-12-23 11:00 UTC (fin exclusive) · 12 bougies','Comparer uniquement les mêmes fenêtres','Fournisseur explicite sur 8 bougies ; issu du périmètre sur 4','Aucune authentification indépendante','pas une validation de la parité'])assert.ok(txt.includes(x),x);
  assert.match(words(ctx.testReport(e,base)),/Empreinte OHLCV canonique : Non documentée/);
 });
