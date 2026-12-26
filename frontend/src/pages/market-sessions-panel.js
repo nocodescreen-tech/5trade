@@ -109,6 +109,7 @@
     r&&e('div',null,
       e('p',{role:'status'},r.couvertureVerifiee===true?'Couverture structurelle vérifiée.':'Couverture structurelle non établie.'),
       e('div',{className:'research-metrics'},...KEYS.map(([k,label])=>e('div',{key:k},e('small',null,label),e('strong',null,r.summary[k].toLocaleString('fr-FR'))))),
+      typeof global.SessionBoundaryPanel==='function'&&e(global.SessionBoundaryPanel,{key:[r.historySha256,r.from,r.to,r.symbol,r.tf,...r.perDay.map(day=>day.sha256)].join('|'),api,result:r}),
       report.joursNonSynchronises.length>0&&e('details',null,e('summary',null,'Dates non synchronisées : '+report.joursNonSynchronises.length),e('ul',null,...report.joursNonSynchronises.map(date=>e('li',{key:date},date+' · '+(report.raisonsNonSynchronisees?.[date]||'Non confirmé'))))),
       r.perDay.length>0&&e('details',null,e('summary',null,'Consulter les jours contrôlés'),
        e('ul',null,...r.perDay.map(day=>e('li',{key:day.date},day.date+' · '+(dayLabels[day.etat]||'Horaire non vérifié')+

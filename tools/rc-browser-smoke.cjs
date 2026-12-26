@@ -78,6 +78,26 @@ async function authenticated(browser){
           alignment:'monday_00_utc',requested:300,requestedBasis:includeOpen?'total':'closed',count:closedCount,total:candles.length,requestedComplete:includeOpen,openWeeks:includeOpen?1:0,continuity:true,source:archive?'postgresql':'binance-native',first:candles[0].t,lastClose:monday,missingWeeks:0,gaps:[],sha256:'a'.repeat(64),segmentsRepares:post?[{from:monday-2*week,to:monday-week,count:1}]:[],qualification:{eligible:false,reasons:['Contrat causal non validé.']}
         }}});
       });
+      // Exact, deterministic preview only; public tick transport is tested separately.
+      const Boundary=require('../api/data-engine/session-boundary-diagnostic'),boundaryDate='2026-12-24',boundaryT=1798149600000;
+      const boundaryScope={provider:'deriv',symbol:'frxEURUSD',tf:'1m',from:boundaryDate,to:'2026-12-25'};
+      const boundaryDay={date:boundaryDate,etat:'archive',sha256:'e'.repeat(64),windows:[{from:Date.parse(boundaryDate+'T00:00:00Z'),to:boundaryT}]};
+      const boundaryCandle={t:boundaryT,o:1.07034,h:1.07034,l:1.07034,c:1.07034,v:0,provider:'deriv',closed:true};
+      const boundaryCandidate=Boundary.describe({...boundaryScope,step:60000,candle:boundaryCandle,day:boundaryDay});
+      const boundarySummary={clotures:1321,ouvertAttendu:1320,absentesPendantOuverture:0,fermeturesConfirmees:119,absentesNonVerifiees:0,presentsHorsSeance:1,presentsBorneFermeture:1,horsSeanceDetailsOmis:0};
+      const boundaryRequests=[];
+      await page.route(/\/api\/backtest\/imported-research\/market-sessions(?:\/boundary-evidence)?(?:\?|$)/,route=>{
+       const req=route.request(),u=new URL(req.url());
+       assert.equal(req.method(),'GET');
+       for(const [k,v] of Object.entries(boundaryScope))assert.equal(u.searchParams.get(k),v);
+       if(u.pathname.endsWith('/boundary-evidence')){
+        assert.equal(u.searchParams.get('boundaryT'),String(boundaryT));boundaryRequests.push(u.href);
+        const q=Boundary.requestFor(boundaryCandidate);
+        const proof=Boundary.checkTicks(boundaryCandidate,boundaryRequests.length===1?{msg_type:'history',req_id:q.req_id,echo_req:q,history:{times:[q.start],prices:[1.07034]}}:null,Date.now());
+        return route.fulfill({json:{success:true,mode:'observation_impression_borne',candidate:boundaryCandidate,proof,coverage:{couvertureVerifiee:false,summary:boundarySummary,anomalieConservee:true},conventionAttested:false,qualification:false,publication:false,ordres:false}});
+       }
+       return route.fulfill({json:{success:true,joursNonSynchronises:[],result:{...boundaryScope,mode:'diagnostic_structurel_sessions',macroPointInTime:false,qualification:false,publication:false,ordres:false,couvertureVerifiee:false,historySha256:'f'.repeat(64),summary:boundarySummary,perDay:[{...boundaryDay,presentsHorsSeance:1,presentsHorsSeanceDetails:[boundaryCandidate]}]}}});
+      });
       for(const [id,label] of [['live','Centre de trading'],['radar','Market Radar'],['signals','Signaux'],['macro','Macro'],['cot','Positionnement COT'],['analyze','Analyse'],['news','News'],['strategies','Stratégies'],['patterns','Motifs'],['quant','Quant Lab'],['add','Ajouter'],['history','Historique'],['termes','Termes'],['pilote','Pilote IA'],['risk','Risk Center'],['journal','Journal'],['alerts','Alertes'],['outils','Outils'],['systeme','Système']]){
         // Exercise the application's navigation event (shared with its keyboard shortcuts).
         await page.evaluate(id=>window.dispatchEvent(new CustomEvent('5trade-nav',{detail:id})),id);
@@ -225,6 +245,25 @@ async function authenticated(browser){
           await symbols.selectOption('deriv|frxXAUUSD');
           await derived.waitFor({state:'detached'});
           assert.equal(await tf.locator('option[value="1w"]').count(),0);
+          await sections.getByRole('button',{name:'Simulations et outils',exact:true}).click();
+          const sessions=page.getByRole('region',{name:'Séances historiques Deriv',exact:true});
+          await sessions.getByLabel('Instrument',{exact:true}).selectOption('frxEURUSD');
+          await sessions.getByLabel('Unité',{exact:true}).selectOption('1m');
+          await sessions.getByLabel('Début UTC',{exact:true}).fill(boundaryDate);
+          await sessions.getByLabel('Fin UTC (date exclue)',{exact:true}).fill('2026-12-25');
+          await sessions.getByRole('button',{name:'Lire les archives',exact:true}).click();
+          const boundary=sessions.getByRole('region',{name:'Bougies hors séance · diagnostic de borne',exact:true});
+          await boundary.getByRole('button',{name:'Examiner la bougie hors séance',exact:true}).waitFor({state:'visible'});
+          assert.equal(boundaryRequests.length,0);
+          await boundary.getByRole('button',{name:'Examiner la bougie hors séance',exact:true}).click();
+          await boundary.getByText('Impression à borne observée',{exact:true}).waitFor({state:'visible'});
+          await boundary.getByText('Convention officielle non attestée. Couverture structurelle non établie.',{exact:true}).waitFor({state:'visible'});
+          assert.equal(boundaryRequests.length,1);
+          await sessions.getByText('Couverture structurelle non établie.',{exact:true}).waitFor({state:'visible'});
+          await page.screenshot({path:out+'/'+name+'-session-boundary-proof.png',fullPage:true});
+          await boundary.getByRole('button',{name:'Examiner la bougie hors séance',exact:true}).click();
+          await boundary.getByText('Impression à borne non prouvée',{exact:true}).waitFor({state:'visible'});
+          assert.equal(boundaryRequests.length,2);
         }
         await page.waitForTimeout(350);
         assert.deepEqual(errors,[],name+' '+id+' uncaught JavaScript errors');
