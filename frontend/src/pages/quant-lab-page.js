@@ -106,7 +106,14 @@
           gapList('Trous réels détectés',x.trousReels,g=>interval(g.from,g.to)+' · '+(g.reason||'Motif non documenté')),
           gapList('Intervalles non vérifiés',x.trousNonVerifies,g=>interval(g.from,g.to)+' · '+(g.reason||'Motif non documenté')),
           gapList('Segments réparés',x.segmentsRepares,g=>interval(g.from,g.to)+' · '+reportNum(g.count,0)+' bougies'),
-          paragraph('SHA-256 données : '+(x.sha256||'Non documenté'))))));
+          paragraph('SHA-256 données : '+(x.sha256||'Non documenté')),
+          x.ohlcvProof?.status==='available'?e('div',null,
+            paragraph('Empreinte OHLCV canonique ('+x.ohlcvProof.version+') : '+x.ohlcvProof.sha256),
+            paragraph('Périmètre exact : '+[x.ohlcvProof.scope?.symbol,x.ohlcvProof.scope?.provider,x.ohlcvProof.scope?.timeframe].filter(Boolean).join(' · ')),
+            paragraph('Fenêtre de clôtures : '+interval(x.ohlcvProof.window?.from,x.ohlcvProof.window?.to)+' (fin exclusive) · '+reportNum(x.ohlcvProof.window?.count,0)+' bougies. Comparer uniquement les mêmes fenêtres.'),
+            x.ohlcvProof.providerEvidence&&paragraph('Fournisseur explicite sur '+reportNum(x.ohlcvProof.providerEvidence.explicitRows,0)+' bougies ; issu du périmètre sur '+reportNum(x.ohlcvProof.providerEvidence.scopedRows,0)+'. Aucune authentification indépendante de la source par cette empreinte.'),
+            paragraph('Empreinte de valeurs, pas une validation de la parité avec le direct ni une qualification.')):
+            paragraph('Empreinte OHLCV canonique : '+(x.ohlcvProof?.reason||'Non documentée dans cette preuve'))))));
   }
   function ResearchFees(e,r){
     const symbol=r.instrument?.symbol;

@@ -1,5 +1,6 @@
 'use strict';
 const crypto=require('node:crypto');
+const OHLCV=require('../data-engine/ohlcv-proof');
 const O=require('./orchestrateur-tf');
 const Monitoring=require('./monitoring-profile');
 const Sessions=require('./research-session-gaps');
@@ -39,6 +40,7 @@ async function prepare({candles,profiles,symbol,tf,provider,archive=null,market,
     const ok=aligned&&tailCovered&&Sessions.permit(bars,duration,q,proof.receipts,{strict:allowVerifiedClosures,symbol});
     const meta={timeframe:unit,requested,count:bars.length,first:bars[0]?.t,last:bars.at(-1)?.t,
       sha256:crypto.createHash('sha256').update(JSON.stringify(bars)).digest('hex'),
+      ohlcvProof:OHLCV.fingerprint(bars,{symbol,provider,tf:unit,asOf:lastClose}),
       ...(allowVerifiedClosures?{fermeturesConfirmees:proof.receipts,trousReels:proof.trousReels,trousNonVerifies:proof.trousNonVerifies,
         segmentsRepares:repairEvidence[unit]||[],etatSynchronisation:ok?'verifie':'incomplet'}:{})};
     if(!ok||lastClose>Date.now())throw Object.assign(error(kind+' non fiable : '+unit+' — '+(describe(q)||proof.reason||(!aligned?'horodatage UTC hors grille':!tailCovered?'couverture de fin insuffisante':'clôture future'))+(describe(q)&&proof.reason?' ; '+proof.reason:'')),{historyQuality:meta});
