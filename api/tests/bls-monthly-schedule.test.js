@@ -32,7 +32,9 @@ test('monthly retrieval is bounded, exact official URL and completion clock',asy
  }});
  assert.equal(result.observedAt,obs);assert.equal(result.eventCount,3);
  await assert.rejects(A.observe({clock:()=>obs,fetcher:async()=>new Response('x'.repeat(BLS.MAX_BYTES+1))}));
- await assert.rejects(A.observe({clock:()=>obs,fetcher:async()=>new Response('',{status:403})}));
+ await assert.rejects(A.observe({clock:()=>obs,fetcher:async()=>new Response('',{status:403})}),{code:'BLS_MONTHLY_RESPONSE'});
+ await assert.rejects(A.observe({clock:()=>obs,fetcher:async()=>{throw new DOMException('private detail','TimeoutError');}}),{code:'BLS_MONTHLY_TIMEOUT'});
+ await assert.rejects(A.observe({clock:()=>obs,fetcher:async()=>{throw Error('private network detail');}}),{code:'BLS_MONTHLY_NETWORK'});
 });
 test('changes, disappeared row and ICS conflicts are precisely distinct; unknown never clear',()=>{
  const a=snap(),b=snap([jobs,cpi.replace('08:30 AM','09:30 AM')],obs+hour);
@@ -56,15 +58,17 @@ test('monthly capture is separate from ICS and rejects backdating',async()=>{
 });
 test('authenticated monthly route only allowed month, explicit collect, never qualification',async()=>{
  const routes={},auth=()=>{},app={get:(p,...f)=>routes['GET '+p]=f,post:(p,...f)=>routes['POST '+p]=f};
- let calls=0;
+ let calls=0,fail=false;
  require('../routes/research-market-sessions').registerResearchMarketSessions(app,{requireAuth:auth,clock:()=>obs,
   monthlyRepository:async adapter=>({latest:async()=>null,save:async s=>s}),
-  monthlyObserver:async()=>{calls++;return snap();}});
+  monthlyObserver:async()=>{calls++;if(fail)throw Object.assign(Error('private token'),{code:'BLS_MONTHLY_NETWORK'});return snap();}});
  const endpoint=routes['POST /api/backtest/imported-research/market-sessions/macro-monthly-observation'];assert.equal(endpoint[0],auth);
  function reply(){return {code:200,set(){return this},status(n){this.code=n;return this},json(x){this.body=x;return this;}}}
  const bad=reply();await endpoint[1]({body:{month:'2027-02'}},bad);assert.equal(bad.code,422);assert.equal(calls,0);
  const injected=reply();await endpoint[1]({body:{month,observedAt:0}},injected);assert.equal(injected.code,422);assert.equal(calls,0);
  const res=reply();await endpoint[1]({body:{month}},res);assert.equal(res.code,200);assert.equal(res.body.qualification,false);assert.equal(res.body.comparison.status,'comparaison_indisponible');assert.equal(calls,1);
+ fail=true;const unavailable=reply();await endpoint[1]({body:{month}},unavailable);
+ assert.equal(unavailable.code,503);assert.equal(unavailable.body.code,'BLS_MONTHLY_NETWORK');assert.doesNotMatch(unavailable.body.error,/private token/);
 });
 test('CI PostgreSQL monthly evidence separate from ICS and raw content reconstructed',{skip:!process.env.TEST_DATABASE_URL},async()=>{
  const url=new URL(process.env.TEST_DATABASE_URL);
