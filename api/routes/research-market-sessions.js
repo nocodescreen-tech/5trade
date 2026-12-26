@@ -13,9 +13,10 @@ function registerResearchMarketSessions(app,{requireAuth,sessionRepository,candl
    const failed=refresh?await Sessions.sync(selected,repo,{clock}):[];
    const candles=await candleArchive();
    const rows=await candles.read(selected.symbol,selected.tf,selected.provider,
-    {limite:Math.ceil((selected.end-selected.start)/selected.step)+250,jusqua:selected.end-1});
-   const result=Sessions.inspect(selected,await repo.read(selected),rows.filter(row=>row.t>=selected.start));
-   return res.set('Cache-Control','no-store').json({success:true,joursNonSynchronises:failed,result});
+    {limite:(selected.end-selected.start)/selected.step,jusqua:selected.end-selected.step});
+   const checked={...selected,asOf:clock()};
+   const result=Sessions.inspect(checked,await repo.read(checked),rows.filter(row=>row.t>=selected.start));
+   return res.set('Cache-Control','no-store').json({success:true,joursNonSynchronises:failed,raisonsNonSynchronisees:failed.reasons||{},result});
   }catch(e){
    return res.status(e.status||503).json({success:false,error:e.status?e.message:'Archive officielle de séances non disponible.'});
   }finally{busy=false;}
