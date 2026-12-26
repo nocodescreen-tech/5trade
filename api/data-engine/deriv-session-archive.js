@@ -3,6 +3,7 @@ const {createHash}=require('node:crypto');
 const {attestGap, fetchDay}=require('../sources/deriv-historical-sessions');
 const {prepare}=require('./research-candles');
 const MacroPilot=require('./deriv-macro-pilot');
+const MacroObservations=require('./macro-schedule-observations');
 const DAY=86_400_000;
 const MAX_DAYS=60,MAX_SLOTS=50000,MAX_SYNC_DAYS=7;
 const RECEIPT_VERSION='deriv-trading-times-utc-v1';
@@ -142,7 +143,7 @@ async function openForResearch(symbol,provider,{db=null,env=process.env}={}){
  }
  const repo=repository(DB.client());await repo.init();return repo;
 }
-function inspect(selected,days,raw){
+function inspect(selected,days,raw,{macroObservations=null}={}){
  const {symbol,provider,tf,start,end,step}=selected;
  if(!Array.isArray(raw)||raw.some(b=>b?.provider!==provider||b.closed!==true||b.t<start||b.t>=end))
   throw invalid('Archive OHLC hors de la source, de la période ou non clôturée.');
@@ -181,6 +182,6 @@ function inspect(selected,days,raw){
  return {mode:'diagnostic_structurel_sessions',provider,symbol,tf,from:selected.from,to:selected.to,
   calendrier:'Deriv trading_times UTC, archivé après la séance',receiptVersion:RECEIPT_VERSION,receiptTtlMs:TTL_MS,asOf:selected.asOf,pointInTime:false,sessionsCompletes,horsGrille,
   couvertureVerifiee:sessionsCompletes&&horsGrille===0&&summary.ouvertAttendu>0&&summary.absentesPendantOuverture===0&&summary.presentsHorsSeance===0,
-  historySha256:hash(candles),summary,perDay,macroPilot:MacroPilot.audit(selected,candles,perDay,hash),macroPointInTime:false,qualification:false,publication:false,ordres:false};
+  historySha256:hash(candles),summary,perDay,macroPilot:MacroPilot.audit(selected,candles,perDay,hash),macroObservationAudit:MacroObservations.audit(selected,candles,perDay,macroObservations),macroPointInTime:false,qualification:false,publication:false,ordres:false};
 }
 module.exports={repository,scope,sync,inspect,hash,freshDay,openForResearch,SYMBOLS,MAX_DAYS,MAX_SYNC_DAYS,MAX_SLOTS,RECEIPT_VERSION,TTL_MS};
