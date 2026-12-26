@@ -59,7 +59,14 @@ function registerResearchMarketSessions(app,{requireAuth,sessionRepository,candl
     const comparison=Monthly.compare(observation.snapshot,ics,clock());
     const revisionEvents=observation.reused||before?.conflict?[]:Macro.changes(before,observation.snapshot);
     return res.set('Cache-Control','no-store').json({success:true,...observation,comparison,revisionEvents,calendarComplete:false,qualification:false,publication:false,ordres:false});
-   }catch{return res.status(503).json({success:false,error:'Observation mensuelle BLS non confirmée.',calendarComplete:false,qualification:false,publication:false,ordres:false});}
+   }catch(e){
+    const messages={BLS_MONTHLY_TIMEOUT:'Délai réseau BLS dépassé (8 s, aucune observation).',
+     BLS_MONTHLY_NETWORK:'Accès réseau BLS indisponible (aucune observation).',
+     BLS_MONTHLY_RESPONSE:'Réponse officielle BLS non conforme (aucune observation).',
+     BLS_MONTHLY_FORMAT:'Format de liste mensuelle BLS non vérifié (aucune observation).'};
+    const code=Object.hasOwn(messages,e?.code)?e.code:'BLS_MONTHLY_PROOF_UNCONFIRMED';
+    return res.status(503).json({success:false,code,error:messages[code]||'Archivage, relecture ou chronologie de l’observation mensuelle non confirmé.',calendarComplete:false,qualification:false,publication:false,ordres:false});
+   }
    finally{monthlyBusy=false;}
   });
  }
