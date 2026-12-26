@@ -10,7 +10,7 @@ async function calculate(input){
  if(kind==='supply-demand'||kind==='sr-retest'){
   const SR=require('./sr-retest-research');
   const W=require('./supply-demand-walk-forward');
-  return W.executer({...input,...(kind==='sr-retest'?{inspect:SR.inspecter,engineId:SR.PREFS.id}:{})});
+  return W.executer({...input,...(kind==='sr-retest'?{prepareInspect:SR.prepareReplayInspector,engineId:SR.PREFS.id}:{})});
  }
  if(kind!==undefined)throw Error('Type de rejeu inconnu');
  const confluenceHistorique=MTF.createConfluence({tf,provider,symbol,series,baseReceipts,quality:require('../data-engine/quality'),signals:require('./signals')});
