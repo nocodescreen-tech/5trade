@@ -7,12 +7,12 @@ const SOURCE_COVERAGE=Object.freeze({source:BLS.SOURCE,sourceUrl:BLS.URL,currenc
  calendarComplete:false,method:'observations prospectives de familles sélectionnées',
  missing:['EUR : BCE/Eurostat et autres annonces','USD : BEA GDP/PCE, Fed FOMC/taux, autres annonces high impact',
   'Révisions entre deux observations et couverture historique antérieure à la première collecte']});
-function reconstruct(row){
- const observedAt=Number(row.observed_at),parsed=BLS.parseSnapshot(row.body,observedAt);
- if(parsed.bodySha256!==row.body_sha256||row.source!==BLS.SOURCE)throw unavailable('Empreinte du calendrier macro non vérifiée.');
+function reconstruct(row,adapter=BLS){
+ const observedAt=Number(row.observed_at),parsed=adapter.parseSnapshot(row.body,observedAt);
+ if(parsed.bodySha256!==row.body_sha256||row.source!==adapter.SOURCE)throw unavailable('Empreinte du calendrier macro non vérifiée.');
  return parsed;
 }
-function repository(sql){
+function repository(sql,adapter=BLS){
  if(!sql)throw unavailable('PostgreSQL requis pour les observations macro.');
  async function init(){
   // Preserve each observation time, but store unchanged source bytes only
@@ -30,51 +30,51 @@ function repository(sql){
  async function latest(maxAt){
   if(!Number.isSafeInteger(maxAt))throw unavailable('Instant d’observation invalide.');
   const rows=await sql`select o.source,o.observed_at,o.body_sha256,p.body from macro_research_schedule_observations o join macro_research_schedule_payloads p using(source,body_sha256)
-    where o.source=${BLS.SOURCE} order by o.observed_at desc,o.body_sha256 limit 2`;
+    where o.source=${adapter.SOURCE} order by o.observed_at desc,o.body_sha256 limit 2`;
   if(!rows.length)return null;
   const observedAt=Number(rows[0].observed_at);
   if(observedAt>maxAt)throw unavailable('Observation macro future.');
   if(rows.length>1&&observedAt===Number(rows[1].observed_at))return {observedAt,conflict:true};
-  return reconstruct(rows[0]);
+  return reconstruct(rows[0],adapter);
  }
  async function save(snapshot,maxAt){
   // The stored raw body, not the supplied event list, is the evidence.
   if(!Number.isSafeInteger(maxAt)||!snapshot||snapshot.observedAt>maxAt)throw unavailable('Observation macro future.');
-  const parsed=BLS.parseSnapshot(snapshot.body,snapshot.observedAt);
+  const parsed=adapter.parseSnapshot(snapshot.body,snapshot.observedAt);
   if(parsed.bodySha256!==snapshot.bodySha256||parsed.source!==snapshot.source)throw unavailable('Observation macro non vérifiée.');
   await sql`insert into macro_research_schedule_payloads(source,body_sha256,body)
-    values(${BLS.SOURCE},${parsed.bodySha256},${parsed.body}) on conflict do nothing`;
-  const [payload]=await sql`select body from macro_research_schedule_payloads where source=${BLS.SOURCE} and body_sha256=${parsed.bodySha256}`;
+    values(${adapter.SOURCE},${parsed.bodySha256},${parsed.body}) on conflict do nothing`;
+  const [payload]=await sql`select body from macro_research_schedule_payloads where source=${adapter.SOURCE} and body_sha256=${parsed.bodySha256}`;
   if(payload?.body!==parsed.body)throw unavailable('Relecture de la source brute non confirmée.');
   await sql`insert into macro_research_schedule_observations(source,observed_at,body_sha256)
-    values(${BLS.SOURCE},${parsed.observedAt},${parsed.bodySha256}) on conflict do nothing`;
+    values(${adapter.SOURCE},${parsed.observedAt},${parsed.bodySha256}) on conflict do nothing`;
   const rows=await sql`select o.source,o.observed_at,o.body_sha256,p.body from macro_research_schedule_observations o join macro_research_schedule_payloads p using(source,body_sha256)
-    where o.source=${BLS.SOURCE} and o.observed_at=${parsed.observedAt}`;
-  if(rows.length!==1||reconstruct(rows[0]).bodySha256!==parsed.bodySha256)throw unavailable('Relecture de l’observation macro non confirmée.');
-  return reconstruct(rows[0]);
+    where o.source=${adapter.SOURCE} and o.observed_at=${parsed.observedAt}`;
+  if(rows.length!==1||reconstruct(rows[0],adapter).bodySha256!==parsed.bodySha256)throw unavailable('Relecture de l’observation macro non confirmée.');
+  return reconstruct(rows[0],adapter);
  }
  async function readRange({start,end,asOf}){
   if(!Number.isSafeInteger(start)||!Number.isSafeInteger(end)||!Number.isSafeInteger(asOf)||
      end<=start||end>asOf||end-start>MAX_AUDIT_DAYS*DAY)throw unavailable('Période macro à découper en fenêtres de sept jours.');
   const rows=await sql`select o.source,o.observed_at,o.body_sha256,p.body from macro_research_schedule_observations o join macro_research_schedule_payloads p using(source,body_sha256)
-    where o.source=${BLS.SOURCE} and o.observed_at>=${start-MAX_AGE} and o.observed_at<=${end}
+    where o.source=${adapter.SOURCE} and o.observed_at>=${start-MAX_AGE} and o.observed_at<=${end}
     order by o.observed_at,o.body_sha256 limit ${MAX_SNAPSHOTS+1}`;
   if(rows.length>MAX_SNAPSHOTS)throw unavailable('Trop d’observations macro pour cette fenêtre.');
-  return rows.map(reconstruct);
+  return rows.map(row=>reconstruct(row,adapter));
  }
  return {init,latest,save,readRange};
 }
-async function capture(repo,{clock=Date.now,observer=BLS.observe}={}){
+async function capture(repo,{clock=Date.now,observer=BLS.observe,adapter=BLS}={}){
  const latest=await repo.latest(clock());
  if(latest&&clock()-latest.observedAt<COOLDOWN){
   if(latest.conflict)throw unavailable('Observations macro contradictoires ; prochaine collecte différée.');
-  return {reused:true,snapshot:BLS.publicSnapshot(latest)};
+  return {reused:true,snapshot:adapter.publicSnapshot(latest)};
  }
  const started=clock(),candidate=await observer({clock});
  const now=clock();
  if(!Number.isSafeInteger(candidate?.observedAt)||candidate.observedAt<started||candidate.observedAt>now||
     latest&&candidate.observedAt<=latest.observedAt)throw unavailable('Observation macro hors chronologie.');
- return {reused:false,snapshot:BLS.publicSnapshot(await repo.save(candidate,now))};
+ return {reused:false,snapshot:adapter.publicSnapshot(await repo.save(candidate,now))};
 }
 const revisionView=e=>({status:e.status,scheduledAt:e.scheduledAt,sequence:e.sequence});
 function changes(before,after){

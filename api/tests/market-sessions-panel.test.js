@@ -60,3 +60,14 @@ test('prospective macro audit never renders missing coverage as a complete calen
  assert.equal((await run({})).result.macroObservationAudit.unknown,220);
  for(const patch of [{calendarComplete:true},{qualification:true},{unknown:0},{observedDecisions:220}])await assert.rejects(run(patch),/inattendue/);
 });
+
+test('monthly BLS UI sends explicit month and rejects any operational verdict',async()=>{
+ const {months,observeMonthly}=require('../../frontend/src/pages/market-sessions-panel');
+ assert.deepEqual(months(Date.UTC(2026,11,26)),['2026-12','2027-01']);
+ const month='2027-01',payload={success:true,calendarComplete:false,qualification:false,publication:false,ordres:false,
+  snapshot:{source:'bls-monthly:'+month,month,calendarComplete:false,observedAt:Date.UTC(2026,11,26),bodySha256:'a'.repeat(64),events:[],eventCount:0},comparison:{calendarComplete:false},revisionEvents:[]};
+ const reply=async(path,opt)=>{assert.match(path,/macro-monthly-observation$/);assert.deepEqual(JSON.parse(opt.body),{month});return new Response(JSON.stringify(payload));};
+ assert.equal((await observeMonthly(reply,month)).snapshot.month,month);
+ payload.qualification=true;
+ await assert.rejects(observeMonthly(reply,month),/incompatible/);
+});
