@@ -23,3 +23,27 @@ test('worker can be cancelled before or during computation',async()=>{
  await assert.rejects(pending,/annulé/);
  await assert.rejects(W.runIsolated(input,{signal:ctrl.signal}),/annulé/);
 });
+
+
+test('experimental resource budget refuses unsupported inputs and preserves ordinary worker concurrency',async()=>{
+ await assert.rejects(W.runIsolated(input,{budget:'unknown'}),/Budget de rejeu inconnu/);
+ await assert.rejects(W.runIsolated(input,{budget:W.EXPERIMENTAL_BUDGET}),/Périmètre expérimental/);
+ const [a,b]=await Promise.all([W.runIsolated(input),W.runIsolated(input)]);
+ assert.deepEqual(a,b);
+ // The exclusive experimental admission rejects before allocating a worker
+ // while ordinary workers run; the production route never selects it.
+ const fake={kind:'supply-demand',series:Object.fromEntries([['fenetre',25920],['M5',26010],['H4',640],['H1',2260],['M15',8740]].map(([k,n])=>[k,Array(n)]))};
+ const ctrl=new AbortController(),pending=W.runIsolated(input,{signal:ctrl.signal});
+ await assert.rejects(W.runIsolated(fake,{budget:W.EXPERIMENTAL_BUDGET}),/exclusif/);
+ ctrl.abort();await assert.rejects(pending,/annulé/);
+ assert.equal((await W.runIsolated(input)).ok,true);
+});
+
+test('experimental admission releases on abort and on worker construction failure',async()=>{
+ const fake={kind:'supply-demand',series:Object.fromEntries([['fenetre',25920],['M5',26010],['H4',640],['H1',2260],['M15',8740]].map(([k,n])=>[k,Array(n)]))};
+ const ctrl=new AbortController(),pending=W.runIsolated(fake,{budget:W.EXPERIMENTAL_BUDGET,signal:ctrl.signal});
+ await assert.rejects(W.runIsolated(input),/exclusif/);
+ ctrl.abort();await assert.rejects(pending,/annulé/);
+ await assert.rejects(W.runIsolated({...fake,uncloneable:()=>{}},{budget:W.EXPERIMENTAL_BUDGET}),/clone/i);
+ assert.equal((await W.runIsolated(input)).ok,true);
+});

@@ -10,7 +10,7 @@ async function calculate(input){
  if(kind==='supply-demand'||kind==='sr-retest'){
   const SR=require('./sr-retest-research');
   const W=require('./supply-demand-walk-forward');
-  return W.executer({...input,...(kind==='sr-retest'?{inspect:SR.inspecter,engineId:SR.PREFS.id}:{})});
+  return W.executer({...input,...(kind==='sr-retest'?{prepareInspect:SR.prepareReplayInspector,engineId:SR.PREFS.id}:{})});
  }
  if(kind!==undefined)throw Error('Type de rejeu inconnu');
  const confluenceHistorique=MTF.createConfluence({tf,provider,symbol,series,baseReceipts,quality:require('../data-engine/quality'),signals:require('./signals')});
@@ -20,17 +20,38 @@ async function calculate(input){
     configurationRisque:risk,confluenceHistorique,optionsDecision:{exigerAlignement:true,verifierSession:true,verifierFrais:'strict'}})});
 }
 
-function runIsolated(input,{timeoutMs=120000,signal}={}){
+// Experimental budget is internal to resource-envelope tests. No production
+// route selects it; the existing 10k research defaults remain unchanged.
+const EXPERIMENTAL_BUDGET='specialist-90d-envelope-v1';
+let activeWorkers=0,exclusiveExperimental=false;
+function runIsolated(input,{timeoutMs=120000,signal,budget}={}){
+ const experimental=budget===EXPERIMENTAL_BUDGET;
+ if(budget!==undefined&&!experimental)return Promise.reject(Error('Budget de rejeu inconnu'));
+ if(experimental){
+  const limits={fenetre:25920,M5:26010,H4:640,H1:2260,M15:8740};
+  if(!['supply-demand','sr-retest'].includes(input?.kind)||
+   Object.entries(limits).some(([k,n])=>!Array.isArray(input?.series?.[k])||input.series[k].length!==n))
+   return Promise.reject(Error('Périmètre expérimental 90j invalide'));
+ }
+ if(exclusiveExperimental||experimental&&activeWorkers>0)
+  return Promise.reject(Error('Budget expérimental exclusif indisponible ; un rejeu est déjà en cours.'));
  if(!Number.isSafeInteger(timeoutMs)||timeoutMs<1||timeoutMs>300000)return Promise.reject(Error('Délai de rejeu invalide'));
  if(signal?.aborted)return Promise.reject(Error('Rejeu annulé'));
  return new Promise((resolve,reject)=>{
-  const worker=new Worker(__filename,{workerData:input,resourceLimits:{maxOldGenerationSizeMb:256}});
+  activeWorkers++;if(experimental)exclusiveExperimental=true;
+  const release=()=>{activeWorkers--;if(experimental)exclusiveExperimental=false;};
+  let worker;
+  try{
+   worker=new Worker(__filename,{workerData:input,resourceLimits:experimental?
+    {maxOldGenerationSizeMb:80,maxYoungGenerationSizeMb:16}:{maxOldGenerationSizeMb:256}});
+  }catch(e){release();reject(e);return;}
+
   let done=false;
   const finish=(err,value)=>{
    if(done)return;
    done=true;clearTimeout(timer);signal?.removeEventListener('abort',abort);
    // Release the caller only once the compute worker is no longer running.
-   worker.terminate().then(()=>err?reject(err):resolve(value),reject);
+   worker.terminate().then(()=>{release();return err?reject(err):resolve(value);},e=>{release();reject(e);});
   };
   const abort=()=>finish(Error('Rejeu annulé'));
   const timer=setTimeout(()=>finish(Error('Durée maximale du rejeu dépassée ; aucun résultat partiel qualifié')),timeoutMs);
@@ -44,4 +65,4 @@ function runIsolated(input,{timeoutMs=120000,signal}={}){
 if(!isMainThread){
  calculate(workerData).then(result=>parentPort.postMessage({ok:true,result}),e=>parentPort.postMessage({ok:false,error:String(e.message).slice(0,180)}));
 }
-module.exports={calculate,runIsolated};
+module.exports={calculate,runIsolated,EXPERIMENTAL_BUDGET};

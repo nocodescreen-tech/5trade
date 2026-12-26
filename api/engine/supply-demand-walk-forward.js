@@ -138,12 +138,13 @@ function rejouer(window,series,reglages,{symbol,fees,inspect=S.inspecter}={}){
  const eligible=Math.max(0,window.length-2);
  return {trades,diagnostic,coverage:{pas:1,skipsSampling:0,eligible,evaluated:diagnostic.evaluated,skipsPosition:diagnostic.blockedByPosition,unprocessed:eligible-diagnostic.evaluated-diagnostic.blockedByPosition}};
 }
-async function executer({series,symbol,doc,reglages,fees,train,test,maxFolds=3,inspect,engineId}){
- const candles=series.M5,seriesValidees={};
+async function executer({series,symbol,doc,reglages,fees,train,test,maxFolds=3,inspect,prepareInspect,engineId}){
+ const candles=series.M5,seriesValidees={},finalClose=candles.at(-1)?.t+S.UT.M5;
+ const prepared=prepareInspect?prepareInspect(series,{asOf:finalClose}):null;
  // Do not mix feeds, hide gaps or drop candles within a window.
  for(const [k,step] of Object.entries(S.UT)){
-  const asOf=candles.at(-1)?.t+S.UT.M5;
-  const bars=eligiblePrefix(series[k],{step,asOf});
+  const asOf=finalClose;
+  const bars=prepared?prepared.series[k]:eligiblePrefix(series[k],{step,asOf});
   seriesValidees[k]=bars;
   const warmup=k==='M5'?15:20;
   const start=series.fenetre[0]?.t+S.UT.M5;
@@ -152,7 +153,7 @@ async function executer({series,symbol,doc,reglages,fees,train,test,maxFolds=3,i
  }
  // Folds may revisit the same closure. The version has fixed settings, and
  // detector inputs depend only on the frozen series and closure timestamp.
- const byClose=new Map(),historique=inspect?null:S.autoriserPrefixes(seriesValidees),detector=inspect||S.inspecter;
+ const byClose=new Map(),historique=inspect||prepared?null:S.autoriserPrefixes(seriesValidees),detector=prepared?prepared.inspect:inspect||S.inspecter;
  const cachedInspect=(input)=>{
   if(!byClose.has(input.asOf)){
    const v=detector(input,historique);

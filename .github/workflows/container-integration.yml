@@ -26,6 +26,15 @@ jobs:
           '
           # Same CPU/RAM ceiling as hostless.yaml; no broker, network, or production DB.
           docker run --rm --network none --cpus=0.25 --memory=384m --memory-swap=384m --entrypoint node 5trade-rc:ci --test api/tests/walk-forward-load.test.js
+      - name: Experimental specialist 90-day memory envelope (no production enablement)
+        run: |
+          # Separate containers reset cgroup peak; each reserves 100 MiB,
+          # compares full baseline output, and requires 25% real RAM headroom.
+          # Ordinary 10k route budget still reproduces the old complete outputs.
+          docker run --rm --network none --cpus=0.25 --memory=384m --memory-swap=384m --entrypoint node 5trade-rc:ci api/tools/check-specialist-90d-envelope.cjs supply-demand --require-cgroup-10k
+          docker run --rm --network none --cpus=0.25 --memory=384m --memory-swap=384m --entrypoint node 5trade-rc:ci api/tools/check-specialist-90d-envelope.cjs sr-retest --require-cgroup-10k
+          docker run --rm --network none --cpus=0.25 --memory=384m --memory-swap=384m --entrypoint node 5trade-rc:ci api/tools/check-specialist-90d-envelope.cjs supply-demand --require-cgroup
+          docker run --rm --network none --cpus=0.25 --memory=384m --memory-swap=384m --entrypoint node 5trade-rc:ci api/tools/check-specialist-90d-envelope.cjs sr-retest --require-cgroup
       - name: Start isolated database and application
         run: |
           docker network create 5trade-ci

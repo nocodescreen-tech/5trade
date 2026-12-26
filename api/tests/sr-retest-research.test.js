@@ -139,3 +139,41 @@ test('a rebound on the last close of a same-timeframe variant cannot confirm its
  const r=SR.inspecterVariante({series,profile,asOf});
  A.equal(r.statut,'evalue');A.equal(r.candidat,null);
 });
+
+test('validated immutable specialist suffix is exactly equal to the original full-prefix inspector across chronological and reversed closes',()=>{
+ const final=180*UT.H4,series=Object.fromEntries(Object.entries(UT).map(([k,step])=>[k,Array.from({length:final/step},(_,i)=>{
+  // Deterministic adversarial structural fixture, not provider candles.
+  const p=200+Math.sin(i/11)*2+Math.sin(i/83)*4+Math.sin(i/197)*8,o=p+.18*Math.sin(i),c=p+.15*Math.cos(i/3);
+  return {t:i*step,o,c,h:Math.max(o,c)+.24,l:Math.min(o,c)-.24,closed:true};
+ })]));
+ const prepared=SR.prepareReplayInspector(series,{asOf:final});
+ const times=Array.from({length:520},(_,i)=>final-i*UT.M5).concat([20*UT.H4,20*UT.H4-UT.M5,20*UT.H4+UT.M5,
+  final-UT.M15,final-UT.M15-1,final-UT.H1,final-UT.H4]);
+ for(const at of times){
+  A.deepEqual(prepared.inspect({asOf:at}),SR.inspecter({series,asOf:at}),'causal prefix mismatch '+at);
+ }
+ A.ok(Object.isFrozen(prepared.series)&&Object.isFrozen(prepared.series.M5)&&Object.isFrozen(prepared.series.M5[0]));
+ const expected=prepared.inspect({asOf:final-10*UT.M5});
+ series.M5.at(-11).c=999999; // source mutation cannot reach frozen copy
+ A.deepEqual(prepared.inspect({asOf:final-10*UT.M5}),expected);
+ A.equal(prepared.inspect({asOf:final+UT.M5}).statut,'non_evalue');
+ A.equal(prepared.inspect({asOf:NaN}).statut,'non_evalue');
+});
+test('prepared specialist rejects gaps, duplicate, unsorted, invalid OHLC and open eligible candle; future data has no influence',()=>{
+ const asOf=24*UT.H4,series=Object.fromEntries(Object.keys(UT).map(k=>[k,candles(k,asOf/UT[k])]));
+ const original=SR.prepareReplayInspector(series,{asOf});
+ for(const k of Object.keys(UT)){
+  const rows=series[k],bad=[
+   [...rows.slice(0,5),rows[4],...rows.slice(5)],
+   [...rows.slice(0,5),rows[6],rows[5],...rows.slice(7)],
+   rows.filter((_,i)=>i!==5),
+   [...rows.slice(0,5),{...rows[5],closed:false},...rows.slice(6)],
+   [...rows.slice(0,5),{...rows[5],h:1},...rows.slice(6)],
+   [...rows.slice(0,5),{...rows[5],t:NaN},...rows.slice(6)]];
+  for(const invalid of bad)A.throws(()=>SR.prepareReplayInspector({...series,[k]:invalid},{asOf}),/Historique non continu|Bougie clôturée invalide|Horodatage/);
+  const future={...series,[k]:[...rows,{t:asOf,o:99999,h:100000,l:1,c:99999,closed:false}]};
+  const prepared=SR.prepareReplayInspector(future,{asOf});
+  for(const at of [asOf,asOf-UT.M5,asOf-UT.H1])
+   A.deepEqual(prepared.inspect({asOf:at}),original.inspect({asOf:at}));
+ }
+});
