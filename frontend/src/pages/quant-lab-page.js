@@ -156,13 +156,18 @@
     const bar=Number.isFinite(total)&&total>0&&Number.isFinite(tail)&&tail>=0&&tail<=total?e('div',{style:{marginTop:12}},e('div',{role:'img','aria-label':reportNum(total-tail,0)+' bougies planifiées, '+reportNum(tail,0)+' non planifiées',style:{height:10,borderRadius:8,background:'var(--border)',overflow:'hidden'}},e('div',{style:{height:'100%',width:100*(total-tail)/total+'%',background:'var(--ok)'}})),paragraph(reportNum((total-tail)*100/total,1)+' % dans le plan de fenêtres. Cela ne signifie pas que toutes ces bougies ont été évaluées.')):null;
     const training=t=>{
       const d=t.diagnostic,measured=t.n>0;
-      const rows=d?[['Clôtures évaluées',d.evaluated],['Configurations détectées',d.candidates],['Entrées acceptées',d.entries],['Entrées refusées',d.rejectedAtOpen],['Doublons écartés',d.duplicates]]:[];
+      const rows=d?[['Clôtures évaluées',d.evaluated],['Configurations détectées',d.candidates],['Entrées acceptées',d.entries],['Entrées refusées',d.rejectedAtOpen],['Doublons écartés',d.duplicates],...(Number.isFinite(d.qualityBlocked)?[['Clôtures bloquées par le filtre de volatilité',d.qualityBlocked]]:[])]:[];
       const diagnostics=rows.map(([label,v])=>e('div',{key:label,style:{display:'flex',justifyContent:'space-between',gap:8,padding:'6px 0',borderBottom:'1px solid var(--border)'}},e('span',null,label),e('strong',null,reportNum(v,0))));
       if(d?.openRejections){
         diagnostics.push(e('h5',{key:'opening'},'Pourquoi les entrées ont été refusées'));
         for(const [label,v] of [['Stop franchi ou risque invalide',d.openRejections.invalidRisk],['Premier objectif déjà dépassé',d.openRejections.pastFirstTarget],['Gain potentiel inférieur à deux fois le risque',d.openRejections.below2R],...(Number.isFinite(d.openRejections.unavailableTarget)?[['Objectif de sortie non disponible',d.openRejections.unavailableTarget]]:[])])diagnostics.push(paragraph(label+' : '+reportNum(v,0),label));
       }
       for(const [reason,v] of Object.entries(d?.byReason||{}).sort((a,b)=>b[1]-a[1]))diagnostics.push(paragraph(reason+' : '+reportNum(v,0)+' clôtures',reason));
+      if(Array.isArray(d?.engineErrorReasons)&&d.engineErrorReasons.length){
+        diagnostics.push(e('h5',{key:'engine-errors'},'Erreurs moteur · '+reportNum(d.engineErrors,0)));
+        for(const [i,x] of d.engineErrorReasons.entries())diagnostics.push(paragraph(x.reason+' · '+reportNum(x.count,0)+' erreur(s) · '+reportDate(x.firstAt)+' → '+reportDate(x.lastAt),'err-'+i));
+        if(d.omittedEngineErrors>0)diagnostics.push(paragraph('Autres erreurs non détaillées : '+reportNum(d.omittedEngineErrors,0),'err-others'));
+      }
       const reasons=t.selectionReasons?.length?t.selectionReasons:[t.reason].filter(Boolean);
       return e('div',{key:t.id,style:{...card,margin:'8px 0'}},e('strong',{style:{overflowWrap:'anywhere'}},nameFor(t.id)),
         tiles([['Trades clôturés',reportNum(t.n,0),Number.isFinite(minimum)?'Minimum : '+minimum:'Minimum non documenté'],['Résultat net',measured?reportNum(t.rTotal)+' R':'Non mesuré','Après frais'],['Espérance',measured?reportNum(t.expectancyR)+' R':'Non mesuré','Positive requise'],['Profit Factor',measured&&t.sansPerte?'Sans perte observée':measured?reportNum(t.profitFactor):'Non mesuré','Gains / pertes'],['Drawdown',measured?reportNum(t.maxDrawdownR)+' R':'Non mesuré','Baisse maximale']]),
@@ -174,6 +179,8 @@
       paragraph('Validation : '+reportDate(f.testFrom)+' → '+reportDate(f.testTo)+' · '+(f.selected?'lancée':'non lancée')),
       ...(f.training||[]).map(training),
       f.validation&&e('div',{style:card},e('h5',null,'Résultats de validation de ce cycle'),tiles([['Trades clôturés',reportNum(f.validation.n,0),'Sur cette période'],['Résultat net',f.validation.n>0?reportNum(f.validation.rTotal)+' R':'Non mesuré','Après frais'],['Profit Factor',f.validation.n>0&&f.validation.sansPerte?'Sans perte observée':f.validation.n>0?reportNum(f.validation.profitFactor):'Non mesuré','Gains / pertes'],['Drawdown',f.validation.n>0?reportNum(f.validation.maxDrawdownR)+' R':'Non mesuré','Baisse maximale']])),
+      f.diagnostic?.engineErrorReasons?.length>0&&e('div',{style:card},e('h5',null,'Erreurs moteur en validation : '+reportNum(f.diagnostic.engineErrors,0)),...f.diagnostic.engineErrorReasons.map((x,i)=>paragraph(x.reason+' · '+reportNum(x.count,0)+' erreur(s) · '+reportDate(x.firstAt)+' → '+reportDate(x.lastAt),'val-err-'+i))),
+      Number.isFinite(f.diagnostic?.qualityBlocked)&&paragraph('Clôtures de validation bloquées par le filtre de volatilité : '+reportNum(f.diagnostic.qualityBlocked,0)),
       paragraph(f.reason||(f.validation?.n!=null?f.validation.n+' trades clôturés en validation.':'Résultat de validation non documenté.'))));
     const persistence=savedProof?.id?{persisted:true,id:savedProof.id}:r.persistence;
     const evidenceId=persistence?.id||r.data?.sha256||r.candidates?.[0]?.sha256||'rapport';

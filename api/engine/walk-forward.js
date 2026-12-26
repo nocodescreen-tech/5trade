@@ -86,8 +86,18 @@ async function walkForward({candles,candidates,run,train=600,test=400,minTrades=
     if(valid.length!==resolved.length)return {metrics:Performance.metriques([]),trades:[],reason:'Rejeu incomplet : résultats clôturés sans preuve temporelle ou frais connus'};
     const keys=new Set(valid.map(t=>JSON.stringify([t.at,t.closAt])));
     if(keys.size!==valid.length)return {metrics:Performance.metriques([]),trades:[],reason:'Rejeu incomplet : résultats potentiellement dupliqués'};
-    const errors=(r.etapes||[]).filter(e=>e.erreur).length;
-    if(errors)return {metrics:Performance.metriques([]),trades:[],reason:'Rejeu incomplet : '+errors+' erreur(s) moteur'};
+    const errors=(r.etapes||[]).filter(e=>e.erreur);
+    if(errors.length){
+      const groups=new Map();let omitted=0;
+      for(const row of errors){
+        const reason=String(row.erreur).replace(/(?:Bearer\s+|(?:token|apikey|password)\s*[:=]\s*)[^\s,;]+/gi,'[masqué]').slice(0,240);
+        let group=groups.get(reason);
+        if(!group){if(groups.size>=12){omitted++;continue;}group={reason,count:0,firstAt:null,lastAt:null};groups.set(reason,group);}
+        group.count++;
+        if(Number.isSafeInteger(row.at)){group.firstAt=group.firstAt===null?row.at:Math.min(group.firstAt,row.at);group.lastAt=group.lastAt===null?row.at:Math.max(group.lastAt,row.at);}
+      }
+      return {metrics:Performance.metriques([]),trades:[],integrity:false,coverage:r.coverage,diagnostic:{...r.diagnostic,engineErrors:errors.length,engineErrorReasons:[...groups.values()],omittedEngineErrors:omitted},reason:'Rejeu incomplet : '+errors.length+' erreur(s) moteur'};
+    }
     const integrity=r.coverage?.pas===1&&r.coverage.skipsSampling===0&&r.coverage.unprocessed===0;
     if(!integrity)return {metrics:Performance.metriques([]),trades:[],integrity:false,coverage:r.coverage,diagnostic:r.diagnostic,reason:'Couverture du rejeu absente, incomplète ou échantillonnée'};
     return {metrics:Performance.metriques(valid),trades:valid,integrity,coverage:r.coverage,diagnostic:r.diagnostic,reason:valid.length?null:'Aucun résultat net clôturé avec frais connus'};
@@ -108,12 +118,12 @@ async function walkForward({candles,candidates,run,train=600,test=400,minTrades=
     scores.sort((a,b)=>(b.expectancyR??-Infinity)-(a.expectancyR??-Infinity)||String(a.id).localeCompare(String(b.id)));
     const selected=scores.find(s=>s.integrity===true&&s.n>=minTrades&&s.expectancyR>0&&!s.reason);
     const fold={trainFrom:training[0].t,trainTo:training.at(-1).t,testFrom:validation[0].t,testTo:validation.at(-1).t,training:scores,selected:selected?{id:selected.id,version:selected.version}:null};
-    if(selected){fold.trainingIntegrity=selected.integrity===true;const result=await assess(validation,fixed.find(p=>p.id===selected.id));fold.validationIntegrity=result.integrity===true;fold.validation=fold.validationIntegrity?result.metrics:null;fold.reason=result.reason||null;fold.coverage=result.coverage;if(fold.validationIntegrity)results.push(...result.trades);}
+    if(selected){fold.trainingIntegrity=selected.integrity===true;const result=await assess(validation,fixed.find(p=>p.id===selected.id));fold.validationIntegrity=result.integrity===true;fold.validation=fold.validationIntegrity?result.metrics:null;fold.reason=result.reason||null;fold.coverage=result.coverage;fold.diagnostic=result.diagnostic;if(fold.validationIntegrity)results.push(...result.trades);}
     else{fold.validation=null;fold.reason='Aucun candidat admissible sur entraînement';}
     folds.push(fold);
   }
   const outOfSample=Performance.metriques(results);
-  const coverage={candles:series.length,train,test,folds:folds.length,validationCandles:folds.length*test,validationCandlesExecuted:folds.filter(f=>f.selected).length*test,validationWindowsExecuted:folds.filter(f=>f.selected).length,unusedTail:Math.max(0,series.length-train-folds.length*test),failedValidation:folds.filter(f=>f.selected&&f.validationIntegrity===false).length,failedTraining:folds.filter(f=>f.selected&&f.trainingIntegrity===false).length};
+  const coverage={candles:series.length,train,test,folds:folds.length,validationCandles:folds.length*test,validationCandlesExecuted:folds.filter(f=>f.selected).length*test,validationWindowsExecuted:folds.filter(f=>f.selected).length,unusedTail:Math.max(0,series.length-train-folds.length*test),failedValidation:folds.filter(f=>f.selected&&f.validationIntegrity===false).length,failedTraining:folds.filter(f=>f.training.some(t=>t.integrity!==true)).length};
   return {ok:true,method:'rolling_selection_disjoint_test',trainingCriteria:{minTrades,positiveExpectancy:true},candidates:fingerprints,folds,outOfSample,coverage,
     ...(fingerprints.length===1?{qualificationRecherche:qualificationRecherche(fingerprints,folds,outOfSample)}:{}),
     independentValidationProven:false,selectionAppliedToLive:false,

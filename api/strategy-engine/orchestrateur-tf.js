@@ -303,7 +303,9 @@ function collecterBougies(feed,unit,deps){
   if(!feed||feed.offline||feed.source==='cache'||!deps.provider||feed.provider!==deps.provider)
     throw Error('Fournisseur de données indisponible ou différent.');
   const bars=cloturesA(feed.candles,unit,deps.at).slice(-300);
-  if(bars.length<20||!deps.qualite(bars,unit,deps.at))throw Error(erreurUnite);
+  if(bars.length<20)throw Error(erreurUnite+' : '+bars.length+'/20 bougies clôturées');
+  const checked=deps.qualite(bars,unit,deps.at);
+  if(checked!==true&&checked?.ok!==true)throw Object.assign(Error(erreurUnite+(checked?.reason?' : '+checked.reason:'')),{code:checked?.volatilityBlocked===true?'RESEARCH_VOLATILITY_GUARD':'HISTORY_QUALITY'});
   return bars;
 }
 const params = (profil,deps) => ({seuilAlignes:profil.seuilAlignes??undefined,exigerConfirmation:true,enEtapes:!!(deps.symbol&&deps.signals)});
@@ -384,7 +386,7 @@ async function confluencesLive({profils,market,signals,quality,symbol,tf,provide
 // Replay calls the same staged evaluator, but cannot acquire a live cache or
 // inspect a candle whose interval had not finished at the decision timestamp.
 function confluencesHistoriques(profils,{tf,at,provider,base,series,qualite,detecter,symbol,signals}) {
-  const result=Object.create(null), missing=[];
+  const result=Object.create(null), missing=[],qualityBlocks=[];
   const deps={tf,at,provider,qualite,detecter,symbol,signals};
   for(const p of profils||[]) {
     if(!p?.id)continue;
@@ -405,11 +407,11 @@ function confluencesHistoriques(profils,{tf,at,provider,base,series,qualite,dete
       try{
         const bars=collecterBougies(feed,unit,deps);
         verdict=lireEtape(deps,bars,unit,p,u.role,precedence(parTF));
-      }catch(e){erreur=String(e.message).slice(0,160);if(!isOptionalRole(u.role))missing.push(key+':'+unit);}
+      }catch(e){erreur=String(e.message).slice(0,160);if(!isOptionalRole(u.role)){if(e.code==='RESEARCH_VOLATILITY_GUARD')qualityBlocks.push({id:key,unit,role:u.role,reason:erreur});else missing.push(key+':'+unit);}}
       parTF.push({...u,verdict,erreur});
     }
     result[key]={...evaluerConfluence(parTF,unites,roles,params(p,deps)),at};
   }
-  return {confluencesStrategie:result,manquantes:missing};
+  return {confluencesStrategie:result,manquantes:missing,qualityBlocks};
 }
 module.exports = { rolesDe, unitesOrdonnees, confluenceStrategie, minutes, ORDRE_ROLES, cloturesA, tfCanonique, confluencesDecision, confluencesLive, confluencesHistoriques, contratParcours, isOptionalRole };
