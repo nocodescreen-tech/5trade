@@ -4429,9 +4429,10 @@ app.post('/api/backtest/walk-forward',requireAuth,async(req,res)=>{
     if(blocage)return res.status(422).json({success:false,code:blocage.code,error:blocage.message});
     let candles,archive;
     if(archived){archive=require('./data-engine/provider-candles').repository();await archive.init();candles=await archive.read(symbol,tf,provider,{limite:count});}
-    else{const data=await Market.getCandles(symbol,tf,count,provider);if(data.offline||data.source==='cache'||data.provider!==provider)return res.status(503).json({success:false,error:'Historique fournisseur indisponible'});candles=O.cloturesA(data.candles,tf,Date.now());}
-    const quality=Qualite.analyser(candles,{timeframe:tf,historique:archived});
-    if(!quality.ok)return res.status(422).json({success:false,error:'Historique non fiable',quality});
+    else{const data=await require('./strategy-engine/mtf-history').fetchResearchSeries(Market,symbol,tf,count,provider);if(data.offline||data.source==='cache'||data.provider!==provider)return res.status(503).json({success:false,error:'Historique fournisseur indisponible'});candles=O.cloturesA(data.candles,tf,Date.now());}
+    // This endpoint is a historical research replay, even if freshly fetched.
+    // Strict temporal and session checks are performed below by MTF.prepare.
+    // Live scanner freshness is not changed.
     candles=O.cloturesA(candles,tf,Date.now());
     if(archived&&count>2400&&candles.length<count)return res.status(422).json({success:false,error:'Archive incomplète : '+candles.length+'/'+count+' bougies'});
     if(candles.length<train+2*test)return res.status(422).json({success:false,error:'Historique insuffisant pour deux fenêtres de validation'});
@@ -4439,16 +4440,16 @@ app.post('/api/backtest/walk-forward',requireAuth,async(req,res)=>{
       const trace=await WFCandidate.rattacherVersion(doc,profil,version,Registry);
       profiles.push({...profil,id,...trace});
     }
-    const {dataMtf,series}=await require('./strategy-engine/mtf-history').prepare({candles,profiles,symbol,tf,provider,archive,market:Market,quality:Qualite,signals:Signals,allowVerifiedClosures:true});
+    const {dataBase,dataMtf,series,baseReceipts}=await require('./strategy-engine/mtf-history').prepare({candles,profiles,symbol,tf,provider,archive,market:Market,quality:Qualite,signals:Signals,allowVerifiedClosures:true,fetchSeries:(s,u,n,p)=>require('./strategy-engine/mtf-history').fetchResearchSeries(Market,s,u,n,p)});
     const risk=require('./risk/risque').configuration();
     const abort=new AbortController();
     const cancel=()=>abort.abort();
     res.once?.('close',cancel);
     let result;
     try{
-      result=await require('./engine/walk-forward-worker').runIsolated({candles,profiles,train,test,maxFolds,pas,symbol,tf,provider,fees,risk,series},{signal:abort.signal});
+      result=await require('./engine/walk-forward-worker').runIsolated({candles,profiles,train,test,maxFolds,pas,symbol,tf,provider,fees,risk,series,baseReceipts},{signal:abort.signal});
     }finally{res.removeListener?.('close',cancel);}
-    const report={success:result.ok,...result,mode:'fiche_exacte_recherche',publicationAutorisee:false,instrument:{symbol,provider,timeframe:tf},replayCoverage:{requested:count,actual:candles.length,pas,train,test,maxFolds,completeRequested:candles.length>=count,allEligibleClosesRequested:pas===1},data:{source:archived?'archive':'provider',count:candles.length,first:candles[0]?.t,last:candles.at(-1)?.t,sha256:require('node:crypto').createHash('sha256').update(JSON.stringify(candles)).digest('hex')},fees,configurationRisque:{...risk},dataMtf,limite:'Rejeu MTF chronologique avec 60 bougies de chauffe dans chaque fenêtre d’exécution et historique supérieur antérieur à chaque décision. Coûts actuels déclarés ; calendrier historique et parité complète avec le direct non validés. Aucun ordre ni changement live.'};
+    const report={success:result.ok,...result,mode:'fiche_exacte_recherche',publicationAutorisee:false,instrument:{symbol,provider,timeframe:tf},replayCoverage:{requested:count,actual:candles.length,pas,train,test,maxFolds,completeRequested:candles.length>=count,allEligibleClosesRequested:pas===1},data:{...dataBase,requested:count,source:archived?'archive':'provider'},fees,configurationRisque:{...risk},dataMtf,limite:'Rejeu MTF chronologique avec 60 bougies de chauffe dans chaque fenêtre d’exécution et historique supérieur antérieur à chaque décision. Coûts actuels déclarés ; fermetures attestées sur les séries contrôlées, parité complète avec le direct non validée. Aucun ordre ni changement live.'};
     if(result.ok&&ids.length===1){
       const doc=candidatsRecherche[0].doc;
       report.evidence={ficheId:doc.id,ficheHash:require('node:crypto').createHash('sha256').update(JSON.stringify([doc.id,doc.title,doc.content])).digest('hex'),publicationAutorisee:false};
@@ -4456,7 +4457,7 @@ app.post('/api/backtest/walk-forward',requireAuth,async(req,res)=>{
       try{if(req.session?.username){const store=require('./data-engine/research-proofs').repository();await store.init();report.persistence=await store.saveExact(req.session.username,report);}}catch{report.persistence={persisted:false,reason:'Écriture PostgreSQL non confirmée'};}
     }
     return res.status(result.ok?200:422).json(report);
-  }catch(e){return res.status(422).json({success:false,error:String(e.message).slice(0,200)});}
+  }catch(e){return res.status(422).json({success:false,error:String(e.message).slice(0,300),...(e.historyQuality?{historyQuality:e.historyQuality}:{})});}
   finally{validationChronologiqueEnCours=false;}
 });
 
@@ -4466,6 +4467,7 @@ app.post('/api/backtest/walk-forward/universal',requireAuth,async(req,res)=>{
   const b=req.body||{},symbol=typeof b.symbol==='string'?b.symbol.trim():'',provider=typeof b.provider==='string'?b.provider.trim():'',tf=typeof b.tf==='string'?b.tf:'5m';
   const id=typeof b.strategyId==='string'?b.strategyId.trim():(Array.isArray(b.strategyIds)?String(b.strategyIds[0]||'').trim():'');
   if(!symbol||!provider||!Market.TF_MS[tf]||!id)return res.status(400).json({success:false,error:'Instrument, fournisseur, unité et stratégie requis'});
+  if(b.source!==undefined&&!['archive','live'].includes(b.source))return res.status(400).json({success:false,error:'Source historique invalide'});
   const archived=b.source==='archive';
   const count=b.bougies??(archived?2400:800),train=b.train??(count>2400?Math.floor(count*.4):400),test=b.test??(count>2400?Math.floor(count*.15):200),pas=b.pas??(count>2400?5:1);
   const maxFolds=Math.max(2,Math.min(10,Math.floor((count-train)/test)));
@@ -4480,36 +4482,52 @@ app.post('/api/backtest/walk-forward/universal',requireAuth,async(req,res)=>{
     if(blocage)return res.status(422).json({success:false,code:blocage.code,error:blocage.message});
     const uni=UniversalWalkForward.decrire(doc,{symbol,provider,tf});
     if(!uni)return res.status(422).json({success:false,error:'Cette fiche ne peut pas encore être compilée par le moteur universel.'});
-    if(!uni.eligible)return res.status(422).json({success:false,code:UniversalWalkForward.TIMEFRAME_MISMATCH,error:uni.motif});
+    if(!uni.eligible)return res.status(422).json({success:false,code:uni.code||UniversalWalkForward.TIMEFRAME_MISMATCH,error:uni.motif});
     const O=require('./strategy-engine/orchestrateur-tf');
     const archive=archived?require('./data-engine/provider-candles').repository():null;
     if(archive)await archive.init();
     const loadSeries=async(unit,lim)=>{
       if(archive){return O.cloturesA(await archive.read(symbol,unit,provider,{limite:lim}),unit,Date.now());}
-      const data=await Market.getCandles(symbol,unit,lim,provider);
+      const data=await require('./strategy-engine/mtf-history').fetchResearchSeries(Market,symbol,unit,lim,provider);
       if(data.offline||data.source==='cache'||data.provider!==provider)throw Error('Historique fournisseur indisponible : '+unit);
       return O.cloturesA(data.candles,unit,Date.now());
     };
     const candles=await loadSeries(tf,count);
     if(candles.length<train+2*test)return res.status(422).json({success:false,error:'Historique insuffisant pour deux fenêtres de validation ('+candles.length+' bougies)'});
-    const seriesByTf={[tf]:candles};
+    const seriesByTf={[tf]:candles},dataMtf=[],calendar=new Map(),Sessions=require('./strategy-engine/research-session-gaps');
+    const end=candles.at(-1).t+Market.TF_MS[tf],firstDecision=candles[49].t+Market.TF_MS[tf];
+    async function checkUnit(unit,bars,requested){
+      const q=Qualite.analyserClotures(bars,{timeframe:unit,maintenant:end,historique:true});
+      const proof=await Sessions.inspect({market:Market,symbol,provider,rows:bars,step:Market.TF_MS[unit],quality:q,calendar});
+      const step=Market.TF_MS[unit],aligned=!['deriv','binance'].includes(provider)||bars.every(b=>b.t%step===0);
+      const tailCovered=unit===tf||end-(bars.at(-1)?.t+step)<step;
+      const valid=aligned&&tailCovered&&Sessions.permit(bars,step,q,proof.receipts,{strict:true,symbol});
+      const meta={timeframe:unit,requested,count:bars.length,first:bars[0]?.t,last:bars.at(-1)?.t,sha256:UniversalWalkForward.hash(bars),fermeturesConfirmees:proof.receipts,trousReels:proof.trousReels,trousNonVerifies:proof.trousNonVerifies,etatSynchronisation:valid?'verifie':'incomplet'};
+      if(!valid)throw Object.assign(Error('Historique MTF non fiable : '+unit+' — '+(proof.reason||q.problemes.filter(p=>p.gravite==='critique').map(p=>p.detail).join(' ; ')||(!aligned?'horodatage UTC hors grille':'couverture de fin insuffisante'))),{historyQuality:meta});
+      return meta;
+    }
+    const dataBase=await checkUnit(tf,candles,count);
     for(const unit of uni.requiredUnits||[]){
-      if(unit===tf||!Market.TF_MS[unit])continue;
-      const ratio=Math.max(1,Math.ceil(Market.TF_MS[unit]/Market.TF_MS[tf]));
-      const lim=Math.min(archived?10000:800,Math.max(200,Math.ceil(candles.length/ratio)+100));
-      seriesByTf[unit]=await loadSeries(unit,lim);
+      if(unit===tf)continue;
+      if(!Object.hasOwn(Market.TF_MS,unit))throw Error('Unité non supportée : '+unit);
+      const step=Market.TF_MS[unit];
+      const lim=Math.ceil((end-candles[0].t)/step)+300;
+      if(lim>(archived?50000:10000))throw Error('Couverture historique MTF trop étendue : '+unit);
+      const rows=O.cloturesA(await loadSeries(unit,lim),unit,end);
+      if(O.cloturesA(rows,unit,firstDecision).length<20)throw Error('Couverture historique MTF insuffisante : '+unit);
+      dataMtf.push(await checkUnit(unit,rows,lim));seriesByTf[unit]=rows;
     }
     const result=await UniversalWalkForward.executer({doc,candles,seriesByTf,symbol,provider,tf,fees,train,test,maxFolds,pas});
     const report={success:result.ok,...result,instrument:{symbol,provider,timeframe:tf},
-      data:{source:archived?'archive':'provider',count:candles.length,first:candles[0]?.t,last:candles.at(-1)?.t,sha256:UniversalWalkForward.hash(candles)},
+      data:{...dataBase,source:archived?'archive':'provider'},dataMtf,
       fees,evidence:{ficheId:doc.id,ficheHash:uni.liaison.ficheSha256,feeHash:UniversalWalkForward.hash(fees),publicationAutorisee:false},
       limite:'Rejeu Walk-Forward universel (28 opérateurs déterministes). Aucun ordre ni changement live.'};
     return res.status(result.ok?200:422).json(report);
-  }catch(e){return res.status(e.status||422).json({success:false,error:String(e.message).slice(0,220)});}
+  }catch(e){return res.status(e.status||422).json({success:false,error:String(e.message).slice(0,300),...(e.historyQuality?{historyQuality:e.historyQuality}:{})});}
   finally{validationChronologiqueEnCours=false;}
 });
 require('./routes/strategies-research')(app,{requireAuth,Market});
-require('./routes/archive-sync').registerArchiveSyncRoutes(app,{requireAuth,loadAllStrategies:typeof loadAllStrategies==='function'?loadAllStrategies:undefined,saveStrategy:typeof saveStrategy==='function'?saveStrategy:undefined});
+require('./routes/archive-sync').registerArchiveSyncRoutes(app,{requireAuth,loadAllStrategies:typeof loadAllStrategies==='function'?loadAllStrategies:undefined,saveStrategy:typeof saveStrategy==='function'?saveStrategy:undefined,qualifyExact:scope=>operationalQualification.evaluate(scope)});
 require('./routes/chart-ai').registerChartAiRoutes(app,{requireAuth,Market,Patterns:require('./engine/patterns'),analyserIA:(typeof analyserIA==='function'&&(process.env.NVIDIA_API_KEY||process.env.GEMINI_API_KEY))?analyserIA:null,filtreCalendrier:typeof filtreCalendrier==='function'?filtreCalendrier:undefined,loadAllStrategies:typeof loadAllStrategies==='function'?loadAllStrategies:undefined});
 require('./routes/stream').registerStreamRoutes(app,{requireAuth});
 require('./routes/setup-tracker').registerSetupTrackerRoutes(app,{requireAuth});

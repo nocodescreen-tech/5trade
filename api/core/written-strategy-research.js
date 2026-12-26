@@ -14,8 +14,8 @@ const EXEMPLES={ema:'https://www.tradingview.com/pine-script-docs/concepts/bar-s
 const cache=new Map();
 const compact=(v,n)=>String(v||'').replace(/\s+/g,' ').trim().slice(0,n);
 function extraireUnites(texte){
-  const a=[...String(texte).matchAll(/\b(?:([mhd])\s*(1|4|5|15|30)|(?:1|4|5|15|30)\s*(?:m|min(?:utes?)?|h|heures?|d|jours?))\b/gi)];
-  const map=['1m','5m','15m','30m','1h','4h','1d'];
+  const a=[...String(texte).matchAll(/\b(?:([mhd])\s*(1|2|4|5|8|15|30)|(?:1|2|4|5|8|15|30)\s*(?:m|min(?:utes?)?|h|heures?|d|jours?))\b/gi)];
+  const map=require('./timeframes').TIMEFRAMES;
   return [...new Set(a.map(m=>{
     const n=m[0].match(/\d+/)?.[0], raw=m[0].replace(/\d|\s/g,'').toLowerCase();
     return n+(raw.startsWith('heure')?'h':raw.startsWith('jour')?'d':raw[0]);

@@ -46,3 +46,19 @@ test('exact fiche evidence has a separate immutable mode and cannot authorize pu
  assert.throws(()=>P.prepareExact('owner',{...exact,candidates:[{id:'other'}]}));
  assert.throws(()=>P.prepare('owner',exact));
 });
+
+test('research evidence preserves supplied coverage, repair and robustness metadata without granting publication',()=>{
+ const enriched={...report,data:{count:800,requested:800,sha256:'a'.repeat(64),etatSynchronisation:'verifie',
+  fermeturesConfirmees:[{from:1,to:2,provider:'deriv',source:'trading_times'}],trousReels:[],segmentsRepares:[{from:2,to:3,count:1}]},
+  trainingCriteria:{minTrades:20},coverage:{test:200,folds:2},replayCoverage:{requested:800},
+  fees:{parSymbole:{R_75:{spread:.8,commissionPct:0,glissement:.1}}},
+  bootstrap:{ok:false,reason:'Échantillon insuffisant'},limite:'Recherche uniquement'};
+ const variant=P.prepare('owner',enriched);
+ for(const key of ['data','trainingCriteria','coverage','replayCoverage','fees','bootstrap','limite'])assert.deepEqual(variant.payload[key],enriched[key]);
+ assert.equal(variant.payload.publicationAutorisee,false);
+ const exact={...enriched,mode:'fiche_exacte_recherche',selectionAppliedToLive:false,independentValidationProven:false};
+ const proof=P.prepareExact('owner',exact);
+ for(const key of ['data','trainingCriteria','coverage','replayCoverage','fees','bootstrap','limite'])assert.deepEqual(proof.payload[key],exact[key]);
+ assert.equal(proof.payload.publicationAutorisee,false);
+ assert.notEqual(variant.id,proof.id);
+});

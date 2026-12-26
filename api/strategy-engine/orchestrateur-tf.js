@@ -258,7 +258,7 @@ function cloturesA(candles, tf, at) {
 }
 function tfCanonique(tf) {
   const m = minutes(tf);
-  return ({1:'1m',5:'5m',15:'15m',30:'30m',60:'1h',240:'4h',1440:'1d',10080:'1w'})[m] || null;
+  return ({1:'1m',5:'5m',15:'15m',30:'30m',60:'1h',120:'2h',240:'4h',480:'8h',1440:'1d',10080:'1w'})[m] || null;
 }
 function contratParcours(fiche, tf) {
   const tfTravail=tfCanonique(tf);

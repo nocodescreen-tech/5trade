@@ -130,7 +130,7 @@ function displaySymbol(sym) {
 
 function normalizeTimeframe(tf) {
   const clean = String(tf || '5m').trim().toLowerCase();
-  return ['1m', '5m', '15m', '30m', '1h', '4h', '1d'].includes(clean) ? clean : '5m';
+  return require('../core/timeframes').TIMEFRAMES.includes(clean) ? clean : '5m';
 }
 
 function kinshasaNowStr() {
@@ -236,7 +236,7 @@ async function cmdRadar(ctx) {
   const ranked = rankOpportunities({
     candidates,
     allowedInstruments: allowedInstruments.length ? allowedInstruments : ['XAUUSD'],
-    allowedTimeframes: ['5m', '15m', '30m', '1h', '4h']
+    allowedTimeframes: ['5m', '15m', '30m', '1h', '2h', '4h', '8h']
   });
   const header = `🧭 <b>Market Radar V2</b>\n`
     + `• Instruments actifs : <code>${escapeHtml(allowedInstruments.join(', ') || 'Aucun')}</code>\n`

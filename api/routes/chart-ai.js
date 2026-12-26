@@ -158,9 +158,9 @@ Réponds en JSON strict: { "summary": "analyse concise en 1-2 phrases", "extraLi
   }
 }
 
-const unitLabel=tf=>({'1m':'M1','5m':'M5','15m':'M15','30m':'M30','1h':'H1','4h':'H4','1d':'D1'})[tf]||String(tf).toUpperCase();
+const unitLabel=tf=>({'1m':'M1','5m':'M5','15m':'M15','30m':'M30','1h':'H1','2h':'H2','4h':'H4','8h':'H8','1d':'D1'})[tf]||String(tf).toUpperCase();
 function higherTimeframesFor(tf) {
-  const order = ['1m', '5m', '15m', '30m', '1h', '4h', '1d'];
+  const order = require('../core/timeframes').TIMEFRAMES;
   const idx = order.indexOf(tf);
   if (idx < 0) return ['15m', '1h', '4h'];
   const picks = [];

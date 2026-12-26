@@ -6,10 +6,10 @@ const ownerValid=x=>typeof x==='string'&&x.length>0&&x.length<=200;
 function prepare(owner,report){
  if(!ownerValid(owner)||report?.success!==true||report.mode!=='variante_recherche'||report.publicationAutorisee!==false||report.evidence?.publicationAutorisee!==false)
   throw Error('Preuve de recherche invalide');
- const {instrument,data,evidence,preparation,dataMtf,candidates,folds,outOfSample,qualificationRecherche,method}=report;
+ const {instrument,data,evidence,preparation,dataMtf,candidates,folds,outOfSample,qualificationRecherche,method,trainingCriteria,coverage,replayCoverage,fees,bootstrap,limite}=report;
  if(!evidence.ficheId||!Array.isArray(candidates)||candidates.length!==1||!Array.isArray(folds)||!Array.isArray(dataMtf)||dataMtf.length!==4)
   throw Error('Preuve MTF incomplète');
- const payload={schema:1,mode:'variante_recherche',instrument,data,evidence,preparation,dataMtf,candidates,folds,outOfSample,qualificationRecherche,method,publicationAutorisee:false,independentValidationProven:false};
+ const payload={schema:1,mode:'variante_recherche',instrument,data,evidence,preparation,dataMtf,candidates,folds,outOfSample,qualificationRecherche,method,publicationAutorisee:false,independentValidationProven:false,trainingCriteria,coverage,replayCoverage,fees,bootstrap,limite};
  const encoded=JSON.stringify(payload);
  if(Buffer.byteLength(encoded)>512000)throw Error('Preuve trop volumineuse');
  return {id:digest(payload),owner,ficheId:evidence.ficheId,payload};
@@ -19,10 +19,10 @@ function prepare(owner,report){
 function prepareExact(owner,report){
  if(!ownerValid(owner)||report?.success!==true||report.mode!=='fiche_exacte_recherche'||report.publicationAutorisee!==false||report.independentValidationProven!==false||report.selectionAppliedToLive!==false)
   throw Error('Preuve de fiche invalide');
- const {instrument,data,evidence,dataMtf,candidates,folds,outOfSample,qualificationRecherche,method,coverage,replayCoverage,fees,configurationRisque,bootstrap}=report;
+ const {instrument,data,evidence,dataMtf,candidates,folds,outOfSample,qualificationRecherche,method,coverage,replayCoverage,fees,configurationRisque,bootstrap,trainingCriteria,limite}=report;
  if(!evidence?.ficheId||!Array.isArray(candidates)||candidates.length!==1||candidates[0].id!==evidence.ficheId||!Array.isArray(folds)||!Array.isArray(dataMtf)||!/^[a-f0-9]{64}$/.test(data?.sha256||''))
   throw Error('Preuve de fiche incomplète');
- const payload={schema:1,mode:report.mode,instrument,data,evidence,dataMtf,candidates,folds,outOfSample,qualificationRecherche,method,coverage,replayCoverage,fees,configurationRisque,bootstrap,publicationAutorisee:false,independentValidationProven:false,selectionAppliedToLive:false};
+ const payload={schema:1,mode:report.mode,instrument,data,evidence,dataMtf,candidates,folds,outOfSample,qualificationRecherche,method,coverage,replayCoverage,fees,configurationRisque,bootstrap,publicationAutorisee:false,independentValidationProven:false,selectionAppliedToLive:false,trainingCriteria,limite};
  if(Buffer.byteLength(JSON.stringify(payload))>512000)throw Error('Preuve trop volumineuse');
  return {id:digest(payload),owner,ficheId:evidence.ficheId,payload};
 }

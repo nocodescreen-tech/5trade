@@ -9,10 +9,7 @@
  */
 
 /** Intervalles attendus, en millisecondes. */
-const TF_MS = {
-  '1m': 60000, '5m': 300000, '15m': 900000, '30m': 1800000,
-  '1h': 3600000, '4h': 14400000, '1d': 86400000
-};
+const { TF_MS } = require('../core/timeframes');
 
 const GRAVITE = { critique: 'critique', avertissement: 'avertissement' };
 

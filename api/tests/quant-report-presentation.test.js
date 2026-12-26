@@ -3,7 +3,7 @@ const test=require('node:test'),assert=require('node:assert/strict'),vm=require(
 const fs=require('node:fs'),path=require('node:path');
 const source=fs.readFileSync(path.join(__dirname,'../../frontend/src/pages/quant-lab-page.js'),'utf8');
 const ctx={};
-vm.runInNewContext(source.replace('  const batchKey=x=>','  global.testReport=WalkForwardReport;\n  const batchKey=x=>'),ctx);
+vm.runInNewContext(source.replace('  const batchKey=x=>','  global.testReport=WalkForwardReport; global.testHistoryEntry=ResearchProofHistoryEntry; global.testHistoryCount=integratedHistoryCount; global.testTimeframes=quantTimeframes;\n  const batchKey=x=>'),ctx);
 const e=(type,props,...children)=>({type,props:props||{},children});
 const nodes=x=>x&&typeof x==='object'?[x,...(x.children||[]).flatMap(nodes)]:[];
 const words=x=>x==null||typeof x==='boolean'?'':typeof x==='object'?(x.children||[]).map(words).join(' '):String(x);
@@ -39,4 +39,55 @@ test('walk-forward explains that a selected exit target was unavailable',()=>{
  r.folds[0].training[0].diagnostic.openRejections.unavailableTarget=1;
  assert.match(words(ctx.testReport(e,r)),/Objectif de sortie non disponible : 1/);
  assert.doesNotMatch(words(ctx.testReport(e,base)),/Objectif de sortie non disponible/);
+});
+
+test('saved research proof displays actual data coverage, integrity and costs rather than inferring them',()=>{
+ const from=Date.parse('2026-11-01T10:00:00Z'),to=Date.parse('2026-11-03T13:00:00Z');
+ const r={...structuredClone(base),mode:'fiche_exacte_recherche',publicationAutorisee:false,
+  instrument:{symbol:'frxEURUSD',provider:'deriv',timeframe:'1m'},
+  data:{count:790,requested:800,first:from,last:to,sha256:'base-fp',source:'archive',
+   fermeturesConfirmees:[{from,to,provider:'deriv',source:'trading_times',daysSha256:'days-fp'}],trousReels:[],trousNonVerifies:[],segmentsRepares:[],etatSynchronisation:'verifie'},
+  dataMtf:[{timeframe:'1h',requested:330,count:310,first:from,last:to,sha256:'h1-fp',
+   fermeturesConfirmees:[],trousReels:[{from,to,reason:'Marché ouvert'}],trousNonVerifies:[],segmentsRepares:[{from,to,count:12}],etatSynchronisation:'incomplet'},
+   {timeframe:'4h',optional:true,unavailable:true,reason:'Calendrier indisponible'}],
+  fees:{parSymbole:{frxEURUSD:{spread:.00005,commissionPct:.001,glissement:.00001}},partMax:.15},
+  bootstrap:{ok:true,sample:32,iterations:2000,block:5,returnPct:{p05:-1,median:4,p95:8},maxDrawdownPct:{median:2,p95:4},negativePathsPct:10},
+  evidence:{ficheId:'sr',ficheHash:'fiche-fp',feeHash:'fee-fp'}};
+ delete r.persistence;
+ let exported;
+ const tree=ctx.testHistoryEntry(e,{id:'saved-123',created_at:'2026-11-04T17:01:00Z',payload:r},{
+   nameFor:()=> 'SMC EUR/USD',exportProof:(r,id)=>{exported={r,id};}
+ });
+ const txt=words(tree).replace(/[\u202f\u00a0]/g,' ');
+ for(const s of ['frxEURUSD · deriv · 1m','SMC EUR/USD','2026-11-04 17:01 UTC','1m, 1h, 4h','790 bougies obtenues / 800 demandées',
+   'Profondeur demandée : 330 · Réellement disponible : 310','2026-11-01 10:00 UTC','État de synchronisation : Incomplète','Fermetures normales attestées : 1','deriv / trading_times','days-fp',
+   'Trous réels détectés : 1','Marché ouvert','Segments réparés : 1','12 bougies','Intervalles non vérifiés : 0','Série indisponible : Calendrier indisponible',
+   '0,00005','Commission par côté','0,1 %','Glissement par exécution','0,00001 unité(s) de prix','Bootstrap par blocs','2 000 simulations','Rendement simulé P05 / médiane / P95',
+   'base-fp','h1-fp','fiche-fp','fee-fp','Preuve enregistrée dans PostgreSQL · saved-123','Publication non autorisée','Moins de deux fenêtres de validation'])assert.ok(txt.includes(s),s);
+ const btn=nodes(tree).find(x=>x.type==='button'&&words(x)==='Exporter JSON');btn.props.onClick();
+ assert.equal(exported.r,r);assert.equal(exported.id,'saved-123');
+});
+test('sparse legacy saved proofs do not infer zero fees, zero holes, robustness or a valid verdict',()=>{
+ const r={...structuredClone(base),publicationAutorisee:false,data:{count:800},dataMtf:[{timeframe:'1h',count:125}]};
+ delete r.qualificationRecherche;
+ delete r.outOfSample;
+ const txt=words(ctx.testHistoryEntry(e,{id:'legacy',payload:r})).replace(/[\u202f\u00a0]/g,' ');
+ for(const x of ['Verdict historique non documenté','Fermetures normales attestées : non documenté','Trous réels détectés : non documenté','Segments réparés : non documenté','Le coût n’est pas supposé nul','Résultats non documentés dans cette preuve','Non mesuré trades clôturés OOS'])assert.ok(txt.includes(x),x);
+ assert.doesNotMatch(txt,/Fermetures normales attestées : 0|Trous réels détectés : 0|Critères historiques atteints|Série indisponible/);
+});
+test('non-research or publication-enabled record is not rendered as evidence',()=>{
+ const r={...base,publicationAutorisee:true};
+ const txt=words(ctx.testHistoryEntry(e,{id:'legacy',payload:r}));
+ assert.match(txt,/aucun verdict affiché/);
+ assert.doesNotMatch(txt,/Critères historiques atteints/);
+});
+
+test('integrated 90-day depth respects supported timeframes and the server’s bounded request size',()=>{
+ assert.equal(ctx.testTimeframes['2h'],7200000);
+ assert.equal(ctx.testHistoryCount('90d','2h'),1080);
+ assert.equal(ctx.testHistoryCount('90d','1m'),50000);
+ assert.equal(ctx.testHistoryCount('90d','30m'),4320);
+ assert.equal(ctx.testHistoryCount('90d','1d'),1000);
+ assert.equal(ctx.testHistoryCount('2400','2h'),2400);
+ assert.equal((source.match(/Object.keys\(quantTimeframes\)\.map/g)||[]).length,2);
 });

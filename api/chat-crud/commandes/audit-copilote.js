@@ -58,7 +58,7 @@ async function marchesSurveilles() {
 async function pourquoiPasSignal(sujet = '') {
   const matchSym = sujet.match(/\b(xauusd|eurusd|btcusd|usdjpy|gbpusd|volatility\s*\d+|crash\s*\d+|boom\s*\d+)\b/i);
   const sym = matchSym ? matchSym[1].toUpperCase().replace(/\s+/g, '') : 'XAUUSD';
-  const matchTf = sujet.match(/\b(1m|5m|15m|30m|1h|4h|1d)\b/i);
+  const matchTf = sujet.match(/\b(1m|5m|15m|30m|1h|2h|4h|8h|1d)\b/i);
   const tf = matchTf ? matchTf[1] : '5m';
 
   const lignes = [`🔍 **Diagnostic du signal pour ${sym} en ${tf} :**`];

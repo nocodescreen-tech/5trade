@@ -24,10 +24,7 @@ const { pairesCorrelees, positionSizing } = require('../delivery/trades');
 const { rsi, macd, ema } = require('./indicators');
 
 /** Durée d'une bougie par unité de temps — sert à juger la fraîcheur des données. */
-const TF_MS = {
-  '1m': 60000, '5m': 300000, '15m': 900000, '30m': 1800000,
-  '1h': 3600000, '4h': 14400000, '1d': 86400000
-};
+const { TF_MS, TIMEFRAMES } = require('../core/timeframes');
 
 const num = v => (Number.isFinite(v) ? +v.toFixed(6) : null);
 
@@ -666,7 +663,7 @@ const sansAccents = s => String(s || '').toLowerCase().normalize('NFD').replace(
 const CLES_FILTRES = ['volatilite', 'session', 'range', 'structure'];
 
 /** Unités de temps connues (les sources les acceptent toutes). */
-const TF_VALIDES = ['1m', '5m', '15m', '30m', '1h', '4h', '1d'];
+const TF_VALIDES = TIMEFRAMES;
 
 /**
  * Notation → unité du moteur.
@@ -682,7 +679,7 @@ const TF_VALIDES = ['1m', '5m', '15m', '30m', '1h', '4h', '1d'];
  */
 const TF_ALIAS = {
   m1: '1m', m5: '5m', m15: '15m', m30: '30m',
-  h1: '1h', h4: '4h', d1: '1d',
+  h1: '1h', h2: '2h', h4: '4h', h8: '8h', d1: '1d',
   daily: '1d', daily1: '1d'
 };
 
@@ -1461,7 +1458,9 @@ const TF_SUPERIEURS = {
   '15m': ['15m', '1h', '4h'],
   '30m': ['30m', '1h', '4h'],
   '1h': ['1h', '4h', '1d'],
+  '2h': ['2h', '4h', '1d'],
   '4h': ['4h', '1d'],
+  '8h': ['8h', '1d'],
   '1d': ['1d']
 };
 

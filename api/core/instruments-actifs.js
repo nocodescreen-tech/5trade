@@ -92,7 +92,7 @@ function normaliser(liste) {
     const provider=item.provider.trim().toLowerCase();
     if (!['binance','deriv','twelvedata'].includes(provider)) throw Error('Fournisseur non pris en charge');
     if (!/^[A-Za-z0-9_.=^/-]{1,80}$/.test(sym)) throw Error('Symbole invalide');
-    if (item.tf != null && !['1m','5m','15m','30m','1h','4h','1d'].includes(item.tf)) throw Error('Unité de temps non prise en charge');
+    if (item.tf != null && !require('./timeframes').TIMEFRAMES.includes(item.tf)) throw Error('Unité de temps non prise en charge');
     if (item.actif === false) continue;
     const key=provider+'|'+sym.toUpperCase();
     if (vus.has(key)) continue;

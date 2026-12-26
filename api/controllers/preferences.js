@@ -19,7 +19,7 @@ const DEFAULT_PREFERENCES = Object.freeze({
 
 const VALID_THEMES = new Set(['dark', 'light', 'system']);
 const VALID_LOCALES = new Set(['fr', 'en']);
-const VALID_TF = new Set(['1m', '5m', '15m', '30m', '1h', '4h', '1d']);
+const VALID_TF = new Set(require('../core/timeframes').TIMEFRAMES);
 
 function sanitizePreferences(input = {}, current = DEFAULT_PREFERENCES) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) {

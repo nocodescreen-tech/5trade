@@ -5,8 +5,8 @@
  */
 (function (global) {
   const normalizeSymbol=sym=>String(sym||'').replace(/^frx/i,'').trim().toUpperCase();
-  const validTf=['5m','15m','30m','1h','4h'];
-  const maxAge={'5m':300000,'15m':900000,'30m':1800000,'1h':3600000,'4h':14400000};
+  const validTf=['5m','15m','30m','1h','2h','4h','8h'];
+  const maxAge={'5m':300000,'15m':900000,'30m':1800000,'1h':3600000,'2h':7200000,'4h':14400000,'8h':28800000};
   const researchLabels=Object.freeze({
     detection_haussiere:'Motif haussier', detection_baissiere:'Motif baissier', aucun_motif:'Aucun motif'
   });

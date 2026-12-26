@@ -5,7 +5,7 @@ const Replay=require('./rejeu-direct');
 const WF=require('./walk-forward');
 
 async function calculate(input){
- const {kind,candles,profiles,train,test,maxFolds,pas,symbol,tf,provider,fees,risk,series}=input;
+ const {kind,candles,profiles,train,test,maxFolds,pas,symbol,tf,provider,fees,risk,series,baseReceipts}=input;
  if(kind==='smc-mtf-research')return require('./smc-mtf-research').replay(input);
  if(kind==='supply-demand'||kind==='sr-retest'){
   const SR=require('./sr-retest-research');
@@ -13,7 +13,7 @@ async function calculate(input){
   return W.executer({...input,...(kind==='sr-retest'?{inspect:SR.inspecter,engineId:SR.PREFS.id}:{})});
  }
  if(kind!==undefined)throw Error('Type de rejeu inconnu');
- const confluenceHistorique=MTF.createConfluence({tf,provider,symbol,series,quality:require('../data-engine/quality'),signals:require('./signals')});
+ const confluenceHistorique=MTF.createConfluence({tf,provider,symbol,series,baseReceipts,quality:require('../data-engine/quality'),signals:require('./signals')});
  return WF.walkForward({candles,candidates:profiles,train,test,maxFolds,
   run:(window,p)=>Replay.rejouer(window,{symbol,timeframe:tf,provider},{profils:[p],strategieStricte:true,frais:fees},
    {fenetre:60,pas,maxEtapes:Math.ceil(window.length/pas),compatibiliteStricte:true,initialCapital:risk.capital,riskPct:risk.risquePct,
