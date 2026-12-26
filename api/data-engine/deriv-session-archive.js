@@ -131,10 +131,15 @@ async function sync(selected,repo,{readDay=({symbol,date})=>fetchDay({symbol,dat
  return failures;
 }
 // Shared exclusively by research routes; no qualification/admission change.
-async function openForResearch(symbol,provider){
+async function openForResearch(symbol,provider,{db=null,env=process.env}={}){
  if(provider!=='deriv'||!SYMBOLS.has(symbol))return null;
- const DB=require('../core/db');
- if(!DB.isPg())return null;
+ const DB=db||require('../core/db');
+ if(!DB.isPg()){
+  // In production a disabled/uninitialized archive is a failed proof, not
+  // permission to replace a possibly conflicting receipt with a direct call.
+  if(env.NODE_ENV==='production'||env.DATABASE_URL)throw Object.assign(Error('PostgreSQL de séances indisponible.'),{status:503});
+  return null;
+ }
  const repo=repository(DB.client());await repo.init();return repo;
 }
 function inspect(selected,days,raw){
