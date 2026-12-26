@@ -130,7 +130,7 @@ describe('Strategy Timeframe Profile Engine', () => {
     const Orch = require('../strategy-engine/orchestrateur-tf');
 
     assert.equal(Contract.checkProviderTfSupport('1w', 'deriv').supported, false);
-    assert.equal(Contract.checkProviderTfSupport('1w', 'binance').supported, true);
+    assert.equal(Contract.checkProviderTfSupport('1w', 'binance').supported, false);
 
     const crtH4M15 = Contract.fromStrategyTimeframeProfile(PRESET_PROFILES.CRT_H4_M15, { provider: 'deriv' });
     assert.equal(crtH4M15.valid, true);
@@ -156,7 +156,8 @@ describe('Strategy Timeframe Profile Engine', () => {
     assert.ok(swingDeriv.erreurs.some((e) => /1w/i.test(e)));
 
     const swingBinance = Contract.fromStrategyTimeframeProfile(PRESET_PROFILES.SWING_W1_D1_H4, { provider: 'binance' });
-    assert.equal(swingBinance.valid, true);
+    assert.equal(swingBinance.valid, false);
+    assert.ok(swingBinance.erreurs.some(e => /W1/i.test(e)));
 
     const { unites } = Orch.unitesOrdonnees({ timeframes: crtH4M15.timeframes });
     const tf15 = unites.find((x) => x.tf === '15m');

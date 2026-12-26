@@ -18,6 +18,7 @@ const VALID_MARKET=/^[a-z0-9^][a-z0-9^=_.\/-]{0,63}$/i;
 
 function inputScope(value, market){
  const b=value||{};
+ if(b.tf==='1w')throw error('W1 : données Binance natives seulement ; qualification opérationnelle et surveillance non validées.',422);
  if(Object.keys(b).some(k=>!['strategyId','symbol','provider','tf'].includes(k))||
   typeof b.strategyId!=='string'||!VALID_ID.test(b.strategyId)||typeof b.symbol!=='string'||!VALID_MARKET.test(b.symbol)||
   !['deriv','yahoo','binance','twelvedata'].includes(b.provider)||!Object.hasOwn(market.TF_MS,b.tf))throw error('Une fiche, un instrument, un fournisseur et une unité déclarée sont requis',400);

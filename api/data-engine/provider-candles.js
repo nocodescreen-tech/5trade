@@ -2,13 +2,14 @@
 // Provenance-preserving archive. Legacy candles are never relabeled or copied
 // automatically: their provider and completeness may not be established.
 const DB=require('../core/db');
-const TF_MS=require('../sources/market').TF_MS;
-const validKey=(s,tf,p)=>typeof s==='string'&&/^[A-Za-z0-9_.=^/-]{1,80}$/.test(s)&&Object.hasOwn(TF_MS,tf)&&typeof p==='string'&&/^[a-z0-9_-]{1,40}$/.test(p);
+const {intervalSpec,isNativeGrid}=require('../core/timeframes');
+const validKey=(s,tf,p)=>typeof s==='string'&&/^[A-Za-z0-9_.=^/-]{1,80}$/.test(s)&&!!intervalSpec(p,tf)&&typeof p==='string'&&/^[a-z0-9_-]{1,40}$/.test(p);
 function prepare(candles,tf,provider,now=Date.now()){
- if(!Array.isArray(candles)||!Object.hasOwn(TF_MS,tf)||!Number.isFinite(now))throw Error('Historique invalide');
+ const spec=intervalSpec(provider,tf);
+ if(!Array.isArray(candles)||!spec||!Number.isFinite(now))throw Error('Historique invalide');
  const rows=new Map();
  for(const b of candles){
-  if(!b||b.closed!==true||!Number.isSafeInteger(b.t)||b.t<0||b.t+TF_MS[tf]>now||![b.o,b.h,b.l,b.c].every(Number.isFinite)||b.l<=0||b.h<Math.max(b.o,b.c,b.l)||b.l>Math.min(b.o,b.c)||(b.provider&&b.provider!==provider)||(b.v!=null&&(!Number.isFinite(b.v)||b.v<0)))throw Error('Bougie non clôturée, incohérente ou de source différente');
+  if(!b||b.closed!==true||!Number.isSafeInteger(b.t)||b.t<0||b.t+spec.step>now||![b.o,b.h,b.l,b.c].every(Number.isFinite)||b.l<=0||b.h<Math.max(b.o,b.c,b.l)||b.l>Math.min(b.o,b.c)||(b.provider&&b.provider!==provider)||(tf==='1w'&&(!isNativeGrid(b.t,provider,tf)||b.provider!==provider))||(b.v!=null&&(!Number.isFinite(b.v)||b.v<0)))throw Error('Bougie non clôturée, incohérente ou de source différente');
   const row={t:b.t,o:b.o,h:b.h,l:b.l,c:b.c,v:b.v??null};
   if(rows.has(b.t)&&JSON.stringify(rows.get(b.t))!==JSON.stringify(row))throw Error('Doublon contradictoire');
   rows.set(b.t,row);
@@ -57,7 +58,10 @@ function repository(sql=DB.client()){
   if(!validKey(symbol,timeframe,provider)||!Number.isInteger(limite)||limite<1||limite>50000||(jusqua!==undefined&&!Number.isSafeInteger(jusqua)))throw Error('Lecture d’archive invalide');
   const rows=await sql`select t,o,h,l,c,v from provider_candles where provider=${provider} and symbol=${symbol} and timeframe=${timeframe}
    ${jusqua===undefined?sql``:sql`and t<=${jusqua}`} order by t desc limit ${limite}`;
-  return rows.reverse().map(r=>({t:Number(r.t),o:Number(r.o),h:Number(r.h),l:Number(r.l),c:Number(r.c),v:r.v===null?null:Number(r.v),provider,closed:true}));
+  const series=rows.reverse().map(r=>({t:Number(r.t),o:Number(r.o),h:Number(r.h),l:Number(r.l),c:Number(r.c),v:r.v===null?null:Number(r.v),provider,closed:true}));
+  // Never present an off-calendar legacy weekly row as a verified archive.
+  if(timeframe==='1w')prepare(series,timeframe,provider);
+  return series;
  }
  async function coverage(){
   const rows=await sql`select provider,symbol,timeframe,count(*)::int as n,min(t) as first,max(t) as last from provider_candles group by provider,symbol,timeframe order by provider,symbol,timeframe`;

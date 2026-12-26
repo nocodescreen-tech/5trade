@@ -52,11 +52,42 @@ async function authenticated(browser){
         await page.getByRole('button',{name:'Déconnexion',exact:true}).waitFor({state:'hidden'});
         await page.getByRole('group',{name:'Accès rapides',exact:true}).getByRole('button',{name:'Recherche',exact:true}).waitFor({state:'visible'});
       }
+      // Browser-only exact W1 response fixture. The native network/API and
+      // PostgreSQL are separately tested; this proves rendering and scope.
+      const weeklyRequests=[],week=7*86400000,anchor=Date.UTC(1970,0,5);
+      const monday=Math.floor((Date.now()-anchor)/week)*week+anchor;
+      await page.route(/\/api\/market\/weekly\/(candles|archive\/sync)(?:\?|$)/,route=>{
+        const req=route.request(),q=new URL(req.url()).searchParams,post=req.method()==='POST',body=post?req.postDataJSON():{};
+        const symbol=post?body.symbol:q.get('symbol'),provider=post?body.provider:q.get('provider');
+        assert.equal(provider,'binance');assert.equal(symbol,'BTCUSDT');
+        weeklyRequests.push({post,source:q.get('source'),closedOnly:q.get('closedOnly')});
+        const archive=post||q.get('source')==='archive',includeOpen=!archive&&q.get('closedOnly')==='0';
+        const candles=Array.from({length:20},(_,i)=>({t:monday-(20-i)*week,o:100+i,h:102+i,l:99+i,c:101+i,v:5,closed:true,provider:'binance'}));
+        if(includeOpen)candles.push({t:monday,o:120,h:122,l:119,c:121,v:5,closed:false,provider:'binance'});
+        return route.fulfill({json:{success:true,symbol,provider,timeframe:'1w',engineSupported:false,publicationAutorisee:false,pgSynced:post,candles,history:{
+          alignment:'monday_00_utc',requested:300,count:20,openWeeks:includeOpen?1:0,continuity:true,source:archive?'postgresql':'binance-native',first:candles[0].t,lastClose:monday,missingWeeks:0,gaps:[],sha256:'a'.repeat(64),segmentsRepares:post?[{from:monday-2*week,to:monday-week,count:1}]:[],qualification:{eligible:false,reasons:['Contrat causal non validé.']}
+        }}});
+      });
       for(const [id,label] of [['live','Centre de trading'],['radar','Market Radar'],['signals','Signaux'],['macro','Macro'],['cot','Positionnement COT'],['analyze','Analyse'],['news','News'],['strategies','Stratégies'],['patterns','Motifs'],['quant','Quant Lab'],['add','Ajouter'],['history','Historique'],['termes','Termes'],['pilote','Pilote IA'],['risk','Risk Center'],['journal','Journal'],['alerts','Alertes'],['outils','Outils'],['systeme','Système']]){
         // Exercise the application's navigation event (shared with its keyboard shortcuts).
         await page.evaluate(id=>window.dispatchEvent(new CustomEvent('5trade-nav',{detail:id})),id);
         await page.locator('.workspace-page-title h1').filter({hasText:label}).waitFor({state:'visible'});
         if(id==='macro')await page.getByRole('heading',{name:'Calendrier Macro',exact:true}).waitFor({state:'visible'});
+        if(id==='live'){
+          await page.getByTitle('Marché, unité de temps, stratégie',{exact:true}).click();
+          const symbolSelect=page.getByRole('combobox',{name:'Marché analysé',exact:true});
+          await symbolSelect.locator('option[value="binance|BTCUSDT"]').waitFor({state:'attached'});
+          await symbolSelect.selectOption('binance|BTCUSDT');
+          await page.getByRole('button',{name:'W1 · données',exact:true}).click();
+          const weekly=page.getByRole('region',{name:'Observation hebdomadaire Binance W1'});
+          await weekly.getByTestId('weekly-evidence').waitFor({state:'visible'});
+          await weekly.getByText('Qualification W1 : non disponible',{exact:true}).waitFor({state:'visible'});
+          await weekly.locator('canvas').first().waitFor({state:'visible'});
+          assert.equal(await page.getByText('Situation Live',{exact:true}).count(),0);
+          await page.screenshot({path:out+'/'+name+'-weekly-chart.png',fullPage:true});
+          await page.getByRole('button',{name:'Retour au moteur de décision',exact:true}).click();
+        }
+
         if(id==='strategies'){
           const fiches=page.getByRole('region',{name:'Vérification des fiches importées',exact:true});
           await fiches.waitFor({state:'visible'});
@@ -143,6 +174,20 @@ async function authenticated(browser){
             await ticket.getByText(' · '+unit+'. Aucun ordre broker ni envoi.',{exact:false}).waitFor({state:'visible'});
           }
           await sections.getByRole('button',{name:'Qualification',exact:true}).click();
+          const symbols=page.locator('#wf-symbol-list');
+          await symbols.locator('option[value="binance|BTCUSDT"]').waitFor({state:'attached'});
+          await symbols.selectOption('binance|BTCUSDT');
+          await tf.selectOption('1w');
+          const weekly=page.getByRole('region',{name:'Observation hebdomadaire Binance W1'});
+          await weekly.getByTestId('weekly-evidence').waitFor({state:'visible'});
+          await weekly.getByRole('button',{name:'Synchroniser l’archive W1',exact:true}).click();
+          await weekly.getByText(/PostgreSQL vérifié/).waitFor({state:'visible'});
+          assert.equal(await page.getByRole('button',{name:'Qualifier ma stratégie (Walk-Forward)',exact:true}).count(),0);
+          assert.ok(weeklyRequests.some(x=>x.post));
+          await page.screenshot({path:out+'/'+name+'-weekly-archive.png',fullPage:true});
+          await page.locator('#wf-provider').selectOption('deriv');
+          await weekly.waitFor({state:'detached'});
+          assert.equal(await tf.locator('option[value="1w"]').count(),0);
         }
         await page.waitForTimeout(350);
         assert.deepEqual(errors,[],name+' '+id+' uncaught JavaScript errors');

@@ -58,6 +58,8 @@ jobs:
           for(const path of ['/api/me','/api/system/health','/api/market/symbols','/api/trades','/api/config','/api/scan','/api/knowledge','/api/deriv/status','/api/deriv/portfolio','/api/backtest','/api/signals','/api/signals/stream','/api/trades/export']) await check(path,401);
           for(const path of ['/api/trades','/api/knowledge','/api/deriv/trade','/api/deriv/config','/api/scan','/api/backtest/walk-forward']) await check(path,401,{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
           await check('/api/market/ob-five-stars',401);
+          await check('/api/market/weekly/candles',401);
+          await check('/api/market/weekly/archive/sync',401,{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
           await check('/api/market/ob-five-stars/replay',401);
           const account=await check('/api/account-exists',200);
           assert.deepEqual(Object.keys(await account.json()),['exists']);
