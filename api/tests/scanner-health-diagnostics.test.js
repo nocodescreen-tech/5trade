@@ -92,3 +92,8 @@ test('manual completion cannot replace the last automatic diagnostic; first auto
   assert.equal(failed.dernier,null);assert.equal(failed.diagnosticsScan.parType.erreur,1);assert.equal(H.scannerStatus(failed).state,'degraded');
  }finally{Scan.stop();}
 });
+test('calendar observation crossing a UTC day cannot classify a new day as closed',async()=>{
+ const last=Date.parse('2026-12-26T23:59:59Z'),m=makeMarket(receipt());
+ const r=await verify(m.market,'1m',stale,{now:last,clock:()=>last+2000});
+ assert.equal(r.quality,stale);assert.equal(r.closedSession,undefined);assert.equal(r.closedSessionEvidence,undefined);
+});

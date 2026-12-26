@@ -87,10 +87,11 @@ async function radarSessionQuality({market,symbol,requestedProvider,feed,tf,clos
   // Do not replace other independent failures with a closure label.
   if(mode==='1'&&critical.length===1&&critical[0].type==='peremption'){
     const entry=await calendarFor(market)(utcDay(now),symbol);
-    if(sessionStatus(entry,clock())==='ferme'){
+    const checkedAt=clock();
+    if(sessionStatus(entry,checkedAt)==='ferme'){
       const exact={provider:'deriv',source:'trading_times',symbol,day:entry.day,times:entry.times,trading_days:entry.trading_days,events:entry.events};
       const calendarSha256=createHash('sha256').update(JSON.stringify(exact)).digest('hex');
-      return {quality:baseline,closedSession:true,closedSessionEvidence:{provider:'deriv',source:'trading_times',symbol,tf,day:entry.day,calendarSha256,observedAt:entry.observedAt,checkedAt:clock(),status:'ferme',qualificationAutorisee:false}};
+      return {quality:baseline,closedSession:true,closedSessionEvidence:{provider:'deriv',source:'trading_times',symbol,tf,day:entry.day,calendarSha256,observedAt:entry.observedAt,checkedAt,status:'ferme',qualificationAutorisee:false}};
     }
     return {quality:baseline};
   }
