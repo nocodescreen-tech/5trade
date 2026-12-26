@@ -2,8 +2,7 @@
 const test=require('node:test');
 const assert=require('node:assert/strict');
 const {createHash}=require('node:crypto');
-const {classifier}=require('../market-intelligence/instrument-classifier');
-const evidence=require('../market-intelligence/deriv-product-identity');
+const {classifier,derivIdentityEvidence:evidence}=require('../market-intelligence/instrument-classifier');
 const {marketReadiness}=require('../strategy-engine/operational-qualification');
 const market={providerById:provider=>({id:provider,symbols:evidence.rows.map(x=>({symbol:x.symbol,kind:x.market==='indices'?'indice':'crypto'}))})};
 test('public identity snapshot has exact deterministic scoped hash and conservative profile',()=>{
