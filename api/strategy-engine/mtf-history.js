@@ -26,7 +26,7 @@ function sourceUnits(profiles,tf){
   return [...units.values()];
 }
 function requiredUnits(profiles,tf){return sourceUnits(profiles,tf).filter(unit=>unit.required).map(x=>x.unit);}
-async function prepare({candles,profiles,symbol,tf,provider,archive=null,market,quality,signals,fenetre=60,allowVerifiedClosures=false,fetchSeries=null,calendar=new Map(),repairEvidence={},rolePipeline=signals===require('../engine/signals')}){
+async function prepare({candles,profiles,symbol,tf,provider,archive=null,market,quality,signals,fenetre=60,allowVerifiedClosures=false,fetchSeries=null,calendar=new Map(),repairEvidence={},sessionArchive=null,rolePipeline=signals===require('../engine/signals')}){
   if(!symbol||!provider||!market.TF_MS[tf]||!Number.isInteger(fenetre)||fenetre<60||!Array.isArray(candles)||candles.length<=fenetre)
     throw error('Historique de base ou fournisseur insuffisant');
   const units=sourceUnits(profiles,tf);
@@ -34,7 +34,7 @@ async function prepare({candles,profiles,symbol,tf,provider,archive=null,market,
   const baseQuality=quality.analyserClotures(candles,{timeframe:tf,maintenant:lastClose,historique:true});
   async function checked(bars,unit,q,kind,requested){
     const duration=market.TF_MS[unit];
-    const proof=allowVerifiedClosures?await Sessions.inspect({market,symbol,provider,rows:bars,step:duration,quality:q,calendar}):{receipts:[]};
+    const proof=allowVerifiedClosures?await Sessions.inspect({market,symbol,provider,rows:bars,step:duration,quality:q,calendar,sessionArchive}):{receipts:[]};
     const aligned=!allowVerifiedClosures||!['deriv','binance'].includes(provider)||bars.every(b=>b.t%duration===0);
     const tailCovered=unit===tf||!allowVerifiedClosures||lastClose-(bars.at(-1)?.t+duration)<duration;
     const ok=aligned&&tailCovered&&Sessions.permit(bars,duration,q,proof.receipts,{strict:allowVerifiedClosures,symbol});
