@@ -111,6 +111,7 @@
             paragraph('Empreinte OHLCV canonique ('+x.ohlcvProof.version+') : '+x.ohlcvProof.sha256),
             paragraph('Périmètre exact : '+[x.ohlcvProof.scope?.symbol,x.ohlcvProof.scope?.provider,x.ohlcvProof.scope?.timeframe].filter(Boolean).join(' · ')),
             paragraph('Fenêtre de clôtures : '+interval(x.ohlcvProof.window?.from,x.ohlcvProof.window?.to)+' (fin exclusive) · '+reportNum(x.ohlcvProof.window?.count,0)+' bougies. Comparer uniquement les mêmes fenêtres.'),
+            x.ohlcvProof.providerEvidence&&paragraph('Fournisseur explicite sur '+reportNum(x.ohlcvProof.providerEvidence.explicitRows,0)+' bougies ; issu du périmètre sur '+reportNum(x.ohlcvProof.providerEvidence.scopedRows,0)+'. Aucune authentification indépendante de la source par cette empreinte.'),
             paragraph('Empreinte de valeurs, pas une validation de la parité avec le direct ni une qualification.')):
             paragraph('Empreinte OHLCV canonique : '+(x.ohlcvProof?.reason||'Non documentée dans cette preuve'))))));
   }
