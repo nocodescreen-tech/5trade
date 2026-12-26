@@ -10,6 +10,7 @@ const Contrat = require('../engine/contrat');
 const Regime = require('../market-intelligence/regime-detector');
 const Frais = require('../core/frais');
 const Monitoring = require('../strategy-engine/monitoring-profile');
+const {createDiagnostics}=require('./scanner-health');
 const Research = require('../engine/strategies-research');
 const EmaRadarPilote = require('./ema-structure-radar-pilot');
 const SyntheticRadar = require('./synthetic-imported-radar');
@@ -61,6 +62,7 @@ const etat = {
   dernier: null,               // { at, tf, marches, signaux, dureeMs }
   timer: null,
   erreurs: [],
+  diagnosticsScan: null,
   automatique: null,
   generation: 0
 };
@@ -96,6 +98,7 @@ function unitesScan({symbole,provider,tf,tfsPour,profils,TF_MS,autoriserParDefau
 async function scanComplet({ market, signals, tf = '15m', intervalleMin = INTERVALLE_MIN, strategies = null, tfsPour = null, mode = MODES_SCAN.EXPLORATION, symbolesAutorises = null, observer = null, calendar = null, confluencesLive = null, decisionEngine = null, loadPatternState = null, radarSessionMode = process.env.RADAR_DERIV_EURUSD_SESSION ?? '1', radarDerivSessionMode = process.env.RADAR_DERIV_FX_METALS_SESSION ?? '1', radarRecherche = false, clock = Date.now } = {}) {
   if (!market || !signals) throw new Error('scan complet : market et signals sont requis');
   const debut = Date.now();
+  const diagnostics=createDiagnostics(),add=diagnostics.add;
   const recherche = radarRecherche && mode !== MODES_SCAN.EXPLORATION
     ? {mode:'observation_recherche', publication:false, ordres:false, lectures:[], refus:[]} : null;
   let symboles = market.listSymbols() || [];
@@ -110,14 +113,14 @@ async function scanComplet({ market, signals, tf = '15m', intervalleMin = INTERV
       String(a.symbol || a).toUpperCase() === String(s.symbol || s).toUpperCase()
       && (!a.provider || a.provider === s.provider)));
     if (!symboles.length) {
-      const resultat = {at:new Date(clock()).toISOString(),tf,tfs:[],strategies:[],marches:0,signaux:0,resultats:[],erreurs:['Aucun instrument actif : scan automatique suspendu'],dureeMs:Date.now()-debut,mode,...(recherche?{recherche}:{})};
+      add('configuration','AUCUN_INSTRUMENT','Aucun instrument actif : scan automatique suspendu');
+      const resultat = {at:new Date(clock()).toISOString(),tf,tfs:[],strategies:[],marches:0,signaux:0,resultats:[],erreurs:diagnostics.errors,diagnosticsScan:diagnostics.summary(),dureeMs:Date.now()-debut,mode,...(recherche?{recherche}:{})};
       etat.dernier = resultat;
-      etat.erreurs = resultat.erreurs;
+      etat.erreurs = resultat.erreurs;etat.diagnosticsScan=resultat.diagnosticsScan;
       return resultat;
     }
   }
   const signaux = [];
-  const erreurs = [];
 
   // PROFILS À ÉVALUER : zéro (repérage générique), une, ou plusieurs stratégies.
   // Les bougies sont chargées UNE fois par (marché, unité) puis chaque stratégie
@@ -128,15 +131,15 @@ async function scanComplet({ market, signals, tf = '15m', intervalleMin = INTERV
   // ne constitue jamais une autorisation de remplacer les règles originales.
   const selectionExplicite = strategies != null;
   const liste = (typeof strategies === 'function') ? await strategies() : strategies;
-  if (selectionExplicite && !Array.isArray(liste)) erreurs.push('Sélection de stratégies invalide : aucune évaluation générique');
+  if (selectionExplicite && !Array.isArray(liste)) add('configuration','SELECTION_INVALIDE','Sélection de stratégies invalide : aucune évaluation générique');
   const demandees = (Array.isArray(liste) && liste.length) ? liste.filter(p=>p&&p.monitoringEnabled!==false&&(p.actif!==false||p.monitoringEnabled===true)) : [];
   const diagnosticsStrategies=demandees.map(p=>({id:p.id,titre:p.titre||p.id,monitoringEnabled:true,executable:Monitoring.executable(p),publicationAutorisee:false,qualificationParMarche:p.qualifiedMonitoringScopes||[],etat:Monitoring.executable(p)?'admissible_au_scan':'diagnostic_contrat',manquants:p.manquants||[],raison:p.motif||null}));
   if (mode!==MODES_SCAN.SURVEILLANCE && demandees.length > MAX_STRATEGIES) {
-    erreurs.push(`${demandees.length} stratégies demandées : ${MAX_STRATEGIES} évaluées au maximum`);
+    add('configuration','LIMITE_STRATEGIES',`${demandees.length} stratégies demandées : ${MAX_STRATEGIES} évaluées au maximum`);
   }
   const profils = (mode===MODES_SCAN.SURVEILLANCE?demandees:demandees.slice(0,MAX_STRATEGIES)).filter(Monitoring.executable);
-  if (demandees.length && !profils.length) erreurs.push('Aucun profil demandé exécutable');
-  if (selectionExplicite && !demandees.length) erreurs.push('Aucune stratégie active sélectionnée : aucune évaluation générique');
+  if (demandees.length && !profils.length) add('configuration','PROFILS_NON_EXECUTABLES','Aucun profil demandé exécutable');
+  if (selectionExplicite && !demandees.length) add('configuration','SELECTION_VIDE','Aucune stratégie active sélectionnée : aucune évaluation générique');
   const patternState=typeof loadPatternState==='function'?await loadPatternState():undefined;
   const optionsDe = p => (p ? {
     profils: [p], strategieStricte: true, strict: true,
@@ -164,25 +167,26 @@ async function scanComplet({ market, signals, tf = '15m', intervalleMin = INTERV
     // `s.provider` n'est pas un symbole : le prendre comme tel demandait des
     // bougies pour « deriv » et l'instrument disparaissait du scan en silence.
     const symbole = (s && s.symbol) || (typeof s === 'string' ? s : null);
-    if (!symbole) { erreurs.push(`entrée de scan sans symbole : ${JSON.stringify(s)}`); continue; }
+    if (!symbole) { add('erreur','INSTRUMENT_INVALIDE',`entrée de scan sans symbole : ${JSON.stringify(s)}`); continue; }
     const provider = (s && s.provider) || undefined;
     const unites=mode===MODES_SCAN.SURVEILLANCE?unitesScan({symbole,provider,tf,tfsPour,profils,TF_MS:market.TF_MS,autoriserParDefaut:!demandees.length}):unitesPour(symbole,tf,tfsPour,market.TF_MS);
-    if(!unites.length){erreurs.push(symbole+' : aucune unité d’exécution compatible');continue;}
+    if(!unites.length){add('configuration','AUCUNE_UNITE_COMPATIBLE',symbole+' : aucune unité d’exécution compatible',{symbol:symbole,provider});continue;}
     for (const unite of unites) {
       unitesVues.add(unite);
+      const scope={symbol:symbole,provider,tf:unite};
       const bilan = couverture[unite] ??= { demandes: 0, cotationsValides: 0, evaluations: 0 };
       bilan.demandes++;
       try {
         const r = await market.getCandles(symbole, unite, BOUGIES, provider);
-        if (r.offline === true || r.source === 'cache') { erreurs.push(symbole+' '+unite+' : historique hors ligne, signal non évalué'); continue; }
-        if((calendar&&mode!==MODES_SCAN.EXPLORATION&&!r.provider)||(provider&&r.provider&&r.provider!==provider)){erreurs.push(symbole+' '+unite+' : fournisseur incompatible');continue;}
+        if (r.offline === true || r.source === 'cache') { add('non_fiable','HISTORIQUE_HORS_LIGNE',symbole+' '+unite+' : historique hors ligne, signal non évalué',scope); continue; }
+        if((calendar&&mode!==MODES_SCAN.EXPLORATION&&!r.provider)||(provider&&r.provider&&r.provider!==provider)){add('non_fiable','FOURNISSEUR_INCOMPATIBLE',symbole+' '+unite+' : fournisseur incompatible',scope);continue;}
         const now = clock();
         const closes = (r.candles || []).filter(c => c.closed === true && Number.isFinite(c.t) && (!market.TF_MS?.[unite] || c.t + market.TF_MS[unite] <= now));
         const qualityOptions={timeframe:unite,maintenant:now,
           // H4/D1 stay measured from the last completed candle.
           ageDepuisCloture:Qualite.TF_MS[unite]>=4*3600000};
         const baseline=Qualite.analyser(r.candles||[],qualityOptions);
-        const {quality:q,details:session,closedSession,proof} = await radarSessionQuality({
+        const {quality:q,details:session,closedSession,closedSessionEvidence,proof} = await radarSessionQuality({
           baseline,qualityOptions,market,symbol:symbole,requestedProvider:provider,feed:r,tf:unite,closes,now,clock,broaderMode:radarDerivSessionMode,mode:mode===MODES_SCAN.SURVEILLANCE?radarSessionMode:undefined
         });
         if(session){
@@ -190,15 +194,16 @@ async function scanComplet({ market, signals, tf = '15m', intervalleMin = INTERV
           // Keep the pre-existing EUR/USD contract for diagnostics consumers.
           if(symbole==='frxEURUSD')bilan.sessionsEURUSD=session;
         }
+        if(closedSessionEvidence)(bilan.fermeturesActuellesDeriv??={})[symbole]=closedSessionEvidence;
         if (!q.ok) {
           const cause=q.problemes.filter(p => p.gravite === 'critique').map(p => p.detail).join(', ');
-          erreurs.push(closedSession
+          add(closedSession?'fermeture_confirmee':'non_fiable',closedSession?'MARCHE_FERME_ATTESTE':'QUALITE_CRITIQUE',closedSession
             ? `${symbole} ${unite} : marché fermé selon les horaires Deriv — cotation non utilisée (${cause})`
-            : `${symbole} ${unite} : données non fiables — ${cause}`);
+            : `${symbole} ${unite} : données non fiables — ${cause}`,closedSessionEvidence?{...scope,calendar:closedSessionEvidence}:scope);
           continue;
         }
         if (closes.length < MIN_BOUGIES) {
-          erreurs.push(`${symbole} ${unite} : ${closes.length} bougie(s)`);
+          add('non_fiable','BOUGIES_INSUFFISANTES',`${symbole} ${unite} : ${closes.length} bougie(s)`,scope);
           continue;
         }
         bilan.cotationsValides++;
@@ -238,14 +243,14 @@ async function scanComplet({ market, signals, tf = '15m', intervalleMin = INTERV
         if(calendar&&mode!==MODES_SCAN.EXPLORATION){
           contexte=await require('../moteurs/live-context').collect(closes,{symbol:symbole,provider:r.provider||provider,timeframe:unite},{calendar,now:clock(),
             fermetureRadar:proof});
-          if(!contexte.ok){erreurs.push(symbole+' '+unite+' : '+contexte.refus.join(' · '));continue;}
+          if(!contexte.ok){add('non_fiable','CONTEXTE_NON_ADMISSIBLE',symbole+' '+unite+' : '+contexte.refus.join(' · '),scope);continue;}
           bilan.contextesValides=(bilan.contextesValides||0)+1;
           diagnostic=contexte.diagnostic;
         } else if (moteur.specialise&&moteur.analyser) {
           diagnostic = Moteurs.analyser(classe, closes.map(c => c.c), { symbol: symbole, classe, timeframe: unite });
           if (diagnostic && diagnostic.convient === false) {
-            erreurs.push(`${symbole} ${unite} : lecture refusée par le moteur ${moteur.id} — `
-              + (diagnostic.refus || []).join(' · '));
+            add('refus_moteur','CLASSE_REFUSEE',`${symbole} ${unite} : lecture refusée par le moteur ${moteur.id} — `
+              + (diagnostic.refus || []).join(' · '),scope);
             continue;
           }
         }
@@ -262,7 +267,7 @@ async function scanComplet({ market, signals, tf = '15m', intervalleMin = INTERV
         for (const passe of passes) {
           const profil = passe.profil;
           const eligible = Monitoring.compatible(profil,{classe,symbol:symbole,provider:r.provider||provider,timeframe:unite,regime});
-          if (!eligible.ok) { erreurs.push(symbole+' '+unite+' : '+eligible.reason); continue; }
+          if (!eligible.ok) { add('strategie_incompatible','STRATEGIE_INCOMPATIBLE',symbole+' '+unite+' : '+eligible.reason,{...scope,strategy:profil?.id}); continue; }
           let v = null;
           let refusMoteur = null;
           // Unification du moteur : le scan et le rejeu fidèle partagent le même cerveau décisionnel
@@ -307,7 +312,7 @@ async function scanComplet({ market, signals, tf = '15m', intervalleMin = INTERV
             if (v) bilan.evaluations++;
           }
           if (refusMoteur) {
-            erreurs.push(`${symbole} ${unite} : refus moteur — ${refusMoteur}`);
+            add('refus_moteur','NO_TRADE',`${symbole} ${unite} : refus moteur — ${refusMoteur}`,{...scope,strategy:profil?.id});
             continue;
           }
           if (!v) continue;
@@ -360,11 +365,11 @@ async function scanComplet({ market, signals, tf = '15m', intervalleMin = INTERV
           if (mode === MODES_SCAN.SURVEILLANCE && observer && profil && ligne.provider && (!provider || ligne.provider === provider)) {
             try {
               await observer(ligne, profil, closes, Frais.fraisPour(symbole, ligne.contrat.entree), market.TF_MS?.[unite]);
-            } catch (e) { erreurs.push(symbole+' '+unite+' : observation non enregistrée — '+e.message); }
+            } catch (e) { add('erreur','OBSERVATION_NON_ENREGISTREE',symbole+' '+unite+' : observation non enregistrée — '+e.message,{...scope,strategy:profil?.id}); }
           }
         }
       } catch (e) {
-        erreurs.push(`${symbole} ${unite} : ${e.message}`);
+        add('erreur','TRAITEMENT_EXCEPTION',`${symbole} ${unite} : ${e.message}`,scope);
       }
     }
   }
@@ -392,12 +397,13 @@ async function scanComplet({ market, signals, tf = '15m', intervalleMin = INTERV
     signaux: signaux.length,
     // Les erreurs voyagent AVEC le résultat : un scan qui échoue sur 20 marchés
     // rendait une liste vide sans un mot d'explication.
-    erreurs: erreurs.slice(0, 20),
+    erreurs: diagnostics.errors,
+    diagnosticsScan:diagnostics.summary(),
     dureeMs: Date.now() - debut,
     resultats: signaux
   };
   etat.dernier = resultat;
-  etat.erreurs = resultat.erreurs;
+  etat.erreurs = resultat.erreurs;etat.diagnosticsScan=resultat.diagnosticsScan;
   try {
     const EventBus = require('../core/event-bus');
     EventBus.publish(EventBus.EVENTS.SCANNER_CYCLE, {
@@ -445,7 +451,7 @@ function start(deps) {
   const intervalleMin = Number.isFinite(deps.intervalleMin) && deps.intervalleMin > 0
     ? deps.intervalleMin : INTERVALLE_MIN;
   const automatique = etat.automatique = {
-    intervalleMin, demarreAt: Date.now(), dernier: null, erreurs: [], enCoursDepuis: null
+    intervalleMin, demarreAt: Date.now(), dernier: null, erreurs: [], diagnosticsScan:null, lastAttemptAt:null, derniereErreurCycle:null, enCoursDepuis: null
   };
 
   // VERROU D'EXÉCUTION. Avant, `setInterval` relançait `scanComplet` sans se
@@ -458,17 +464,18 @@ function start(deps) {
       return;
     }
     etat.enCours = true;
-    automatique.enCoursDepuis = Date.now();
+    automatique.enCoursDepuis = Date.now();automatique.lastAttemptAt=automatique.enCoursDepuis;
     scanComplet(deps)
       .then(resultat => {
         if (etat.generation !== generation) return;
         automatique.dernier = resultat;
-        automatique.erreurs = resultat.erreurs;
+        automatique.erreurs = resultat.erreurs;automatique.diagnosticsScan=resultat.diagnosticsScan;automatique.derniereErreurCycle=null;
       })
       .catch(e => {
         if (etat.generation !== generation) return;
-        automatique.erreurs = [e.message];
-        etat.erreurs = [e.message];
+        const failure=createDiagnostics();failure.add('erreur','CYCLE_EXCEPTION',e.message);
+        automatique.erreurs = failure.errors;automatique.diagnosticsScan=failure.summary();automatique.derniereErreurCycle=Date.now();
+        etat.erreurs = failure.errors;etat.diagnosticsScan=failure.summary();
       })
       .finally(() => { etat.enCours = false; automatique.enCoursDepuis = null; });
   };
@@ -494,6 +501,7 @@ function dernierScan({ automatique = false } = {}) {
     return {
       source: 'planificateur', actif: etat.demarre, intervalleMin: auto?.intervalleMin ?? INTERVALLE_MIN,
       demarreAt: auto?.demarreAt ?? null, dernier: auto?.dernier ?? null, erreurs: auto?.erreurs ?? [],
+      diagnosticsScan:auto?.diagnosticsScan??null,lastAttemptAt:auto?.lastAttemptAt??null,derniereErreurCycle:auto?.derniereErreurCycle??null,
       enCours: auto?.enCoursDepuis != null, enCoursDepuis: auto?.enCoursDepuis ?? null,
       chevauchementsEvites: etat.chevauchements || 0
     };
@@ -502,7 +510,7 @@ function dernierScan({ automatique = false } = {}) {
     actif: etat.demarre,
     intervalleMin: INTERVALLE_MIN,
     dernier: etat.dernier,
-    erreurs: etat.erreurs,
+    erreurs: etat.erreurs,diagnosticsScan:etat.diagnosticsScan,
     // Visible : un cycle en cours et le nombre de déclenchements évités.
     enCours: !!etat.enCours,
     chevauchementsEvites: etat.chevauchements || 0

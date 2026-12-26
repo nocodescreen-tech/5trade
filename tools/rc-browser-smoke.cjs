@@ -98,10 +98,41 @@ async function authenticated(browser){
        }
        return route.fulfill({json:{success:true,joursNonSynchronises:[],result:{...boundaryScope,mode:'diagnostic_structurel_sessions',macroPointInTime:false,qualification:false,publication:false,ordres:false,couvertureVerifiee:false,historySha256:'f'.repeat(64),summary:boundarySummary,perDay:[{...boundaryDay,presentsHorsSeance:1,presentsHorsSeanceDetails:[boundaryCandidate]}]}}});
       });
+      const ScanHealth=require('../api/delivery/scanner-health'),diagnostics=ScanHealth.createDiagnostics();
+      for(let i=0;i<18;i++)diagnostics.add('fermeture_confirmee','MARCHE_FERME_ATTESTE','EUR/USD : fermeture officielle',{symbol:'frxEURUSD',provider:'deriv',tf:'1m'});
+      for(let i=0;i<2;i++)diagnostics.add('strategie_incompatible','STRATEGIE_INCOMPATIBLE','R_25 : stratégie incompatible',{symbol:'R_25',provider:'deriv',tf:'15m'});
+      for(let i=0;i<3;i++)diagnostics.add('non_fiable','QUALITE_CRITIQUE','Marché : cotation non fiable');
+      const scanAt=new Date().toISOString(),dscan=diagnostics.summary(),cycle={at:scanAt,mode:'surveillance',tfs:['1m','5m','15m'],tf:'15m',profilsDemandes:1,profilsAdmissibles:1,marches:16,resultats:[],signaux:0,couverture:{'15m':{demandes:3,cotationsValides:0,evaluations:0}},erreurs:diagnostics.errors,diagnosticsScan:dscan};
+      const autoScan={source:'planificateur',actif:true,intervalleMin:15,dernier:cycle,erreurs:diagnostics.errors,diagnosticsScan:dscan,lastAttemptAt:Date.now()};
+      const radarRoute=/\/api\/scan\?source=automatique$/;
+      let autoReads=0;
+      const radarMock=route=>{assert.equal(route.request().method(),'GET');autoReads++;return route.fulfill({json:autoScan});};
+      const operationsRoute=/\/api\/system\/operations$/;
+      await page.route(operationsRoute,route=>{assert.equal(route.request().method(),'GET');return route.fulfill({json:{success:true,at:scanAt,checks:[ScanHealth.scannerStatus(autoScan)],ordersEnabled:false,externalDeliveryVerified:false,deliveryMode:'observation'}});});
       for(const [id,label] of [['live','Centre de trading'],['radar','Market Radar'],['signals','Signaux'],['macro','Macro'],['cot','Positionnement COT'],['analyze','Analyse'],['news','News'],['strategies','Stratégies'],['patterns','Motifs'],['quant','Quant Lab'],['add','Ajouter'],['history','Historique'],['termes','Termes'],['pilote','Pilote IA'],['risk','Risk Center'],['journal','Journal'],['alerts','Alertes'],['outils','Outils'],['systeme','Système']]){
+        if(id==='radar')await page.route(radarRoute,radarMock);
         // Exercise the application's navigation event (shared with its keyboard shortcuts).
         await page.evaluate(id=>window.dispatchEvent(new CustomEvent('5trade-nav',{detail:id})),id);
         await page.locator('.workspace-page-title h1').filter({hasText:label}).waitFor({state:'visible'});
+        if(id==='radar'){
+          const summary=page.getByText('Diagnostics scanner (23 au total)',{exact:true});
+          await summary.waitFor({state:'visible'});await summary.click();
+          await page.getByText('Fermetures attestées : 18',{exact:true}).waitFor({state:'visible'});
+          await page.getByText('Stratégies incompatibles : 2',{exact:true}).waitFor({state:'visible'});
+          await page.getByText('Données non fiables : 3',{exact:true}).waitFor({state:'visible'});
+          assert.ok(autoReads>0);
+          await page.screenshot({path:out+'/'+name+'-scanner-diagnostics.png',fullPage:true});
+          await page.unroute(radarRoute,radarMock);
+        }
+        if(id==='systeme'){
+          const status=page.getByRole('region',{name:'Pilotage de l’agent',exact:true});
+          const summary=status.getByLabel('Bilan du scanner automatique',{exact:true});
+          await summary.waitFor({state:'visible'});
+          await summary.getByText('Planificateur · 23 motif(s) exact(s) · 3 incident(s) techniques',{exact:true}).waitFor({state:'visible'});
+          await summary.getByText('Fermetures attestées : 18',{exact:true}).waitFor({state:'visible'});
+          await summary.getByText('Stratégies incompatibles : 2',{exact:true}).waitFor({state:'visible'});
+          await page.screenshot({path:out+'/'+name+'-scanner-system-health.png',fullPage:true});
+        }
         if(id==='macro')await page.getByRole('heading',{name:'Calendrier Macro',exact:true}).waitFor({state:'visible'});
         if(id==='live'){
           await page.getByTitle('Marché, unité de temps, stratégie',{exact:true}).click();

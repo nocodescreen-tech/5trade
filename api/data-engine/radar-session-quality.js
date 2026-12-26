@@ -1,5 +1,6 @@
 'use strict';
 
+const {createHash}=require('node:crypto');
 const { analyser, TF_MS, GRAVITE } = require('./quality');
 const { symbolSchedule, disposition, sessionStatus, dayIntervals } = require('../tools/radar-session-evidence');
 const DAY=86400000, TTL=6*3600000, FAILED=120000, MAX_DAYS=5;
@@ -12,10 +13,12 @@ const RADAR_SESSION_SYMBOLS=new Set([
   'frxEURUSD','frxGBPUSD','frxUSDJPY','frxUSDCHF','frxUSDCAD','frxAUDUSD','frxNZDUSD',
   'frxEURGBP','frxEURJPY','frxGBPJPY','frxEURCHF','frxAUDJPY','frxGBPCHF'
 ]);
-const exactScope=({symbol,requestedProvider,feed,tf}) =>
+const trustedScope=({symbol,requestedProvider,feed,tf}) =>
   requestedProvider==='deriv' && feed?.provider==='deriv' &&
-  ['5m','15m'].includes(tf) && ['rest','live'].includes(feed?.source) && !feed.offline && !feed.proxy &&
+  Object.hasOwn(TF_MS,tf) && ['rest','live'].includes(feed?.source) && !feed.offline && !feed.proxy &&
   Array.isArray(feed.candles) && !feed.candles.some(b=>b?.provider&&b.provider!=='deriv');
+// The existing exception for historical gaps remains strictly M5/M15.
+const exactScope=args=>['5m','15m'].includes(args.tf)&&trustedScope(args);
 
 function gapDays(rows,step,now) {
   const aligned=rows.filter(b=>b?.closed===true&&Number.isSafeInteger(b.t)&&b.t>0&&b.t%step===0&&b.t+step<=now);
@@ -44,7 +47,7 @@ function createCalendarCache(ask,clock=Date.now) {
       entry={until:clock()+FAILED,task:null,bySymbol:new Map()};
       entry.task=Promise.resolve().then(()=>ask(day)).then(reply=>{
         if(reply?.echo_req?.trading_times!==day||!Array.isArray(reply?.trading_times?.markets))return null;
-        return reply;
+        entry.observedAt=clock();return reply;
       }).catch(()=>null);
       // Cache the single dated provider response, but require exact independent
       // evidence for each symbol. An invalid response retains the short TTL.
@@ -55,7 +58,7 @@ function createCalendarCache(ask,clock=Date.now) {
       const exact=reply?symbolSchedule(reply,symbol):null;
       if(exact&&dayIntervalsTrusted(exact,day)){
         entry.until=clock()+TTL;
-        entry.bySymbol.set(symbol,{day,...exact});
+        entry.bySymbol.set(symbol,{day,...exact,observedAt:entry.observedAt});
       }else{
         entry.bySymbol.set(symbol,{day,error:'Horaire Deriv exact non confirmé'});
       }
@@ -78,18 +81,21 @@ function calendarFor(market) {
 
 async function radarSessionQuality({market,symbol,requestedProvider,feed,tf,closes,now,clock=Date.now,mode,broaderMode='1',baseline,qualityOptions}) {
   if(symbol!=='frxEURUSD')mode=mode==='1'?broaderMode:mode;
-  if(!RADAR_SESSION_SYMBOLS.has(symbol)||!['shadow','1'].includes(mode)||!exactScope({symbol,requestedProvider,feed,tf}))return {quality:baseline};
+  if(!RADAR_SESSION_SYMBOLS.has(symbol)||!['shadow','1'].includes(mode)||!trustedScope({symbol,requestedProvider,feed,tf}))return {quality:baseline};
   const critical=baseline.problemes.filter(p=>p.gravite===GRAVITE.critique);
   // A confirmed closure changes the human-facing reason, never eligibility.
   // Do not replace other independent failures with a closure label.
   if(mode==='1'&&critical.length===1&&critical[0].type==='peremption'){
     const entry=await calendarFor(market)(utcDay(now),symbol);
-    if(sessionStatus(entry,clock())==='ferme'){
-      return {quality:baseline,closedSession:true};
+    const checkedAt=clock();
+    if(sessionStatus(entry,checkedAt)==='ferme'){
+      const exact={provider:'deriv',source:'trading_times',symbol,day:entry.day,times:entry.times,trading_days:entry.trading_days,events:entry.events};
+      const calendarSha256=createHash('sha256').update(JSON.stringify(exact)).digest('hex');
+      return {quality:baseline,closedSession:true,closedSessionEvidence:{provider:'deriv',source:'trading_times',symbol,tf,day:entry.day,calendarSha256,observedAt:entry.observedAt,checkedAt,status:'ferme',qualificationAutorisee:false}};
     }
     return {quality:baseline};
   }
-  if(critical.length!==1||critical[0].type!=='trous'||closes.length<20)return {quality:baseline};
+  if(!exactScope({symbol,requestedProvider,feed,tf})||critical.length!==1||critical[0].type!=='trous'||closes.length<20)return {quality:baseline};
   const step=TF_MS[tf], days=gapDays(closes,step,now);
   if(!days.length)return {quality:baseline};
   const calendar=await Promise.all(days.map(day=>calendarFor(market)(day,symbol)));
