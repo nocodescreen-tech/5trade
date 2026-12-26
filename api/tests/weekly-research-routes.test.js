@@ -27,7 +27,7 @@ test('W1 strict quality gaps and current open week, no off-grid/future/wrong-sou
 test('W1 sync repairs actual gaps, rereads immutable provider scope, hashes exact rows and never qualifies',async()=>{
  const incomplete=closed.filter((_,i)=>i!==5&&i!==19),repo=repoFor(),calls=[];
  const got=await Weekly.sync(input,{market:marketFor(incomplete),repo,clock:()=>asOf,history:{async telechargerSegment(args){calls.push(args);return closed.filter(b=>b.t>=args.from&&b.t<args.to);}}});
- assert.equal(got.history.count,20);assert.equal(got.history.continuity,true);assert.equal(got.history.segmentsRepares.length,2);assert.equal(repo.writes(),3);assert.equal(calls.length,2);
+ assert.equal(got.history.count,20);assert.equal(got.history.continuity,true);assert.equal(got.history.segmentsRepares.length,2);assert.ok(got.history.repairEvidence.every(x=>x.complete&&x.expected===x.verified&&x.expected===x.count));assert.equal(repo.writes(),3);assert.equal(calls.length,2);
  assert.equal(got.publicationAutorisee,false);assert.equal(got.engineSupported,false);assert.equal(got.history.qualification.eligible,false);
  const read=await Weekly.read({...input,source:'archive',closedOnly:true},{market:marketFor([]),repo,clock:()=>asOf});
  assert.deepEqual(read.candles,closed);assert.equal(read.history.sha256,got.history.sha256);
@@ -37,7 +37,7 @@ test('W1 sync repairs actual gaps, rereads immutable provider scope, hashes exac
 test('missing provider week remains explicit; out-of-bounds repair and mismatching archive reject',async()=>{
  const incomplete=closed.filter((_,i)=>i!==5),repo=repoFor();
  const result=await Weekly.sync(input,{market:marketFor(incomplete),repo,clock:()=>asOf,history:{telechargerSegment:async()=>[]}});
- assert.equal(result.history.continuity,false);assert.equal(result.history.missingWeeks,1);assert.equal(result.history.requestedComplete,false);
+ assert.equal(result.history.continuity,false);assert.equal(result.history.missingWeeks,1);assert.equal(result.history.requestedComplete,false);assert.equal(result.history.segmentsRepares.length,0);assert.equal(result.history.repairEvidence[0].status,'non_repare');
  await assert.rejects(Weekly.sync(input,{market:marketFor(incomplete),repo:repoFor(),clock:()=>asOf,history:{telechargerSegment:async()=>[row(closed[4].t)]}}),/hors périmètre/);
  const corrupted=repoFor(),orig=corrupted.read;corrupted.read=async(...args)=>(await orig(...args)).map(b=>({...b,c:100}));
  await assert.rejects(Weekly.sync(input,{market:marketFor(closed),repo:corrupted,clock:()=>asOf,history:{telechargerSegment:async()=>[]}}),/différente de la source/);
@@ -54,4 +54,13 @@ test('W1 HTTP routes require auth and validate provider and data-only scope befo
  assert.equal(calls,0);
  const live=await call(read,{query:{...input,closedOnly:'1'}});assert.equal(live.code,200);assert.equal(live.data.history.count,20);assert.equal(live.data.publicationAutorisee,false);
  const s=await call(sync,{body:input});assert.equal(s.code,200);assert.equal(s.data.history.qualification.eligible,false);assert.equal(calls,1);
+});
+
+test('W1 partial segment is evidence of an incomplete repair, never a repaired segment',async()=>{
+ const incomplete=closed.filter((_,i)=>i!==5&&i!==6),repo=repoFor();
+ const result=await Weekly.sync(input,{market:marketFor(incomplete),repo,clock:()=>asOf,history:{telechargerSegment:async()=>[closed[5]]}});
+ assert.equal(result.history.continuity,false);assert.equal(result.history.missingWeeks,1);assert.deepEqual(result.history.segmentsRepares,[]);
+ assert.deepEqual(result.history.repairEvidence,[{from:closed[5].t,to:closed[7].t,expected:2,count:1,verified:1,complete:false,status:'partiel_verifie'}]);
+ const corrupt=repoFor(),r=corrupt.read;corrupt.read=async(...args)=>(await r(...args)).map(b=>b.t===closed[5].t?{...b,c:100}:b);
+ await assert.rejects(Weekly.sync(input,{market:marketFor(incomplete),repo:corrupt,clock:()=>asOf,history:{telechargerSegment:async()=>[closed[5]]}}),/segment différente de la source/);
 });

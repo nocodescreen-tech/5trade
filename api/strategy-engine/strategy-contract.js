@@ -22,10 +22,10 @@ function checkProviderTfSupport(tf, provider = '') {
   const canon = tfCanonique(tf) || String(tf || '').toLowerCase();
   const prov = String(provider || '').trim().toLowerCase();
   if (!TF_VALIDES.includes(canon)) return { supported: false, reason: `Unité inconnue « ${tf} »` };
-  if(canon==='1w'&&prov){
+  if(canon==='1w'){
     const capability=require('../core/timeframes').nativeWeeklyCapability(prov);
     if(!capability.nativeData)return {supported:false,reason:'Unité 1w : '+capability.reason,engineSupported:false};
-    return {supported:true,tf:canon,provider:prov,engineSupported:false,nativeData:true};
+    return {supported:false,tf:canon,provider:prov,engineSupported:false,nativeData:true,reason:'W1 : '+capability.reason};
   }
   if (prov && PROVIDER_UNSUPPORTED_TFS[prov]?.has(canon)) {
     return { supported: false, reason: `Unité ${canon.toUpperCase()} non disponible nativement sur ${prov}` };

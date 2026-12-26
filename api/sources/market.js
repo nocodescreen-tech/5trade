@@ -553,7 +553,7 @@ async function getNativeWeeklyCandles(symbol,count,provider,{closedOnly=false}={
   return {candles,provider:p.id,source:closedOnly?'provider':'rest',trous,fournies:candles.length,demandees:count,engineSupported:false};
 }
 async function getResearchCandles(symbol,tf,count,provider){
-  if(tf==='1w')throw Error('W1 non intégré au rejeu : '+nativeWeeklyCapability(provider).reason);
+  if(tf==='1w')throw Error('W1 non intégré au rejeu générique : '+nativeWeeklyCapability(provider).reason);
   if(!Number.isInteger(count)||count<1||count>10000||!Object.hasOwn(TF_MS,tf))throw Error('Portée historique invalide');
   const p=providerById(provider);verifierSymbole(p,symbol);
   if(provider==='deriv'||provider==='binance'){
@@ -566,7 +566,7 @@ async function getResearchCandles(symbol,tf,count,provider){
 async function getCandles(symbol, tf, count = 300, providerId) {
   if (!Number.isInteger(count) || count < 1 || count > 10000) throw new Error('Nombre de bougies invalide');
   const p = providerId ? providerById(providerId) : fournisseurPour(symbol);
-  if(tf==='1w')throw Error('W1 non intégré au graphique : '+nativeWeeklyCapability(p.id).reason);
+  if(tf==='1w')throw Error('W1 non intégré au graphique générique : '+nativeWeeklyCapability(p.id).reason);
   const key = JSON.stringify([p.id,symbol,tf,count]);
   let task = requetesHistorique.get(key);
   if (!task) {

@@ -32,6 +32,6 @@ function nativeWeeklyCapability(provider){
     reason:provider==='deriv'?'Deriv ne propose pas W1 natif ; agrégation D1 attestée requise.':'W1 non intégré pour ce fournisseur.'};
   return {tf:'1w',nativeData:true,closedHistory:true,nativeRestRead:true,archive:true,
     alignment:BINANCE_WEEKLY.alignment,engineSupported:false,
-    reason:'Lecture native et archive uniquement ; qualification, surveillance et affichage non validés.'};
+    reason:'Lecture et archive natives via le panneau W1 dédié ; rejeu, qualification, surveillance et graphique générique non validés.'};
 }
 module.exports={TF_MS,TIMEFRAMES,BINANCE_WEEKLY,intervalSpec,isNativeGrid,floorNativeOpen,nativeWeeklyCapability};

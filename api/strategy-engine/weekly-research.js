@@ -59,13 +59,14 @@ async function sync({symbol,provider,count},{market,repo,history:loader,clock=Da
  await write(downloaded);
  const reread=()=>repo.read(symbol,'1w',provider,{limite:count,jusqua:open-STEP});
  let rows=await reread(),quality=inspect(rows,{count,asOf,closedOnly:true,source:'postgresql'});
- const segmentsRepares=[];let slots=0;
+ const repairAttempts=[];let slots=0;
  for(const gap of quality.gaps.slice(0,MAX_GAPS)){
   if(slots+gap.missing>MAX_REPAIR_WEEKS)break;slots+=gap.missing;
   const segment=await loader.telechargerSegment({symbol,tf:'1w',provider,from:gap.from,to:gap.to});
   inspect(segment,{count:gap.missing,asOf,closedOnly:true,source:'binance-native'});
   if(segment.some(b=>b.t<gap.from||b.t>=gap.to))throw error('Segment W1 hors périmètre.');
-  if(segment.length){await write(segment);segmentsRepares.push({from:gap.from,to:gap.to,count:segment.length});}
+  if(segment.length)await write(segment);
+  repairAttempts.push({gap,segment});
  }
  rows=await reread();quality=inspect(rows,{count,asOf,closedOnly:true,source:'postgresql'});
  // Repairs may insert missing slots and displace older rows outside the bounded
@@ -73,6 +74,14 @@ async function sync({symbol,provider,count},{market,repo,history:loader,clock=Da
  const byTime=new Map(rows.map(b=>[b.t,b])),first=rows[0]?.t;
  if(!rows.length||downloaded.at(-1).t<first||downloaded.some(b=>b.t>=first&&(!byTime.has(b.t)||dataKeys.some(k=>b[k]!==byTime.get(b.t)[k]))))
   throw error('Relecture PostgreSQL W1 différente de la source.',503);
- return {success:true,symbol,provider,timeframe:'1w',source:'postgresql',pgSynced:true,inserted,history:{...quality,segmentsRepares},candles:rows,publicationAutorisee:false,engineSupported:false};
+ const repairEvidence=repairAttempts.map(({gap,segment})=>{
+  const verified=segment.filter(b=>byTime.has(b.t)&&dataKeys.every(k=>b[k]===byTime.get(b.t)[k])).length;
+  if(segment.some(b=>b.t>=first&&(!byTime.has(b.t)||dataKeys.some(k=>b[k]!==byTime.get(b.t)[k]))))
+   throw error('Relecture PostgreSQL W1 du segment différente de la source.',503);
+  const complete=segment.length===gap.missing&&verified===gap.missing;
+  return {from:gap.from,to:gap.to,expected:gap.missing,count:segment.length,verified,complete,status:complete?'repare_verifie':verified?'partiel_verifie':segment.length?'hors_fenetre_relue':'non_repare'};
+ });
+ const segmentsRepares=repairEvidence.filter(g=>g.complete);
+ return {success:true,symbol,provider,timeframe:'1w',source:'postgresql',pgSynced:true,inserted,history:{...quality,segmentsRepares,repairEvidence},candles:rows,publicationAutorisee:false,engineSupported:false};
 }
 module.exports={scope,inspect,read,sync};

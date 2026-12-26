@@ -26,7 +26,7 @@
      if(!controller.signal.aborted&&scopeRef.current===scope){
       const data=verifyPacket(d,symbol,provider);
       setState(old=>({scope,data:old?.scope===scope&&old.data?.history?.sha256===data.history.sha256&&old.data.pgSynced?
-       {...data,pgSynced:true,history:{...data.history,segmentsRepares:old.data.history.segmentsRepares||[]}}:data}));
+       {...data,pgSynced:true,history:{...data.history,segmentsRepares:old.data.history.segmentsRepares||[],repairEvidence:old.data.history.repairEvidence||[]}}:data}));
      }
     }catch(err){if(!controller.signal.aborted&&scopeRef.current===scope){setState(null);setError(err.message);}}
     finally{if(token.current===controller)token.current=null;if(!controller.signal.aborted&&scopeRef.current===scope)setBusy(false);}
@@ -64,7 +64,7 @@
     e('p',null,'Période : '+fmt(history.first)+' → '+fmt(history.lastClose)+' · '+history.missingWeeks+' semaine(s) absente(s) de la série.'),
     history.count<history.requested&&e('p',{className:'research-muted'},'La profondeur demandée n’est pas entièrement disponible. Aucune bougie supplémentaire n’a été fabriquée.'),
     e('p',{style:{overflowWrap:'anywhere'}},'Empreinte des clôtures SHA-256 : ',e('code',null,history.sha256)),
-    history.segmentsRepares?.length>0&&e('p',null,history.segmentsRepares.length+' segment(s) réparé(s) depuis Binance et relu(s) dans PostgreSQL.'),
+    history.repairEvidence?.length>0&&e('details',null,e('summary',null,'Réparations W1 : '+(history.segmentsRepares?.length||0)+' segment(s) intégralement réparé(s) et relu(s)'),...history.repairEvidence.map(g=>e('p',{key:g.from},fmt(g.from)+' → '+fmt(g.to)+' · '+g.count+'/'+g.expected+' téléchargées, '+g.verified+'/'+g.expected+' relues conformes · '+(g.complete?'réparation vérifiée':g.status==='partiel_verifie'?'partiel — semaines encore absentes ou hors fenêtre relue':g.status==='hors_fenetre_relue'?'hors fenêtre relue — non attesté':'non réparé')))),
     history.gaps?.length>0&&e('details',null,e('summary',null,'Intervalles manquants'),...history.gaps.slice(0,20).map(g=>e('p',{key:g.from},fmt(g.from)+' → '+fmt(g.to)+' · '+g.missing+' semaine(s)'))),
     e('strong',null,'Qualification W1 : non disponible'),
     e('ul',null,...history.qualification.reasons.map(reason=>e('li',{key:reason},reason))),

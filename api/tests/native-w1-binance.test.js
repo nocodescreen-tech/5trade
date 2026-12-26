@@ -18,7 +18,8 @@ test('W1 is native only on the integrated Binance source; the shared operational
  assert.equal(Calendar.intervalSpec('twelvedata','1w'),null);
  assert.equal(Calendar.intervalSpec('binance','1M'),null);
  const cap=Contract.checkProviderTfSupport('W1','binance');
- assert.equal(cap.supported,true);
+ assert.equal(cap.supported,false);
+ assert.equal(Contract.checkProviderTfSupport('W1').supported,false);
  assert.equal(cap.nativeData,true);
  assert.equal(cap.engineSupported,false);
  assert.equal(Contract.checkProviderTfSupport('W1','deriv').supported,false);
