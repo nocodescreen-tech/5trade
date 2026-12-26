@@ -58,3 +58,22 @@ test('route Deriv research bound, source and exclusion of non-Volatility instrum
  assert.equal(weeklyDataAvailable('deriv',symbol),true);assert.equal(weeklyDataAvailable('deriv','frxEURUSD'),false);
  assert.throws(()=>verifyPacket({...r.data,history:{...r.data.history,volumeAvailable:true}},symbol,'deriv'));
 });
+test('calendar batch cache expires after six hours, incomplete or invalid receipts never write',async()=>{
+ let now=asOf,batches=0,writes=0,mode='complete';
+ const market={providerById:()=>({id:'deriv',symbols:[{symbol,kind:'synthétique'}]})};
+ const history={async telechargerSegment(){return rows;}};
+ const calendarReader=async({dates})=>{batches++;const days=dates.map(d=>receipt(Date.parse(d+'T00:00:00Z')));return mode==='incomplete'?days.slice(1):mode==='wrong-day'?days.map((d,i)=>i?d:{...d,windows:[]}):days;};
+ const input={provider:'deriv',symbol,count:1};
+ const service=W.createService({market,history,clock:()=>now,calendarReader});
+ await service.request(input);assert.equal(batches,1);
+ now+=6*3600000-1;await service.request(input);assert.equal(batches,1);
+ now+=2;await service.request(input);assert.equal(batches,2);
+ now+=6*3600000+1;mode='incomplete';
+ const repo={async init(){},async write(){writes++;assert.fail('No D1 write on incomplete calendar');}};
+ await assert.rejects(service.request(input,{repo,sync:true}),e=>e.code===503&&/incomplets/.test(e.message));
+ assert.equal(writes,0);assert.equal(batches,3);
+ mode='wrong-day';
+ await assert.rejects(service.request(input,{repo,sync:true}),e=>e.code===422&&/non attesté/.test(e.message));
+ assert.equal(writes,0);assert.equal(batches,4);
+ mode='complete';await service.request(input);assert.equal(batches,5);
+});
