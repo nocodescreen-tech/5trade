@@ -1,5 +1,6 @@
 'use strict';
 const {normalize,attestGap}=require('../sources/deriv-historical-sessions');
+const Archive=require('../data-engine/deriv-session-archive');
 const DAY=86400000,MAX_DAYS=60;
 const critical=q=>q.problemes.filter(p=>p.gravite==='critique');
 const itemFor=(market,symbol,provider)=>{try{const p=market.providerById?.(provider);return p?.id===provider?p.symbols?.find(x=>x.symbol===symbol):null;}catch{return null;}};
@@ -31,7 +32,7 @@ function permit(rows,step,q,receipts,{strict=false,symbol}={}){
 }
 // One call-scoped calendar cache prevents repeated provider traffic across units.
 // No inferred weekend, rollover, exchange holiday or cross-provider fallback.
-async function inspect({market,symbol,provider,rows,step,quality,calendar=new Map()}){
+async function inspect({market,symbol,provider,rows,step,quality,calendar=new Map(),sessionArchive=null,clock=Date.now}){
   const result={receipts:[],trousReels:[],trousNonVerifies:[],reason:null};
   if(otherFault(quality)){result.reason='autre cause ou marché sans calendrier vérifié';return result;}
   const spans=gaps(rows,step);
@@ -58,18 +59,45 @@ async function inspect({market,symbol,provider,rows,step,quality,calendar=new Ma
     }
   }
   // Limit concurrent requests; individual failures leave gaps unverified.
-  const keys=[...dates];
+  const keys=[...dates],prefix=provider+':'+symbol+':';
+  const cached=[...calendar.keys()].filter(key=>typeof key==='string'&&key.startsWith(prefix)).length;
+  if(cached+keys.filter(date=>!calendar.has(prefix+date)).length>MAX_DAYS){
+    result.trousNonVerifies=spans.map(g=>({...g,reason:'budget de séances dépassé pour ce parcours MTF'}));
+    result.reason='budget de séances dépassé pour ce parcours MTF';return result;
+  }
+  let repo;
+  try{repo=typeof sessionArchive==='function'?await sessionArchive():sessionArchive;}
+  catch{
+    result.trousNonVerifies=spans.map(g=>({...g,reason:'archive des reçus de séances indisponible'}));
+    result.reason='archive des reçus de séances indisponible';return result;
+  }
   for(let i=0;i<keys.length;i+=3){
     await Promise.all(keys.slice(i,i+3).map(async date=>{
       const key=provider+':'+symbol+':'+date;
-      if(!calendar.has(key))calendar.set(key,Promise.resolve().then(()=>typeof deriv.historicalSession==='function'?deriv.historicalSession(date,symbol):deriv._askOnce({trading_times:date,req_id:915},'trading_times',3000).then(raw=>normalize(raw,{date,symbol}))).catch(()=>null));
+      if(!calendar.has(key))calendar.set(key,Promise.resolve().then(async()=>{
+        const readDay=()=>typeof deriv.historicalSession==='function'?deriv.historicalSession(date,symbol):
+          deriv._askOnce({trading_times:date,req_id:915},'trading_times',3000).then(raw=>normalize(raw,{date,symbol}));
+        const start=Date.parse(date+'T00:00:00Z');
+        if(repo&&Archive.SYMBOLS.has(symbol)&&start+DAY<=clock()){
+          // A conflicting, stale-unrefreshed or unverifiable persistent receipt
+          // cannot be bypassed with a second direct response.
+          const saved=await Archive.freshDay({repo,symbol,date,readDay,clock});
+          const {sha256,receiptVersion,sourceWindow,observedAt,lastObservedAt,expiresAt,pointInTime}=saved;
+          return {row:saved.row,observation:{date,source:'archive_postgresql',sha256,receiptVersion,sourceWindow,
+            observedAt,lastObservedAt,expiresAt,pointInTime}};
+        }
+        // The current incomplete UTC day may be observed directly, but never
+        // persisted as a closed historical day.
+        return {row:await readDay(),observation:{date,source:'fournisseur_direct',observedAt:clock(),pointInTime:false}};
+      }).catch(()=>null));
       await calendar.get(key);
     }));
   }
-  const days=(await Promise.all(keys.map(date=>calendar.get(provider+':'+symbol+':'+date)))).filter(Boolean);
+  const observed=(await Promise.all(keys.map(date=>calendar.get(provider+':'+symbol+':'+date)))).filter(Boolean);
+  const days=observed.map(item=>item.row??item);
   for(const span of spans){
     const receipt=attestGap({symbol,...span,days});
-    if(receipt.ok)result.receipts.push(receipt);
+    if(receipt.ok)result.receipts.push({...receipt,calendarObservations:observed.filter(item=>item.observation&&Date.parse(item.observation.date+'T00:00:00Z')<span.to&&Date.parse(item.observation.date+'T00:00:00Z')+DAY>span.from).map(item=>item.observation)});
     else if(receipt.reason==='marche_ouvert_dans_le_trou')result.trousReels.push({...span,reason:'bougies absentes pendant une séance ouverte'});
     else result.trousNonVerifies.push({...span,reason:'fermeture non attestée : '+receipt.reason});
   }

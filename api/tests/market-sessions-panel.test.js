@@ -6,7 +6,7 @@ const summary={clotures:220,ouvertAttendu:225,absentesPendantOuverture:5,fermetu
 const response={success:true,joursNonSynchronises:[],result:{...scope(form,now),mode:'diagnostic_structurel_sessions',macroPointInTime:false,qualification:false,publication:false,ordres:false,perDay:[],summary}};
 test('UTC dates exclude the current unfinished day and never submit free-form provider/instrument',()=>{
  assert.deepEqual(form,{symbol:'frxEURUSD',tf:'5m',from:'2026-12-12',to:'2026-12-17'});
- for(const patch of [{symbol:'BTCUSDT'},{tf:'4h'},{from:'2026-12-01'},{to:'2026-12-18'},{from:'2026-11-31'},{from:form.to}])
+ for(const patch of [{symbol:'BTCUSDT'},{tf:'1w'},{from:'2026-09-01'},{to:'2026-12-18'},{from:'2026-11-31'},{from:form.to}])
   assert.throws(()=>scope({...form,...patch},now));
  assert.equal(scope({...form,provider:'other'},now).provider,'deriv');
 });
@@ -34,4 +34,10 @@ test('macro pilot is explicitly partial and reconciled to the archive count',asy
  assert.deepEqual((await result(macro)).result.macroPilot,macro);
  for(const patch of [{calendarComplete:true},{unknown:218},{excluded:3},{restrictedAt:['later']},{researchOnly:false}])
   await assert.rejects(result({...macro,...patch}),/inattendue/);
+});
+
+test('supports fixed native research units, blocks unfinished dates and excessive slot count',()=>{
+ for(const tf of ['1m','5m','15m','30m','1h','2h','4h','8h','1d'])assert.equal(scope({...form,tf},now).tf,tf);
+ assert.equal(scope({...form,tf:'1h',from:'2026-11-01'},now).from,'2026-11-01');
+ assert.throws(()=>scope({...form,tf:'1m',from:'2026-11-01'},now),/50 000/);
 });

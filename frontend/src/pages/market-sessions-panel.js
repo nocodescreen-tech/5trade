@@ -3,6 +3,7 @@
  const ENDPOINT='/backtest/imported-research/market-sessions';
  const DAY=86400000;
  const MARKETS=[['frxEURUSD','EUR/USD'],['frxXAUUSD','XAU/USD']];
+ const UNITS={'1m':60000,'5m':300000,'15m':900000,'30m':1800000,'1h':3600000,'2h':7200000,'4h':14400000,'8h':28800000,'1d':86400000};
  const KEYS=[['clotures','Bougies clôturées archivées'],['ouvertAttendu','Créneaux ouverts attendus'],
   ['absentesPendantOuverture','Bougies manquantes en séance'],['fermeturesConfirmees','Créneaux fermés selon Deriv'],
   ['absentesNonVerifiees','Absences sans preuve de séance'],['presentsHorsSeance','Bougies hors séance']];
@@ -18,9 +19,9 @@
  }
  function scope(input,now=Date.now()){
   const from=utcDay(input?.from),to=utcDay(input?.to),today=Math.floor(now/DAY)*DAY;
-  if(!MARKETS.some(([s])=>s===input?.symbol)||!['5m','15m'].includes(input?.tf)||
-    !Number.isFinite(from)||!Number.isFinite(to)||to>today||to-from<DAY||to-from>7*DAY)
-   throw Error('Choisis une période de 1 à 7 jours UTC terminés. La date de fin est exclue.');
+  if(!MARKETS.some(([s])=>s===input?.symbol)||!Object.hasOwn(UNITS,input?.tf)||
+    !Number.isFinite(from)||!Number.isFinite(to)||to>today||to-from<DAY||to-from>60*DAY||(to-from)/UNITS[input.tf]>50000)
+   throw Error('Choisis de 1 à 60 jours UTC terminés, au plus 50 000 créneaux. La fin est exclue.');
   return {provider:'deriv',symbol:input.symbol,tf:input.tf,from:input.from,to:input.to};
  }
  function validMacro(macro,summary){
@@ -62,33 +63,36 @@
   const field=(k,label,choices)=>e('label',{style:{display:'grid',gap:5}},label,choices
    ?e('select',{className:'inp',value:input[k],disabled:!!mode,onChange:ev=>change(k,ev.target.value)},...choices.map(([value,name])=>e('option',{key:value,value},name)))
    :e('input',{className:'inp',type:'date',value:input[k],max:dateStr(Date.now()),disabled:!!mode,onChange:ev=>change(k,ev.target.value)}));
-  const dayLabels={archive:'Séance archivée',absent:'Horaire absent',contradictoire:'Horaires contradictoires',non_verifie:'Horaire non vérifié'};
+  const dayLabels={archive:'Séance archivée',absent:'Horaire absent',contradictoire:'Horaires contradictoires',non_verifie:'Horaire non vérifié',perime:'Horaire périmé, à revalider'};
   return e('section',{className:'panel',style:{padding:18},'aria-label':'Séances historiques Deriv','aria-busy':!!mode},
     e('h3',null,'Séances Forex et métaux · Deriv'),
     e('p',{className:'research-muted'},'Distingue une fermeture officielle d’une bougie manquante pendant une séance ouverte. Diagnostic uniquement : aucun test de rentabilité, aucune publication ni ordre.'),
     e('div',{style:{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(145px,1fr))',gap:9}},
-     field('symbol','Instrument',MARKETS),field('tf','Unité',[['5m','M5'],['15m','M15']]),
+     field('symbol','Instrument',MARKETS),field('tf','Unité',Object.keys(UNITS).map(tf=>[tf,tf.slice(-1).toUpperCase()+tf.slice(0,-1)])),
      field('from','Début UTC'),field('to','Fin UTC (date exclue)')),
     e('div',{style:{display:'flex',gap:8,flexWrap:'wrap',marginTop:12}},
       e('button',{type:'button',className:'btn ghost',disabled:!!mode,onClick:()=>run(false)},mode==='read'?'Lecture…':'Lire les archives'),
       e('button',{type:'button',className:'btn primary',disabled:!!mode,onClick:()=>run(true)},mode==='sync'?'Synchronisation…':'Synchroniser les horaires')),
-    e('p',{className:'research-muted'},'La synchronisation télécharge les horaires officiels, pas les bougies. Le diagnostic utilise les bougies déjà archivées dans Quant Lab.'),
+    e('p',{className:'research-muted'},'La synchronisation télécharge au plus 7 nouvelles dates par clic et réutilise les reçus contrôlés depuis moins de 7 jours. Elle ne télécharge pas les bougies : le diagnostic utilise les archives Quant Lab, sur 60 jours UTC terminés maximum et 50 000 créneaux.'),
     error&&e('p',{role:'alert',className:'research-error'},error),
     r&&e('div',null,
       e('p',{role:'status'},r.couvertureVerifiee===true?'Couverture structurelle vérifiée.':'Couverture structurelle non établie.'),
       e('div',{className:'research-metrics'},...KEYS.map(([k,label])=>e('div',{key:k},e('small',null,label),e('strong',null,r.summary[k].toLocaleString('fr-FR'))))),
-      report.joursNonSynchronises.length>0&&e('p',null,'Horaires non synchronisés : '+report.joursNonSynchronises.join(', ')+'.'),
+      report.joursNonSynchronises.length>0&&e('details',null,e('summary',null,'Dates non synchronisées : '+report.joursNonSynchronises.length),e('ul',null,...report.joursNonSynchronises.map(date=>e('li',{key:date},date+' · '+(report.raisonsNonSynchronisees?.[date]||'Non confirmé'))))),
       r.perDay.length>0&&e('details',null,e('summary',null,'Consulter les jours contrôlés'),
        e('ul',null,...r.perDay.map(day=>e('li',{key:day.date},day.date+' · '+(dayLabels[day.etat]||'Horaire non vérifié')+
         (Number.isSafeInteger(day.absentesPendantOuverture)?' · '+day.absentesPendantOuverture+' manquante(s) en séance':'')+
-        (day.presentsHorsSeance>0?' · '+day.presentsHorsSeance+' hors séance':''))))),
+        (day.presentsHorsSeance>0?' · '+day.presentsHorsSeance+' hors séance':'')+
+        (day.receiptVersion?' · '+day.receiptVersion:'')+
+        (Number.isFinite(day.lastObservedAt)?' · revalidé '+new Date(day.lastObservedAt).toISOString():'')+
+        (Number.isFinite(day.expiresAt)?' · expiration '+new Date(day.expiresAt).toISOString():''))))),
       r.macroPilot&&e('details',null,e('summary',null,'Annonce macro vérifiée : PPI américain du 15 décembre'),
         e('p',null,r.macroPilot.restrictedAt.length+' en fenêtre PPI · '+r.macroPilot.unknown+
           ' sans verdict macro · '+r.macroPilot.excluded+' écartées faute de séance couverte.'),
         e('p',null,'Clôtures réellement archivées. Un seul événement officiel, pas un calendrier complet.'),
         r.macroPilot.restrictedAt.length>0&&e('ul',null,...r.macroPilot.restrictedAt.map(at=>
           e('li',{key:at},at.slice(0,10)+' à '+at.slice(11,16)+' UTC')))),
-      e('p',{className:'research-muted'},'Le calendrier macro historique reste distinct et n’est pas validé par ce diagnostic.'),
+      e('p',{className:'research-muted'},'Les horaires sont observés après la séance, sans preuve point-in-time. Le calendrier macro historique reste distinct et n’est pas validé par ce diagnostic.'),
       exportProof&&e('button',{type:'button',className:'btn ghost sm',onClick:()=>exportProof(report,'seances-'+report.scope.symbol+'-'+report.scope.from)},'Exporter le diagnostic JSON')));
  }
  global.MarketSessionsPanel=Panel;

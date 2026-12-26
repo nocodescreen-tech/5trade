@@ -4456,7 +4456,8 @@ app.post('/api/backtest/walk-forward',requireAuth,async(req,res)=>{
       const trace=await WFCandidate.rattacherVersion(doc,profil,version,Registry);
       profiles.push({...profil,id,...trace});
     }
-    const {dataBase,dataMtf,series,baseReceipts}=await require('./strategy-engine/mtf-history').prepare({candles,profiles,symbol,tf,provider,archive,market:Market,quality:Qualite,signals:Signals,allowVerifiedClosures:true,fetchSeries:(s,u,n,p)=>require('./strategy-engine/mtf-history').fetchResearchSeries(Market,s,u,n,p)});
+    let sessionArchiveTask;const sessionArchive=()=>sessionArchiveTask??=require('./data-engine/deriv-session-archive').openForResearch(symbol,provider);
+    const {dataBase,dataMtf,series,baseReceipts}=await require('./strategy-engine/mtf-history').prepare({candles,profiles,symbol,tf,provider,archive,market:Market,quality:Qualite,signals:Signals,allowVerifiedClosures:true,sessionArchive,fetchSeries:(s,u,n,p)=>require('./strategy-engine/mtf-history').fetchResearchSeries(Market,s,u,n,p)});
     const risk=require('./risk/risque').configuration();
     const abort=new AbortController();
     const cancel=()=>abort.abort();
@@ -4512,10 +4513,11 @@ app.post('/api/backtest/walk-forward/universal',requireAuth,async(req,res)=>{
     const candles=await loadSeries(tf,count);
     if(candles.length<train+2*test)return res.status(422).json({success:false,error:'Historique insuffisant pour deux fenêtres de validation ('+candles.length+' bougies)'});
     const seriesByTf={[tf]:candles},dataMtf=[],calendar=new Map(),Sessions=require('./strategy-engine/research-session-gaps');
+    let sessionArchiveTask;const sessionArchive=()=>sessionArchiveTask??=require('./data-engine/deriv-session-archive').openForResearch(symbol,provider);
     const end=candles.at(-1).t+Market.TF_MS[tf],firstDecision=candles[49].t+Market.TF_MS[tf];
     async function checkUnit(unit,bars,requested){
       const q=Qualite.analyserClotures(bars,{timeframe:unit,maintenant:end,historique:true});
-      const proof=await Sessions.inspect({market:Market,symbol,provider,rows:bars,step:Market.TF_MS[unit],quality:q,calendar});
+      const proof=await Sessions.inspect({market:Market,symbol,provider,rows:bars,step:Market.TF_MS[unit],quality:q,calendar,sessionArchive});
       const step=Market.TF_MS[unit],aligned=!['deriv','binance'].includes(provider)||bars.every(b=>b.t%step===0);
       const tailCovered=unit===tf||end-(bars.at(-1)?.t+step)<step;
       const valid=aligned&&tailCovered&&Sessions.permit(bars,step,q,proof.receipts,{strict:true,symbol});
