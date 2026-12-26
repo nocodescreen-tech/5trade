@@ -1,10 +1,12 @@
 'use strict';
 const Sessions=require('../data-engine/deriv-session-archive');
 const Macro=require('../data-engine/macro-schedule-observations');
-function registerResearchMarketSessions(app,{requireAuth,sessionRepository,candleArchive,macroRepository=null,observer,clock=Date.now}){
+const Boundary=require('../data-engine/session-boundary-diagnostic');
+function registerResearchMarketSessions(app,{requireAuth,sessionRepository,candleArchive,macroRepository=null,observer,clock=Date.now,boundaryTickReader}){
  if(typeof requireAuth!=='function')throw Error('Authentification requise pour le diagnostic de séances.');
  const endpoint='/api/backtest/imported-research/market-sessions';
  let busy=false;
+ const reviewBoundary=Boundary.createReviewer({reader:boundaryTickReader,clock});
  const handler=refresh=>async(req,res)=>{
   if(busy)return res.status(429).json({success:false,error:'Diagnostic de séances déjà en cours.'});
   busy=true;
@@ -26,6 +28,29 @@ function registerResearchMarketSessions(app,{requireAuth,sessionRepository,candl
    return res.status(e.status||503).json({success:false,error:e.status?e.message:'Archive officielle de séances non disponible.'});
   }finally{busy=false;}
  };
+ app.get(endpoint+'/boundary-evidence',requireAuth,async(req,res)=>{
+  res.set('Cache-Control','no-store');
+  if(busy)return res.status(429).json({success:false,error:'Diagnostic de séances déjà en cours.'});
+  busy=true;
+  try{
+   const q=req.query||{},selected=Sessions.scope(q,clock());
+   if(Object.keys(q).some(k=>!['provider','symbol','tf','from','to','boundaryT'].includes(k))||selected.tf!=='1m'||selected.dates.length!==1||typeof q.boundaryT!=='string'||!/^\d+$/.test(q.boundaryT))
+    throw Object.assign(Error('Preuve de borne : un jour UTC terminé, M1 et timestamp boundaryT UTC en millisecondes exactes.'),{status:422});
+   const t=Number(q.boundaryT);
+   if(!Number.isSafeInteger(t)||t%selected.step!==0||t<selected.start||t+selected.step>selected.end)
+    throw Object.assign(Error('Timestamp de borne hors périmètre UTC.'),{status:422});
+   const repo=await sessionRepository(),archive=await candleArchive();
+   const rows=(await archive.read(selected.symbol,selected.tf,selected.provider,{limite:1440,jusqua:selected.end-selected.step})).filter(b=>b.t>=selected.start);
+   const checked={...selected,asOf:clock()},result=Sessions.inspect(checked,await repo.read(checked),rows);
+   const day=result.perDay[0],candidate=Boundary.describe({symbol:selected.symbol,provider:selected.provider,tf:selected.tf,step:selected.step,candle:rows.find(b=>b.t===t),day});
+   if(!candidate?.tickReviewEligible)throw Object.assign(Error('Aucune bougie M1 plate à borne de fermeture exacte avec calendrier fresh et archive attestés.'),{status:422});
+   const proof=await reviewBoundary(candidate);
+   return res.json({success:true,mode:'observation_impression_borne',candidate,proof,historySha256:result.historySha256,
+    coverage:{couvertureVerifiee:result.couvertureVerifiee,summary:result.summary,anomalieConservee:true},
+    conventionAttested:false,qualification:false,publication:false,ordres:false});
+  }catch(e){return res.status(e.status||503).json({success:false,error:e.status?e.message:'Preuve publique de borne indisponible.',qualification:false,publication:false,ordres:false});}
+  finally{busy=false;}
+ });
  app.get(endpoint,requireAuth,handler(false));
  app.post(endpoint,requireAuth,handler(true));
  if(typeof macroRepository==='function'){

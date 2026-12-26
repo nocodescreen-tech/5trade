@@ -85,8 +85,8 @@
    try{setObservation(await observeMacro(api));}catch(err){setError(err.message);}finally{pending.current=false;setMode('');}};
   const r=report?.result;
   const field=(k,label,choices)=>e('label',{style:{display:'grid',gap:5}},label,choices
-   ?e('select',{className:'inp',value:input[k],disabled:!!mode,onChange:ev=>change(k,ev.target.value)},...choices.map(([value,name])=>e('option',{key:value,value},name)))
-   :e('input',{className:'inp',type:'date',value:input[k],max:dateStr(Date.now()),disabled:!!mode,onChange:ev=>change(k,ev.target.value)}));
+   ?e('select',{className:'inp','aria-label':label,value:input[k],disabled:!!mode,onChange:ev=>change(k,ev.target.value)},...choices.map(([value,name])=>e('option',{key:value,value},name)))
+   :e('input',{className:'inp',type:'date','aria-label':label,value:input[k],max:dateStr(Date.now()),disabled:!!mode,onChange:ev=>change(k,ev.target.value)}));
   const dayLabels={archive:'Séance archivée',absent:'Horaire absent',contradictoire:'Horaires contradictoires',non_verifie:'Horaire non vérifié',perime:'Horaire périmé, à revalider'};
   return e('section',{className:'panel',style:{padding:18},'aria-label':'Séances historiques Deriv','aria-busy':!!mode},
     e('h3',null,'Séances Forex et métaux · Deriv'),
@@ -109,6 +109,7 @@
     r&&e('div',null,
       e('p',{role:'status'},r.couvertureVerifiee===true?'Couverture structurelle vérifiée.':'Couverture structurelle non établie.'),
       e('div',{className:'research-metrics'},...KEYS.map(([k,label])=>e('div',{key:k},e('small',null,label),e('strong',null,r.summary[k].toLocaleString('fr-FR'))))),
+      typeof global.SessionBoundaryPanel==='function'&&e(global.SessionBoundaryPanel,{key:[r.historySha256,r.from,r.to,r.symbol,r.tf,...r.perDay.map(day=>day.sha256)].join('|'),api,result:r}),
       report.joursNonSynchronises.length>0&&e('details',null,e('summary',null,'Dates non synchronisées : '+report.joursNonSynchronises.length),e('ul',null,...report.joursNonSynchronises.map(date=>e('li',{key:date},date+' · '+(report.raisonsNonSynchronisees?.[date]||'Non confirmé'))))),
       r.perDay.length>0&&e('details',null,e('summary',null,'Consulter les jours contrôlés'),
        e('ul',null,...r.perDay.map(day=>e('li',{key:day.date},day.date+' · '+(dayLabels[day.etat]||'Horaire non vérifié')+
