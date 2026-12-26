@@ -4737,9 +4737,9 @@ function MultiTimeframeBar({ currentTf, onSelectTf, confluence }) {
     <div style={{
       display: 'flex', alignItems: 'center', justifyContent: 'space-between',
       padding: '7px 12px', background: 'var(--panel)', borderRadius: 8,
-      border: '1px solid var(--border)', marginBottom: 8, flexWrap: 'wrap', gap: 8
+      border: '1px solid var(--border)', marginBottom: 8, flexWrap: 'wrap', gap: 8, minWidth: 0, maxWidth: '100%', boxSizing: 'border-box'
     }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', minWidth: 0, maxWidth: '100%' }}>
         <span style={{ fontSize: 10.5, fontWeight: 800, textTransform: 'uppercase', color: 'var(--dim)', marginRight: 4 }}>
           <i className="fas fa-clock" style={{ marginRight: 4 }}></i>UT :
         </span>
@@ -4760,7 +4760,7 @@ function MultiTimeframeBar({ currentTf, onSelectTf, confluence }) {
         })}
       </div>
 
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 11 }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 11, flexWrap: 'wrap', minWidth: 0, maxWidth: '100%' }}>
         {confScore !== null && (
           <span style={{ color: colSens, fontWeight: 800 }}>
             <i className={`fas ${sensConf === 'BUY' ? 'fa-arrow-trend-up' : sensConf === 'SELL' ? 'fa-arrow-trend-down' : 'fa-arrows-left-right'}`} style={{ marginRight: 4 }}></i>
