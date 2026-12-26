@@ -94,13 +94,14 @@ function registerArchiveSyncRoutes(app, { requireAuth, loadAllStrategies, saveSt
         const repo=Archive.repository();await repo.init();
         const Quality=require('../data-engine/quality'), Repair=require('../strategy-engine/history-repair');
         const asOf=Date.now(),step=Market.TF_MS[tf],calendar=new Map(),repairEvidence={};
+        let sessionArchiveTask;const sessionArchive=()=>sessionArchiveTask??=require('../data-engine/deriv-session-archive').openForResearch(symbol,provider);
         async function sync(unit,count){
           const meta=await Historique.telecharger({symbol,tf:unit,nombre:count,provider});
           if(meta.provider!==provider)throw Error('Historique hors fournisseur');
           const bars=Historique.charger(provider,symbol,unit).filter(x=>x.closed===true&&Number.isFinite(x.t)&&x.t+Market.TF_MS[unit]<=asOf);
           const written=await repo.write(symbol,unit,provider,bars,asOf,{preserveRevisions:true});
           if(!written?.ok)throw Error('Écriture PostgreSQL non confirmée : '+unit);
-          const result=await Repair.repair({repo,history:Historique,market:Market,quality:Quality,symbol,provider,tf:unit,limit:count,asOf,calendar});
+          const result=await Repair.repair({repo,history:Historique,market:Market,quality:Quality,symbol,provider,tf:unit,limit:count,asOf,calendar,sessionArchive});
           repairEvidence[unit]=result.segmentsRepares;
           if(!result.ok)throw Object.assign(Error('Historique MTF non fiable : '+unit+' — '+(result.proof.reason||result.q.problemes.filter(x=>x.gravite==='critique').map(x=>x.detail).join(' ; '))),{historyQuality:{timeframe:unit,requested:count,count:result.rows.length,first:result.rows[0]?.t,last:result.rows.at(-1)?.t,fermeturesConfirmees:result.proof.receipts,trousReels:result.proof.trousReels,trousNonVerifies:result.proof.trousNonVerifies,segmentsRepares:result.segmentsRepares,etatSynchronisation:'incomplet'}});
         }
@@ -115,7 +116,7 @@ function registerArchiveSyncRoutes(app, { requireAuth, loadAllStrategies, saveSt
           if(count>50000)throw Error('Historique trop ancien : '+unit);
           await sync(unit,count);
         }
-        const verified=await MTF.prepare({candles,profiles,symbol,tf,provider,archive:repo,market:Market,quality:Quality,signals:Signals,allowVerifiedClosures:true,calendar,repairEvidence});
+        const verified=await MTF.prepare({candles,profiles,symbol,tf,provider,archive:repo,market:Market,quality:Quality,signals:Signals,allowVerifiedClosures:true,calendar,repairEvidence,sessionArchive});
         let qualification=null;
         // Never promote the research replay by itself. Only the independent
         // operational evaluator may issue a formal proof; its gates remain intact.
