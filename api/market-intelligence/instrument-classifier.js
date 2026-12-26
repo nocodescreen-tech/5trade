@@ -38,7 +38,7 @@ const CRYPTO = ['BTC', 'ETH', 'SOL', 'XRP', 'ADA', 'DOGE', 'BNB', 'LTC', 'DOT', 
 const SYNTHETIQUE = /^(R\d+|BOOM\d*|CRASH\d*|STEP\w*|JD\d+|STPRNG\d*|1HZ\d+\w*)$/;
 
 const net = s => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
-const sansPrefixeCourtier = s => s.replace(/^(FRX|CFI|FX|OTC|IDX|CASH|SPOT)/, '');
+const sansPrefixeCourtier = s => s.replace(/^(FRX|CFI|FX|IDX|CASH|SPOT)/, '');
 
 /**
  * @param {string} symbol
@@ -62,6 +62,17 @@ function classifier(symbol, meta = {}) {
   });
 
   if (!brut) return fin('inconnu', { raisons: ['symbole vide'], source: 'aucune' });
+
+  // Deriv's product identity is not a cash/spot market model. Protect unknown
+  // aliases and contradictory providers from generic prefix heuristics.
+  const derivIdentity=require('./deriv-product-identity');
+  if(derivIdentity.isScopedFamily(symbol)){
+    const produit=derivIdentity.identity(symbol,meta);
+    return fin('inconnu',{source:produit?'catalogue_provider_atteste':'identite_non_etablie',
+      raisons:[produit?`${produit.label} : identité attestée, profil analytique non validé`:
+        'Identité OTC/crypto Deriv non attestée pour ce symbole et fournisseur'],
+      champs:produit?{identiteInstrument:produit}:{} });
+  }
 
   // 1. IDENTITÉ DU CONTRAT AVANT TOUT. Un indice synthétique Deriv accompagné
   // de métadonnées génériques « index » était classé « indice réel » : les

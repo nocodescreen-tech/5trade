@@ -54,7 +54,8 @@ function marketReadiness({symbol,provider},market){
   if(!blockers.length)blockers.push('CONTEXTE_HISTORIQUE_NON_SUPPORTE');
  }
  return {symbol,provider,classe:classification.classe,categorieCatalogue:item?.kind??null,
-  admissibleAuRejeu:Boolean(context),context,blockers};
+  admissibleAuRejeu:Boolean(context),context,blockers,
+  ...(classification.identiteInstrument?{identiteInstrument:classification.identiteInstrument}:{})};
 }
 
 function marketContext(scope,market){return marketReadiness(scope,market).context;}

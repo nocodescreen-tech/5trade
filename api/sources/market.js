@@ -158,23 +158,23 @@ const deriv = {
     { symbol: 'frxAUDJPY', tv: 'DERIV:AUDJPY', label: 'AUD / JPY', kind: 'forex' },
     { symbol: 'frxGBPCHF', tv: 'DERIV:GBPCHF', label: 'GBP / CHF', kind: 'forex' },
     // Indices
-    { symbol: 'OTC_SPC', tv: 'DERIV:OTC_SPC', label: 'US 500', kind: 'indice' },
-    { symbol: 'OTC_NDX', tv: 'DERIV:OTC_NDX', label: 'US Tech 100', kind: 'indice' },
-    { symbol: 'OTC_DJI', tv: 'DERIV:OTC_DJI', label: 'Wall Street 30', kind: 'indice' },
-    { symbol: 'OTC_FCHI', tv: 'DERIV:OTC_FCHI', label: 'France 40', kind: 'indice' },
-    { symbol: 'OTC_GDAXI', tv: 'DERIV:OTC_GDAXI', label: 'Germany 40', kind: 'indice' },
-    { symbol: 'OTC_FTSE', tv: 'DERIV:OTC_FTSE', label: 'UK 100', kind: 'indice' },
-    { symbol: 'OTC_N225', tv: 'DERIV:OTC_N225', label: 'Japan 225', kind: 'indice' },
-    { symbol: 'OTC_HSI', tv: 'DERIV:OTC_HSI', label: 'Hong Kong 50', kind: 'indice' },
-    { symbol: 'OTC_SX5E', tv: 'DERIV:OTC_SX5E', label: 'Euro 50', kind: 'indice' },
+    { symbol: 'OTC_SPC', tv: 'DERIV:OTC_SPC', label: 'US 500 — OTC Deriv', kind: 'indice' },
+    { symbol: 'OTC_NDX', tv: 'DERIV:OTC_NDX', label: 'US Tech 100 — OTC Deriv', kind: 'indice' },
+    { symbol: 'OTC_DJI', tv: 'DERIV:OTC_DJI', label: 'Wall Street 30 — OTC Deriv', kind: 'indice' },
+    { symbol: 'OTC_FCHI', tv: 'DERIV:OTC_FCHI', label: 'France 40 — OTC Deriv', kind: 'indice' },
+    { symbol: 'OTC_GDAXI', tv: 'DERIV:OTC_GDAXI', label: 'Germany 40 — OTC Deriv', kind: 'indice' },
+    { symbol: 'OTC_FTSE', tv: 'DERIV:OTC_FTSE', label: 'UK 100 — OTC Deriv', kind: 'indice' },
+    { symbol: 'OTC_N225', tv: 'DERIV:OTC_N225', label: 'Japan 225 — OTC Deriv', kind: 'indice' },
+    { symbol: 'OTC_HSI', tv: 'DERIV:OTC_HSI', label: 'Hong Kong 50 — OTC Deriv', kind: 'indice' },
+    { symbol: 'OTC_SX5E', tv: 'DERIV:OTC_SX5E', label: 'Euro 50 — OTC Deriv', kind: 'indice' },
     // Boom / Crash — très traités chez Deriv
     { symbol: 'BOOM500', tv: 'DERIV:BOOM500', label: 'Boom 500', kind: 'synthétique' },
     { symbol: 'CRASH500', tv: 'DERIV:CRASH500', label: 'Crash 500', kind: 'synthétique' },
     { symbol: 'BOOM1000', tv: 'DERIV:BOOM1000', label: 'Boom 1000', kind: 'synthétique' },
     { symbol: 'CRASH1000', tv: 'DERIV:CRASH1000', label: 'Crash 1000', kind: 'synthétique' },
     // Crypto
-    { symbol: 'cryBTCUSD', tv: 'DERIV:BTCUSD', label: 'BTC / USD', kind: 'crypto' },
-    { symbol: 'cryETHUSD', tv: 'DERIV:ETHUSD', label: 'ETH / USD', kind: 'crypto' }
+    { symbol: 'cryBTCUSD', tv: 'DERIV:BTCUSD', label: 'BTC / USD — flux Deriv (hors spot Binance)', kind: 'crypto' },
+    { symbol: 'cryETHUSD', tv: 'DERIV:ETHUSD', label: 'ETH / USD — flux Deriv (hors spot Binance)', kind: 'crypto' }
   ],
   // L'ancien point d'entrée ws.derivws.com/websockets/v3 est obsolète (520).
   // L'API v1 expose un WebSocket public pour les données de marché : aucune
