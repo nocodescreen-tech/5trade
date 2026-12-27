@@ -8,7 +8,8 @@ const F=require('../core/frais');
 const SourcedRule=require('../strategy-engine/sourced-replay-rule');
 const units={H4:'4h',H1:'1h',M15:'15m',M5:'5m'};
 const scope=/^(R_(?:10|25|50|75|100|150|250)|1HZ(?:10|25|50|75|100|150|250)V|BOOM\d+|CRASH\d+|JD\d+)$/;
-const engine='supply-demand-h4-h1-m15-m5-replay-v2';
+// v3 corrects optional nonpositive TP3; v2 fingerprints remain immutable.
+const engine='supply-demand-h4-h1-m15-m5-replay-v3';
 const hash=x=>crypto.createHash('sha256').update(JSON.stringify(x)).digest('hex');
 
 function correspond(doc){

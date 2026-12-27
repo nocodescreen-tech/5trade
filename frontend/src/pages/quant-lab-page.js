@@ -833,6 +833,7 @@
             e('legend',null,'Préparation automatique Supply/Demand'),
             e('p',{className:'research-muted'},'Le système prépare une variante de recherche. Les hypothèses ci-dessous ne sont pas écrites dans ta fiche et ne s’appliquent ni aux alertes ni aux ordres.'),
             !sdManual&&e('p',null,selected.preparation?.resume),
+            e('p',{className:'research-muted'},'TP3 est facultatif : 0 % par défaut. Un TP3 indisponible ne bloque pas un TP2 valide (potentiel minimum 2R). Si une part est explicitement attribuée au TP3 indisponible, cette entrée est refusée, sans réallocation automatique.'),
             selected.rechercheExecutable && !sdManual && e('div',{className:'research-result'},
               e('strong',null,selected.rechercheExecutable.libelle),
               e('p',null,selected.rechercheExecutable.source.citation,' · ',

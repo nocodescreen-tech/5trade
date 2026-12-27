@@ -304,3 +304,26 @@ test('unavailable TP3 blocks a configured allocation without inventing a fill, b
  assert.equal(W.avancer(p,window[1],[0,0,100]),null);
  assert.equal(p.gross,0);
 });
+
+test('v3 optional TP3 boundary reaches the actual replay only with an available allocation',()=>{
+ const levels=S.niveaux({d:'SELL',prix:100,zone:{lo:130,hi:139},atrStop:4});
+ assert.equal(levels.tp3,null);
+ const step=S.UT.M5,window=[mk(0),mk(step,100.5,19),mk(2*step),mk(3*step)];
+ const inspect=({asOf})=>({statut:'evalue',candidat:asOf===step?
+  {direction:'SELL',zone:{detectee:0},entreeAt:asOf,niveaux:levels}:null});
+ const run=sorties=>W.rejouer(window,{},W.configurer({...input,sorties}),{symbol:'R_75',fees,inspect});
+ const exact=run([0,100,0]);
+ assert.equal(exact.diagnostic.entries,1);
+ assert.equal(exact.trades.length,1);
+ assert.equal(exact.trades[0].resultat,'tp2');
+ assert.ok(exact.trades[0].rNet<2&&exact.trades[0].rNet>1.9);
+ for(const sorties of [[0,50,50],[0,0,100],[30,50,20]]){
+  const blocked=run(sorties);
+  assert.equal(blocked.diagnostic.entries,0);
+  assert.equal(blocked.trades.length,0);
+  assert.equal(blocked.diagnostic.openRejections.unavailableTarget,1);
+ }
+ const cfg=W.configurer(input);
+ assert.notEqual(W.version(doc,cfg).version,W.version(doc,cfg,'supply-demand-h4-h1-m15-m5-replay-v2').version);
+ assert.deepEqual(W.version(doc,cfg),W.version(doc,cfg,'supply-demand-h4-h1-m15-m5-replay-v3'));
+});
