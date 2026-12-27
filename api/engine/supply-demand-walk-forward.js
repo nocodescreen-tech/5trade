@@ -84,8 +84,8 @@ function avancer(position,b,sorties){
  }
  return position.reste===0?'tp'+(Math.max(...position.pris)+1):null;
 }
-const STAGE_LABELS={h4_bias:'H4 : tendance directionnelle absente',h1_zone:'H1 : aucune zone valide alignée sur le biais',m15_history:'M15 : premier retour à la zone non vérifiable',m15_touch:'M15 : aucun retour dans la zone',m15_rejection:'M15 : premier retour sans rejet conforme',m5_history:'M5 : début de la confirmation non vérifiable',m5_confirmation:'M5 : aucune cassure de structure confirmée',m5_trigger:'M5 : déclenchement absent ou déjà passé',risk_plan:'Stop ou potentiel de 2R non mesurable',
- sr_h1_zone:'S/R H1 : aucune zone à deux réactions confirmées',
+const STAGE_LABELS={h4_bias:'H4 : tendance directionnelle absente',h1_zone:'H1 : aucune zone valide alignée sur le biais',m15_history:'M15 : premier retour à la zone non vérifiable',m15_touch:'M15 : aucun retour dans la zone',m15_rejection:'M15 : premier retour sans rejet conforme',m5_history:'M5 : début de la confirmation non vérifiable',m5_confirmation:'M5 : aucune cassure de structure confirmée',m5_trigger:'M5 : déclenchement absent ou déjà passé',risk_plan:'Stop ou potentiel de 2R non mesurable'};
+const SR_STAGE_LABELS={sr_h1_zone:'S/R H1 : aucune zone à deux réactions confirmées',
  sr_m15_setup:'S/R M15 : aucun rebond ni cassure-retest confirmé',
  sr_m5_waiting:'S/R M5 : attente de la première clôture après le setup M15',
  sr_m5_history:'S/R M5 : début de la confirmation non vérifiable',
@@ -137,6 +137,13 @@ function rejouer(window,series,reglages,{symbol,fees,inspect=S.inspecter}={}){
   diagnostic.evaluated++;
   const c=lecture.candidat;
   if(!c||c.entreeAt!==asOf){
+   // Preserve the versioned legacy reason totals, separately recording the
+   // finer S/R observations without modifying the old decision evidence.
+   if(Object.hasOwn(SR_STAGE_LABELS,lecture.stage)){
+    const label=SR_STAGE_LABELS[lecture.stage];
+    diagnostic.byStage??={};
+    diagnostic.byStage[label]=(diagnostic.byStage[label]||0)+1;
+   }
    const reason=(Object.hasOwn(STAGE_LABELS,lecture.stage)?STAGE_LABELS[lecture.stage]:null)||(['Pas de biais H4 directionnel','Pas de séquence zone fraîche → rejet M15 → confirmation M5','Stop ou potentiel de 2R non mesurable','Aucune zone H1 à deux réactions confirmées','Aucune séquence complète : zone H1 → rebond ou cassure-retest M15 → confirmation M5','Confirmation M5 obtenue mais stop ou potentiel de 2R non mesurable'].includes(lecture.raison)?lecture.raison:'Autre absence de candidat confirmé');
    diagnostic.byReason[reason]=(diagnostic.byReason[reason]||0)+1;continue;
   }

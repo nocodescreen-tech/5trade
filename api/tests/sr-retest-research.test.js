@@ -204,8 +204,9 @@ test('S/R diagnostic localizes the deepest observed stage without changing entry
  const prepared=SR.prepareReplayInspector(series,{asOf:base+8*UT.M5});
  for(let i=0;i<=8;i++) A.deepEqual(prepared.inspect({asOf:base+i*UT.M5}),read(base+i*UT.M5));
  const replay=SD.rejouer(series.M5.slice(idx-2,idx+9),series,{params:{},sorties:[0,100,0]},{symbol:'R_75',fees,inspect:prepared.inspect});
- A.ok(replay.diagnostic.byReason['S/R M5 : attente de la première clôture après le setup M15']>=1);
+ A.ok(replay.diagnostic.byStage['S/R M5 : attente de la première clôture après le setup M15']>=1);
  A.equal(Object.values(replay.diagnostic.byReason).reduce((a,b)=>a+b,0)+replay.diagnostic.candidates,replay.diagnostic.evaluated);
+ A.equal(Object.values(replay.diagnostic.byStage).reduce((a,b)=>a+b,0),Object.values(replay.diagnostic.byReason).reduce((a,b)=>a+b,0));
  A.equal(replay.coverage.unprocessed,0);
  A.equal(replay.diagnostic.candidates,1);
 });
