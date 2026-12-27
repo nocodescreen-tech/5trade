@@ -588,7 +588,7 @@
             d=await batchRequest(api,'/market/archive/research-90d/'+encodeURIComponent(d.id));
             setArchive90d(d);
           }
-          if(d.status==='failed'||d.status==='cancelled')throw Error(d.error||'Synchronisation incomplète ou annulée.');
+          if(d.status==='failed'||d.status==='cancelled'){setWfSyncMsg('Archive incomplète : '+d.segmentsDone+'/'+d.segmentsTotal+' segments attestés. Aucun rejeu 90 jours.');throw Error(d.error||'Synchronisation incomplète ou annulée.');}
           if(d.status!=='completed')throw Error('Synchronisation serveur toujours en cours. Cliquez à nouveau pour reprendre le suivi.');
           if(d.result?.ok!==true||d.result.obtenues!==25920)throw Error('Archive 90 jours non attestée.');
           setWfSource('archive');setWfResult(null);setQualResults(null);setLoopResults(null);

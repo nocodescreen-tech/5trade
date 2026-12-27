@@ -87,7 +87,8 @@ test('90-day isolated real research worker keeps 8 full 30/7 windows, no fake qu
 
 test('authenticated job endpoints expose only own scope and deduplicate queue preparation',async t=>{
  const DB=require('../core/db'),f=fixture(),routes=new Map(),owner='rene';
- t.mock.method(DB,'isPg',()=>true);t.mock.method(DB,'client',()=>async()=>[]);
+ t.mock.method(DB,'isPg',()=>true);let restarted=0;
+ t.mock.method(DB,'client',()=>async(parts,...values)=>{if(parts.join('').includes('update background_jobs')){assert.deepEqual(values,[f.job.id,D.VERSION,owner]);f.job.status='pending';restarted++;}return [];});
  let enqueues=0;
  const queue={describe:()=>({persistent:true}),get:async(id)=>id===f.job.id?f.job:null,enqueue:async opts=>{
   enqueues++;assert.equal(opts.queue,'research-history');assert.equal(opts.payload.owner,owner);assert.equal(opts.idempotencyKey,D.key(owner,p));return {job:f.job};}};
@@ -101,4 +102,27 @@ test('authenticated job endpoints expose only own scope and deduplicate queue pr
  await post({body,session:{username:owner}},res);assert.equal(res.s,202);assert.equal(enqueues,1);assert.equal(res.body.segmentsTotal,40);assert.equal(res.body.publicationAutorisee,false);
  await get({params:{id:f.job.id},session:{username:'other'}},res);assert.equal(res.s,404);
  await get({params:{id:f.job.id},session:{username:owner}},res);assert.equal(res.body.id,f.job.id);assert.equal(res.body.segmentsDone,0);assert.equal(res.body.status,'running');
+ f.job.status='failed';await post({body,session:{username:owner}},res);assert.equal(res.s,202);assert.equal(restarted,1);assert.equal(res.body.status,'pending');assert.equal(res.body.id,f.job.id);
+});
+
+test('missing native candle is retried only at its exact UTC slot and no synthetic candle is created',async()=>{
+ const f=fixture(),orig=f.history.telechargerSegment,page=p.pages[10],missing=page.from+64*TF_MS[page.tf];
+ f.history.telechargerSegment=async args=>{
+  const rows=await orig(args);
+  return args.from===page.from&&args.to===page.to?rows.filter(r=>r.t!==missing):rows;
+ };
+ const repaired=await D.fetchCompletePage(f.history,p,page);
+ assert.equal(repaired.length,page.count);assert.equal(repaired[64].t,missing);
+ assert.equal(f.calls.length,2);assert.deepEqual(f.calls[1],{tf:page.tf,from:missing,to:missing+TF_MS[page.tf]});
+});
+test('one genuinely absent provider candle does not interrupt unrelated archive pages or authorize a replay',async()=>{
+ const f=fixture(),orig=f.history.telechargerSegment,page=p.pages[10],missing=page.from+64*TF_MS[page.tf];
+ f.history.telechargerSegment=async args=>(await orig(args)).filter(r=>r.t!==missing);
+ await assert.rejects(D.run(f),err=>err.message.includes(new Date(missing).toISOString())&&err.message.includes('Aucun rejeu'));
+ assert.equal(f.saved.size,39);assert.equal(f.saved.has(10),false);
+ const prior=f.calls.length;
+ await assert.rejects(D.run(f),/Aucun rejeu/);
+ assert.equal(f.calls.length-prior,2);assert.equal(f.saved.size,39);
+ f.history.telechargerSegment=orig;f.job.result=await D.run(f);f.job.status='completed';
+ assert.equal(f.saved.size,40);assert.equal((await D.readFrozen({...f,owner:'rene',symbol:'R_75'})).series.fenetre.length,D.N);
 });
