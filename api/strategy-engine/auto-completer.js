@@ -13,6 +13,7 @@
  */
 
 const Signals = require('../engine/signals');
+const SpecialistScope = require('./specialist-source-scope');
 
 const TF_REGEXES = [
   [/\b(?:m1|1\s*m(?:in)?|1\s*minute)\b/i, '1m'],
@@ -95,7 +96,7 @@ function inferMarkets(doc, text) {
   if (/\bxau|gold|\bor\b|silver|xag|m[eé]taux|commodit/i.test(lower)) add('metaux');
   if (/eurusd|gbpusd|usdjpy|forex|paires?\s+majeures?|devises?/i.test(lower)) add('forex');
   if (/btc|eth|crypto|bitcoin|binance|altcoin/i.test(lower)) add('crypto');
-  if (/nas100|us30|sp500|spx|dax|indices?\s+boursier|\bindices?\b/i.test(lower)) add('indices');
+  if (/nas100|us30|sp500|spx|dax|indices?\s+boursier|\bindices?\b/i.test(lower.replace(/indices?\s+synth[eé]tiques?/gi,''))) add('indices');
   if (/synth[eé]tique|volatility\s*\d+|v75|r_75|boom|crash|step\s*index/i.test(lower)) add('synthetique');
 
   return markets.length ? markets : ['*'];
@@ -125,6 +126,8 @@ function synthesizeStructuredRules(moteur) {
 function autoCompleteStrategy(doc, { now = () => new Date().toISOString() } = {}) {
   if (!doc || typeof doc !== 'object') return { strategy: doc, changed: false, addedFields: [] };
   if (doc.type && doc.type !== 'strategy') return { strategy: doc, changed: false, addedFields: [] };
+  // A specialist research variant cannot be promoted to a generic executable contract.
+  if (SpecialistScope.famille(doc)) return SpecialistScope.corriger(doc,now);
 
   const text = extractText(doc);
   const addedFields = [];
@@ -344,6 +347,8 @@ async function inferWithAI(doc, analyserIA) {
 async function autoCompleteStrategyAsync(doc, { analyserIA = null, now = () => new Date().toISOString() } = {}) {
   if (!doc || typeof doc !== 'object') return { strategy: doc, changed: false, addedFields: [] };
   if (doc.type && doc.type !== 'strategy') return { strategy: doc, changed: false, addedFields: [] };
+  // A specialist research variant cannot be promoted to a generic executable contract.
+  if (SpecialistScope.famille(doc)) return SpecialistScope.corriger(doc,now);
 
   // Si la stratégie est déjà complète et active, aucun appel IA inutile
   const dry = autoCompleteStrategy(doc, { now });

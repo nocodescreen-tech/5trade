@@ -94,7 +94,7 @@ test('deep analysis requires source evidence and auto-validates when no technica
   assert.equal(pOk.executable,true);
 
   assert.deepEqual(normaliserMarchesDeclares(['XAUUSD','Deriv']),['metaux','synthetique']);
-  assert.deepEqual(normaliserMarchesDeclares(['Indices synthétiques Deriv','V75','R_100']),['synthetique']);
+  assert.deepEqual(normaliserMarchesDeclares(['Indices synthétiques Deriv','V75','R_100']),['synthetique:deriv','synthetique']);
   assert.deepEqual(normaliserMarchesDeclares(['MarcheInconnu']),[]);
   assert.deepEqual(normaliserMarchesDeclares([]),[]);
 

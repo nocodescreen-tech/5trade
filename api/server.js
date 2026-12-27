@@ -1851,7 +1851,8 @@ app.put('/api/knowledge/:id', requireAuth, async (req, res) => {
       updatedAt: new Date().toISOString()
     };
 
-    if ('moteur' in (req.body || {}) && maj.moteur) {
+    if(marchesRaw!==null && JSON.stringify(marchesMaj)!==JSON.stringify(existante.supportedMarkets||existante.marches||[]))maj.marchesSource='manual';
+    if ('moteur' in (req.body || {}) && maj.moteur && !require('./strategy-engine/specialist-source-scope').famille(maj)) {
       const checkMoteur = Signals.profilDepuisStrategie(maj, { ignorerReview: true, ignorerActif: true });
       if (checkMoteur.executable) {
         if (maj.knowledgeReview?.statut === 'a_verifier') {
@@ -3033,6 +3034,12 @@ app.post('/api/strategies/:id/valider', requireAuth, async (req, res) => {
       return res.json({ success: true, strategy: maj, profil: Signals.profilDepuisStrategie(maj) });
     }
 
+    if(require('./strategy-engine/specialist-source-scope').famille(doc)){
+      // Reenable library research without certifying the generic runtime.
+      const maj={...doc,actif:true,manuallyDeactivated:false,updatedAt:new Date().toISOString()};
+      if(!await saveStrategy(maj,doc))return res.status(409).json({success:false,error:'Fiche modifiée entre-temps.'});
+      return res.json({success:true,strategy:maj,profil:require('./strategy-engine/monitoring-profile').profilDeclare(maj,Signals.profilDepuisStrategie)});
+    }
     let candidat = { ...doc, manuallyDeactivated: false };
     if (body.moteur && typeof body.moteur === 'object') {
       candidat.moteur = Signals.normaliserMoteur(body.moteur);
@@ -3325,7 +3332,7 @@ Le JSON ci-dessus est un EXEMPLE de format, pas de valeurs à recopier. Le style
     texte
   ].filter(Boolean).join('\n');
 
-  const strategy = {
+  let strategy = {
     id: newId('man_'),
     title: titre,
     content: contenu,
@@ -3354,6 +3361,11 @@ Le JSON ci-dessus est un EXEMPLE de format, pas de valeurs à recopier. Le style
   };
 
 
+  const specialistScope=require('./strategy-engine/specialist-source-scope');
+  if(specialistScope.famille(strategy)){
+    strategy={...strategy,actif:true,knowledgeReview:{...knowledgeReview,statut:'a_verifier',autoValide:false,blocages:[...knowledgeReview.blocages,'Contrat spécialiste exact non implémenté']}};
+  }
+  strategy=specialistScope.corriger(strategy).strategy;
   const profil = Signals.profilDepuisStrategie(strategy);
   return {
     success: true,

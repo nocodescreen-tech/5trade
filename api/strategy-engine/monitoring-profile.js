@@ -29,6 +29,10 @@ function profilDeclare(doc, profileFor) {
   const tf = normaliserUnites(raw);
   const stages = normaliserEtapes(m?.roleStages ?? doc.roleStages,p.regles || [],tf.timeframes);
   const manquants = [];
+  const SpecialistScope=require('./specialist-source-scope');
+  const specialistScope=SpecialistScope.decrire(doc);
+  const specialistResearchOnly=Boolean(SpecialistScope.famille(doc));
+  if(specialistResearchOnly)manquants.push('Moteur spécialiste : contrat exact non implémenté, recherche uniquement');
   if (doc.actif===false) manquants.push('stratégie désactivée');
   const nonImplementees=(Array.isArray(doc.structured?.conditionsNonImplementees)
     ?doc.structured.conditionsNonImplementees:[]).filter(x=>typeof x==='string'&&x.trim())
@@ -51,7 +55,7 @@ function profilDeclare(doc, profileFor) {
   if (m?.seuilAlignes!=null && (!Number.isInteger(m.seuilAlignes)||m.seuilAlignes<1||m.seuilAlignes>stagesRequired.length))
     manquants.push('seuil MTF supérieur au nombre d’unités obligatoires ou invalide');
   return {...p,obligatoires,marches,regimes,timeframes,seuilAlignes,timeframesDeclares:tf.timeframes,roleStages:stages.roleStages,
-    executable:manquants.length===0,manquants:[...new Set(manquants)],nonImplementees, ...(manquants.length?{motif:[...new Set(manquants)].join(' · ')}:{})};
+    specialistScope,specialistResearchOnly,executable:manquants.length===0,manquants:[...new Set(manquants)],nonImplementees, ...(manquants.length?{motif:[...new Set(manquants)].join(' · ')}:{})};
 }
 
 function selectedProfiles(ids,docs,profileFor) {
