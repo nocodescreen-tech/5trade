@@ -17,7 +17,11 @@ const MEMORY_NAMESPACES = Object.freeze([
   'configuration'
 ]);
 
-const DEFAULT_STORE_PATH = path.join(__dirname, '..', '..', 'data', 'adaptive-memory-v3.json');
+// Never write into the application image: Hostless mounts it read-only.
+// Resolve lazily so explicitly supplied (including null) test stores stay isolated.
+function defaultStorePath() {
+  return path.join(require('../core/dossiers').DATA_DIR, 'adaptive-memory-v3.json');
+}
 
 function sha(value) {
   return crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex').slice(0, 16);
@@ -28,7 +32,7 @@ function sha(value) {
  * Supports atomic JSON persistence and optional PostgreSQL sync without mutating production risk rules.
  */
 class AdaptiveMemory {
-  constructor({ storePath = DEFAULT_STORE_PATH, pgPool = null } = {}) {
+  constructor({ storePath = defaultStorePath(), pgPool = null } = {}) {
     this.storePath = storePath;
     this.pgPool = pgPool;
     this.state = { version: 3, updatedAt: null, namespaces: {} };
