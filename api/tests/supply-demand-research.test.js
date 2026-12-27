@@ -94,3 +94,20 @@ test('an opposing zone between 2R and 3R leaves TP2 valid but removes TP3, symme
  const r=S.niveaux({d:'BUY',prix:100,zone:{lo:98,hi:99},atrStop:4,zonesOpposees:[{lo:110,hi:112}]});
  assert.equal(r.tp3,110);
 });
+
+test('nonpositive optional SELL TP3 does not invalidate positive TP1/TP2 or change the 2R principal',()=>{
+ // Exact zero and negative TP3. ATR margin stays 0.25 ATR, risk 0.5%.
+ const zero=S.niveaux({d:'SELL',prix:120,zone:{lo:151,hi:159},atrStop:4,capital:1000});
+ assert.deepEqual(zero,{entree:120,stop:160,tp1:80,tp2:40,tp3:null,risquePrix:40,rrPrincipal:2,plafondRisquePct:.5,risqueMonetaireMax:5});
+ const input={d:'SELL',prix:100,zone:{lo:130,hi:139},atrStop:4,capital:1000};
+ const negative=S.niveaux(input);
+ assert.deepEqual(negative,{entree:100,stop:140,tp1:60,tp2:20,tp3:null,risquePrix:40,rrPrincipal:2,plafondRisquePct:.5,risqueMonetaireMax:5});
+ assert.deepEqual(S.niveaux({...input,zonesOpposees:[{lo:18,hi:20}]}),negative);
+ assert.equal(S.niveaux({...input,zonesOpposees:[{lo:22,hi:23}]}),null); // less than 2R
+ assert.equal(S.niveaux({...input,zone:{lo:148,hi:149}}),null); // TP2 at zero
+ const buy=S.niveaux({d:'BUY',prix:100,zone:{lo:61,hi:70},atrStop:4,capital:1000});
+ assert.deepEqual([buy.stop,buy.tp1,buy.tp2,buy.tp3,buy.risquePrix,buy.rrPrincipal],[60,140,180,220,40,2]);
+ assert.equal(S.niveaux({d:'BUY',prix:100,zone:{lo:1,hi:10},atrStop:4}),null); // nonpositive stop
+ const positive=S.niveaux({d:'SELL',prix:120,zone:{lo:151,hi:158},atrStop:4});
+ assert.equal(positive.tp3,3);
+});

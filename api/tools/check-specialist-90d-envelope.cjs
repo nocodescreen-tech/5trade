@@ -66,7 +66,26 @@ const start=performance.now(),cpu=process.cpuUsage(),input={kind,series,symbol:'
   // The new S/R stage map is strictly additive. Keep the exact original
   // full-result fingerprint over every pre-existing field, and independently
   // require the new stage counts to account for all legacy rejected closures.
-  const legacy=kind==='sr-retest'?structuredClone(result):result;
+  const legacy=structuredClone(result);
+  if(kind==='supply-demand'){
+   // v3 changes only a previously rejected nonpositive TP3 boundary. This
+   // frozen benchmark has no such candidate. Restore *only* the versioned
+   // identities after checking the new identities, so the original full
+   // v2 digest still guards every decision, reason, metric and fold.
+   const previous=W.version(doc,reglages,'supply-demand-h4-h1-m15-m5-replay-v2');
+   const current=W.version(doc,reglages,'supply-demand-h4-h1-m15-m5-replay-v3');
+   const fingerprint=p=>crypto.createHash('sha256').update(JSON.stringify(p)).digest('hex');
+   assert.notEqual(current.version,previous.version);
+   assert.equal(legacy.candidates.length,1);
+   assert.equal(legacy.candidates[0].version,current.version);
+   assert.equal(legacy.candidates[0].sha256,fingerprint(current));
+   legacy.candidates[0].version=previous.version;
+   legacy.candidates[0].sha256=fingerprint(previous);
+   for(const f of legacy.folds){
+    for(const t of f.training){assert.equal(t.version,current.version);t.version=previous.version;}
+    if(f.selected){assert.equal(f.selected.version,current.version);f.selected.version=previous.version;}
+   }
+  }
   if(kind==='sr-retest'){
    const diagnostics=legacy.folds.flatMap(f=>[...f.training.map(t=>t.diagnostic),f.diagnostic].filter(Boolean));
    for(const d of diagnostics){
@@ -86,6 +105,7 @@ const start=performance.now(),cpu=process.cpuUsage(),input={kind,series,symbol:'
    cgroupLimitBytes:memoryLimit(),cpuQuota:cpuLimit(),heartbeat:beats,maxLagMs:Math.round(maxLag),overheadBytes:reserve.length,
    trainingIntegrity:result.folds.map(f=>f.training[0].integrity),oos:result.outOfSample.n,publication:result.publicationAutorisee}));
   assert.equal(digest,expected,'full original-field parity with unchanged baseline');
+  if(kind==='supply-demand')assert.equal(fullDigest,tenK?'eb37f443139e1229a7d49e6f094905bf40e7b4de7af7099399255b25a15b88d5':'bc82143dcfed974dd6357be07b1b2e04df32de5e1a3c9f302878de80a034c9d5','full v3 result including versioned identity');
   if(kind==='sr-retest')assert.equal(fullDigest,tenK?'ea9362554ebcafa1bc0c4e6d96927293897cb880694afd7a74e8409116f47cd4':'444d6a2b342fd41c2e47d393f20409118adac8c2c8b63627e64a2e166a80a442','full augmented result parity');
   assert.equal(result.ok,true);assert.equal(result.folds.length,4);
   assert.ok(result.folds.every(f=>f.training[0].integrity===true));

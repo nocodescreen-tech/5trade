@@ -61,7 +61,9 @@ function niveaux({d,prix,zone,atrStop,zonesOpposees=[],capital=null}){
  const r=(prix-stop)*signe;
  if(!(stop>0&&r>0))return null;
  const tp1=prix+signe*r,tp2=prix+signe*2*r,tp3Fixe=prix+signe*3*r;
- if(!(tp1>0&&tp2>0&&tp3Fixe>0))return null;
+ // TP3 is optional: a nonpositive 3R projection must not invalidate
+ // the independently admissible principal TP2 (2R).
+ if(!(tp1>0&&tp2>0))return null;
  const opposees=zonesOpposees.map(z=>d==='BUY'?z.lo:z.hi)
   .filter(p=>decalage(p,prix,d)>0).sort((a,b)=>decalage(a,b,d));
  // A nearer opposing barrier invalidates the required 2R potential.
@@ -69,7 +71,8 @@ function niveaux({d,prix,zone,atrStop,zonesOpposees=[],capital=null}){
  // If the first opposing zone allows TP2 but blocks 3R, the plan
  // must not project a TP3 through it. TP2 stays eligible.
  const distance=opposees[0]==null?null:decalage(opposees[0],prix,d);
- const tp3=distance===null?tp3Fixe:distance>=3*r?opposees[0]:null;
+ const cibleOptionnelle=distance===null?tp3Fixe:distance>=3*r?opposees[0]:null;
+ const tp3=Number.isFinite(cibleOptionnelle)&&cibleOptionnelle>0?cibleOptionnelle:null;
  return {entree:prix,stop,tp1,tp2,tp3,risquePrix:r,rrPrincipal:2,plafondRisquePct:.5,
   risqueMonetaireMax:Number.isFinite(capital)&&capital>0?capital*.005:null};
 }
