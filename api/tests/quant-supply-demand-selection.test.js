@@ -24,15 +24,22 @@ test('choosing a saved Supply/Demand fiche switches an incompatible scope and cl
  assert.equal(c[6],'R_75');
  assert.equal(c[7],'deriv');
  assert.equal(c[8],'5m');
- assert.equal(c[9],'live');
+ assert.equal(c[9],'archive');
+ assert.equal(c[21],'25920');
  assert.equal(c[10],'saved-supply');
  assert.equal(c[13],false);
 });
-test('a compatible selection keeps the user’s historical source and unrelated fiches never switch instrument',()=>{
+test('compatible specialist selects the MTF archive; unrelated fiches never switch instrument',()=>{
  for(const selection of [{id:'saved-supply',supplyDemand:true,eligible:true,instrument:'R_75'},{id:'ordinary',eligible:false,instrument:'R_75'}]){
   const c=scenario(selection,{symbol:'R_50'});
   assert.equal(c[6],undefined);
-  assert.equal(c[9],undefined);
+  assert.equal(c[9],selection.supplyDemand?'archive':undefined);
+  assert.equal(c[21],selection.supplyDemand?'25920':undefined);
   assert.equal(c[10],selection.id);
  }
+});
+test('specialist outside the attested 90-day universe defaults to the bounded archive only',()=>{
+ const c=scenario({id:'saved-supply',supplyDemand:true,eligible:true,instrument:'BOOM500'},{symbol:'BOOM500'});
+ assert.equal(c[9],'archive');
+ assert.equal(c[21],'10000');
 });

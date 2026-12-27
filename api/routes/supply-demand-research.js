@@ -13,6 +13,15 @@ const D90=require('../data-engine/specialist-archive-90d');
 const Specialist=require('../strategy-engine/specialist-research-bridge');
 const {eligiblePrefix}=require('../engine/fractal-trend-research');
 
+// Fixed ex-ante plans for H4/H1/M15/M5 research. Do not tune windows to
+// observed performance. Short archives are diagnostics, not 30-day training.
+function windowPlan(n,extended){
+ const train=extended?D90.TRAIN:n<=2400?Math.floor(n/2):Math.floor(n*.4);
+ const test=extended?D90.TEST:n<=2400?Math.floor((n-train)/2):Math.floor(n*.15);
+ return {version:extended?'specialist-30d-7d-v1':'specialist-mtf-depth-v2',train,test,
+   maxFolds:Math.min(20,Math.floor((n-train)/test)),mode:extended?'extended_research':'limited_research',
+   trainHours:train/12,testHours:test/12,trainH4Equivalent:train/48,testH4Equivalent:test/48};
+}
 const scope=/^(R_(?:10|25|50|75|100|150|250)|1HZ(?:10|25|50|75|100|150|250)V|BOOM\d+|CRASH\d+|JD\d+)$/i;
 module.exports=function monter(app,{requireAuth,Market,actifs=Instruments.obtenirActifs,clock=Date.now,listStrategies=()=>require('../core/db').listStrategies(),
  feeConfig=Fees.configuration,getResearchQueue=()=>null,loadReceipts=()=>D90.receiptsRepository(DB.client()),loadArchive=()=>require('../data-engine/provider-candles').repository(),loadProofs=()=>DB.isPg()?Proofs.repository():null}={}){
@@ -84,9 +93,8 @@ module.exports=function monter(app,{requireAuth,Market,actifs=Instruments.obteni
       throw Error('Rejeu 90 jours : archive de recherche attestée et session requises.');
    const n=source==='archive'?(b.bougies??2400):800;
    if(!Number.isInteger(n)||n<800||(!extended&&n>10000))throw Error('Historique MTF : 800 à 10000 bougies archivées, ou archive 90 jours attestée.');
-   const train=extended?D90.TRAIN:n<=2400?400:Math.floor(n*.4),
-     test=extended?D90.TEST:n<=2400?200:Math.floor(n*.15);
-   let maxFolds=Math.min(20,Math.floor((n-train)/test));
+   const plan=windowPlan(n,extended),{train,test}=plan;
+   let maxFolds=plan.maxFolds;
    const archive=source==='archive'?loadArchive():null;
    if(archive)await archive.init();
    let series,requestedByUnit,end,archiveProof=null;
@@ -108,8 +116,8 @@ module.exports=function monter(app,{requireAuth,Market,actifs=Instruments.obteni
    requestedByUnit={M5:n+90};
    const m5=eligiblePrefix(await read('5m',requestedByUnit.M5),{step:Research.UT.M5,asOf});
    const fenetre=m5.slice(60).slice(-n);
-   if(source==='archive'&&n>2400&&fenetre.length<n)throw Error('Archive M5 incomplète : '+fenetre.length+'/'+n+' bougies. Synchroniser les quatre unités.');
-   if(fenetre.length<train+2*test)throw Error('Historique M5 insuffisant : 60 bougies de chauffe et 800 bougies d’essai requises.');
+   if(source==='archive'&&fenetre.length<n)throw Error('Archive M5 incomplète : '+fenetre.length+'/'+n+' bougies. Synchroniser les quatre unités.');
+   if(fenetre.length<train+2*test)throw Error('Historique M5 insuffisant : 60 bougies de chauffe et '+(train+2*test)+' bougies d’essai requises.');
    end=fenetre.at(-1).t+Research.UT.M5;const start=fenetre[0].t;
    const higher=await Promise.all(['H4','H1','M15'].map(async k=>{
     const step=Research.UT[k],count=Math.ceil((end-start)/step)+100;
@@ -131,7 +139,7 @@ module.exports=function monter(app,{requireAuth,Market,actifs=Instruments.obteni
    const history=HistoryProof.build({series,units:W.units,symbol,provider:'deriv',source,requested:n,requestedByUnit,asOf:end});
    const report={success:result.ok,...result,mode:'variante_recherche',publicationAutorisee:false,liaison,fees,instrument:{symbol,provider:'deriv',timeframe:'5m'},
     data:history.data,
-    evidence:{schema:1,ficheId:doc.id,ficheHash:liaison.ficheSha256,feeHash:W.hash(fees),train,test,maxFolds,ohlcvManifest:history.ohlcvManifest,...(archiveProof?{archiveProof}:{}),publicationAutorisee:false},
+    evidence:{schema:1,ficheId:doc.id,ficheHash:liaison.ficheSha256,feeHash:W.hash(fees),train,test,maxFolds,windowPlan:{...plan,maxFolds},ohlcvManifest:history.ohlcvManifest,...(archiveProof?{archiveProof}:{}),publicationAutorisee:false},
     preparation:{origine,reglages,...(regle?{regle}:{})},
     dataMtf:history.dataMtf,
     limite:sr?'Variante S/R de recherche. Entrée à l’ouverture M5 suivante, stop prioritaire sur bougie ambiguë, sortie intégrale au TP2 (hypothèse, allocations non déclarées), frais déclarés. Aucun accès au compte de trading.':'Variante de recherche. Entrée à l’ouverture M5 suivante, stop prioritaire sur une bougie ambiguë, allocations de sortie selon les réglages et frais déclarés. Aucun accès au compte de trading.'};
