@@ -245,3 +245,27 @@ test('conversation threads survive PostgreSQL reconnect and refuse stale or fore
     await Promise.all([sql.end({timeout:5}),second.end({timeout:5})]);
   }
 });
+
+test('90-day archive checkpoint and job identity survive a fresh PostgreSQL client', {skip:!url}, async()=>{
+ assert.equal(disposableDatabase(url),true);
+ const sql=postgres(url,{max:2,onnotice:()=>{}}),fresh=postgres(url,{max:1,onnotice:()=>{}});
+ try{
+  await appliquer(url,{silencieux:true});
+  const D=require('../data-engine/specialist-archive-90d');
+  const {createJobQueue}=require('../queues/job-queue');
+  const owner='ci-research-'+process.pid+'-'+Date.now(),p=D.makePlan('R_75');
+  const queue=createJobQueue({sql,allowMemory:false}),payload={owner,symbol:p.symbol,end:p.end,version:D.VERSION};
+  const {job}=await queue.enqueue({queue:'ci-research-history',jobType:D.VERSION,payload,idempotencyKey:D.key(owner,p)});
+  const store=D.receiptsRepository(sql);await store.init();await store.save(job.id,0,'a'.repeat(64));
+  const recovered=D.receiptsRepository(fresh);await recovered.init();
+  assert.equal((await recovered.list(job.id)).get(0),'a'.repeat(64));
+  await recovered.save(job.id,0,'a'.repeat(64));await assert.rejects(recovered.save(job.id,0,'b'.repeat(64)),/différente/);
+  const again=createJobQueue({sql:fresh,allowMemory:false});
+  const duplicate=await again.enqueue({queue:'ci-research-history',jobType:D.VERSION,payload,idempotencyKey:D.key(owner,p)});
+  assert.equal(duplicate.job.id,job.id);assert.equal(duplicate.deduplicated,true);
+  assert.deepEqual(D.verifyJob({...await again.get(job.id),queue:'research-history'},owner,'R_75'),p);
+  assert.throws(()=>D.verifyJob({...job,queue:'research-history'},'autre','R_75'),/introuvable/);
+  await sql`delete from research_archive_pages where job_id=${job.id}`;
+  await sql`delete from background_jobs where id=${job.id}`;
+ }finally{await fresh.end();await sql.end();}
+});

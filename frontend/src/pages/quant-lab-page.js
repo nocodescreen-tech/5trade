@@ -198,6 +198,7 @@
     for(const p of r.candidates||[])evidence.push(e('p',{key:p.id,style:{overflowWrap:'anywhere'}},nameFor(p.id)+' · '+proofVersionLabel(p)+' · '+(p.raisonVersion||'')+' · Empreinte '+(p.sha256||'—')));
     if(persistence)evidence.push(e('p',{style:{overflowWrap:'anywhere'}},persistence.persisted?'Preuve enregistrée dans PostgreSQL · '+persistence.id:'Preuve non enregistrée : '+(persistence.reason||'raison inconnue')));
     for(const [label,v] of [['SHA-256 fiche',r.evidence?.ficheHash],['SHA-256 frais',r.evidence?.feeHash],['SHA-256 données',r.data?.sha256]])if(v)evidence.push(e('p',{key:label,style:{overflowWrap:'anywhere'}},label+' : '+v));
+    if(r.evidence?.archiveProof)evidence.push(paragraph('Archive 90 jours figée · 30 j entraînement / 7 j validation · fin '+reportDate(r.evidence.archiveProof.end)+' · preuve '+r.evidence.archiveProof.manifestHash));
     if(r.evidence?.ohlcvManifest)evidence.push(paragraph('Manifeste des séries de recherche ('+r.evidence.ohlcvManifest.version+') : '+(r.evidence.ohlcvManifest.sha256||'empreinte canonique partielle, non consolidée')+' · fenêtre de rejeu et chauffe distinctes.'));
     if(r.evidence?.ficheId)evidence.push(paragraph('Identifiant de fiche : '+r.evidence.ficheId));
     const exportButton=label=>exportProof&&e('button',{type:'button',className:'btn ghost sm',onClick:()=>exportProof(r,evidenceId)},label);
@@ -421,6 +422,7 @@
     const [wfSyncing, setWfSyncing] = useState(false);
     const [historyLength,setHistoryLength]=useState('2400');
     const [mtfLength,setMtfLength]=useState('2400');
+    const [archive90d,setArchive90d]=useState(null);
     const historyCount=integratedHistoryCount(historyLength,wfTf);
     const [wfSyncMsg, setWfSyncMsg] = useState('');
     const [qualifying, setQualifying] = useState(false);
@@ -439,6 +441,9 @@
     const eligible = fiches.filter(p => p.eligible === true);
     const blocked = (scoped?.list || []).filter(p => p.eligible !== true);
     const selected = fiches.find(p => p.id === wfStrategyId);
+    const can90d=!!(selected?.eligible&&(selected.supplyDemand||selected.srRetest)&&wfProvider==='deriv'&&wfTf==='5m'&&/^R_(10|25|50|75|100|150)$/.test(wfSymbol.trim()));
+    const is90d=mtfLength==='25920',ready90d=is90d&&can90d&&archive90d?.status==='completed'&&archive90d.symbol===wfSymbol.trim()&&wfSource==='archive';
+    useEffect(()=>{if(is90d&&!can90d)setMtfLength('2400');},[is90d,can90d]);
     const proofScope=selected?.id||'';
     useEffect(()=>{
       let current=true;
@@ -527,6 +532,7 @@
         setWfError('Choisissez une stratégie admissible pour ce marché et cette unité.');
         return;
       }
+      if(is90d&&!ready90d){setWfError('Finalisez la synchronisation attestée de 90 jours avant le rejeu.');return;}
       if (!selected.eligible || scoped?.blocage || (selected.supplyDemand && sdManual && !sdReady)) return;
       setWfRunning(true);
       setWfError('');
@@ -548,6 +554,7 @@
               atrStopUT:sdSettings.atrStopUT,modeEntree:sdSettings.modeEntree,seuilRetestAtr:sdNumber('seuilRetestAtr'),
               delaiRetestM5:sdNumber('delaiRetestM5'),sorties:sdExits}}:{}),
             bougies: wfSource === 'archive' ? Number(mtfLength) : (selected.universal?800:2400),
+            ...(ready90d?{archiveJobId:archive90d.id}:{}),
             pas: 1
           })
         });
@@ -569,6 +576,25 @@
       setWfSyncMsg('');
       setWfError('');
       try {
+        if(is90d){
+          if(!can90d)throw Error('90 jours : fiche spécialiste et Volatility Deriv M5 requis.');
+          const payload={symbol:wfSymbol.trim(),provider:wfProvider,tf:wfTf,strategyId:selected.id};
+          let d=await batchRequest(api,'/market/archive/research-90d',payload);
+          if(!d.id)throw Error('Synchronisation 90 jours non confirmée.');
+          setArchive90d(d);
+          for(let i=0;d.status!=='completed'&&d.status!=='failed'&&d.status!=='cancelled'&&i<144;i++){
+            setWfSyncMsg('Synchronisation serveur : '+d.segmentsDone+'/'+d.segmentsTotal+' segments vérifiés. Elle continue si vous fermez cette page.');
+            await new Promise(resolve=>setTimeout(resolve,5000));
+            d=await batchRequest(api,'/market/archive/research-90d/'+encodeURIComponent(d.id));
+            setArchive90d(d);
+          }
+          if(d.status==='failed'||d.status==='cancelled')throw Error(d.error||'Synchronisation incomplète ou annulée.');
+          if(d.status!=='completed')throw Error('Synchronisation serveur toujours en cours. Cliquez à nouveau pour reprendre le suivi.');
+          if(d.result?.ok!==true||d.result.obtenues!==25920)throw Error('Archive 90 jours non attestée.');
+          setWfSource('archive');setWfResult(null);setQualResults(null);setLoopResults(null);
+          setWfSyncMsg('Archive 90 jours attestée · 25 920 M5 + chauffe · '+d.segmentsDone+'/'+d.segmentsTotal+' segments PostgreSQL · fin '+reportDate(d.end)+' · entraînement 30 j / validation 7 j. Recherche uniquement.');
+          return;
+        }
         const r = await api('/market/archive/sync', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -708,7 +734,7 @@
         e('form', { onSubmit: runWalkForward, style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10, alignItems: 'end' } },
           e('label', { htmlFor: 'wf-symbol', style: { display: 'grid', gap: 4, fontSize: 12 } },
             'Instrument (liste ou saisie)',
-            e('select', { id: 'wf-symbol-list', 'aria-label': 'Choisir une paire ou un instrument', disabled: wfRunning, className: 'inp',
+            e('select', { id: 'wf-symbol-list', 'aria-label': 'Choisir une paire ou un instrument', disabled: wfRunning || wfSyncing, className: 'inp',
               value: wfCatalog.some(x => x.symbol === wfSymbol && x.provider === wfProvider) ? `${wfProvider}|${wfSymbol}` : '',
               onChange: (ev) => {
                 const v = ev.target.value;
@@ -727,7 +753,7 @@
                 .filter(x => wfProvider && x.provider !== wfProvider)
                 .map(x => e('option', { key: `${x.provider}|${x.symbol}`, value: `${x.provider}|${x.symbol}` }, `${x.label} (${x.symbol} · ${x.provider})`))
             ),
-            e('input', { id: 'wf-symbol', name: 'wfSymbol', list: 'wf-symbols-datalist', placeholder: 'ex. frxEURUSD, frxXAUUSD, R_75, BTCUSDT', disabled: wfRunning, className: 'inp', value: wfSymbol,
+            e('input', { id: 'wf-symbol', name: 'wfSymbol', list: 'wf-symbols-datalist', placeholder: 'ex. frxEURUSD, frxXAUUSD, R_75, BTCUSDT', disabled: wfRunning || wfSyncing, className: 'inp', value: wfSymbol,
               onChange: (ev) => {
                 const val = ev.target.value;
                 setWfSymbol(val);
@@ -740,7 +766,7 @@
           ),
           e('label', { htmlFor: 'wf-provider', style: { display: 'grid', gap: 4, fontSize: 12 } },
             'Fournisseur',
-            e('select', { id: 'wf-provider', name: 'wfProvider', disabled: wfRunning, className: 'inp', value: wfProvider, onChange: (ev) => setWfProvider(ev.target.value) },
+            e('select', { id: 'wf-provider', name: 'wfProvider', disabled: wfRunning || wfSyncing, className: 'inp', value: wfProvider, onChange: (ev) => setWfProvider(ev.target.value) },
               e('option', { value: 'deriv' }, 'deriv'),
               e('option', { value: 'yahoo' }, 'yahoo'),
               e('option', { value: 'binance' }, 'binance')
@@ -748,7 +774,7 @@
           ),
           e('label', { htmlFor: 'wf-tf', style: { display: 'grid', gap: 4, fontSize: 12 } },
             'Timeframe',
-            e('select', { id: 'wf-tf', name: 'wfTf', disabled: wfRunning, className: 'inp', value: wfTf, onChange: (ev) => setWfTf(ev.target.value) },
+            e('select', { id: 'wf-tf', name: 'wfTf', disabled: wfRunning || wfSyncing, className: 'inp', value: wfTf, onChange: (ev) => setWfTf(ev.target.value) },
               [...Object.keys(quantTimeframes),...(global.weeklyDataAvailable?.(wfProvider,wfSymbol.trim())?['1w']:[])].map((t) => e('option', { key: t, value: t }, t==='1w'?(wfProvider==='deriv'?'W1 · dérivé D1 Deriv':'W1 · données Binance'):t))
             )
           ),
@@ -756,14 +782,14 @@
           !weeklyOnly&&e(React.Fragment,null,
           e('label', { htmlFor: 'wf-source', style: { display: 'grid', gap: 4, fontSize: 12 } },
             'Source historique',
-            e('select', { id: 'wf-source', name: 'wfSource', disabled: wfRunning, className: 'inp', value: wfSource, onChange: (ev) => { setWfSource(ev.target.value); setWfError(''); setWfResult(null); } },
+            e('select', { id: 'wf-source', name: 'wfSource', disabled: wfRunning || wfSyncing, className: 'inp', value: wfSource, onChange: (ev) => { setWfSource(ev.target.value); setWfError(''); setWfResult(null); } },
               e('option', { value: 'archive' }, 'Archive locale'),
               e('option', { value: 'live' }, 'Fournisseur live')
             )
           ),
           e('label', { htmlFor: 'wf-strategy', style: { display: 'grid', gap: 4, fontSize: 12 } },
             'Ma stratégie enregistrée',
-            e('select', { id: 'wf-strategy', name: 'wfStrategyId', className: 'inp', disabled: wfRunning || !fiches.length,
+            e('select', { id: 'wf-strategy', name: 'wfStrategyId', className: 'inp', disabled: wfRunning || wfSyncing || !fiches.length,
               value: selected?.id || '', onChange: (ev) => {
                 const id=ev.target.value, choice=fiches.find(p=>p.id===id);
                 setWfStrategyId(id); setWfError(''); setWfResult(null); setSdManual(false); setSdSettings({});
@@ -787,7 +813,8 @@
             'Profondeur de l’archive de la fiche',e('select',{className:'inp',value:mtfLength,disabled:wfSyncing||wfRunning,onChange:ev=>{setMtfLength(ev.target.value);setWfResult(null);setWfSyncMsg('');setWfError('');}},
               e('option',{value:'2400'},'2 400 bougies'),
               e('option',{value:'5000'},'5 000 bougies'),
-              e('option',{value:'10000'},'10 000 bougies')),
+              e('option',{value:'10000'},'10 000 bougies'),
+              can90d&&e('option',{value:'25920'},'90 jours (25 920 M5) · recherche')),
             e('small',null,wfSource==='archive'?'Synchroniser les unités déclarées avant le rejeu étendu.':'Flux fournisseur : jusqu’à '+(selected?.universal?'800':'2 400')+' bougies selon disponibilité ; synchroniser pour utiliser la profondeur choisie.')),
           selected?.supplyDemand && e('fieldset',{style:{gridColumn:'1 / -1',padding:10}},
             e('legend',null,'Préparation automatique Supply/Demand'),
@@ -797,7 +824,7 @@
               e('strong',null,selected.rechercheExecutable.libelle),
               e('p',null,selected.rechercheExecutable.source.citation,' · ',
                 e('a',{href:selected.rechercheExecutable.source.url,target:'_blank',rel:'noopener noreferrer'},'Voir la source')),
-              e('button',{type:'button',className:'btn ghost',disabled:wfRunning||!selected.eligible||!!scoped?.blocage,
+              e('button',{type:'button',className:'btn ghost',disabled:wfRunning||wfSyncing||(is90d&&!ready90d)||!selected.eligible||!!scoped?.blocage,
                 onClick:ev=>runWalkForward(ev,selected.rechercheExecutable.id)},'Tester ce complément dans le Walk-Forward')),
             !selected.rechercheExecutable&&!sdManual&&e('p',{className:'research-muted'},
               selected.rechercheDiagnostic==='objectifs_contradictoires'
@@ -817,7 +844,7 @@
               sdSettings.modeEntree==='retest'&&sdField('delaiRetestM5','Délai du retest (1–12 M5)'),
               sdField('tp1','Part au TP1 (%)'),sdField('tp2','Part au TP2 (%)'),sdField('tp3','Part au TP3 (%)')),
             sdManual&&!sdReady&&e('p',{role:'status'},'Complète les champs applicables. Les trois parts doivent totaliser 100 %, avec une part au TP2 ou TP3.')),
-          e('button', { type: 'submit', className: 'btn primary', disabled: batchBusy || wfRunning || selected?.eligible !== true || !!scoped?.blocage || (selected?.supplyDemand && sdManual && !sdReady) },
+          e('button', { type: 'submit', className: 'btn primary', disabled: batchBusy || wfRunning || wfSyncing || (is90d&&!ready90d) || selected?.eligible !== true || !!scoped?.blocage || (selected?.supplyDemand && sdManual && !sdReady) },
             wfRunning ? 'Calcul walk-forward…' : (selected?.srRetest||selected?.supplyDemand&&!sdManual)?'Lancer le rejeu de recherche':'Qualifier ma stratégie (Walk-Forward)'
           ),
           e('label',{style:{display:'grid',gap:4}},'Historique modèles intégrés',e('select',{className:'inp',value:historyLength,disabled:wfSyncing||wfRunning||qualifying||loopRunning,onChange:ev=>{setHistoryLength(ev.target.value);setQualResults(null);setLoopResults(null);setWfSyncMsg('');}},e('option',{value:'2400'},'2 400 bougies'),e('option',{value:'90d'},'90 jours continus cibles (1 000–50 000 bougies)'),e('option',{value:'50000'},'50 000 bougies maximum'))),

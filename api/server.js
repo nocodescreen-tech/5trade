@@ -141,6 +141,7 @@ const { createV2Router } = require('./routes/v2');
 const { getBuildInfo } = require('./core/build-info');
 let backgroundJobQueue = null;
 let backgroundJobWorker = null;
+let researchArchiveWorker = null;
 const aiModelRegistry = createModelRegistry({
   models: NVIDIA_MODELS.map(id => ({ id, provider: 'nvidia', capabilities: ['reasoning', 'fast', 'structured_json'] }))
 });
@@ -2738,7 +2739,8 @@ app.get('/api/market/candles', requireAuth, (req,res,next)=>req.query.preuveArch
 });
 
 require('./routes/ob-five-stars')(app,{requireAuth,Market});
-require('./routes/supply-demand-research')(app,{requireAuth,Market});
+require('./routes/supply-demand-research')(app,{requireAuth,Market,getResearchQueue:()=>backgroundJobQueue});
+require('./routes/research-archive-90d')(app,{requireAuth,getQueue:()=>backgroundJobQueue,listStrategies:loadAllStrategies});
 
 // Analyse structurelle chiffrée (aucun modèle : que du calcul)
 app.get('/api/market/structure', requireAuth, async (req, res) => {
@@ -4966,6 +4968,12 @@ async function start() {
     }
   });
   backgroundJobWorker.start();
+  if(DB.isPg()){
+    const Research90d=require('./data-engine/specialist-archive-90d');
+    researchArchiveWorker=createJobWorker({queue:backgroundJobQueue,queueName:'research-history',pollMs:5000,
+      handlers:{[Research90d.VERSION]:async(_payload,{job})=>Research90d.run({job,repo:require('./data-engine/provider-candles').repository(),receipts:Research90d.receiptsRepository(DB.client()),history:require('./sources/historique')})}});
+    researchArchiveWorker.start();
+  }
   demarrerFileDescription();
   const agentPret=await initialiserAgent();
   await loadSessions();
@@ -5382,7 +5390,7 @@ async function start() {
     }, 5000);
     if (typeof bootCompleteTimer.unref === 'function') bootCompleteTimer.unref();
   }
-  lifecycle.attach(httpServer,{stop:[()=>Alerts.stop(),()=>Scan.stop(),()=>Backup.stop(),()=>paperMonitor.stop(),()=>scheduledTelegram.stop(),()=>backgroundJobWorker?.stop(),()=>Market.closeStream()],drain:[()=>sessionWrites,async()=>{await JournalSignaux.viderStockage();await DB.close();}]});
+  lifecycle.attach(httpServer,{stop:[()=>Alerts.stop(),()=>Scan.stop(),()=>Backup.stop(),()=>paperMonitor.stop(),()=>scheduledTelegram.stop(),()=>backgroundJobWorker?.stop(),()=>researchArchiveWorker?.stop(),()=>Market.closeStream()],drain:[()=>sessionWrites,async()=>{await JournalSignaux.viderStockage();await DB.close();}]});
 }
 
 start().catch(() => {
