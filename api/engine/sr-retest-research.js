@@ -136,23 +136,32 @@ function inspectPrefix(b,asOf,fast=false){
  const p=PREFS,m5=b.M5.at(-1),biais=describeStructure(swings(b.H4.slice(-120),p.pivot));
  const out={...etat,statut:'evalue',biais};
  const zones=zonesH1(b.H1,p),a=atr(b.H1.slice(-p.h1Lookback),14);
- if(!zones.length)return {...out,raison:'Aucune zone H1 à deux réactions confirmées'};
+ if(!zones.length)return {...out,stage:'sr_h1_zone',raison:'Aucune zone H1 à deux réactions confirmées'};
+ // Diagnostic only: report the deepest stage reached by any setup at this
+ // closure. Never use these counters to admit, reject or re-rank candidates.
+ const stages=['sr_m15_setup','sr_m5_waiting','sr_m5_history','sr_m5_expired',
+  'sr_m5_invalidated','sr_m5_confirmation','sr_m5_already_confirmed','sr_risk_plan'];
+ let stageIndex=0;
+ const reached=n=>{stageIndex=Math.max(stageIndex,n);};
  let confirmationWithoutPlan=false;
  for(const d of ['BUY','SELL'])for(const z of zones.slice().reverse()){
    const setups=declenchements(b.M15,z,d,p);
    for(const setup of setups.reverse()){
      const first=fast?lowerBound(b.M5,setup.at):null,seg=fast?b.M5.slice(first):b.M5.filter(c=>c.t>=setup.at);
-     if(!seg.length||seg[0].t!==setup.at||seg.length>p.m5Delay||seg.some(c=>dehors(c,z,d)))continue;
+     if(!seg.length){reached(1);continue;}
+     if(seg[0].t!==setup.at){reached(2);continue;}
+     if(seg.length>p.m5Delay){reached(3);continue;}
+     if(seg.some(c=>dehors(c,z,d))){reached(4);continue;}
      // First M5 close through a confirmed swing after the M15 setup.
      const conf=seg.find((c,i)=>confirmationStructure(fast?b.M5.slice(Math.max(0,first+i-120),first+i):b.M5.filter(x=>x.t<c.t).slice(-120),c,d,setup.type,p));
-     if(conf!==m5)continue;
+     if(conf!==m5){reached(conf?6:5);continue;}
      const plan=niveaux(z,d,m5.c,a,zones);
-     if(!plan){confirmationWithoutPlan=true;continue;}
-     return {...out,raison:'Candidat historique uniquement',candidat:{direction:d,zone:{...z,detectee:setup.at},
+     if(!plan){confirmationWithoutPlan=true;reached(7);continue;}
+     return {...out,stage:'ready',raison:'Candidat historique uniquement',candidat:{direction:d,zone:{...z,detectee:setup.at},
        configuration:setup.type,confirmationM15:setup.at,entreeAt:end(m5,'M5'),niveaux:plan}};
    }
  }
- return {...out,raison:confirmationWithoutPlan?'Confirmation M5 obtenue mais stop ou potentiel de 2R non mesurable':'Aucune séquence complète : zone H1 → rebond ou cassure-retest M15 → confirmation M5'};
+ return {...out,stage:stages[stageIndex],raison:confirmationWithoutPlan?'Confirmation M5 obtenue mais stop ou potentiel de 2R non mesurable':'Aucune séquence complète : zone H1 → rebond ou cassure-retest M15 → confirmation M5'};
 }
 function candidats(docs,{symbol,provider,tf},actifs,fees,frais){
  const available=actifs.filter(a=>a.actif!==false&&a.provider==='deriv'&&scope.test(a.symbol));

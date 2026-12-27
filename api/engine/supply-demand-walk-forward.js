@@ -84,7 +84,16 @@ function avancer(position,b,sorties){
  }
  return position.reste===0?'tp'+(Math.max(...position.pris)+1):null;
 }
-const STAGE_LABELS={h4_bias:'H4 : tendance directionnelle absente',h1_zone:'H1 : aucune zone valide alignée sur le biais',m15_history:'M15 : premier retour à la zone non vérifiable',m15_touch:'M15 : aucun retour dans la zone',m15_rejection:'M15 : premier retour sans rejet conforme',m5_history:'M5 : début de la confirmation non vérifiable',m5_confirmation:'M5 : aucune cassure de structure confirmée',m5_trigger:'M5 : déclenchement absent ou déjà passé',risk_plan:'Stop ou potentiel de 2R non mesurable'};
+const STAGE_LABELS={h4_bias:'H4 : tendance directionnelle absente',h1_zone:'H1 : aucune zone valide alignée sur le biais',m15_history:'M15 : premier retour à la zone non vérifiable',m15_touch:'M15 : aucun retour dans la zone',m15_rejection:'M15 : premier retour sans rejet conforme',m5_history:'M5 : début de la confirmation non vérifiable',m5_confirmation:'M5 : aucune cassure de structure confirmée',m5_trigger:'M5 : déclenchement absent ou déjà passé',risk_plan:'Stop ou potentiel de 2R non mesurable',
+ sr_h1_zone:'S/R H1 : aucune zone à deux réactions confirmées',
+ sr_m15_setup:'S/R M15 : aucun rebond ni cassure-retest confirmé',
+ sr_m5_waiting:'S/R M5 : attente de la première clôture après le setup M15',
+ sr_m5_history:'S/R M5 : début de la confirmation non vérifiable',
+ sr_m5_expired:'S/R M5 : délai de confirmation dépassé',
+ sr_m5_invalidated:'S/R M5 : clôture invalidant la zone',
+ sr_m5_confirmation:'S/R M5 : structure non confirmée',
+ sr_m5_already_confirmed:'S/R M5 : première confirmation déjà passée',
+ sr_risk_plan:'S/R : confirmation M5 mais stop ou potentiel de 2R non mesurable'};
 function rejouer(window,series,reglages,{symbol,fees,inspect=S.inspecter}={}){
  const trades=[],utilisees=new Set();
  const diagnostic={evaluated:0,candidates:0,duplicates:0,entries:0,rejectedAtOpen:0,blockedByPosition:0,byReason:{},openRejections:{invalidRisk:0,pastFirstTarget:0,below2R:0,unavailableTarget:0}};

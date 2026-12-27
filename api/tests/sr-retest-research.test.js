@@ -177,3 +177,35 @@ test('prepared specialist rejects gaps, duplicate, unsorted, invalid OHLC and op
    A.deepEqual(prepared.inspect({asOf:at}),original.inspect({asOf:at}));
  }
 });
+
+test('S/R diagnostic localizes the deepest observed stage without changing entry or confirmation rules',()=>{
+ const base=24*UT.H4;
+ const series=Object.fromEntries(Object.entries(UT).map(([tf,step])=>[tf,candles(tf,Math.floor((base+2*UT.H1)/step))]));
+ const read=(at)=>SR.inspecter({series,asOf:at});
+ const mi=base/UT.M15,idx=base/UT.M5;
+ A.equal(read(base).stage,'sr_h1_zone');
+ series.H1[60].l=98;series.H1[85].l=97.9;
+ A.equal(read(base).stage,'sr_m15_setup');
+ Object.assign(series.M15[mi-2],{o:100.2,c:100,h:100.4,l:99});
+ Object.assign(series.M15[mi-1],{o:98,c:99.2,h:101,l:96});
+ A.equal(read(base).stage,'sr_m5_waiting');
+ A.equal(read(base+UT.M5).stage,'sr_m5_confirmation');
+ A.equal(read(base+7*UT.M5).stage,'sr_m5_expired');
+ Object.assign(series.M5[idx],{o:100,c:97,l:96});
+ A.equal(read(base+UT.M5).stage,'sr_m5_invalidated');
+ Object.assign(series.M5[idx-20],{h:108});Object.assign(series.M5[idx-16],{l:96});
+ Object.assign(series.M5[idx-11],{h:105});Object.assign(series.M5[idx-7],{l:94});
+ Object.assign(series.M5[idx],{o:100,c:106,h:107,l:99});
+ const confirmed=read(base+UT.M5);
+ A.equal(confirmed.stage,'ready');A.equal(confirmed.candidat.direction,'BUY');
+ A.equal(confirmed.candidat.entreeAt,base+UT.M5);
+ A.equal(confirmed.candidat.niveaux.rrPrincipal,2);
+ A.equal(read(base+2*UT.M5).stage,'sr_m5_already_confirmed');
+ const prepared=SR.prepareReplayInspector(series,{asOf:base+8*UT.M5});
+ for(let i=0;i<=8;i++) A.deepEqual(prepared.inspect({asOf:base+i*UT.M5}),read(base+i*UT.M5));
+ const replay=SD.rejouer(series.M5.slice(idx-2,idx+9),series,{params:{},sorties:[0,100,0]},{symbol:'R_75',fees,inspect:prepared.inspect});
+ A.ok(replay.diagnostic.byReason['S/R M5 : attente de la première clôture après le setup M15']>=1);
+ A.equal(Object.values(replay.diagnostic.byReason).reduce((a,b)=>a+b,0)+replay.diagnostic.candidates,replay.diagnostic.evaluated);
+ A.equal(replay.coverage.unprocessed,0);
+ A.equal(replay.diagnostic.candidates,1);
+});
