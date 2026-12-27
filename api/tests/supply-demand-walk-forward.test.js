@@ -260,7 +260,7 @@ test('adverse next open below 2R remains refused and reason is counted',()=>{
  assert.equal(r.diagnostic.openRejections.below2R,1);
  assert.equal(r.diagnostic.byReason['Aucune zone H1 à deux réactions confirmées'],1);
 });
-test('2400 archive uses all ten complete planned folds with unchanged 400/200 windows',async()=>{
+test('2400 archive uses two larger chronological windows with unchanged selection thresholds',async()=>{
  const routes=new Map(),asOf=S.UT.H4*1000;
  require('../routes/supply-demand-research')({get:(p,m,f)=>routes.set(p,f),post:(p,m,f)=>routes.set(p,f)},{
   requireAuth(){},listStrategies:async()=>[doc],clock:()=>asOf,feeConfig:()=>fees,
@@ -273,7 +273,14 @@ test('2400 archive uses all ten complete planned folds with unchanged 400/200 wi
  const res={status(s){this.s=s;return this;},json(d){this.body=d;return this;}};
  await routes.get('/api/backtest/walk-forward/supply-demand')({body:{symbol:'R_75',provider:'deriv',tf:'5m',strategyId:doc.id,source:'archive',bougies:2400}},res);
  assert.equal(res.s,200,res.body.error);
- assert.equal(res.body.folds.length,10);
+ assert.equal(res.body.folds.length,2);
+ assert.equal(res.body.coverage.train,1200);
+ assert.equal(res.body.coverage.test,600);
+ assert.equal(res.body.trainingCriteria.minTrades,20);
+ assert.equal(res.body.evidence.windowPlan.version,'specialist-mtf-depth-v2');
+ assert.equal(res.body.evidence.windowPlan.trainH4Equivalent,25);
+ assert.equal(res.body.evidence.windowPlan.mode,'limited_research');
+ assert.equal(res.body.folds[0].testTo+S.UT.M5,res.body.folds[1].testFrom);
  assert.equal(res.body.coverage.unusedTail,0);
  assert.equal(res.body.coverage.validationWindowsExecuted,0);
  assert.equal(res.body.publicationAutorisee,false);
@@ -326,4 +333,17 @@ test('v3 optional TP3 boundary reaches the actual replay only with an available 
  const cfg=W.configurer(input);
  assert.notEqual(W.version(doc,cfg).version,W.version(doc,cfg,'supply-demand-h4-h1-m15-m5-replay-v2').version);
  assert.deepEqual(W.version(doc,cfg),W.version(doc,cfg,'supply-demand-h4-h1-m15-m5-replay-v3'));
+});
+test('the requested short archive cannot silently shrink to only part of the new plan',async()=>{
+ const routes=new Map(),asOf=S.UT.H4*1000,reads=[];
+ require('../routes/supply-demand-research')({get:(p,m,f)=>routes.set(p,f),post:(p,m,f)=>routes.set(p,f)},{
+  requireAuth(){},listStrategies:async()=>[doc],clock:()=>asOf,feeConfig:()=>fees,
+  actifs:()=>[{symbol:'R_75',provider:'deriv'}],
+  loadArchive:()=>({init:async()=>{},read:async(_symbol,tf)=>{
+   reads.push(tf);return Array.from({length:2000},(_,i)=>mk(asOf-(2000-i)*S.UT.M5));
+  }})
+ });
+ const res={status(s){this.s=s;return this;},json(d){this.body=d;return this;}};
+ await routes.get('/api/backtest/walk-forward/supply-demand')({body:{symbol:'R_75',provider:'deriv',tf:'5m',strategyId:doc.id,source:'archive',bougies:2400}},res);
+ assert.equal(res.s,422);assert.match(res.body.error,/Archive M5 incomplète/);assert.deepEqual(reads,['5m']);
 });

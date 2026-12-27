@@ -220,7 +220,8 @@
         e('p',{style:{lineHeight:1.6}},explanation),paragraph('Aucun signal ni ordre autorisé par ce test. '+(persistence?.persisted===true?'Preuve enregistrée.':persistence?'Enregistrement non confirmé.':'Persistance non documentée.')),exportButton('Exporter les preuves JSON')),
       section('Déroulement du test',tiles(steps),paragraph('Les fenêtres d’entraînement peuvent se chevaucher. Les validations sont distinctes.')),
       section('Performances hors entraînement',tiles(financial),!has&&paragraph('Aucun trade clôturé : la rentabilité est non mesurable, et non égale à zéro.'),paragraph('1 R = le risque initial d’une opération, pas le solde du compte.')),
-      section('Couverture des données',tiles(coverage),bar,paragraph('Entraînement : '+reportNum(c.train??r.evidence?.train,0)+' bougies par fenêtre · Validation : '+reportNum(c.test??r.evidence?.test,0)+' · '+folds.length+' cycle(s) planifié(s).'),paragraph('Source : '+(r.data?.source||'Non documentée')),HistoryCoverage(e,r)),
+      section('Couverture des données',tiles(coverage),bar,paragraph('Entraînement : '+reportNum(c.train??r.evidence?.train,0)+' bougies par fenêtre · Validation : '+reportNum(c.test??r.evidence?.test,0)+' · '+folds.length+' cycle(s) planifié(s).'),r.evidence?.windowPlan&&paragraph('Protocole : '+r.evidence.windowPlan.version+' · '+reportNum(r.evidence.windowPlan.trainHours)+' h d’entraînement ('+reportNum(r.evidence.windowPlan.trainH4Equivalent)+' périodes H4), '+reportNum(r.evidence.windowPlan.testHours)+' h de validation. '+(r.evidence.windowPlan.mode==='limited_research'?'Diagnostic limité : pas le protocole de 30 jours.':'Recherche étendue uniquement.')),
+        paragraph('Source : '+(r.data?.source||'Non documentée')),HistoryCoverage(e,r)),
       section('Frais et glissement',ResearchFees(e,r)),
       section('Résultats de robustesse',ResearchRobustness(e,r)),
       section('Motifs par cycle',!reasons.length&&paragraph(qualified?'Aucun critère historique non satisfait dans ce verdict.':'Motif de qualification non documenté.'),Number.isFinite(minimum)&&paragraph('Sélection : au moins '+minimum+' trades clôturés en entraînement et une espérance nette positive.'),reasons.length>0&&e('ul',null,...reasons.map((x,i)=>e('li',{key:i},x))),...cycleCards),
@@ -258,6 +259,9 @@
       throw Error('Preuve incohérente : le rejeu ne correspond pas à la version de recherche sélectionnée.');
   }
 
+  // The server verifies and freezes the 90-day archive. Prefer the MTF
+  // protocol for supported specialists; keep short tests explicitly available.
+  const specialist90dScope=symbol=>/^R_(10|25|50|75|100|150)$/.test(String(symbol).trim());
   const quantTimeframes=Object.freeze({'1m':60000,'5m':300000,'15m':900000,'30m':1800000,'1h':3600000,'2h':7200000,'4h':14400000,'8h':28800000,'1d':86400000});
   const integratedHistoryCount=(length,tf)=>length==='90d'&&Object.hasOwn(quantTimeframes,tf)?
     Math.min(50000,Math.max(1000,Math.ceil(90*86400000/quantTimeframes[tf]))):Number(length);
@@ -449,9 +453,9 @@
     const eligible = fiches.filter(p => p.eligible === true);
     const blocked = (scoped?.list || []).filter(p => p.eligible !== true);
     const selected = fiches.find(p => p.id === wfStrategyId);
-    const can90d=!!(selected?.eligible&&(selected.supplyDemand||selected.srRetest)&&wfProvider==='deriv'&&wfTf==='5m'&&/^R_(10|25|50|75|100|150)$/.test(wfSymbol.trim()));
+    const can90d=!!(selected?.eligible&&(selected.supplyDemand||selected.srRetest)&&wfProvider==='deriv'&&wfTf==='5m'&&specialist90dScope(wfSymbol));
     const is90d=mtfLength==='25920',partial90d=is90d&&can90d&&archive90d?.status==='failed'&&!!archive90d.continuousResearch&&archive90d.symbol===wfSymbol.trim()&&wfSource==='archive',ready90d=partial90d||is90d&&can90d&&archive90d?.status==='completed'&&archive90d.symbol===wfSymbol.trim()&&wfSource==='archive';
-    useEffect(()=>{if(is90d&&!can90d)setMtfLength('2400');},[is90d,can90d]);
+    useEffect(()=>{if(is90d&&scoped&&(!can90d||wfSource!=='archive'))setMtfLength('2400');},[is90d,can90d,scoped,wfSource]);
     const proofScope=selected?.id||'';
     useEffect(()=>{
       let current=true;
@@ -561,7 +565,7 @@
               pivot:sdNumber('pivot'),baseAtrMax:sdNumber('baseAtrMax'),rejetMecheRatio:sdNumber('rejetMecheRatio'),
               atrStopUT:sdSettings.atrStopUT,modeEntree:sdSettings.modeEntree,seuilRetestAtr:sdNumber('seuilRetestAtr'),
               delaiRetestM5:sdNumber('delaiRetestM5'),sorties:sdExits}}:{}),
-            bougies: wfSource === 'archive' ? Number(mtfLength) : (selected.universal?800:2400),
+            bougies: wfSource === 'archive' ? Number(mtfLength) : ((selected.universal||selected.supplyDemand||selected.srRetest)?800:2400),
             ...(ready90d?{archiveJobId:archive90d.id,...(partial90d?{continuousResearch:true}:{})}:{}),
             pas: 1
           })
@@ -805,10 +809,16 @@
             e('select', { id: 'wf-strategy', name: 'wfStrategyId', className: 'inp', disabled: wfRunning || wfSyncing || !fiches.length,
               value: selected?.id || '', onChange: (ev) => {
                 const id=ev.target.value, choice=fiches.find(p=>p.id===id);
-                setWfStrategyId(id); setWfError(''); setWfResult(null); setSdManual(false); setSdSettings({});
-                if((choice?.supplyDemand||choice?.srRetest) && choice.instrument && (!choice.eligible || scoped?.blocage)){
-                  setWfProvider('deriv');setWfTf('5m');setWfSymbol(choice.instrument);setWfSource('live');
+                setWfStrategyId(id); setWfError(''); setWfResult(null); setSdManual(false); setSdSettings({});setWfSyncMsg('');
+                const specialist=choice?.supplyDemand||choice?.srRetest;
+                const switchScope=specialist&&choice.instrument&&(!choice.eligible||scoped?.blocage);
+                if(switchScope){
+                  setWfProvider('deriv');setWfTf('5m');setWfSymbol(choice.instrument);
                 }
+                if(specialist&&(choice.eligible||switchScope)){
+                  const long=specialist90dScope(switchScope?choice.instrument:wfSymbol);
+                  setWfSource('archive');setMtfLength(long?'25920':'10000');
+                }else if(is90d)setMtfLength('2400');
               } },
               e('option', { value: '' }, !scope?'Choisir un instrument':!scoped?'Chargement des fiches…':scoped.error?'Chargement impossible':fiches.length?'Choisir une stratégie':'Aucune stratégie enregistrée'),
               ...fiches.map(p => e('option', { key: p.id, value: p.id }, (p.titre || p.id) + (p.eligible ? '' : (p.supplyDemand||p.srRetest)&&p.instrument?' · test sur '+p.instrument+' M5':' · non admissible')))
@@ -823,12 +833,16 @@
             e('p',null,selected.preparation?.resume),
             e('p',null,'Rebond et cassure-retest en recherche. N’altère pas la fiche et ne déclenche ni alerte ni ordre. Step Index et Range Break ne sont pas encore couverts.')),
           selected && e('label',{style:{display:'grid',gap:4}},
-            'Profondeur de l’archive de la fiche',e('select',{className:'inp',value:mtfLength,disabled:wfSyncing||wfRunning,onChange:ev=>{setMtfLength(ev.target.value);setWfResult(null);setWfSyncMsg('');setWfError('');}},
-              e('option',{value:'2400'},'2 400 bougies'),
+            'Profondeur de l’archive de la fiche',e('select',{className:'inp',value:mtfLength,disabled:wfSyncing||wfRunning,onChange:ev=>{setMtfLength(ev.target.value);if(ev.target.value==='25920')setWfSource('archive');setWfResult(null);setWfSyncMsg('');setWfError('');}},
+              e('option',{value:'2400'},'2 400 bougies'+(selected.supplyDemand||selected.srRetest?' · diagnostic court':'')),
               e('option',{value:'5000'},'5 000 bougies'),
               e('option',{value:'10000'},'10 000 bougies'),
               can90d&&e('option',{value:'25920'},'90 jours (25 920 M5) · recherche')),
-            e('small',null,wfSource==='archive'?'Synchroniser les unités déclarées avant le rejeu étendu.':'Flux fournisseur : jusqu’à '+(selected?.universal?'800':'2 400')+' bougies selon disponibilité ; synchroniser pour utiliser la profondeur choisie.')),
+            e('small',null,wfSource==='archive'?'Synchroniser les unités déclarées avant le rejeu étendu.':'Flux fournisseur : jusqu’à '+(selected?.universal||selected?.supplyDemand||selected?.srRetest?'800':'2 400')+' bougies de rejeu selon disponibilité ; synchroniser pour utiliser la profondeur choisie.')),
+          selected&&(selected.supplyDemand||selected.srRetest)&&e('div',{className:'research-muted',role:'status',style:{gridColumn:'1 / -1'}},
+            e('strong',null,is90d?'Protocole MTF recommandé · 30 jours / 7 jours':'Diagnostic historique limité'),
+            e('p',null,is90d?'Synchronisation préalable requise pour les 90 jours. Si une interruption non réparable existe, le moteur peut proposer un suffixe continu attesté, sans inventer de bougies.':'Les fenêtres courtes peuvent manquer de configurations H4/H1. Un diagnostic sur 2 400 M5 utilise 2 fenêtres de 1 200 / 600 bougies, non un protocole de 30 jours. Le seuil de 20 trades reste inchangé.'),
+            can90d&&!is90d&&e('button',{type:'button',className:'btn ghost',disabled:wfRunning||wfSyncing,onClick:()=>{setWfSource('archive');setMtfLength('25920');setWfResult(null);setWfSyncMsg('');setWfError('');}},'Préparer le protocole MTF 90 jours')),
           selected?.supplyDemand && e('fieldset',{style:{gridColumn:'1 / -1',padding:10}},
             e('legend',null,'Préparation automatique Supply/Demand'),
             e('p',{className:'research-muted'},'Le système prépare une variante de recherche. Les hypothèses ci-dessous ne sont pas écrites dans ta fiche et ne s’appliquent ni aux alertes ni aux ordres.'),

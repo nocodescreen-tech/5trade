@@ -127,3 +127,11 @@ test('Archive failure displays requested scope and request id even when the prox
  const provider=c.testArchiveSyncError({status:422},{error:'Fournisseur refusé',vendorStatus:451,requestId:'req-provider'},scope);
  assert.match(provider,/Fournisseur refusé/);assert.match(provider,/Fournisseur HTTP 451/);assert.match(provider,/Réf. req-provider/);
 });
+test('new specialist plan explains duration and limited scope without retroactively relabeling old proofs',()=>{
+ const r=structuredClone(base);
+ r.evidence={windowPlan:{version:'specialist-mtf-depth-v2',mode:'limited_research',trainHours:100,testHours:50,trainH4Equivalent:25}};
+ r.coverage.train=1200;r.coverage.test=600;
+ const txt=words(ctx.testReport(e,r));
+ for(const term of ['specialist-mtf-depth-v2','100 h d’entraînement (25 périodes H4)','50 h de validation','Diagnostic limité : pas le protocole de 30 jours.','au moins 20 trades'])assert.ok(txt.includes(term),term);
+ assert.doesNotMatch(words(ctx.testReport(e,base)),/specialist-mtf-depth-v2/);
+});
