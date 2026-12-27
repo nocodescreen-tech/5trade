@@ -31,6 +31,12 @@ function register(app,{requireAuth,getQueue,listStrategies,clock=Date.now,active
    const existing=await DB.client()`select id,payload from background_jobs where queue='research-history' and status in ('pending','running') and payload->>'owner'=${owner} order by created_at desc limit 1`;
    if(existing.length){if(existing[0].payload.symbol!==b.symbol)return res.status(429).json({success:false,error:'Une autre archive 90 jours est en cours.'});return res.status(202).json(await status(owner,existing[0].id,queue));}
    const {job}=await queue.enqueue({queue:'research-history',jobType:D.VERSION,idempotencyKey:D.key(owner,p),payload:{owner,version:D.VERSION,symbol:p.symbol,end:p.end},maxAttempts:3});
+   if(job.status==='failed'){
+    // Explicitly pressing Synchroniser again restarts only this owned failed
+    // job, preserving its verified checkpoints. No live order or publication.
+    await DB.client()`update background_jobs set status='pending',attempts=0,run_after=now(),locked_until=null,lease_token=null,locked_by=null,last_error=null,updated_at=now()
+      where id=${job.id} and queue='research-history' and job_type=${D.VERSION} and status='failed' and payload->>'owner'=${owner}`;
+   }
    return res.status(202).json(await status(owner,job.id,queue));
   }catch{return res.status(503).json({success:false,error:'Création de l’archive 90 jours non confirmée.'});}
   finally{creating.delete(owner);}

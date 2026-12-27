@@ -51,10 +51,39 @@ function verifyJob(job,owner,symbol){
  if(job.payload.version!==VERSION)throw Error('Version de synchronisation incompatible.');
  return p;
 }
+// Only repair actual omissions with a second exact provider-native request.
+// Never aggregate, synthesize, interpolate, or substitute a different source.
+async function fetchCompletePage(history,p,page){
+ const step=TF_MS[page.tf],query={symbol:p.symbol,provider:p.provider,tf:page.tf};
+ const get=async(from,to)=>{
+  try{return await history.telechargerSegment({...query,from,to});}
+  catch{throw Error('Fournisseur : téléchargement exact temporairement indisponible ('+page.tf+').');}
+ };
+ const byTime=new Map();
+ const ingest=(rows,from,to)=>{
+  if(!Array.isArray(rows)||rows.some((b,i)=>b?.provider!=='deriv'||!Number.isSafeInteger(b.t)||b.t%step!==0||
+    b.t<from||b.t+step>to||byTime.has(b.t)||(i&&rows[i-1].t>=b.t)))throw Error('OHLCV non conforme : '+page.tf);
+  if(rows.length&&OHLCV.fingerprint(rows,{...query,asOf:p.end}).status!=='available')throw Error('OHLCV non conforme : '+page.tf);
+  for(const b of rows)byTime.set(b.t,b);
+ };
+ ingest(await get(page.from,page.to),page.from,page.to);
+ const missing=()=>{const slots=[];for(let t=page.from;t<page.to;t+=step)if(!byTime.has(t))slots.push(t);return slots;};
+ const firstMissing=missing();
+ // At most eight genuinely missing slots per page, grouped into exact ranges.
+ // A larger missing range is not silently accepted as a session closure.
+ if(firstMissing.length&&firstMissing.length<=8){
+  const runs=[];
+  for(const t of firstMissing){const last=runs.at(-1);if(last?.to===t)last.to=t+step;else runs.push({from:t,to:t+step});}
+  for(const run of runs)ingest(await get(run.from,run.to),run.from,run.to);
+ }
+ const gaps=missing();
+ if(gaps.length)throw Object.assign(Error('Segment incomplet '+page.tf+' : '+gaps.length+' bougie(s) absente(s), UTC '+gaps.slice(0,3).map(t=>new Date(t).toISOString()).join(', ')+'.'),{code:'ARCHIVE_GAP'});
+ const rows=[...byTime.values()].sort((a,b)=>a.t-b.t);checkPage(rows,p,page);return rows;
+}
 async function run({job,repo,receipts,history}){
  const p=verifyJob(job,job.payload.owner,job.payload.symbol);
  await repo.init();await receipts.init();
- const completed=await receipts.list(job.id);
+ const completed=await receipts.list(job.id),gaps=[];
  for(const page of p.pages){
   const saved=completed.get(page.index);
   if(saved){
@@ -62,13 +91,19 @@ async function run({job,repo,receipts,history}){
    continue;
   }
   let rows;
-  try{rows=await history.telechargerSegment({symbol:p.symbol,provider:p.provider,tf:page.tf,from:page.from,to:page.to});}
-  catch{throw Error('Fournisseur : téléchargement exact temporairement indisponible ('+page.tf+').');}
+  try{rows=await fetchCompletePage(history,p,page);}
+  catch(e){
+   // Continue verifying other segments, but no completed job/proof while
+   // even one omission remains. Cap unresolved pages per attempt.
+   if(e.code!=='ARCHIVE_GAP')throw e;
+   gaps.push(e.message);if(gaps.length>=8)break;continue;
+  }
   const hash=checkPage(rows,p,page);
   const written=await repo.write(p.symbol,page.tf,p.provider,rows,p.end,{preserveRevisions:true});
   if(!written?.ok||checkPage(await archivePage(repo,p,page),p,page)!==hash)throw Error('Parité PostgreSQL refusée : '+page.tf);
   await receipts.save(job.id,page.index,hash);
  }
+ if(gaps.length)throw Error(gaps[0]+' '+gaps.length+' segment(s) incomplet(s). Aucun rejeu 90 jours autorisé.');
  return {ok:true,version:VERSION,end:p.end,start:p.start,obtenues:N,jours:90,pgSynced:true,segments:p.pages.length,publicationAutorisee:false};
 }
 async function readFrozen({job,owner,symbol,repo,receipts}){
@@ -88,4 +123,4 @@ async function readFrozen({job,owner,symbol,repo,receipts}){
  series.fenetre=series.M5.slice(-N);
  return {series,asOf:p.end,requestedByUnit:{M5:COUNTS['5m'],M15:COUNTS['15m'],H1:COUNTS['1h'],H4:COUNTS['4h']},manifestHash:digest([...proof.entries()])};
 }
-module.exports={COUNTS,N,TRAIN,TEST,VERSION,scope,plan,makePlan,key,checkPage,receiptsRepository,verifyJob,run,readFrozen};
+module.exports={COUNTS,N,TRAIN,TEST,VERSION,scope,plan,makePlan,key,checkPage,receiptsRepository,verifyJob,fetchCompletePage,run,readFrozen};
