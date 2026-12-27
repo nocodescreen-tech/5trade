@@ -1530,6 +1530,7 @@ function Strategies({ strategies, onDelete, onSaved, onAdd }) {
       p?.timeframes?.length>0&&React.createElement('div',{className:'strategy-meta'},'Unités : '+p.timeframes.join(' / ')),
       p?.obligatoires?.length>0&&React.createElement('div',{className:'strategy-meta'},'Obligatoires : '+p.obligatoires.join(' · ')),
       p?.marches?.length>0&&React.createElement('div',{className:'strategy-meta'},'Marchés : '+p.marches.join(' · ')),
+      p?.specialistScope&&React.createElement('div',{className:'strategy-meta'},'Marchés dans la description originale : '+p.specialistScope.instruments+' (qualification exacte non disponible).'),
       p?.knowledgeReview?.blocages?.length>0&&React.createElement('ul',{className:'strategy-meta','aria-label':'Blocages contrat',style:{color:'#fbbf24'}},...p.knowledgeReview.blocages.map((b,i)=>React.createElement('li',{key:i},b))),
       completion&&React.createElement('details',{className:'strategy-meta'},
         React.createElement('summary',null,completion.hypotheses?.length?'Propositions sourcées enregistrées':'Recherche enregistrée, aucune proposition exploitable'),
@@ -1582,7 +1583,8 @@ function Strategies({ strategies, onDelete, onSaved, onAdd }) {
     { id:'indices', label:'Indices' },
     { id:'crypto', label:'Crypto' },
     { id:'energies', label:'Énergies' },
-    { id:'synthetique', label:'Synthétique' }
+    { id:'synthetique', label:'Synthétique (tous fournisseurs)' },
+    { id:'synthetique:deriv', label:'Synthétique · Deriv uniquement' }
   ];
 
   const ouvrirEdition = (s) => {
@@ -1870,7 +1872,7 @@ function Strategies({ strategies, onDelete, onSaved, onAdd }) {
                         </div>
                       <div style={{ display:'flex', gap:8, flexWrap:'wrap', alignItems:'center' }}>
                         <span style={{ fontSize:11.5, color:'var(--muted)' }}>Marchés :</span>
-                        {MARCHES_INFO.map(mk => (
+                        {[...MARCHES_INFO,...(form.supportedMarkets||[]).filter(id=>!MARCHES_INFO.some(m=>m.id===id)).map(id=>({id,label:id}))].map(mk => (
                           <label key={mk.id} style={{ display:'flex', gap:4, alignItems:'center', fontSize:12, cursor:'pointer' }}>
                             <input type="checkbox" checked={(form.supportedMarkets || []).includes(mk.id)}
                               onChange={() => setForm(f => {
@@ -1906,19 +1908,19 @@ function Strategies({ strategies, onDelete, onSaved, onAdd }) {
                   <div style={{ display:'flex', gap:8, alignItems:'center' }}>
                     {editing !== s.id && (!s.type || s.type === 'strategy') && (
                       <>
-                        {(readiness(s) === 'inactive' || readiness(s) === 'incomplete' || s.knowledgeReview?.statut === 'a_verifier')
+                        {(profilsReels?.get(s.id)?.specialistResearchOnly ? readiness(s)==='inactive' : (readiness(s) === 'inactive' || readiness(s) === 'incomplete' || s.knowledgeReview?.statut === 'a_verifier'))
                           ? <button onClick={() => validerOuBasculer(s, true)} disabled={busy || qualifBusy === s.id}
                               style={{ background:'none', border:'1px solid rgba(52,211,153,.45)', borderRadius:6, padding:'2px 8px', color:'#34d399', cursor:'pointer', fontSize:11.5 }}>
-                              Valider &amp; Activer
+                              {profilsReels?.get(s.id)?.specialistResearchOnly?'Activer la recherche':'Valider & Activer'}
                             </button>
                           : <button onClick={() => validerOuBasculer(s, false)} disabled={busy || qualifBusy === s.id}
                               style={{ background:'none', border:'1px solid var(--border)', borderRadius:6, padding:'2px 8px', color:'var(--muted)', cursor:'pointer', fontSize:11.5 }}>
                               Désactiver
                             </button>}
-                        <button onClick={() => qualifierPourAlertes(s)} disabled={busy || qualifBusy !== null}
-                          title="Valide la fiche et lance la qualification OOS pour obtenir une version publiable en alertes"
+                        <button onClick={() => qualifierPourAlertes(s)} disabled={busy || qualifBusy !== null || profilsReels?.get(s.id)?.specialistResearchOnly}
+                          title={profilsReels?.get(s.id)?.specialistResearchOnly?'Qualification exacte non disponible : variante de recherche dans Quant Lab':'Valide la fiche et lance la qualification OOS pour obtenir une version publiable en alertes'}
                           style={{ background:'none', border:'1px solid rgba(56,189,248,.45)', borderRadius:6, padding:'2px 8px', color:'#38bdf8', cursor:'pointer', fontSize:11.5 }}>
-                          {qualifBusy === s.id ? 'Qualification…' : 'Qualifier (Alertes)'}
+                          {profilsReels?.get(s.id)?.specialistResearchOnly?'Recherche uniquement':qualifBusy === s.id ? 'Qualification…' : 'Qualifier (Alertes)'}
                         </button>
                       </>
                     )}

@@ -40,7 +40,9 @@ function normaliserMarchesDeclares(marchesBruts) {
   if (!liste.length) return [];
   const classes = new Set();
   for (const item of liste) {
-    if (['tous', 'all', '*', 'multi', 'tous marches'].includes(item)) {
+    if (item === 'synthetique:deriv' || /^indices? synthetiques deriv$/.test(item) || item.startsWith('symbol:')) {
+      classes.add(item.startsWith('symbol:') ? item : 'synthetique:deriv');
+    } else if (['tous', 'all', '*', 'multi', 'tous marches'].includes(item)) {
       classes.add('*');
     } else if (/deriv|volatilit|v\d+|r_\d+|1hz\d+v|boom|crash|step|jump|synthetique|synthetic/.test(item)) {
       classes.add('synthetique');
