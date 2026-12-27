@@ -20,8 +20,8 @@ async function calculate(input){
     configurationRisque:risk,confluenceHistorique,optionsDecision:{exigerAlignement:true,verifierSession:true,verifierFrais:'strict'}})});
 }
 
-// Experimental budget is internal to resource-envelope tests. No production
-// route selects it; the existing 10k research defaults remain unchanged.
+// Bounded 90-day research worker. The specialist route selects this budget only
+// after verifying complete frozen provider/PG page receipts. 10k defaults remain unchanged.
 const EXPERIMENTAL_BUDGET='specialist-90d-envelope-v1';
 let activeWorkers=0,exclusiveExperimental=false;
 function runIsolated(input,{timeoutMs=120000,signal,budget}={}){

@@ -9,12 +9,13 @@ const Fees=require('../core/frais');
 const DB=require('../core/db');
 const Proofs=require('../data-engine/research-proofs');
 const HistoryProof=require('../data-engine/specialist-history-proof');
+const D90=require('../data-engine/specialist-archive-90d');
 const Specialist=require('../strategy-engine/specialist-research-bridge');
 const {eligiblePrefix}=require('../engine/fractal-trend-research');
 
 const scope=/^(R_(?:10|25|50|75|100|150|250)|1HZ(?:10|25|50|75|100|150|250)V|BOOM\d+|CRASH\d+|JD\d+)$/i;
 module.exports=function monter(app,{requireAuth,Market,actifs=Instruments.obtenirActifs,clock=Date.now,listStrategies=()=>require('../core/db').listStrategies(),
- feeConfig=Fees.configuration,loadArchive=()=>require('../data-engine/provider-candles').repository(),loadProofs=()=>DB.isPg()?Proofs.repository():null}={}){
+ feeConfig=Fees.configuration,getResearchQueue=()=>null,loadReceipts=()=>D90.receiptsRepository(DB.client()),loadArchive=()=>require('../data-engine/provider-candles').repository(),loadProofs=()=>DB.isPg()?Proofs.repository():null}={}){
  app.get('/api/market/supply-demand/research',requireAuth,async(req,res)=>{
   const q=req.query||{},symbol=typeof q.symbol==='string'?q.symbol.trim():'';
   if(q.provider!=='deriv'||!scope.test(symbol)||!Policy.activeMatch({symbol,provider:'deriv'},actifs()))
@@ -76,12 +77,25 @@ module.exports=function monter(app,{requireAuth,Market,actifs=Instruments.obteni
    const {reglages,origine,regle}=sr?{reglages:{params:SR.PREFS,sorties:SR.PREFS.sorties},origine:SR.PREFS.id}:W.preparer(b.reglages,doc,b.regleRechercheId);
    const fees=feeConfig();
    if(!Fees.fraisPour(symbol,1,fees).connu)throw Error('Renseigner les frais et le glissement de cet instrument avant le rejeu.');
+   const extended=b.archiveJobId!==undefined;
+   if(extended&&(source!=='archive'||b.bougies!==D90.N||!D90.scope.test(symbol)||
+     typeof b.archiveJobId!=='string'||!/^job_[a-f0-9]{32}$/.test(b.archiveJobId)||!req.session?.username))
+      throw Error('Rejeu 90 jours : archive de recherche attestée et session requises.');
    const n=source==='archive'?(b.bougies??2400):800;
-   if(!Number.isInteger(n)||n<800||n>10000)throw Error('Historique MTF : 800 à 10000 bougies archivées.');
-   const train=n<=2400?400:Math.floor(n*.4),test=n<=2400?200:Math.floor(n*.15);
+   if(!Number.isInteger(n)||n<800||(!extended&&n>10000))throw Error('Historique MTF : 800 à 10000 bougies archivées, ou archive 90 jours attestée.');
+   const train=extended?D90.TRAIN:n<=2400?400:Math.floor(n*.4),
+     test=extended?D90.TEST:n<=2400?200:Math.floor(n*.15);
    const maxFolds=Math.min(20,Math.floor((n-train)/test));
    const archive=source==='archive'?loadArchive():null;
    if(archive)await archive.init();
+   let series,requestedByUnit,end,archiveProof=null;
+   if(extended){
+    const queue=getResearchQueue();if(!queue?.describe().persistent)throw Error('File PostgreSQL indisponible.');
+    const job=await queue.get(b.archiveJobId);
+    const frozen=await D90.readFrozen({job,owner:req.session.username,symbol,repo:archive,receipts:loadReceipts()});
+    ({series,requestedByUnit,asOf:end}=frozen);
+    archiveProof={id:job.id,version:D90.VERSION,end,manifestHash:frozen.manifestHash,scope:'archive_90j_figee',publicationAutorisee:false};
+   }else{
    const asOf=clock();
    async function read(tf,limite,jusqua){
     if(archive)return archive.read(symbol,tf,'deriv',{limite,...(jusqua==null?{}:{jusqua})});
@@ -89,18 +103,19 @@ module.exports=function monter(app,{requireAuth,Market,actifs=Instruments.obteni
     if(!data||data.offline||data.source==='cache'||data.provider!=='deriv')throw Error('Flux historique Deriv indisponible.');
     return data.candles;
    }
-   const requestedByUnit={M5:n+90};
+   requestedByUnit={M5:n+90};
    const m5=eligiblePrefix(await read('5m',requestedByUnit.M5),{step:Research.UT.M5,asOf});
    const fenetre=m5.slice(60).slice(-n);
    if(source==='archive'&&n>2400&&fenetre.length<n)throw Error('Archive M5 incomplète : '+fenetre.length+'/'+n+' bougies. Synchroniser les quatre unités.');
    if(fenetre.length<train+2*test)throw Error('Historique M5 insuffisant : 60 bougies de chauffe et 800 bougies d’essai requises.');
-   const end=fenetre.at(-1).t+Research.UT.M5,start=fenetre[0].t;
+   end=fenetre.at(-1).t+Research.UT.M5;const start=fenetre[0].t;
    const higher=await Promise.all(['H4','H1','M15'].map(async k=>{
     const step=Research.UT[k],count=Math.ceil((end-start)/step)+100;
     requestedByUnit[k]=count;
     return [k,eligiblePrefix(await read(W.units[k],count,end-step),{step,asOf:end})];
    }));
-   const series={...Object.fromEntries(higher),M5:m5,fenetre};
+   series={...Object.fromEntries(higher),M5:m5,fenetre};
+   }
    const abort=new AbortController();
    const cancel=()=>{if(!res.writableEnded)abort.abort();};
    res.once?.('close',cancel);
@@ -108,13 +123,13 @@ module.exports=function monter(app,{requireAuth,Market,actifs=Instruments.obteni
    let result;
    try{
     result=await Worker.runIsolated({kind:sr?'sr-retest':'supply-demand',series,symbol,
-      doc:{id:doc.id,title:doc.title,content:doc.content},reglages,fees,train,test,maxFolds},{signal:abort.signal});
+      doc:{id:doc.id,title:doc.title,content:doc.content},reglages,fees,train,test,maxFolds},{signal:abort.signal,...(extended?{budget:Worker.EXPERIMENTAL_BUDGET}: {})});
    }finally{res.removeListener?.('close',cancel);}
    if(res.destroyed)return;
    const history=HistoryProof.build({series,units:W.units,symbol,provider:'deriv',source,requested:n,requestedByUnit,asOf:end});
    const report={success:result.ok,...result,mode:'variante_recherche',publicationAutorisee:false,liaison,fees,instrument:{symbol,provider:'deriv',timeframe:'5m'},
     data:history.data,
-    evidence:{schema:1,ficheId:doc.id,ficheHash:liaison.ficheSha256,feeHash:W.hash(fees),train,test,maxFolds,ohlcvManifest:history.ohlcvManifest,publicationAutorisee:false},
+    evidence:{schema:1,ficheId:doc.id,ficheHash:liaison.ficheSha256,feeHash:W.hash(fees),train,test,maxFolds,ohlcvManifest:history.ohlcvManifest,...(archiveProof?{archiveProof}:{}),publicationAutorisee:false},
     preparation:{origine,reglages,...(regle?{regle}:{})},
     dataMtf:history.dataMtf,
     limite:sr?'Variante S/R de recherche. Entrée à l’ouverture M5 suivante, stop prioritaire sur bougie ambiguë, sortie intégrale au TP2 (hypothèse, allocations non déclarées), frais déclarés. Aucun accès au compte de trading.':'Variante de recherche. Entrée à l’ouverture M5 suivante, stop prioritaire sur une bougie ambiguë, allocations de sortie selon les réglages et frais déclarés. Aucun accès au compte de trading.'};
