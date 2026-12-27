@@ -123,4 +123,50 @@ async function readFrozen({job,owner,symbol,repo,receipts}){
  series.fenetre=series.M5.slice(-N);
  return {series,asOf:p.end,requestedByUnit:{M5:COUNTS['5m'],M15:COUNTS['15m'],H1:COUNTS['1h'],H4:COUNTS['4h']},manifestHash:digest([...proof.entries()])};
 }
-module.exports={COUNTS,N,TRAIN,TEST,VERSION,scope,plan,makePlan,key,checkPage,receiptsRepository,verifyJob,fetchCompletePage,run,readFrozen};
+// An incomplete job may support a separate exploratory replay on the latest
+// fully attested common suffix. Never splice across a missing page.
+function suffixPlan(p,proof){
+ const warm={'5m':90,'15m':100,'1h':100,'4h':100};
+ const starts={};const used=[];
+ for(const tf of Object.keys(COUNTS)){
+  const pages=p.pages.filter(x=>x.tf===tf);let from=p.end;
+  for(const page of pages.slice().reverse()){
+   if(page.to!==from||!proof.has(page.index))break;
+   from=page.from;used.push(page);
+  }
+  starts[tf]=from;
+ }
+ const h4=TF_MS['4h'],step=TF_MS['5m'];
+ const start=Math.ceil(Math.max(p.start,...Object.entries(starts).map(([tf,from])=>from+warm[tf]*TF_MS[tf]))/h4)*h4;
+ const n=(p.end-start)/step;
+ if(n<TRAIN+2*TEST||n>=N)return null;
+ const pages=used.filter(page=>page.to>start-warm[page.tf]*TF_MS[page.tf]).sort((a,b)=>a.index-b.index);
+ return {start,end:p.end,n,days:n*step/86400000,maxFolds:Math.floor((n-TRAIN)/TEST),pages,warm};
+}
+function partialScope(job,p,proof){
+ if(job.status!=='failed'||!String(job.last_error||'').startsWith('Segment incomplet '))return null;
+ return suffixPlan(p,proof);
+}
+async function readContinuousSuffix({job,owner,symbol,repo,receipts}){
+ const p=verifyJob(job,owner,symbol);
+ await repo.init();await receipts.init();
+ const proof=await receipts.list(job.id),suffix=partialScope(job,p,proof);
+ if(!suffix)throw Error('Aucune période continue attestée suffisante pour 30 j / 7 j (deux validations).');
+ const series={M5:[],M15:[],H1:[],H4:[]},names={'5m':'M5','15m':'M15','1h':'H1','4h':'H4'};
+ for(const page of suffix.pages){
+  const rows=await archivePage(repo,p,page);
+  if(checkPage(rows,p,page)!==proof.get(page.index))throw Error('Archive attestée modifiée : '+page.tf);
+  series[names[page.tf]].push(...rows.filter(b=>b.t>=suffix.start-suffix.warm[page.tf]*TF_MS[page.tf]));
+ }
+ for(const [tf,k] of Object.entries(names)){
+  const expected=(suffix.end-suffix.start)/TF_MS[tf]+suffix.warm[tf];
+  if(series[k].length!==expected||series[k].some((b,i)=>b.t!==suffix.start-suffix.warm[tf]*TF_MS[tf]+i*TF_MS[tf]))
+   throw Error('Suffixe MTF incomplet : '+tf);
+ }
+ series.fenetre=series.M5.slice(-suffix.n);
+ return {series,asOf:p.end,requestedByUnit:{M5:COUNTS['5m'],M15:COUNTS['15m'],H1:COUNTS['1h'],H4:COUNTS['4h']},
+  manifestHash:digest(suffix.pages.map(page=>[page.index,proof.get(page.index)])),
+  partial:{requestedStart:p.start,start:suffix.start,end:p.end,count:suffix.n,days:suffix.days,maxFolds:suffix.maxFolds,
+   excludedBefore:{from:p.start,to:suffix.start},unattestedPages:p.pages.filter(page=>!proof.has(page.index)).map(({index,tf,from,to})=>({index,tf,from,to}))}};
+}
+module.exports={COUNTS,N,TRAIN,TEST,VERSION,scope,plan,makePlan,key,checkPage,receiptsRepository,verifyJob,fetchCompletePage,run,readFrozen,partialScope,readContinuousSuffix};

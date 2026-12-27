@@ -9,9 +9,10 @@ function register(app,{requireAuth,getQueue,listStrategies,clock=Date.now,active
   const job=await queue.get(id);
   if(job?.payload?.owner!==owner||job.queue!=='research-history'||job.job_type!==D.VERSION)return null;
   const p=D.verifyJob(job,owner,job.payload.symbol),store=receiptStore();await store.init();
-  const done=await store.list(id);
+  const done=await store.list(id),suffix=D.partialScope(job,p,done);
   return {success:true,id,version:D.VERSION,status:job.status,symbol:p.symbol,provider:p.provider,tf:p.tf,
     start:p.start,end:p.end,segmentsDone:done.size,segmentsTotal:p.pages.length,attempts:job.attempts,
+    ...(suffix?{continuousResearch:{start:suffix.start,end:suffix.end,count:suffix.n,days:suffix.days,maxFolds:suffix.maxFolds,publicationAutorisee:false}}:{}),
     ...(job.status==='failed'?{error:'Synchronisation incomplète après les tentatives automatiques. '+(/^(?:Fournisseur :|Segment incomplet|OHLCV non conforme|Parité PostgreSQL|Archive vérifiée modifiée|Empreinte du segment)/.test(String(job.last_error||''))?String(job.last_error).slice(0,180):'Contrôle technique ou stockage indisponible.')}:{}),
     ...(job.status==='completed'?{result:job.result}:{}),publicationAutorisee:false};
  }

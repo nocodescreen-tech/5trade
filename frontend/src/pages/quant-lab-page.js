@@ -198,7 +198,10 @@
     for(const p of r.candidates||[])evidence.push(e('p',{key:p.id,style:{overflowWrap:'anywhere'}},nameFor(p.id)+' · '+proofVersionLabel(p)+' · '+(p.raisonVersion||'')+' · Empreinte '+(p.sha256||'—')));
     if(persistence)evidence.push(e('p',{style:{overflowWrap:'anywhere'}},persistence.persisted?'Preuve enregistrée dans PostgreSQL · '+persistence.id:'Preuve non enregistrée : '+(persistence.reason||'raison inconnue')));
     for(const [label,v] of [['SHA-256 fiche',r.evidence?.ficheHash],['SHA-256 frais',r.evidence?.feeHash],['SHA-256 données',r.data?.sha256]])if(v)evidence.push(e('p',{key:label,style:{overflowWrap:'anywhere'}},label+' : '+v));
-    if(r.evidence?.archiveProof)evidence.push(paragraph('Archive 90 jours figée · 30 j entraînement / 7 j validation · fin '+reportDate(r.evidence.archiveProof.end)+' · preuve '+r.evidence.archiveProof.manifestHash));
+    if(r.evidence?.archiveProof){
+      const a=r.evidence.archiveProof;
+      evidence.push(paragraph((a.partial?'Recherche partielle : '+reportNum(a.partial.days)+' jours continus sur 90 demandés · '+reportDate(a.partial.start)+' → '+reportDate(a.partial.end)+' · période antérieure exclue, '+a.partial.unattestedPages.length+' segment(s) non attesté(s). Aucune qualification officielle.':'Archive 90 jours figée')+' · 30 j entraînement / 7 j validation · fin '+reportDate(a.end)+' · preuve '+a.manifestHash));
+    }
     if(r.evidence?.ohlcvManifest)evidence.push(paragraph('Manifeste des séries de recherche ('+r.evidence.ohlcvManifest.version+') : '+(r.evidence.ohlcvManifest.sha256||'empreinte canonique partielle, non consolidée')+' · fenêtre de rejeu et chauffe distinctes.'));
     if(r.evidence?.ficheId)evidence.push(paragraph('Identifiant de fiche : '+r.evidence.ficheId));
     const exportButton=label=>exportProof&&e('button',{type:'button',className:'btn ghost sm',onClick:()=>exportProof(r,evidenceId)},label);
@@ -442,7 +445,7 @@
     const blocked = (scoped?.list || []).filter(p => p.eligible !== true);
     const selected = fiches.find(p => p.id === wfStrategyId);
     const can90d=!!(selected?.eligible&&(selected.supplyDemand||selected.srRetest)&&wfProvider==='deriv'&&wfTf==='5m'&&/^R_(10|25|50|75|100|150)$/.test(wfSymbol.trim()));
-    const is90d=mtfLength==='25920',ready90d=is90d&&can90d&&archive90d?.status==='completed'&&archive90d.symbol===wfSymbol.trim()&&wfSource==='archive';
+    const is90d=mtfLength==='25920',partial90d=is90d&&can90d&&archive90d?.status==='failed'&&!!archive90d.continuousResearch&&archive90d.symbol===wfSymbol.trim()&&wfSource==='archive',ready90d=partial90d||is90d&&can90d&&archive90d?.status==='completed'&&archive90d.symbol===wfSymbol.trim()&&wfSource==='archive';
     useEffect(()=>{if(is90d&&!can90d)setMtfLength('2400');},[is90d,can90d]);
     const proofScope=selected?.id||'';
     useEffect(()=>{
@@ -554,7 +557,7 @@
               atrStopUT:sdSettings.atrStopUT,modeEntree:sdSettings.modeEntree,seuilRetestAtr:sdNumber('seuilRetestAtr'),
               delaiRetestM5:sdNumber('delaiRetestM5'),sorties:sdExits}}:{}),
             bougies: wfSource === 'archive' ? Number(mtfLength) : (selected.universal?800:2400),
-            ...(ready90d?{archiveJobId:archive90d.id}:{}),
+            ...(ready90d?{archiveJobId:archive90d.id,...(partial90d?{continuousResearch:true}:{})}:{}),
             pas: 1
           })
         });
@@ -587,6 +590,11 @@
             await new Promise(resolve=>setTimeout(resolve,5000));
             d=await batchRequest(api,'/market/archive/research-90d/'+encodeURIComponent(d.id));
             setArchive90d(d);
+          }
+          if(d.status==='failed'&&d.continuousResearch){
+            setWfSource('archive');setWfResult(null);setQualResults(null);setLoopResults(null);
+            setWfSyncMsg('90 jours incomplets : '+d.segmentsDone+'/'+d.segmentsTotal+' segments attestés. Rejeu distinct disponible : '+reportNum(d.continuousResearch.days)+' jours continus, '+d.continuousResearch.maxFolds+' cycles de 30 j / 7 j. Recherche uniquement. '+(d.error||''));
+            return;
           }
           if(d.status==='failed'||d.status==='cancelled'){setWfSyncMsg('Archive incomplète : '+d.segmentsDone+'/'+d.segmentsTotal+' segments attestés. Aucun rejeu 90 jours.');throw Error(d.error||'Synchronisation incomplète ou annulée.');}
           if(d.status!=='completed')throw Error('Synchronisation serveur toujours en cours. Cliquez à nouveau pour reprendre le suivi.');
@@ -845,7 +853,7 @@
               sdField('tp1','Part au TP1 (%)'),sdField('tp2','Part au TP2 (%)'),sdField('tp3','Part au TP3 (%)')),
             sdManual&&!sdReady&&e('p',{role:'status'},'Complète les champs applicables. Les trois parts doivent totaliser 100 %, avec une part au TP2 ou TP3.')),
           e('button', { type: 'submit', className: 'btn primary', disabled: batchBusy || wfRunning || wfSyncing || (is90d&&!ready90d) || selected?.eligible !== true || !!scoped?.blocage || (selected?.supplyDemand && sdManual && !sdReady) },
-            wfRunning ? 'Calcul walk-forward…' : (selected?.srRetest||selected?.supplyDemand&&!sdManual)?'Lancer le rejeu de recherche':'Qualifier ma stratégie (Walk-Forward)'
+            wfRunning ? 'Calcul walk-forward…' : partial90d?'Lancer le rejeu continu partiel (recherche)': (selected?.srRetest||selected?.supplyDemand&&!sdManual)?'Lancer le rejeu de recherche':'Qualifier ma stratégie (Walk-Forward)'
           ),
           e('label',{style:{display:'grid',gap:4}},'Historique modèles intégrés',e('select',{className:'inp',value:historyLength,disabled:wfSyncing||wfRunning||qualifying||loopRunning,onChange:ev=>{setHistoryLength(ev.target.value);setQualResults(null);setLoopResults(null);setWfSyncMsg('');}},e('option',{value:'2400'},'2 400 bougies'),e('option',{value:'90d'},'90 jours continus cibles (1 000–50 000 bougies)'),e('option',{value:'50000'},'50 000 bougies maximum'))),
           e('button', { type: 'button', className: 'btn ghost', disabled: batchBusy || wfSyncing || wfRunning || !wfSymbol.trim(), onClick: syncArchive },

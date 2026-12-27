@@ -23,12 +23,16 @@ async function calculate(input){
 // Bounded 90-day research worker. The specialist route selects this budget only
 // after verifying complete frozen provider/PG page receipts. 10k defaults remain unchanged.
 const EXPERIMENTAL_BUDGET='specialist-90d-envelope-v1';
+const CONTINUOUS_BUDGET='specialist-continuous-envelope-v1';
 let activeWorkers=0,exclusiveExperimental=false;
 function runIsolated(input,{timeoutMs=120000,signal,budget}={}){
- const experimental=budget===EXPERIMENTAL_BUDGET;
+ const continuous=budget===CONTINUOUS_BUDGET,experimental=budget===EXPERIMENTAL_BUDGET||continuous;
  if(budget!==undefined&&!experimental)return Promise.reject(Error('Budget de rejeu inconnu'));
  if(experimental){
-  const limits={fenetre:25920,M5:26010,H4:640,H1:2260,M15:8740};
+  const n=input?.series?.fenetre?.length;
+  if(continuous&&(!Number.isSafeInteger(n)||n<12672||n>=25920||n%48!==0||input.train!==8640||input.test!==2016||input.maxFolds!==Math.floor((n-8640)/2016)))
+   return Promise.reject(Error('Périmètre continu expérimental invalide'));
+  const limits=continuous?{fenetre:n,M5:n+90,H4:n/48+100,H1:n/12+100,M15:n/3+100}:{fenetre:25920,M5:26010,H4:640,H1:2260,M15:8740};
   if(!['supply-demand','sr-retest'].includes(input?.kind)||
    Object.entries(limits).some(([k,n])=>!Array.isArray(input?.series?.[k])||input.series[k].length!==n))
    return Promise.reject(Error('Périmètre expérimental 90j invalide'));
@@ -65,4 +69,4 @@ function runIsolated(input,{timeoutMs=120000,signal,budget}={}){
 if(!isMainThread){
  calculate(workerData).then(result=>parentPort.postMessage({ok:true,result}),e=>parentPort.postMessage({ok:false,error:String(e.message).slice(0,180)}));
 }
-module.exports={calculate,runIsolated,EXPERIMENTAL_BUDGET};
+module.exports={calculate,runIsolated,EXPERIMENTAL_BUDGET,CONTINUOUS_BUDGET};

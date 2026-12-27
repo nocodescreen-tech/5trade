@@ -126,3 +126,56 @@ test('one genuinely absent provider candle does not interrupt unrelated archive 
  f.history.telechargerSegment=orig;f.job.result=await D.run(f);f.job.status='completed';
  assert.equal(f.saved.size,40);assert.equal((await D.readFrozen({...f,owner:'rene',symbol:'R_75'})).series.fenetre.length,D.N);
 });
+
+test('failed archive permits only an explicitly scoped contiguous suffix with verified warmup, not the full 90 days',async()=>{
+ const f=fixture(),orig=f.history.telechargerSegment,page=p.pages[10],missing=page.from+64*TF_MS[page.tf];
+ f.history.telechargerSegment=async args=>(await orig(args)).filter(r=>r.t!==missing);
+ await assert.rejects(D.run(f),/Aucun rejeu/);
+ f.job.status='failed';f.job.last_error='Segment incomplet 5m : 1 bougie(s) absente(s).';
+ const partial=D.partialScope(f.job,p,f.saved);
+ assert(partial.n>=D.TRAIN+2*D.TEST&&partial.n<D.N);assert(partial.start>page.to);
+ assert.equal(partial.maxFolds,Math.floor((partial.n-D.TRAIN)/D.TEST));
+ await assert.rejects(D.readFrozen({...f,owner:'rene',symbol:'R_75'}),/non terminée/);
+ await assert.rejects(D.readContinuousSuffix({...f,owner:'other',symbol:'R_75'}),/introuvable/);
+ const frozen=await D.readContinuousSuffix({...f,owner:'rene',symbol:'R_75'});
+ assert.equal(frozen.series.fenetre.length,partial.n);
+ assert.equal(frozen.series.M5.length,partial.n+90);
+ assert.equal(frozen.series.H4.length,partial.n/48+100);
+ assert.equal(frozen.partial.unattestedPages.length,1);
+ assert.equal(frozen.partial.unattestedPages[0].index,10);
+ assert.equal(frozen.series.M5.some(x=>x.t===missing),false);
+ assert.equal(frozen.series.fenetre.at(-1).t+TF_MS['5m'],p.end);
+ f.job.last_error='Contrôle technique ou stockage indisponible.';
+ assert.equal(D.partialScope(f.job,p,f.saved),null);
+ f.job.last_error='Segment incomplet 5m';
+ const first=f.tables.get('5m').get(frozen.series.M5[0].t);first.c=100.5;
+ await assert.rejects(D.readContinuousSuffix({...f,owner:'rene',symbol:'R_75'}),/modifiée/);
+});
+test('missing later HTF page or failed storage cannot be replaced with earlier data',()=>{
+ const proof=new Map(p.pages.map(x=>[x.index,'receipt']));
+ const job={status:'failed',last_error:'Segment incomplet 4h'};
+ proof.delete(p.pages.at(-1).index);
+ assert.equal(D.partialScope(job,p,proof),null);
+});
+
+test('partial replay is separately requested, runs real isolated engine with original thresholds and remains research only',{timeout:120000},async t=>{
+ const f=fixture(),orig=f.history.telechargerSegment,missing=p.pages[10].from+64*TF_MS['5m'];
+ f.history.telechargerSegment=async args=>(await orig(args)).filter(r=>r.t!==missing);
+ await assert.rejects(D.run(f),/Aucun rejeu/);
+ f.job.status='failed';f.job.last_error='Segment incomplet 5m';
+ const routes=new Map(),doc={id:'fixture',title:'Supply/Demand Deriv Indices H4-M5',content:'H4 · H1 · M15 · M5 · ATR · RBR DBR DBD RBD'};
+ require('../routes/supply-demand-research')({get:(p,m,h)=>routes.set(p,h),post:(p,m,h)=>routes.set(p,h)},{requireAuth(){},Market:{},listStrategies:async()=>[doc],actifs:()=>[{symbol:'R_75',provider:'deriv'}],feeConfig:()=>({parSymbole:{R_75:{spread:.2,commissionPct:0,glissement:.05}}}),loadArchive:()=>f.repo,loadReceipts:()=>f.receipts,getResearchQueue:()=>({describe:()=>({persistent:true}),get:async()=>f.job}),loadProofs:()=>null});
+ const res={status(s){this.s=s;return this;},json(d){this.body=d;return this;}};
+ const h=routes.get('/api/backtest/walk-forward/supply-demand'),body={symbol:'R_75',provider:'deriv',tf:'5m',source:'archive',strategyId:doc.id,bougies:25920,archiveJobId:f.job.id};
+ await h({body,session:{username:'rene'}},res);assert.equal(res.s,422);
+ await h({body:{...body,continuousResearch:true},session:{username:'rene'}},res);
+ assert.equal(res.s,200,res.body.error);
+ assert.equal(res.body.evidence.archiveProof.scope,'suffixe_continu_recherche');
+ assert.equal(res.body.evidence.train,D.TRAIN);assert.equal(res.body.evidence.test,D.TEST);
+ assert.equal(res.body.folds.length,res.body.evidence.archiveProof.partial.maxFolds);
+ assert.equal(res.body.trainingCriteria.minTrades,20);
+ assert(res.body.folds.every(fold=>fold.training[0].integrity===true&&fold.training[0].coverage.unprocessed===0));
+ assert.equal(res.body.data.requested,25920);assert.equal(res.body.data.requestedComplete,false);
+ assert.equal(res.body.data.continuity,true);assert.equal(res.body.outOfSample.n,0);
+ assert.equal(res.body.publicationAutorisee,false);
+});

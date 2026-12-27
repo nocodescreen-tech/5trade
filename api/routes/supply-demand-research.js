@@ -77,7 +77,8 @@ module.exports=function monter(app,{requireAuth,Market,actifs=Instruments.obteni
    const {reglages,origine,regle}=sr?{reglages:{params:SR.PREFS,sorties:SR.PREFS.sorties},origine:SR.PREFS.id}:W.preparer(b.reglages,doc,b.regleRechercheId);
    const fees=feeConfig();
    if(!Fees.fraisPour(symbol,1,fees).connu)throw Error('Renseigner les frais et le glissement de cet instrument avant le rejeu.');
-   const extended=b.archiveJobId!==undefined;
+   const extended=b.archiveJobId!==undefined,partial=b.continuousResearch===true;
+   if(b.continuousResearch!==undefined&&(!partial||!extended))throw Error('Périmètre continu de recherche invalide.');
    if(extended&&(source!=='archive'||b.bougies!==D90.N||!D90.scope.test(symbol)||
      typeof b.archiveJobId!=='string'||!/^job_[a-f0-9]{32}$/.test(b.archiveJobId)||!req.session?.username))
       throw Error('Rejeu 90 jours : archive de recherche attestée et session requises.');
@@ -85,16 +86,17 @@ module.exports=function monter(app,{requireAuth,Market,actifs=Instruments.obteni
    if(!Number.isInteger(n)||n<800||(!extended&&n>10000))throw Error('Historique MTF : 800 à 10000 bougies archivées, ou archive 90 jours attestée.');
    const train=extended?D90.TRAIN:n<=2400?400:Math.floor(n*.4),
      test=extended?D90.TEST:n<=2400?200:Math.floor(n*.15);
-   const maxFolds=Math.min(20,Math.floor((n-train)/test));
+   let maxFolds=Math.min(20,Math.floor((n-train)/test));
    const archive=source==='archive'?loadArchive():null;
    if(archive)await archive.init();
    let series,requestedByUnit,end,archiveProof=null;
    if(extended){
     const queue=getResearchQueue();if(!queue?.describe().persistent)throw Error('File PostgreSQL indisponible.');
     const job=await queue.get(b.archiveJobId);
-    const frozen=await D90.readFrozen({job,owner:req.session.username,symbol,repo:archive,receipts:loadReceipts()});
+    const frozen=await (partial?D90.readContinuousSuffix:D90.readFrozen)({job,owner:req.session.username,symbol,repo:archive,receipts:loadReceipts()});
     ({series,requestedByUnit,asOf:end}=frozen);
-    archiveProof={id:job.id,version:D90.VERSION,end,manifestHash:frozen.manifestHash,scope:'archive_90j_figee',publicationAutorisee:false};
+    if(partial)maxFolds=frozen.partial.maxFolds;
+    archiveProof={id:job.id,version:D90.VERSION,end,manifestHash:frozen.manifestHash,scope:partial?'suffixe_continu_recherche':'archive_90j_figee',...(partial?{partial:frozen.partial}:{}),publicationAutorisee:false};
    }else{
    const asOf=clock();
    async function read(tf,limite,jusqua){
@@ -123,7 +125,7 @@ module.exports=function monter(app,{requireAuth,Market,actifs=Instruments.obteni
    let result;
    try{
     result=await Worker.runIsolated({kind:sr?'sr-retest':'supply-demand',series,symbol,
-      doc:{id:doc.id,title:doc.title,content:doc.content},reglages,fees,train,test,maxFolds},{signal:abort.signal,...(extended?{budget:Worker.EXPERIMENTAL_BUDGET}: {})});
+      doc:{id:doc.id,title:doc.title,content:doc.content},reglages,fees,train,test,maxFolds},{signal:abort.signal,...(extended?{budget:partial?Worker.CONTINUOUS_BUDGET:Worker.EXPERIMENTAL_BUDGET}: {})});
    }finally{res.removeListener?.('close',cancel);}
    if(res.destroyed)return;
    const history=HistoryProof.build({series,units:W.units,symbol,provider:'deriv',source,requested:n,requestedByUnit,asOf:end});
