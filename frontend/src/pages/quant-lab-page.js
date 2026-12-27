@@ -172,6 +172,11 @@
         for(const [label,v] of [['Stop franchi ou risque invalide',d.openRejections.invalidRisk],['Premier objectif déjà dépassé',d.openRejections.pastFirstTarget],['Gain potentiel inférieur à deux fois le risque',d.openRejections.below2R],...(Number.isFinite(d.openRejections.unavailableTarget)?[['Objectif de sortie non disponible',d.openRejections.unavailableTarget]]:[])])diagnostics.push(paragraph(label+' : '+reportNum(v,0),label));
       }
       for(const [reason,v] of Object.entries(d?.byReason||{}).sort((a,b)=>b[1]-a[1]))diagnostics.push(paragraph(reason+' : '+reportNum(v,0)+' clôtures',reason));
+      if(Object.keys(d?.byStage||{}).length){
+        diagnostics.push(e('h5',{key:'sr-stages'},'Détail des étapes S/R'));
+        diagnostics.push(paragraph('Une clôture est attribuée à l’étape la plus avancée observée. Ce ne sont pas des configurations uniques.','sr-stage-explanation'));
+        for(const [label,v] of Object.entries(d.byStage).sort((a,b)=>b[1]-a[1]))diagnostics.push(paragraph(label+' : '+reportNum(v,0)+' clôtures','stage-'+label));
+      }
       if(Array.isArray(d?.engineErrorReasons)&&d.engineErrorReasons.length){
         diagnostics.push(e('h5',{key:'engine-errors'},'Erreurs moteur · '+reportNum(d.engineErrors,0)));
         for(const [i,x] of d.engineErrorReasons.entries())diagnostics.push(paragraph(x.reason+' · '+reportNum(x.count,0)+' erreur(s) · '+reportDate(x.firstAt)+' → '+reportDate(x.lastAt),'err-'+i));

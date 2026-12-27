@@ -63,14 +63,30 @@ const start=performance.now(),cpu=process.cpuUsage(),input={kind,series,symbol:'
    await assert.rejects(runIsolated(input),/exclusif/);
   }
   const result=await pending,usage=process.cpuUsage(cpu);
-  const digest=crypto.createHash('sha256').update(JSON.stringify(result)).digest('hex');
+  // The new S/R stage map is strictly additive. Keep the exact original
+  // full-result fingerprint over every pre-existing field, and independently
+  // require the new stage counts to account for all legacy rejected closures.
+  const legacy=kind==='sr-retest'?structuredClone(result):result;
+  if(kind==='sr-retest'){
+   const diagnostics=legacy.folds.flatMap(f=>[...f.training.map(t=>t.diagnostic),f.diagnostic].filter(Boolean));
+   for(const d of diagnostics){
+    const stages=d.byStage||{};
+    assert.ok(Object.keys(stages).length>0,'S/R stage evidence missing');
+    assert.ok(Object.entries(stages).every(([k,v])=>k.startsWith('S/R')&&Number.isSafeInteger(v)&&v>0));
+    assert.equal(Object.values(stages).reduce((a,b)=>a+b,0),Object.values(d.byReason||{}).reduce((a,b)=>a+b,0),'stage counts must cover every rejected close');
+    delete d.byStage;
+   }
+  }
+  const digest=crypto.createHash('sha256').update(JSON.stringify(legacy)).digest('hex');
+  const fullDigest=crypto.createHash('sha256').update(JSON.stringify(result)).digest('hex');
   const wallMs=Math.round(performance.now()-start),cpuMs=Math.round((usage.user+usage.system)/1000);
   const rssMax=process.resourceUsage().maxRSS*1024,cgroupMax=memoryPeak();
   console.log(JSON.stringify({fixture:'synthetic-not-market',kind,n,train,test,maxFolds,scope:Object.fromEntries(Object.entries(series).map(([k,v])=>[k,v.length])),
-   digest,expected,wallMs,cpuMs,initialRssBytes:initialRss,peakSampledRssBytes:peakRss,peakProcessRssBytes:rssMax,peakCgroupBytes:cgroupMax,
+   digest,expected,fullDigest,wallMs,cpuMs,initialRssBytes:initialRss,peakSampledRssBytes:peakRss,peakProcessRssBytes:rssMax,peakCgroupBytes:cgroupMax,
    cgroupLimitBytes:memoryLimit(),cpuQuota:cpuLimit(),heartbeat:beats,maxLagMs:Math.round(maxLag),overheadBytes:reserve.length,
    trainingIntegrity:result.folds.map(f=>f.training[0].integrity),oos:result.outOfSample.n,publication:result.publicationAutorisee}));
-  assert.equal(digest,expected,'full result parity with unchanged baseline');
+  assert.equal(digest,expected,'full original-field parity with unchanged baseline');
+  if(kind==='sr-retest')assert.equal(fullDigest,tenK?'ea9362554ebcafa1bc0c4e6d96927293897cb880694afd7a74e8409116f47cd4':'444d6a2b342fd41c2e47d393f20409118adac8c2c8b63627e64a2e166a80a442','full augmented result parity');
   assert.equal(result.ok,true);assert.equal(result.folds.length,4);
   assert.ok(result.folds.every(f=>f.training[0].integrity===true));
   assert.equal(result.publicationAutorisee,false);assert.equal(result.selectionAppliedToLive,false);
