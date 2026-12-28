@@ -124,6 +124,7 @@ const wrongTf = { symbol: 'R_75', provider: 'deriv', tf: '5m' };
 test('universal engine refuses a mismatched trigger even if the real trigger series is supplied', async () => {
   const described = UniversalWF.decrire(timeframeFixture, wrongTf);
   assert.equal(described.eligible, false);
+  assert.equal(described.suggestedTriggerTf,'15m');
   await assert.rejects(UniversalWF.executer({
     doc: timeframeFixture, ...wrongTf, candles: makeSeries(750, 300000),
     seriesByTf: { '15m': makeSeries(300, 900000) },

@@ -18,12 +18,15 @@ function inspecter(doc,{symbol,provider,tf},profileFor,version=null){
   if(doc.type&&doc.type!=='strategy')manquants.push('document non exécutable comme stratégie');
   if(!Contracts.filtrerParClasse([doc],symbol,{provider}).compatibles.length)
     manquants.push('instrument ou fournisseur non couvert par la fiche');
-  if(!roles.execution.map(O.tfCanonique).includes(tf))manquants.push('unité de déclenchement non déclarée pour ce test');
+  const executionUnits=roles.execution.map(O.tfCanonique).filter(Boolean);
+  const triggerMismatch='unité de déclenchement non déclarée pour ce test';
+  if(!executionUnits.includes(tf))manquants.push(triggerMismatch);
   if(units.some(x=>!x)||new Set(units).size!==units.length)manquants.push('unités MTF invalides ou répétées');
   if(version?.etat==='retiree')manquants.push('version retirée');
   if(!Monitoring.executable(p)&&!manquants.length)manquants.push('contrat non exécutable');
   const blocages=[...new Set(manquants)];
-  return {ok:blocages.length===0,motif:blocages.join(' · ')||null,profil:p,blocages};
+  const suggestedTriggerTf=blocages.length===1&&blocages[0]===triggerMismatch&&executionUnits.length===1&&Monitoring.executable(p)?executionUnits[0]:null;
+  return {ok:blocages.length===0,motif:suggestedTriggerTf?`Unité de déclenchement déclarée : ${suggestedTriggerTf} (reçu : ${tf}).`:blocages.join(' · ')||null,profil:p,blocages,...(suggestedTriggerTf?{suggestedTriggerTf}:{})};
 }
 
 // Bind an admissible, previously unversioned profile to an immutable research

@@ -43,3 +43,11 @@ test('specialist outside the attested 90-day universe defaults to the bounded ar
  assert.equal(c[9],'archive');
  assert.equal(c[21],'10000');
 });
+test('choosing a compatible ordinary or universal fiche switches only to a declared trigger',()=>{
+ for(const universal of [false,true]){
+  const c=scenario({id:'saved',eligible:false,universal,suggestedTriggerTf:'1m'},{symbol:'frxEURUSD',tf:'15m'});
+  assert.equal(c[8],'1m');assert.equal(c[6],undefined);assert.equal(c[7],undefined);assert.equal(c[10],'saved');
+ }
+ const c=scenario({id:'unknown',eligible:false,suggestedTriggerTf:'1w'},{tf:'15m'});
+ assert.equal(c[8],undefined);
+});

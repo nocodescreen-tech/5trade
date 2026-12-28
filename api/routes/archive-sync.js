@@ -115,7 +115,11 @@ function registerArchiveSyncRoutes(app, { requireAuth, loadAllStrategies, saveSt
       return res.status(400).json({ success: false, error: 'Nombre de bougies hors limites (200–50000, MTF 10000 max)' });
     }
 
-    // Exact saved fiche: derive all units on the server, not from client guesses.
+    // Saved fiche: derive units from the same server-side engine as the replay.
+    // A universal research card must not be rejected by the exact-live contract gate.
+    const universal=b.researchEngine==='universal';
+    if(b.researchEngine!==undefined&&(!universal||b.multiTimeframe===true||typeof b.strategyId!=='string'||typeof b.ficheSha256!=='string'))
+      return res.status(400).json({success:false,error:'Mode de synchronisation recherche invalide.'});
     if(b.strategyId!==undefined&&b.multiTimeframe!==true){
       if(typeof b.strategyId!=='string'||!b.strategyId||b.strategyId.length>120||nombre<800||nombre>10000)
         return res.status(400).json({success:false,error:'Fiche et profondeur 800–10000 requises'});
@@ -123,9 +127,17 @@ function registerArchiveSyncRoutes(app, { requireAuth, loadAllStrategies, saveSt
       try{
         const Signals=require('../engine/signals'), MTF=require('../strategy-engine/mtf-history');
         const docs=await loadAllStrategies(),doc=docs.find(d=>d.id===b.strategyId);
-        const candidate=require('../strategy-engine/walk-forward-candidate').inspecter(doc,{symbol,provider,tf},Signals.profilDepuisStrategie);
-        if(!candidate.ok)throw Error(candidate.motif);
-        const profiles=[{...candidate.profil,id:doc.id}];
+        let profiles,units;
+        if(universal){
+          const candidate=require('../engine/universal-walk-forward').decrire(doc,{symbol,provider,tf});
+          if(!candidate?.eligible)throw Error(candidate?.motif||'Fiche non compilable en recherche universelle.');
+          if(candidate.liaison.ficheSha256!==b.ficheSha256)return res.status(409).json({success:false,code:'RESEARCH_STRATEGY_CHANGED',error:'La fiche a changé : rechargez les candidats.'});
+          units=candidate.requiredUnits.filter(unit=>unit!==tf);
+        }else{
+          const candidate=require('../strategy-engine/walk-forward-candidate').inspecter(doc,{symbol,provider,tf},Signals.profilDepuisStrategie);
+          if(!candidate.ok)throw Error(candidate.motif);
+          profiles=[{...candidate.profil,id:doc.id}];units=MTF.requiredUnits(profiles,tf);
+        }
         const repo=Archive.repository();await repo.init();
         const Quality=require('../data-engine/quality'), Repair=require('../strategy-engine/history-repair');
         const asOf=Date.now(),step=Market.TF_MS[tf],calendar=new Map(),repairEvidence={};
@@ -139,18 +151,34 @@ function registerArchiveSyncRoutes(app, { requireAuth, loadAllStrategies, saveSt
           const result=await Repair.repair({repo,history:Historique,market:Market,quality:Quality,symbol,provider,tf:unit,limit:count,asOf,calendar,sessionArchive});
           repairEvidence[unit]=result.segmentsRepares;
           if(!result.ok)throw Object.assign(Error('Historique MTF non fiable : '+unit+' — '+(result.proof.reason||result.q.problemes.filter(x=>x.gravite==='critique').map(x=>x.detail).join(' ; '))),{historyQuality:{timeframe:unit,requested:count,count:result.rows.length,first:result.rows[0]?.t,last:result.rows.at(-1)?.t,fermeturesConfirmees:result.proof.receipts,trousReels:result.proof.trousReels,trousNonVerifies:result.proof.trousNonVerifies,segmentsRepares:result.segmentsRepares,etatSynchronisation:'incomplet'}});
+          return result;
         }
-        await sync(tf,nombre+1);
-        const candles=await repo.read(symbol,tf,provider,{limite:nombre,jusqua:asOf-step});
+        const baseSync=await sync(tf,nombre+1);
+        const candles=universal?baseSync.rows.slice(-nombre):await repo.read(symbol,tf,provider,{limite:nombre,jusqua:asOf-step});
         if(candles.length<nombre)throw Error('Archive '+tf+' incomplète : '+candles.length+'/'+nombre);
         const end=candles.at(-1).t+step,start=candles[0].t;
-        for(const unit of MTF.requiredUnits(profiles,tf)){
+        const coverage=[];
+        const verifyCoverage=(unit,rows,result,requested)=>{
+          const duration=Market.TF_MS[unit];
+          const firstDecision=candles[49].t+step;
+          const aligned=!['deriv','binance'].includes(provider)||rows.every(b=>b.t%duration===0);
+          if(!aligned||!rows.length||end-(rows.at(-1).t+duration)>=duration|| (unit!==tf&&rows.filter(b=>b.t+duration<=firstDecision).length<20))throw Error('Couverture historique MTF insuffisante : '+unit);
+          return {timeframe:unit,requested,count:rows.length,first:rows[0].t,last:rows.at(-1).t,ohlcvProof:OHLCV.fingerprint(rows,{symbol,provider,tf:unit,asOf:end}),fermeturesConfirmees:result.proof.receipts.filter(r=>r.from>=rows[0].t&&r.to<=rows.at(-1).t),segmentsRepares:result.segmentsRepares,etatSynchronisation:'verifie'};
+        };
+        if(universal)coverage.push(verifyCoverage(tf,candles,baseSync,nombre));
+        for(const unit of units){
           const duration=Market.TF_MS[unit];
           if(!duration)throw Error('Unité non supportée : '+unit);
           const count=Math.ceil((asOf-start)/duration)+301;
           if(count>50000)throw Error('Historique trop ancien : '+unit);
-          await sync(unit,count);
+          const result=await sync(unit,count);
+          if(universal){
+            const limit=Math.ceil((end-start)/duration)+300;
+            const rows=result.rows.filter(b=>b.t+duration<=end).slice(-limit);
+            coverage.push(verifyCoverage(unit,rows,result,limit));
+          }
         }
+        if(universal)return res.json({success:true,symbol,provider,tf,obtenues:candles.length,pgSynced:true,jours:+((end-start)/86400000).toFixed(1),coverage,researchEngine:'universal',publicationAutorisee:false});
         const verified=await MTF.prepare({candles,profiles,symbol,tf,provider,archive:repo,market:Market,quality:Quality,signals:Signals,allowVerifiedClosures:true,calendar,repairEvidence,sessionArchive});
         let qualification=null;
         // Never promote the research replay by itself. Only the independent

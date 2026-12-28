@@ -619,7 +619,7 @@
         const r = await api('/market/archive/sync', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ symbol: wfSymbol.trim(), tf: wfTf, provider: wfProvider, nombre: selected?Number(mtfLength):historyCount, multiTimeframe: !!(selected?.supplyDemand || selected?.srRetest), ...(selected && !selected.supplyDemand && !selected.srRetest ? {strategyId:selected.id}: {}) })
+          body: JSON.stringify({ symbol: wfSymbol.trim(), tf: wfTf, provider: wfProvider, nombre: selected?Number(mtfLength):historyCount, multiTimeframe: !!(selected?.supplyDemand || selected?.srRetest), ...(selected && !selected.supplyDemand && !selected.srRetest ? {strategyId:selected.id,...(selected.universal?{researchEngine:'universal',...researchSnapshot(selected)}:{})}: {}) })
         });
         const d = await r.json().catch(() => ({}));
         if (!r.ok || d.success === false) throw new Error(archiveSyncError(r,d,{symbol:wfSymbol.trim(),provider:wfProvider,tf:wfTf,requested:selected?Number(mtfLength):historyCount}));
@@ -819,13 +819,14 @@
                 if(switchScope){
                   setWfProvider('deriv');setWfTf('5m');setWfSymbol(choice.instrument);
                 }
+                if(!specialist&&!choice?.eligible&&Object.hasOwn(quantTimeframes,choice?.suggestedTriggerTf||''))setWfTf(choice.suggestedTriggerTf);
                 if(specialist&&(choice.eligible||switchScope)){
                   const long=specialist90dScope(switchScope?choice.instrument:wfSymbol);
                   setWfSource('archive');setMtfLength(long?'25920':'10000');
                 }else if(is90d)setMtfLength('2400');
               } },
               e('option', { value: '' }, !scope?'Choisir un instrument':!scoped?'Chargement des fiches…':scoped.error?'Chargement impossible':fiches.length?'Choisir une stratégie':'Aucune stratégie enregistrée'),
-              ...fiches.map(p => e('option', { key: p.id, value: p.id }, (p.titre || p.id) + (p.eligible ? '' : (p.supplyDemand||p.srRetest)&&p.instrument?' · test sur '+p.instrument+' M5':' · non admissible')))
+              ...fiches.map(p => e('option', { key: p.id, value: p.id }, (p.titre || p.id) + (p.eligible ? '' : (p.supplyDemand||p.srRetest)&&p.instrument?' · test sur '+p.instrument+' M5':p.suggestedTriggerTf?' · test en '+p.suggestedTriggerTf:' · non admissible')))
             )
           ),
           selected?.liaison && e('details',{className:'research-panel',style:{gridColumn:'1 / -1'},open:true},
@@ -881,7 +882,7 @@
             wfRunning ? 'Calcul walk-forward…' : partial90d?'Lancer le rejeu continu partiel (recherche)': (selected?.universal||selected?.srRetest||selected?.sourceV1||selected?.supplyDemand&&!sdManual)?'Lancer le rejeu de recherche':'Qualifier ma stratégie (Walk-Forward)'
           ),
           e('label',{style:{display:'grid',gap:4}},'Historique modèles intégrés',e('select',{className:'inp',value:historyLength,disabled:wfSyncing||wfRunning||qualifying||loopRunning,onChange:ev=>{setHistoryLength(ev.target.value);setQualResults(null);setLoopResults(null);setWfSyncMsg('');}},e('option',{value:'2400'},'2 400 bougies'),e('option',{value:'90d'},'90 jours continus cibles (1 000–50 000 bougies)'),e('option',{value:'50000'},'50 000 bougies maximum'))),
-          e('button', { type: 'button', className: 'btn ghost', disabled: batchBusy || wfSyncing || wfRunning || !wfSymbol.trim(), onClick: syncArchive },
+          e('button', { type: 'button', className: 'btn ghost', disabled: batchBusy || wfSyncing || wfRunning || !wfSymbol.trim() || (!!selected && !selected.eligible), onClick: syncArchive },
             wfSyncing ? 'Synchronisation…' : (selected?.supplyDemand||selected?.srRetest)?'Synchroniser M5/M15/H1/H4 ('+Number(mtfLength).toLocaleString('fr-FR')+')':(selected?'Synchroniser les unités de la fiche (':'Synchroniser l’archive (')+(selected?Number(mtfLength):historyCount).toLocaleString('fr-FR')+')'
           ),
           e('button', { type: 'button', className: 'btn ghost', disabled: batchBusy || qualifying || wfSyncing || !wfSymbol.trim(), onClick: runAutoQualify },
@@ -975,8 +976,8 @@
           e('button',{type:'button',className:'btn ghost sm',onClick:()=>{setWfCandidates(null);setWfRefresh(n=>n+1);}},'Recharger les fiches')),
         !weeklyOnly&&scoped?.blocage && e('div',{role:'status',className:'research-muted'},scoped.blocage.message,' ',
           e('button',{type:'button',className:'btn ghost sm',onClick:()=>setWfRefresh(n=>n+1)},'Revérifier les coûts')),
-        scoped && !scoped.error && !eligible.length && e('p',{className:'research-muted'}, fiches.some(p=>(p.supplyDemand||p.srRetest)&&p.instrument)
-          ?'Aucune fiche testable dans ce périmètre. Sélectionne une fiche proposant un test M5 pour passer automatiquement sur son instrument et en M5.'
+        scoped && !scoped.error && !eligible.length && e('p',{className:'research-muted'}, fiches.some(p=>((p.supplyDemand||p.srRetest)&&p.instrument)||p.suggestedTriggerTf)
+          ?'Aucune fiche testable dans ce périmètre. Sélectionne une fiche proposant un test pour passer à son unité de déclenchement déclarée.'
           :'Aucune stratégie testable sur cet instrument, ce fournisseur et cette unité.'),
         !weeklyOnly&&selected && !selected.eligible && e('p',{role:'status',className:'research-error'},
           (selected.titre||selected.id)+' ne peut pas être testée sur ce marché : '+(selected.motif||'contrat incomplet')),

@@ -14,6 +14,8 @@ test('walk-forward eligibility distinguishes draft, incomplete, wrong market/UT 
  assert.match(inspect(active,{...scope,provider:'yahoo'}).motif,/instrument ou fournisseur/);
  assert.match(inspect(active,{...scope,symbol:'frxXAGUSD'}).motif,/instrument ou fournisseur/);
  assert.match(inspect(active,{...scope,tf:'1h'}).motif,/déclenchement/);
+ assert.equal(inspect(active,{...scope,tf:'1h'}).suggestedTriggerTf,'5m');
+ assert.equal(inspect(active,{...scope,symbol:'frxXAGUSD',tf:'1h'}).suggestedTriggerTf,undefined);
  assert.match(inspect(active,scope,{etat:'retiree'}).motif,/version retirée/);
 });
 test('the actual candidate GET and POST use the same rejection before accessing history',async()=>{
@@ -21,7 +23,7 @@ test('the actual candidate GET and POST use the same rejection before accessing 
  const src=fs.readFileSync(require.resolve('../server'),'utf8');
  const code=src.slice(src.indexOf("const WFCandidate=require("),src.indexOf('// Prototype mathématique isolé'));
  const Registry={carteVersions:async()=>({}),derniere:async()=>null,verifierProfil:()=>({ok:false})};
- const Market={TF_MS:{'5m':300000},getCandles:()=>{historyReads++;throw Error('test interrompu après éligibilité');}};
+ const Market={TF_MS:{'5m':300000,'1h':3600000},getCandles:()=>{historyReads++;throw Error('test interrompu après éligibilité');}};
  let docs=[bad,active],historyReads=0,coutsConfigures=false;
  const Frais={configuration:()=>({}),fraisPour:()=>({connu:coutsConfigures})};
  new Function('app','requireAuth','limiteBacktest','loadAllStrategies','Market','Registry','Signals','createSession','setSessionCookie','clearSessionsForUser','require',
@@ -37,6 +39,8 @@ test('the actual candidate GET and POST use the same rejection before accessing 
  const choices=await run(base+'/candidates',{query:scope});
  assert.equal(choices.status,200);
  assert.deepEqual(choices.candidats.map(({id,eligible})=>[id,eligible]),[['trend',false],['good',true]]);
+ const mismatch=(await run(base+'/candidates',{query:{...scope,tf:'1h'}})).candidats.find(x=>x.id==='good');
+ assert.equal(mismatch.suggestedTriggerTf,'5m');assert.match(mismatch.motif,/déclenchement déclarée : 5m/);
  const r=await run(base,{body:{...scope,strategyIds:['trend']}});
  assert.equal(r.status,422);
  assert.ok(r.error.includes(choices.candidats[0].motif));

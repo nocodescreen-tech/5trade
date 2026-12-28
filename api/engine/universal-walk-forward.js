@@ -82,7 +82,7 @@ function decrire(doc, { symbol = '', provider = '', tf = '' } = {}) {
     eligible: !motif,
     universal: true,
     motif,
-    ...(motif?{code:units.motif?TIMEFRAME_UNSUPPORTED:TIMEFRAME_MISMATCH}:{}),
+    ...(motif?{code:units.motif?TIMEFRAME_UNSUPPORTED:TIMEFRAME_MISMATCH,...(!units.motif&&triggerMismatch?{suggestedTriggerTf:normalizeTf(compiled.plan.timeframeProfile?.roles?.trigger)}:{})}:{}),
     preparation: {
       id: ENGINE_ID,
       resume: `Moteur universel (${compiled.plan.stages.length} opérateurs : ${compiled.plan.stages.map((s) => s.operatorId).join(' → ')}).`
