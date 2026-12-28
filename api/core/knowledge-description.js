@@ -6,32 +6,59 @@ function validerFicheDescription(raw, source = null) {
   if (typeof raw !== 'string') throw new Error('Réponse IA non textuelle');
   const texte = raw.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
   let f;
-  try { f = JSON.parse(texte); } catch { throw new Error('JSON de stratégie invalide'); }
-  const invalide = () => { throw new Error('Fiche de stratégie incomplète ou invalide'); };
+  try { f = JSON.parse(texte); } catch { throw Object.assign(new Error('JSON de stratégie invalide'),{code:'KNOWLEDGE_FICHE_INVALID',field:'structure'}); }
+  const invalide = (champ='structure') => { throw Object.assign(new Error('Fiche de stratégie incomplète ou invalide : '+champ),{code:'KNOWLEDGE_FICHE_INVALID',field:champ}); };
   if (!f || typeof f !== 'object' || Array.isArray(f)) invalide();
   const nonVide = s => typeof s === 'string' && s.trim().length > 0;
-  for (const k of ['titre', 'resume', 'entree']) if (!nonVide(f[k])) invalide();
+  for (const k of ['titre', 'resume', 'entree']) if (!nonVide(f[k])) invalide(k);
   for (const k of ['invalidation', 'objectif', 'contexte']) {
-    if (!Object.hasOwn(f, k) || (f[k] !== null && !nonVide(f[k]))) invalide();
+    if (!Object.hasOwn(f, k) || (f[k] !== null && !nonVide(f[k]))) invalide(k);
   }
-  if (!Array.isArray(f.regles) || (source === null && !f.regles.length) || f.regles.some(r => !['R1','R2','R3','R4','R7','R8','R9'].includes(r))) invalide();
-  if (new Set(f.regles).size !== f.regles.length) invalide();
-  if (!Array.isArray(f.filtres) || f.filtres.some(r => !['volatilite','session','range','structure'].includes(r))) invalide();
-  if (![null,'scalping','intraday','swing'].includes(f.style)) invalide();
-  if (!Array.isArray(f.timeframes) || f.timeframes.some(t => typeof t !== 'string' || !/^\d+[mhd]$/.test(t))) invalide();
-  for (const k of ['concepts','motsCles']) if (!Array.isArray(f[k]) || f[k].some(t => !nonVide(t))) invalide();
-  if (f.seuilAlignes != null && (!Number.isInteger(f.seuilAlignes) || f.seuilAlignes < 1 || f.seuilAlignes > f.regles.length)) invalide();
-  if (f.seuilForce != null && (!Number.isFinite(f.seuilForce) || f.seuilForce < 0 || f.seuilForce > 1)) invalide();
+  if (!Array.isArray(f.regles) || (source === null && !f.regles.length) || f.regles.some(r => !['R1','R2','R3','R4','R7','R8','R9'].includes(r))) invalide('regles');
+  if (new Set(f.regles).size !== f.regles.length) invalide('regles');
+  if (!Array.isArray(f.filtres) || f.filtres.some(r => !['volatilite','session','range','structure'].includes(r))) invalide('filtres');
+  if (![null,'scalping','intraday','swing'].includes(f.style)) invalide('style');
+  if(source!==null&&Array.isArray(f.timeframes))f.timeframes=f.timeframes.map(t=>typeof t==='string'&&/^[MHDW]\d+$/.test(t)?t.slice(1)+t[0].toLowerCase():t);
+  if (!Array.isArray(f.timeframes) || f.timeframes.some(t => typeof t !== 'string' || !/^\d+[mhdw]$/.test(t))) invalide('timeframes');
+  for (const k of ['concepts','motsCles']) if (!Array.isArray(f[k]) || f[k].some(t => !nonVide(t))) invalide(k);
+  if (f.seuilAlignes != null && (!Number.isInteger(f.seuilAlignes) || f.seuilAlignes < 1 || f.seuilAlignes > new Set(f.timeframes).size)) invalide('seuilAlignes');
+  if (f.seuilForce != null && (!Number.isFinite(f.seuilForce) || f.seuilForce < 0 || f.seuilForce > 1)) invalide('seuilForce');
   if (source !== null) {
     const norm = x => x.replace(/\s+/g,' ').trim();
     for (const key of ['marches','objectifs','risques','conditionsNonImplementees','incertitudes']) {
-      if (!Array.isArray(f[key]) || f[key].some(x=>!nonVide(x))) invalide();
+      if (!Array.isArray(f[key]) || f[key].some(x=>!nonVide(x))) invalide(key);
     }
-    if (!Array.isArray(f.obligatoires) || f.obligatoires.some(r=>!f.regles.includes(r))) invalide();
+    if (!Array.isArray(f.obligatoires) || f.obligatoires.some(r=>!f.regles.includes(r))) invalide('obligatoires');
     if (!Array.isArray(f.preuves) || !f.preuves.length || f.preuves.some(p=>!p || !nonVide(p.extrait) ||
-        !nonVide(p.condition) || !norm(source).includes(norm(p.extrait)))) invalide();
+        !nonVide(p.condition) || !norm(source).includes(norm(p.extrait)))) invalide('preuves');
   }
   return JSON.stringify(f);
+}
+// Lossless source-preserving import for a formally sectioned document when
+// the AI cannot produce a validated extraction. This does not compile a rule.
+function extraireSectionsSource(source){
+  if(typeof source!=='string')return null;
+  const titre=(source.match(/^#\s+([^\r\n]+)$/m)?.[1]||source.trim().split(/\r?\n/,1)[0])?.trim();
+  if(!titre||titre.length>90)return null;
+  const markers=[...source.matchAll(/^(?:##\s+(?:\d+[.)]\s*)?|\d+[.)]\s+)([^\r\n]+)$/gm)];
+  if(markers.length<5)return null;
+  const sections=markers.map((m,i)=>({nom:m[1].trim(),texte:source.slice(m.index+m[0].length,markers[i+1]?.index??source.length).trim()}));
+  const normal=s=>s.normalize('NFD').replace(/\p{M}/gu,'').toLowerCase();
+  const select=re=>sections.filter(s=>re.test(normal(s.nom))&&s.texte);
+  const marches=select(/^marches? compatibles?$/),unites=select(/^(architecture )?multi-timeframe$|^unites de temps$/);
+  const entree=select(/^conditions d['’]achat|^conditions de vente|^conditions d['’]entree/);
+  const invalidation=select(/^invalidation$|^stop loss$/),objectifs=select(/^take profit$|^objectifs?$/);
+  if(!marches.length||!unites.length||!entree.length||!invalidation.length||!objectifs.length)return null;
+  const text=ss=>ss.map(s=>s.texte).join('\n\n');
+  const timeframes=[...new Set([...text(unites).matchAll(/\b([MHDW])\s*(\d+)\b/gi)].map(m=>m[2]+m[1].toLowerCase()))];
+  if(!timeframes.length)return null;
+  return {titre,resume:'Sections originales conservées ; extraction déterministe sans compilation des règles.',entree:text(entree),
+    invalidation:text(invalidation),objectif:text(objectifs),contexte:null,regles:[],filtres:[],style:null,timeframes,
+    seuilAlignes:null,seuilForce:null,concepts:[],motsCles:[],marches:marches.map(s=>s.texte),objectifs:objectifs.map(s=>s.texte),
+    risques:invalidation.map(s=>s.texte),obligatoires:[],conditionsNonImplementees:['Compilation des conditions originales non démontrée.'],
+    incertitudes:['Analyse IA indisponible : les sections sont conservées, pas validées pour exécution.'],
+    preuves:sections.filter(s=>s.texte).map(s=>({extrait:s.texte,condition:'Section source : '+s.nom})),
+    extractionMode:'sections_source_non_compilees'};
 }
 function normaliserMarchesDeclares(marchesBruts) {
   const liste = (Array.isArray(marchesBruts) ? marchesBruts : [marchesBruts])
@@ -89,4 +116,4 @@ function bilanExecutabilite(fiche, moteur) {
   };
 }
 
-module.exports = { validerFicheDescription, bilanExecutabilite, normaliserMarchesDeclares };
+module.exports = { validerFicheDescription, bilanExecutabilite, normaliserMarchesDeclares, extraireSectionsSource };

@@ -5387,7 +5387,7 @@ function tinyPng(W = 64, H = 40) {
     ok('une chaîne IA gratuite existe',
       /integrate\.api\.nvidia\.com/.test(sSrc) && /NVIDIA_MODELS/.test(sSrc));
     ok('la chaîne prend le relais, modèle après modèle',
-      /for \(const modele of modeles\)[\s\S]{0,1600}?appelNvidia\(modele, messages/.test(sSrc));
+      /for \(const modele of modeles\)[\s\S]{0,1600}?appelNvidia\(modele, (?:messages|promptCourant)/.test(sSrc));
     // Échéance globale : sans elle, cinq modèles à 45 s font une requête de
     // plusieurs minutes (mesuré : 180 s avant de rendre la main).
     ok('la cascade est bornée par une échéance globale',
@@ -5401,7 +5401,7 @@ function tinyPng(W = 64, H = 40) {
       !/appelDeepSeek/.test(sSrc) && !/DEEPSEEK_API_KEY/.test(sSrc),
       /DEEPSEEK/.test(sSrc) ? 'référence DeepSeek restante' : 'aucune');
     ok('un modèle en échec n\'interrompt pas la cascade',
-      /for \(const modele of modeles\) \{[\s\S]{0,2400}?catch \(e\) \{[\s\S]{0,260}?raisons\.push/.test(sSrc));
+      /for \(const modele of modeles\) \{[\s\S]{0,3400}?catch \(e\) \{[\s\S]{0,600}?raisons\.push/.test(sSrc));
     ok('les appels de secours sont marqués gratuits', /gratuit: true/.test(sSrc));
     ok('la sonde du secours est fermée par défaut', /IA_SELFTEST === '1'/.test(sSrc));
 

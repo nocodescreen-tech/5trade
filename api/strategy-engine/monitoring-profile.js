@@ -29,6 +29,7 @@ function profilDeclare(doc, profileFor) {
   const tf = normaliserUnites(raw);
   const stages = normaliserEtapes(m?.roleStages ?? doc.roleStages,p.regles || [],tf.timeframes);
   const manquants = [];
+  if(doc.sourceAnalysis?.extractionMode==='sections_source_non_compilees')manquants.push('Source importée, règles non compilées');
   const SpecialistScope=require('./specialist-source-scope');
   const specialistScope=SpecialistScope.decrire(doc);
   const specialistResearchOnly=Boolean(SpecialistScope.famille(doc));
