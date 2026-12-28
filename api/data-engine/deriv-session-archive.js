@@ -57,6 +57,27 @@ function storedReceipt(day,symbol,date,asOf){
  if(!meta)return null;
  return {...meta};
 }
+// Vendor row digests include unordered events and unrelated metadata. Keep
+// every original receipt immutable, but compare the *verified exact schedule*
+// rather than treating a different raw fingerprint as different trading hours.
+// A single corrupted receipt or any real change of hours remains fail-closed.
+function reconcileObservations(rows,symbol,date,asOf){
+ if(!rows.length)return {date,etat:'absent'};
+ const verified=rows.map(({receipt:row,receipt_sha256:sha256,observed_at,last_observed_at})=>{
+  const observedAt=Number(observed_at),lastObservedAt=last_observed_at==null?observedAt:Number(last_observed_at);
+  const meta=storedReceipt({date,row,sha256,observedAt,lastObservedAt},symbol,date,asOf);
+  return meta?{sha256,row:canonical(row),...meta}:null;
+ });
+ const empreintes=rows.map(r=>r.receipt_sha256).sort();
+ if(verified.some(x=>!x))return {date,etat:'non_verifie',empreintes};
+ const semantic=x=>hash([x.row.provider,x.row.source,x.row.date,x.row.symbol,x.row.market,x.row.responseDate,x.row.windows]);
+ const calendars=new Set(verified.map(semantic));
+ if(calendars.size!==1)return {date,etat:'contradictoire',empreintes};
+ verified.sort((a,b)=>b.lastObservedAt-a.lastObservedAt||a.sha256.localeCompare(b.sha256));
+ const chosen=verified[0];
+ return {date,etat:chosen.fresh?'archive':'perime',...chosen,
+  ...(verified.length>1?{equivalentReceipts:verified.length,calendarSha256:semantic(chosen),equivalentReceiptSha256s:empreintes.slice(0,20)}:{})};
+}
 function repository(sql){
  if(!sql)throw Object.assign(Error('PostgreSQL requis pour l’archive des séances.'),{status:503});
  async function init(){
@@ -85,13 +106,7 @@ function repository(sql){
    where symbol=${selected.symbol} and utc_day=any(${selected.dates}::text[]) order by utc_day,receipt_sha256`;
   return selected.dates.map(date=>{
    const rows=seen.filter(r=>r.utc_day===date);
-   if(!rows.length)return {date,etat:'absent'};
-   if(rows.length!==1)return {date,etat:'contradictoire',empreintes:rows.map(r=>r.receipt_sha256)};
-   const {receipt:row,receipt_sha256:sha256,observed_at,last_observed_at}=rows[0];
-   const observedAt=Number(observed_at),lastObservedAt=last_observed_at==null?observedAt:Number(last_observed_at);
-   const meta=storedReceipt({date,row,sha256,observedAt,lastObservedAt},selected.symbol,date,asOf);
-   if(!meta)return {date,etat:'non_verifie'};
-   return {date,etat:meta.fresh?'archive':'perime',sha256,row:canonical(row),...meta};
+   return reconcileObservations(rows,selected.symbol,date,asOf);
   });
  }
  return {init,save,read};
@@ -104,11 +119,11 @@ async function freshDay({repo,symbol,date,readDay=fetchDay,clock=Date.now}){
  let day=await read();
  const usable=d=>d?.etat==='archive'&&storedReceipt(d,symbol,date,clock())?.fresh===true;
  if(usable(day))return {...day,...storedReceipt(day,symbol,date,clock())};
- if(!day||!['absent','perime'].includes(day.etat))throw invalid('Reçu de séance contradictoire ou non vérifié.');
+ if(!day||!['absent','perime'].includes(day.etat))throw Object.assign(invalid('Reçu de séance '+(day?.etat==='contradictoire'?'contradictoire':'non vérifié')+' : '+date+'.'),{code:day?.etat==='contradictoire'?'SESSION_RECEIPT_CONFLICT':'SESSION_RECEIPT_INVALID'});
  const row=await readDay({symbol,date});
  await repo.save(row,{date,symbol,observedAt:clock()});
  day=await read();
- if(!usable(day))throw invalid('Relecture du reçu de séance non confirmée.');
+ if(!usable(day))throw Object.assign(invalid('Relecture du reçu de séance non confirmée : '+date+'.'),{code:day?.etat==='contradictoire'?'SESSION_RECEIPT_CONFLICT':'SESSION_RECEIPT_INVALID'});
  return {...day,...storedReceipt(day,symbol,date,clock())};
 }
 async function sync(selected,repo,{readDay=({symbol,date})=>fetchDay({symbol,date},{timeoutMs:6000}),clock=Date.now}={}){
@@ -159,7 +174,7 @@ function inspect(selected,days,raw,{macroObservations=null}={}){
   const meta=storedReceipt(receipt,symbol,date,selected.asOf);
   const valid=receipt?.etat==='archive'&&meta?.fresh===true;
   const day={date,etat:valid?'archive':receipt?.etat==='archive'?(meta?'perime':'non_verifie'):receipt?.etat??'absent',
-   ...(meta?{sha256:receipt.sha256,...meta,windows:receipt.row.windows}:
+   ...(meta?{sha256:receipt.sha256,...meta,windows:receipt.row.windows,...(receipt.equivalentReceipts?{equivalentReceipts:receipt.equivalentReceipts,calendarSha256:receipt.calendarSha256,equivalentReceiptSha256s:receipt.equivalentReceiptSha256s}:{})}:
     Array.isArray(receipt?.empreintes)?{empreintes:receipt.empreintes}:{}),
    clotures:0,ouvertAttendu:0,absentesPendantOuverture:0,fermeturesConfirmees:0,
    absentesNonVerifiees:0,presentsHorsSeance:0,presentsBorneFermeture:0,presentsHorsSeanceDetails:[],horsSeanceDetailsOmis:0};
@@ -195,4 +210,4 @@ function inspect(selected,days,raw,{macroObservations=null}={}){
   couvertureVerifiee:sessionsCompletes&&horsGrille===0&&summary.ouvertAttendu>0&&summary.absentesPendantOuverture===0&&summary.presentsHorsSeance===0,
   historySha256:hash(candles),summary,perDay,boundaryDiagnostic:{endpoint:'/api/backtest/imported-research/market-sessions/boundary-evidence',method:'GET',tf:'1m',requiresFreshCalendar:true,requiresExactTimestampUtcMs:true,exemptsCoverage:false,qualification:false},macroPilot:MacroPilot.audit(selected,candles,perDay,hash),macroObservationAudit:MacroObservations.audit(selected,candles,perDay,macroObservations),macroPointInTime:false,qualification:false,publication:false,ordres:false};
 }
-module.exports={repository,scope,sync,inspect,hash,freshDay,openForResearch,SYMBOLS,MAX_DAYS,MAX_SYNC_DAYS,MAX_SLOTS,RECEIPT_VERSION,TTL_MS};
+module.exports={repository,reconcileObservations,scope,sync,inspect,hash,freshDay,openForResearch,SYMBOLS,MAX_DAYS,MAX_SYNC_DAYS,MAX_SLOTS,RECEIPT_VERSION,TTL_MS};

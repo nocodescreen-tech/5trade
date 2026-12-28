@@ -82,24 +82,29 @@ async function inspect({market,symbol,provider,rows,step,quality,calendar=new Ma
           // A conflicting, stale-unrefreshed or unverifiable persistent receipt
           // cannot be bypassed with a second direct response.
           const saved=await Archive.freshDay({repo,symbol,date,readDay,clock});
-          const {sha256,receiptVersion,sourceWindow,observedAt,lastObservedAt,expiresAt,pointInTime}=saved;
+          const {sha256,receiptVersion,sourceWindow,observedAt,lastObservedAt,expiresAt,pointInTime,equivalentReceipts,calendarSha256,equivalentReceiptSha256s}=saved;
           return {row:saved.row,observation:{date,source:'archive_postgresql',sha256,receiptVersion,sourceWindow,
-            observedAt,lastObservedAt,expiresAt,pointInTime}};
+            observedAt,lastObservedAt,expiresAt,pointInTime,...(equivalentReceipts?{equivalentReceipts,calendarSha256,equivalentReceiptSha256s}:{})}};
         }
         // The current incomplete UTC day may be observed directly, but never
         // persisted as a closed historical day.
         return {row:await readDay(),observation:{date,source:'fournisseur_direct',observedAt:clock(),pointInTime:false}};
-      }).catch(()=>null));
+      }).catch(e=>({failure:{date,code:e?.code==='SESSION_RECEIPT_CONFLICT'?'SESSION_RECEIPT_CONFLICT':e?.code==='SESSION_RECEIPT_INVALID'?'SESSION_RECEIPT_INVALID':'SESSION_PROVIDER_UNAVAILABLE',reason:e?.code==='SESSION_RECEIPT_CONFLICT'?'horaires contradictoires dans les reçus PostgreSQL':e?.code==='SESSION_RECEIPT_INVALID'?'reçu PostgreSQL non vérifié':'lecture des séances fournisseur ou archive non confirmée'}})));
       await calendar.get(key);
     }));
   }
-  const observed=(await Promise.all(keys.map(date=>calendar.get(provider+':'+symbol+':'+date)))).filter(Boolean);
+  const lookedUp=await Promise.all(keys.map(date=>calendar.get(provider+':'+symbol+':'+date)));
+  const failures=lookedUp.flatMap((item,i)=>item?.failure?[item.failure]:!item?[{date:keys[i],code:'SESSION_PROVIDER_UNAVAILABLE',reason:'reçu de séance absent'}]:[]);
+  const observed=lookedUp.filter(item=>item&&!item.failure);
   const days=observed.map(item=>item.row??item);
   for(const span of spans){
     const receipt=attestGap({symbol,...span,days});
     if(receipt.ok)result.receipts.push({...receipt,calendarObservations:observed.filter(item=>item.observation&&Date.parse(item.observation.date+'T00:00:00Z')<span.to&&Date.parse(item.observation.date+'T00:00:00Z')+DAY>span.from).map(item=>item.observation)});
     else if(receipt.reason==='marche_ouvert_dans_le_trou')result.trousReels.push({...span,reason:'bougies absentes pendant une séance ouverte'});
-    else result.trousNonVerifies.push({...span,reason:'fermeture non attestée : '+receipt.reason});
+    else {
+      const failed=failures.filter(x=>Date.parse(x.date+'T00:00:00Z')<span.to&&Date.parse(x.date+'T00:00:00Z')+DAY>span.from);
+      result.trousNonVerifies.push({...span,reason:'fermeture non attestée : '+receipt.reason+(receipt.date?' ('+receipt.date+')':'')+(failed.length?' — '+failed.map(f=>f.date+' : '+f.reason).join('; '):''),calendarFailures:failed});
+    }
   }
   if(result.trousReels.length)result.reason='bougies absentes pendant une séance ouverte';
   else if(result.trousNonVerifies.length)result.reason='séances Deriv exactes indisponibles ou ambiguës';

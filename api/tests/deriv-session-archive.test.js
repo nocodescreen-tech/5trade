@@ -252,7 +252,7 @@ test('CI PostgreSQL receipt TTL revalidation preserves first observation and imm
   assert.equal(reread.etat,'archive');assert.equal(reread.sha256,first);assert.equal(reread.observedAt,observedAt);assert.equal(reread.lastObservedAt,next);
   assert.equal(reread.expiresAt,next+Sessions.TTL_MS);assert.equal(reread.pointInTime,false);
   await repo.save(interval(date,'10:00:00','11:00:00'),{date,symbol,observedAt:next});
-  assert.equal((await repo.read({symbol,dates:[date],asOf:next}))[0].etat,'contradictoire');
+  assert.equal((await repo.read({symbol,dates:[date],asOf:next+1}))[0].etat,'contradictoire');
  }finally{try{await sql`delete from deriv_research_session_observations where symbol=${symbol} and utc_day=${date}`;}finally{await sql.end({timeout:5});}}
 });
 
@@ -292,4 +292,35 @@ test('production or configured PostgreSQL unavailable: research cannot bypass ar
   assert.equal(requests,0);assert.equal(result.receipts.length,0);assert.equal(result.trousNonVerifies.length,1);
   assert.match(result.reason,/archive des reçus de séances indisponible/);
  }
+});
+
+test('Deriv reorders event metadata: identical verified session windows do not conflict',()=>{
+ const date='2026-12-25',symbol=scope.symbol,asOf=Date.parse('2026-12-28T02:00:00Z');
+ const make=events=>normalize({msg_type:'trading_times',echo_req:{trading_times:date},trading_times:{markets:[{name:'Forex',submarkets:[{symbols:[{
+  underlying_symbol:symbol,events,times:{open:['--'],close:['--']}
+ }]}]}]}},{date,symbol});
+ const events=[{dates:'2026-12-25',descrip:'Christmas Day'},{dates:'2026-12-31',descrip:'Closes early (at 22:00)'}];
+ const a=make(events),b=make([...events].reverse());assert.notEqual(a.providerRowSha256,b.providerRowSha256);
+ const wrap=(row,when)=>({receipt:row,receipt_sha256:Sessions.hash(row),observed_at:when,last_observed_at:when});
+ const observations=[wrap(a,asOf-1000),wrap(b,asOf-500)];
+ const resolved=Sessions.reconcileObservations(observations,symbol,date,asOf);
+ assert.equal(resolved.etat,'archive');assert.equal(resolved.equivalentReceipts,2);
+ assert.equal(resolved.sha256,Sessions.hash(b));assert.deepEqual(resolved.row.windows,[]);
+ assert.deepEqual(resolved.equivalentReceiptSha256s,observations.map(x=>x.receipt_sha256).sort());
+ assert.deepEqual(Sessions.reconcileObservations([...observations].reverse(),symbol,date,asOf),resolved);
+ const changed=wrap(interval(date,'10:00:00','11:00:00'),asOf-100);
+ assert.equal(Sessions.reconcileObservations([...observations,changed],symbol,date,asOf).etat,'contradictoire');
+ assert.equal(Sessions.reconcileObservations([...observations,{...changed,receipt_sha256:'0'.repeat(64)}],symbol,date,asOf).etat,'non_verifie');
+ assert.equal(Sessions.reconcileObservations([wrap(a,asOf+1000),observations[1]],symbol,date,asOf).etat,'non_verifie');
+ assert.equal(Sessions.reconcileObservations(observations,symbol,date,asOf+Sessions.TTL_MS).etat,'perime');
+});
+
+test('calendar gap errors preserve precise UTC day and conflicts without provider bypass',async()=>{
+ const G=require('../strategy-engine/research-session-gaps'),Q=require('../data-engine/quality');
+ const date='2026-12-25',start=Date.parse(date+'T00:00:00Z'),step=3600000,t=Date.parse('2026-12-28T02:00:00Z'),bars=[candle(start-step),candle(start+86400000)];
+ const market={providerById:()=>({id:'deriv',symbols:[{symbol:scope.symbol,kind:'forex'}],historicalSession:async()=>{throw Error('must not call provider');}})};
+ const result=await G.inspect({market,symbol:scope.symbol,provider:'deriv',rows:bars,step,quality:Q.analyserClotures(bars,{timeframe:'1h',maintenant:bars.at(-1).t+step,historique:true}),sessionArchive:{read:async()=>[{date,etat:'contradictoire'}]},clock:()=>t});
+ assert.equal(result.receipts.length,0);assert.equal(result.trousReels.length,0);
+ assert.equal(result.trousNonVerifies[0].from,start);assert.match(result.trousNonVerifies[0].reason,/2026-12-25.*contradictoires/);
+ assert.deepEqual(result.trousNonVerifies[0].calendarFailures,[{date,code:'SESSION_RECEIPT_CONFLICT',reason:'horaires contradictoires dans les reçus PostgreSQL'}]);
 });
