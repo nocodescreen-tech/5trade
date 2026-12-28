@@ -117,3 +117,22 @@ test('failed imports expose a safe classified reason without exposing source or 
   assert.doesNotMatch(s.erreur,/secret-provider-data|Description privée/);
  }
 });
+test('only an uncompiled preview can resume after provider recovery; saved records remain untouched',async()=>{
+ const db=memory(),saved=[];let fallback=true,calls=0;
+ const q=createKnowledgeQueue({db,analyze:async text=>{
+  calls++;const r=fixture(text);
+  if(fallback)r.fiche.extractionMode='sections_source_non_compilees';
+  return r;
+ },save:async s=>saved.push(s)});
+ const text='Une fiche structurée de recherche suffisamment longue.';
+ const preview=await q.enqueue('a',text,false);
+ await q.tick();await q.tick();assert.equal((await q.get('a',preview.id)).status,'completed');
+ const stored=await q.enqueue('a',text,true);
+ await q.tick();await q.tick();assert.equal(saved.length,1);
+ fallback=false;
+ assert.equal((await q.enqueue('a',text,true)).status,'completed');
+ const retry=await q.enqueue('a',text,false);assert.equal(retry.id,preview.id);assert.equal(retry.status,'queued');
+ await q.tick();await q.tick();
+ assert.equal((await q.get('a',preview.id)).resultat.fiche.extractionMode,undefined);
+ assert.equal(saved.length,1);assert.equal(calls,3);
+});

@@ -187,3 +187,24 @@ test('preferred structured model is selected only if configured and a 404 is not
  await assert.rejects(run([],{route:'description-strategie',preferKnowledgeModel:'c',json:true,valider:validerFicheDescription,deadline:Date.now()+120000}),e=>e.code==='KNOWLEDGE_AI_UNAVAILABLE');
  assert.deepEqual(calls,['c','a','b']);
 });
+test('explicit source role lines restore MTF independently of the provider JSON format and reject ambiguous declarations',()=>{
+ const {unitesSource}=require('../core/knowledge-description');
+ const source=ficheSource.replace('H4 : zones. H1 : biais. M15 : rejet. M5 : entrée.','- H4 : zones.\n- H1 : biais.\n- M15 : rejet.\n- M5 : entrée.\n\nUtiliser exclusivement des bougies clôturées.');
+ const mtf=unitesSource(source);
+ assert.deepEqual(mtf.timeframes,['4h','1h','15m','5m']);
+ assert.ok(mtf.roles.every(x=>source.includes(x.extrait)));
+ const f={...valid,regles:['R2','R3'],obligatoires:['R2','R3'],timeframes:{context:'H4',confirmation:'M15',trigger:'M5'},seuilAlignes:4,
+  marches:['Deriv'],objectifs:[],risques:[],conditionsNonImplementees:[],incertitudes:[],preuves:[{extrait:'Rejet haussier M15 clôturé et BOS M5.',condition:'Confirmation'}]};
+ const r=JSON.parse(validerFicheDescription(JSON.stringify(f),source));
+ assert.deepEqual(r.timeframes,mtf.timeframes);
+ assert.deepEqual(r.timeframesProvenance,mtf);
+ for(const malformed of [null,undefined,['H4 / H1'],['1m','1w'],{unknown:'bad'}])
+  assert.deepEqual(JSON.parse(validerFicheDescription(JSON.stringify({...f,timeframes:malformed}),source)).timeframes,mtf.timeframes);
+ assert.equal(unitesSource(source.replace('- H1 : biais.','- H1 : facultatif.')),null);
+ assert.equal(unitesSource(source.replace('- M15 : rejet.','- M15 : rejet ou M30.')),null);
+ assert.equal(unitesSource(source.replace('- M5 : entrée.','- M5 : entrée.\nNe pas utiliser W1.')),null);
+ assert.throws(()=>validerFicheDescription(JSON.stringify(f),source.replace('- H1 : biais.','- H1 : facultatif.')),e=>e.field==='timeframes');
+ // Other invalid fields and invented evidence are still rejected.
+ assert.throws(()=>validerFicheDescription(JSON.stringify({...f,regles:['R5']}),source),e=>e.field==='regles');
+ assert.throws(()=>validerFicheDescription(JSON.stringify({...f,preuves:[{extrait:'Faux',condition:'fake'}]}),source),e=>e.field==='preuves');
+});

@@ -59,7 +59,14 @@ function createKnowledgeQueue({db, analyze, save, now = Date.now, maxAttempts = 
       }
       const old = Object.values(jobs).find(j => j.owner === owner && j.hash === hash);
       if (old) {
-        if (old.status === 'failed') {
+        const reanalyserApercu=old.status==='completed'&&old.enregistrer===false&&old.sections.some(s=>s.result?.fiche?.extractionMode==='sections_source_non_compilees');
+        if(reanalyserApercu){
+          // Only previews can be reanalysed with the same identity. Never overwrite
+          // an already saved strategy or reprocess previously validated sections.
+          for(const s of old.sections)if(s.result?.fiche?.extractionMode==='sections_source_non_compilees'){s.result=null;s.attempts=0;}
+          old.result=null;
+        }
+        if (old.status === 'failed'||reanalyserApercu) {
           old.status = 'queued'; old.error = null; old.nextAt = now(); old.leaseUntil = 0;
           for (const s of old.sections) if (!s.result) s.attempts = 0;
           old.publishAttempts = 0; old.updatedAt = now();
