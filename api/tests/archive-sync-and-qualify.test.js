@@ -186,3 +186,36 @@ it('returns a successful archive only after exact PostgreSQL reread',async(t)=>{
  await app.routes['/api/market/archive/sync']({body:{symbol:'frxXAUUSD',provider:'deriv',tf:'5m',nombre:500}},res);
  assert.equal(res.statusCode,200);assert.equal(res.body.success,true);assert.equal(res.body.pgSynced,true);assert.equal(res.body.obtenues,500);assert.equal(res.body.archiveParity.status,'identical');assert.equal(emit.mock.calls.length,1);
 });
+
+it('synchronizes compiled research-only cards across all declared units without operational qualification',async(t)=>{
+ const DB=require('../core/db'),H=require('../sources/historique'),A=require('../data-engine/provider-candles');
+ const U=require('../engine/universal-walk-forward');
+ const doc={id:'future',title:'EMA RSI',type:'strategy',source:'decrite',actif:false,marches:['synthetique:deriv'],
+   content:'Contexte H1 : EMA 9/21. Déclenchement M15 : RSI et retest de zone avec stop structurel et objectif 2R.',
+   sourceAnalysis:{preuvesProvenance:'sections-indexees-source-v1'},
+   structured:{conditionsNonImplementees:['Contrat exact des conditions sources non démontré (analyse indexée).']},
+   timeframeProfile:{required:['H1','M15'],roles:{context:'H1',setup:'M15',confirmation:'M15',trigger:'M15'}}};
+ const scope={symbol:'R_75',provider:'deriv',tf:'15m'};
+ const candidate=U.decrire(doc,scope);
+ assert(candidate.eligible);
+ let qualifies=0,reads=[],byUnit={};
+ t.mock.method(DB,'isPg',()=>true);
+ t.mock.method(H,'telecharger',async({tf,nombre,provider})=>{
+   reads.push(tf);const step=TF_MS[tf],end=Math.floor(Date.now()/step)*step;
+   byUnit[tf]=Array.from({length:nombre},(_,i)=>({t:end-(nombre-i)*step,o:100,c:100.1,h:100.3,l:99.9,closed:true,provider}));
+   return {provider};
+ });
+ t.mock.method(H,'charger',(_provider,_symbol,unit)=>byUnit[unit]);
+ t.mock.method(A,'repository',()=>({init:async()=>{},write:async()=>({ok:true}),read:async(_s,unit,_p,{limite,jusqua})=>byUnit[unit].filter(b=>b.t<=jusqua).slice(-limite)}));
+ const app=makeMockApp();registerArchiveSyncRoutes(app,{loadAllStrategies:async()=>[doc],qualifyExact:async()=>{qualifies++;throw Error('never');}});
+ const request={...scope,nombre:2400,strategyId:doc.id,researchEngine:'universal',ficheSha256:candidate.liaison.ficheSha256};
+ for(const [body,status] of [[{...request,ficheSha256:'stale'},409],[{...request,tf:'5m'},422],[{...request,symbol:'frxXAUUSD'},422]]){
+   const rejected=makeMockRes();await app.routes['/api/market/archive/sync']({body},rejected);assert.equal(rejected.statusCode,status,rejected.body.error);
+ }
+ assert.deepEqual(reads,[]);
+ const res=makeMockRes();await app.routes['/api/market/archive/sync']({body:request},res);
+ assert.equal(res.statusCode,200,res.body.error);assert.equal(res.body.researchEngine,'universal');
+ assert.equal(res.body.publicationAutorisee,false);assert.equal(res.body.obtenues,2400);
+ assert.deepEqual(reads,['15m','1h']);assert.equal(qualifies,0);assert.equal(doc.actif,false);
+ assert(res.body.coverage.every(c=>c.etatSynchronisation==='verifie'));
+});

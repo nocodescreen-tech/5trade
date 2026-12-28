@@ -48,7 +48,7 @@ function decrire(doc){
 
 function choix(doc,replay,exact){
  const liaison=decrire(doc);
- if(!liaison)return {id:doc.id,titre:doc.title||doc.id,eligible:exact.ok,motif:exact.motif,blocages:exact.blocages||[],conditionsNonImplementees:exact.profil?.nonImplementees||[],reviewBlockers:doc.knowledgeReview?.blocages||[]};
+ if(!liaison)return {id:doc.id,titre:doc.title||doc.id,eligible:exact.ok,motif:exact.motif,...(exact.suggestedTriggerTf?{suggestedTriggerTf:exact.suggestedTriggerTf}:{}),blocages:exact.blocages||[],conditionsNonImplementees:exact.profil?.nonImplementees||[],reviewBlockers:doc.knowledgeReview?.blocages||[]};
  return replay?{...replay,liaison}:{id:doc.id,titre:doc.title||doc.id,eligible:false,motif:liaison.manquantsExact[0],liaison};
 }
 module.exports={decrire,choix,empreinte};

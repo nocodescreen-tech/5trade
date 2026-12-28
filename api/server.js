@@ -4434,7 +4434,7 @@ app.get('/api/backtest/walk-forward/candidates',requireAuth,async(req,res)=>{
       try{
         const exact=WFCandidate.inspecter(doc,{symbol,provider,tf},Signals.profilDepuisStrategie,versions?.[doc.id]);
         const chosen=require('./strategy-engine/specialist-research-bridge').choix(doc,specById.get(doc.id),exact);
-        if(!chosen.eligible && !chosen.liaison){
+        if(!chosen.eligible && !chosen.liaison && !chosen.suggestedTriggerTf){
           try{
             const uni=UniversalWalkForward.decrire(doc,{symbol,provider,tf});
             if(uni) return {...uni,blocages:[...new Set([...(uni.blocages||[]),...(chosen.blocages||[])])],conditionsNonImplementees:chosen.conditionsNonImplementees,reviewBlockers:chosen.reviewBlockers};
