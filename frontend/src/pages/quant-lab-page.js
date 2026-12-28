@@ -169,7 +169,7 @@
       const diagnostics=rows.map(([label,v])=>e('div',{key:label,style:{display:'flex',justifyContent:'space-between',gap:8,padding:'6px 0',borderBottom:'1px solid var(--border)'}},e('span',null,label),e('strong',null,reportNum(v,0))));
       if(d?.openRejections){
         diagnostics.push(e('h5',{key:'opening'},'Pourquoi les entrées ont été refusées'));
-        for(const [label,v] of [['Stop franchi ou risque invalide',d.openRejections.invalidRisk],['Premier objectif déjà dépassé',d.openRejections.pastFirstTarget],['Gain potentiel inférieur à deux fois le risque',d.openRejections.below2R],...(Number.isFinite(d.openRejections.unavailableTarget)?[['Objectif de sortie non disponible',d.openRejections.unavailableTarget]]:[])])diagnostics.push(paragraph(label+' : '+reportNum(v,0),label));
+        for(const [label,v] of [['Stop franchi ou risque invalide',d.openRejections.invalidRisk],['Premier objectif déjà dépassé',d.openRejections.pastFirstTarget],['Gain potentiel inférieur à deux fois le risque',d.openRejections.below2R],...(Number.isFinite(d.openRejections.unavailableTarget)?[['Objectif de sortie non disponible',d.openRejections.unavailableTarget]]:[]),...(Number.isFinite(d.openRejections.costAbove15Percent)?[['Coût non documenté ou supérieur à 15 % du risque',d.openRejections.costAbove15Percent]]:[])])diagnostics.push(paragraph(label+' : '+reportNum(v,0),label));
       }
       for(const [reason,v] of Object.entries(d?.byReason||{}).sort((a,b)=>b[1]-a[1]))diagnostics.push(paragraph(reason+' : '+reportNum(v,0)+' clôtures',reason));
       if(Object.keys(d?.byStage||{}).length){
@@ -545,7 +545,7 @@
         return;
       }
       if(is90d&&!ready90d){setWfError('Finalisez la synchronisation attestée de 90 jours avant le rejeu.');return;}
-      if (!selected.eligible || scoped?.blocage || (selected.supplyDemand && sdManual && !sdReady)) return;
+      if (!selected.eligible || scoped?.blocage || (selected.supplyDemand && !selected.sourceV1 && sdManual && !sdReady)) return;
       setWfRunning(true);
       setWfError('');
       setWfResult(null);
@@ -561,7 +561,7 @@
             strategyIds: [selected.id],
             ...(regleRechercheId?{regleRechercheId}:{}),
             ...((selected.supplyDemand||selected.srRetest)?{strategyId:selected.id,...researchSnapshot(selected)}:{}),
-            ...(selected.supplyDemand&&sdManual?{reglages:{
+            ...(selected.supplyDemand&&!selected.sourceV1&&sdManual?{reglages:{
               pivot:sdNumber('pivot'),baseAtrMax:sdNumber('baseAtrMax'),rejetMecheRatio:sdNumber('rejetMecheRatio'),
               atrStopUT:sdSettings.atrStopUT,modeEntree:sdSettings.modeEntree,seuilRetestAtr:sdNumber('seuilRetestAtr'),
               delaiRetestM5:sdNumber('delaiRetestM5'),sorties:sdExits}}:{}),
@@ -843,7 +843,8 @@
             e('strong',null,is90d?'Protocole MTF recommandé · 30 jours / 7 jours':'Diagnostic historique limité'),
             e('p',null,is90d?'Synchronisation préalable requise pour les 90 jours. Si une interruption non réparable existe, le moteur peut proposer un suffixe continu attesté, sans inventer de bougies.':'Les fenêtres courtes peuvent manquer de configurations H4/H1. Un diagnostic sur 2 400 M5 utilise 2 fenêtres de 1 200 / 600 bougies, non un protocole de 30 jours. Le seuil de 20 trades reste inchangé.'),
             can90d&&!is90d&&e('button',{type:'button',className:'btn ghost',disabled:wfRunning||wfSyncing,onClick:()=>{setWfSource('archive');setMtfLength('25920');setWfResult(null);setWfSyncMsg('');setWfError('');}},'Préparer le protocole MTF 90 jours')),
-          selected?.supplyDemand && e('fieldset',{style:{gridColumn:'1 / -1',padding:10}},
+          selected?.sourceV1&&e('fieldset',{style:{gridColumn:'1 / -1',padding:10}},e('legend',null,'Contrat source V1.0 · recherche'),e('p',null,selected.preparation?.resume),e('ul',null,(selected.preparation?.assumptions||[]).map((a,i)=>e('li',{key:i},a))),e('p',null,'Utiliser l’archive attestée de 90 jours pour le protocole 30 jours / 7 jours. Un historique court ne constitue qu’un diagnostic. La qualification opérationnelle n’est pas autorisée par ce rejeu.')),
+          selected?.supplyDemand && !selected.sourceV1 && e('fieldset',{style:{gridColumn:'1 / -1',padding:10}},
             e('legend',null,'Préparation automatique Supply/Demand'),
             e('p',{className:'research-muted'},'Le système prépare une variante de recherche. Les hypothèses ci-dessous ne sont pas écrites dans ta fiche et ne s’appliquent ni aux alertes ni aux ordres.'),
             !sdManual&&e('p',null,selected.preparation?.resume),
@@ -872,8 +873,8 @@
               sdSettings.modeEntree==='retest'&&sdField('delaiRetestM5','Délai du retest (1–12 M5)'),
               sdField('tp1','Part au TP1 (%)'),sdField('tp2','Part au TP2 (%)'),sdField('tp3','Part au TP3 (%)')),
             sdManual&&!sdReady&&e('p',{role:'status'},'Complète les champs applicables. Les trois parts doivent totaliser 100 %, avec une part au TP2 ou TP3.')),
-          e('button', { type: 'submit', className: 'btn primary', disabled: batchBusy || wfRunning || wfSyncing || (is90d&&!ready90d) || selected?.eligible !== true || !!scoped?.blocage || (selected?.supplyDemand && sdManual && !sdReady) },
-            wfRunning ? 'Calcul walk-forward…' : partial90d?'Lancer le rejeu continu partiel (recherche)': (selected?.srRetest||selected?.supplyDemand&&!sdManual)?'Lancer le rejeu de recherche':'Qualifier ma stratégie (Walk-Forward)'
+          e('button', { type: 'submit', className: 'btn primary', disabled: batchBusy || wfRunning || wfSyncing || (is90d&&!ready90d) || selected?.eligible !== true || !!scoped?.blocage || (selected?.supplyDemand && !selected.sourceV1 && sdManual && !sdReady) },
+            wfRunning ? 'Calcul walk-forward…' : partial90d?'Lancer le rejeu continu partiel (recherche)': (selected?.srRetest||selected?.sourceV1||selected?.supplyDemand&&!sdManual)?'Lancer le rejeu de recherche':'Qualifier ma stratégie (Walk-Forward)'
           ),
           e('label',{style:{display:'grid',gap:4}},'Historique modèles intégrés',e('select',{className:'inp',value:historyLength,disabled:wfSyncing||wfRunning||qualifying||loopRunning,onChange:ev=>{setHistoryLength(ev.target.value);setQualResults(null);setLoopResults(null);setWfSyncMsg('');}},e('option',{value:'2400'},'2 400 bougies'),e('option',{value:'90d'},'90 jours continus cibles (1 000–50 000 bougies)'),e('option',{value:'50000'},'50 000 bougies maximum'))),
           e('button', { type: 'button', className: 'btn ghost', disabled: batchBusy || wfSyncing || wfRunning || !wfSymbol.trim(), onClick: syncArchive },

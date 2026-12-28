@@ -5,7 +5,7 @@ const assert=require('node:assert/strict'),crypto=require('node:crypto'),fs=requ
 const {performance}=require('node:perf_hooks');
 const {runIsolated,EXPERIMENTAL_BUDGET}=require('../engine/walk-forward-worker');
 const W=require('../engine/supply-demand-walk-forward'),SR=require('../engine/sr-retest-research'),S=require('../engine/supply-demand-research');
-const kind=process.argv[2],mode=process.argv[3];
+const selectedKind=process.argv[2],sourceV1=selectedKind==='supply-demand-v1',kind=sourceV1?'supply-demand':selectedKind,mode=process.argv[3];
 assert.ok(['supply-demand','sr-retest'].includes(kind));
 assert.ok(['--require-cgroup','--local','--require-cgroup-10k','--local-10k'].includes(mode));
 const tenK=mode.endsWith('-10k'),requireCgroup=mode.startsWith('--require-cgroup');
@@ -24,13 +24,13 @@ for(const k of ['H4','H1','M15']){
  for(let i=0;i<all.length;i+=factor){const b=all.slice(i,i+factor);rows.push({t:b[0].t,o:b[0].o,h:Math.max(...b.map(x=>x.h)),l:Math.min(...b.map(x=>x.l)),c:b.at(-1).c,closed:true,provider:'deriv',v:0});}
  series[k]=rows.slice(-(Math.ceil(n/factor)+100));
 }
-const train=Math.floor(n*.4),test=Math.floor(n*.15),maxFolds=Math.min(20,Math.floor((n-train)/test));
-assert.deepEqual([train,test,maxFolds],tenK?[4000,1500,4]:[10368,3888,4]);
-const doc={id:'bench',title:'Synthetic benchmark only',content:'Synthetic fixture, no strategy claim'},fees={parSymbole:{R_75:{spread:.2,commissionPct:0,glissement:.05}}};
-const reglages=kind==='sr-retest'?{params:SR.PREFS,sorties:SR.PREFS.sorties}:W.preparer().reglages;
+const train=sourceV1&&!tenK?8640:Math.floor(n*.4),test=sourceV1&&!tenK?2016:Math.floor(n*.15),maxFolds=Math.min(20,Math.floor((n-train)/test));
+assert.deepEqual([train,test,maxFolds],tenK?[4000,1500,4]:sourceV1?[8640,2016,8]:[10368,3888,4]);
+const doc=sourceV1?{id:'bench',title:'Supply & Demand MTF V1.0',content:fs.readFileSync(require('node:path').join(__dirname,'../tests/fixtures/supply-demand-mtf-v1.md'),'utf8')}:{id:'bench',title:'Synthetic benchmark only',content:'Synthetic fixture, no strategy claim'},fees={parSymbole:{R_75:{spread:.2,commissionPct:0,glissement:.05}}};
+const reglages=kind==='sr-retest'?{params:SR.PREFS,sorties:SR.PREFS.sorties}:W.preparer(undefined,sourceV1?doc:undefined).reglages;
 // Full JSON output snapshots measured on the unchanged worker at base
 // 66d9ba6c, before resource-only changes, not an expected performance claim.
-const expected=(tenK?{'supply-demand':'dd36ee19ac689aa184bdb0df13ba40bbf59c328ddf94cfb5e92d498f0e529a26',
+const expected=sourceV1&&!tenK?'7e59c5eafb745c8cf80a6f678dbd46bcfc09e2ad3a04201397a4e850f404313c':(tenK?{'supply-demand':'dd36ee19ac689aa184bdb0df13ba40bbf59c328ddf94cfb5e92d498f0e529a26',
  'sr-retest':'f202e50365329e8561dc7b2e8d19047f1338a3a0a22881836bd8ef2c2824f696'}:
  {'supply-demand':'ad8cdb74defbc88d53cc7156b932665ed24a76c4bc8bce2098b76b62710e2a33',
  'sr-retest':'fcc03f6d2888180e257a0cef67a829768c342a9463bc4a5143b8ec5545f7cea8'})[kind];
@@ -67,7 +67,7 @@ const start=performance.now(),cpu=process.cpuUsage(),input={kind,series,symbol:'
   // full-result fingerprint over every pre-existing field, and independently
   // require the new stage counts to account for all legacy rejected closures.
   const legacy=structuredClone(result);
-  if(kind==='supply-demand'){
+  if(kind==='supply-demand'&&!sourceV1){
    // v3 changes only a previously rejected nonpositive TP3 boundary. This
    // frozen benchmark has no such candidate. Restore *only* the versioned
    // identities after checking the new identities, so the original full
@@ -100,14 +100,14 @@ const start=performance.now(),cpu=process.cpuUsage(),input={kind,series,symbol:'
   const fullDigest=crypto.createHash('sha256').update(JSON.stringify(result)).digest('hex');
   const wallMs=Math.round(performance.now()-start),cpuMs=Math.round((usage.user+usage.system)/1000);
   const rssMax=process.resourceUsage().maxRSS*1024,cgroupMax=memoryPeak();
-  console.log(JSON.stringify({fixture:'synthetic-not-market',kind,n,train,test,maxFolds,scope:Object.fromEntries(Object.entries(series).map(([k,v])=>[k,v.length])),
+  console.log(JSON.stringify({fixture:'synthetic-not-market',kind:selectedKind,n,train,test,maxFolds,scope:Object.fromEntries(Object.entries(series).map(([k,v])=>[k,v.length])),
    digest,expected,fullDigest,wallMs,cpuMs,initialRssBytes:initialRss,peakSampledRssBytes:peakRss,peakProcessRssBytes:rssMax,peakCgroupBytes:cgroupMax,
    cgroupLimitBytes:memoryLimit(),cpuQuota:cpuLimit(),heartbeat:beats,maxLagMs:Math.round(maxLag),overheadBytes:reserve.length,
    trainingIntegrity:result.folds.map(f=>f.training[0].integrity),oos:result.outOfSample.n,publication:result.publicationAutorisee}));
-  assert.equal(digest,expected,'full original-field parity with unchanged baseline');
-  if(kind==='supply-demand')assert.equal(fullDigest,tenK?'eb37f443139e1229a7d49e6f094905bf40e7b4de7af7099399255b25a15b88d5':'bc82143dcfed974dd6357be07b1b2e04df32de5e1a3c9f302878de80a034c9d5','full v3 result including versioned identity');
+  if(!sourceV1||!tenK)assert.equal(digest,expected,'full original-field parity with unchanged baseline');
+  if(kind==='supply-demand'&&!sourceV1)assert.equal(fullDigest,tenK?'eb37f443139e1229a7d49e6f094905bf40e7b4de7af7099399255b25a15b88d5':'bc82143dcfed974dd6357be07b1b2e04df32de5e1a3c9f302878de80a034c9d5','full v3 result including versioned identity');
   if(kind==='sr-retest')assert.equal(fullDigest,tenK?'ea9362554ebcafa1bc0c4e6d96927293897cb880694afd7a74e8409116f47cd4':'444d6a2b342fd41c2e47d393f20409118adac8c2c8b63627e64a2e166a80a442','full augmented result parity');
-  assert.equal(result.ok,true);assert.equal(result.folds.length,4);
+  assert.equal(result.ok,true);assert.equal(result.folds.length,sourceV1&&!tenK?8:4);
   assert.ok(result.folds.every(f=>f.training[0].integrity===true));
   assert.equal(result.publicationAutorisee,false);assert.equal(result.selectionAppliedToLive,false);
   assert.ok(beats>0&&maxLag<=500,'responsive event loop');

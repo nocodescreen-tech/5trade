@@ -3,6 +3,7 @@ const DB=require('../core/db');
 const D=require('../data-engine/specialist-archive-90d');
 const Instruments=require('../core/instruments-actifs');
 const Policy=require('../engine/signal-policy');
+const V1=require('../engine/supply-demand-mtf-v1');
 function register(app,{requireAuth,getQueue,listStrategies,clock=Date.now,active=Instruments.obtenirActifs,receiptStore=()=>D.receiptsRepository(DB.client())}){
  const creating=new Set();
  async function status(owner,id,queue){
@@ -20,7 +21,7 @@ function register(app,{requireAuth,getQueue,listStrategies,clock=Date.now,active
   const owner=req.session?.username,b=req.body||{},queue=getQueue();
   if(!owner)return res.status(401).json({success:false,error:'Session requise.'});
   if(!DB.isPg()||!queue?.describe().persistent)return res.status(503).json({success:false,error:'File PostgreSQL indisponible.'});
-  if(b.provider!=='deriv'||b.tf!=='5m'||typeof b.symbol!=='string'||!D.scope.test(b.symbol)||!Policy.activeMatch({symbol:b.symbol,provider:'deriv'},active())||
+  if(b.provider!=='deriv'||b.tf!=='5m'||typeof b.symbol!=='string'||!D.scope.test(b.symbol)||
    typeof b.strategyId!=='string'||!b.strategyId||b.strategyId.length>120)return res.status(422).json({success:false,error:'90 jours : fiche S/R ou Supply/Demand, indice Volatility Deriv actif et M5 requis.'});
   if(creating.has(owner))return res.status(429).json({success:false,error:'Préparation déjà en cours.'});
   creating.add(owner);
@@ -28,6 +29,8 @@ function register(app,{requireAuth,getQueue,listStrategies,clock=Date.now,active
    const doc=(await listStrategies()).find(x=>x.id===b.strategyId);
    if(!doc||(!require('../engine/supply-demand-walk-forward').correspond(doc)&&!require('../engine/sr-retest-research').correspond(doc)))
      return res.status(422).json({success:false,error:'Fiche spécialiste non reconnue.'});
+   if(V1.matchesTitle(doc)?!V1.matches(doc)||!V1.SCOPE.test(b.symbol):!Policy.activeMatch({symbol:b.symbol,provider:'deriv'},active()))
+    return res.status(422).json({success:false,error:'Instrument hors du périmètre de la fiche de recherche.'});
    const p=D.makePlan(b.symbol,clock());
    const existing=await DB.client()`select id,payload from background_jobs where queue='research-history' and status in ('pending','running') and payload->>'owner'=${owner} order by created_at desc limit 1`;
    if(existing.length){if(existing[0].payload.symbol!==b.symbol)return res.status(429).json({success:false,error:'Une autre archive 90 jours est en cours.'});return res.status(202).json(await status(owner,existing[0].id,queue));}

@@ -10,6 +10,11 @@ async function calculate(input){
  if(kind==='supply-demand'||kind==='sr-retest'){
   const SR=require('./sr-retest-research');
   const W=require('./supply-demand-walk-forward');
+  const V1=require('./supply-demand-mtf-v1');
+  if(kind==='supply-demand'&&V1.matchesTitle(input.doc)){
+   if(!V1.matches(input.doc)||!V1.SCOPE.test(input.symbol)||input.reglages?.params?.version!==V1.ID||JSON.stringify(input.reglages.sorties)!=='[30,70,0]')throw Error('Contrat source V1.0 invalide');
+   return W.executer({...input,prepareInspect:V1.prepareReplayInspector,engineId:V1.ID,entryPlan:V1.entryPlan});
+  }
   return W.executer({...input,...(kind==='sr-retest'?{prepareInspect:SR.prepareReplayInspector,engineId:SR.PREFS.id}:{})});
  }
  if(kind!==undefined)throw Error('Type de rejeu inconnu');

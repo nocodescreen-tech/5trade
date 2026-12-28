@@ -35,6 +35,7 @@ jobs:
           docker run --rm --network none --cpus=0.25 --memory=384m --memory-swap=384m --entrypoint node 5trade-rc:ci api/tools/check-specialist-90d-envelope.cjs sr-retest --require-cgroup-10k
           docker run --rm --network none --cpus=0.25 --memory=384m --memory-swap=384m --entrypoint node 5trade-rc:ci api/tools/check-specialist-90d-envelope.cjs supply-demand --require-cgroup
           docker run --rm --network none --cpus=0.25 --memory=384m --memory-swap=384m --entrypoint node 5trade-rc:ci api/tools/check-specialist-90d-envelope.cjs sr-retest --require-cgroup
+          docker run --rm --network none --cpus=0.25 --memory=384m --memory-swap=384m --entrypoint node 5trade-rc:ci api/tools/check-specialist-90d-envelope.cjs supply-demand-v1 --require-cgroup
       - name: Start isolated database and application
         run: |
           docker network create 5trade-ci
