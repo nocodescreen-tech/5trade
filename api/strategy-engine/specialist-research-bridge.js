@@ -2,8 +2,12 @@
 
 const SR=require('../engine/sr-retest-research');
 const SD=require('../engine/supply-demand-walk-forward');
+const V1=require('../engine/supply-demand-mtf-v1');
 
 const families=[
+ {id:'supply-demand',title:V1.matchesTitle.bind(null),engine:{correspond:V1.matches},settingsVersion:V1.ID,missing:[
+  'Interprétation V1.0 de recherche versionnée ; hypothèses de fraîcheur, de départ et de coût à valider séparément.',
+ ]},
  {
   id:'sr-retest',title:/^s\s*\/\s*r retest indices synthétiques deriv$/iu,engine:SR,
   settingsVersion:SR.PREFS.id,
@@ -27,7 +31,7 @@ const families=[
 function famille(doc){
  if(!doc?.id||(doc.type&&doc.type!=='strategy'))return null;
  const title=String(doc.title||'').trim().replace(/\s+/g,' ');
- return families.find(f=>f.title.test(title))||null;
+ return families.find(f=>typeof f.title==='function'?f.title(doc):f.title.test(title))||null;
 }
 const empreinte=doc=>SD.hash([doc.id,doc.title,doc.content]);
 function decrire(doc){

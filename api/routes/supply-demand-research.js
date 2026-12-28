@@ -3,6 +3,7 @@ const Research=require('../engine/supply-demand-research');
 const Instruments=require('../core/instruments-actifs');
 const Policy=require('../engine/signal-policy');
 const W=require('../engine/supply-demand-walk-forward');
+const V1=require('../engine/supply-demand-mtf-v1');
 const SR=require('../engine/sr-retest-research');
 const Worker=require('../engine/walk-forward-worker');
 const Fees=require('../core/frais');
@@ -72,7 +73,8 @@ module.exports=function monter(app,{requireAuth,Market,actifs=Instruments.obteni
   const engine=sr?SR:W;
   const b=req.body||{};
   const {symbol,source,strategyId}=b;
-  if(!covered(b,engine.scope)||!['live','archive'].includes(source)||typeof strategyId!=='string'||!strategyId||strategyId.length>120)
+  const v1Scope=!sr&&b.provider==='deriv'&&b.tf==='5m'&&V1.SCOPE.test(symbol);
+  if((!covered(b,engine.scope)&&!v1Scope)||!['live','archive'].includes(source)||typeof strategyId!=='string'||!strategyId||strategyId.length>120)
    return res.status(422).json({success:false,error:'Fiche enregistrée, indice synthétique Deriv actif et M5 requis.'});
   if(running)return res.status(429).json({success:false,error:'Recherche Supply/Demand déjà en cours.'});
   running=true;
@@ -80,6 +82,8 @@ module.exports=function monter(app,{requireAuth,Market,actifs=Instruments.obteni
    if(sr&&(b.reglages!==undefined||b.regleRechercheId!==undefined))throw Error('La variante S/R de recherche est figée et versionnée.');
    const doc=(await listStrategies()).find(d=>d.id===strategyId&&engine.correspond(d));
    if(!doc)throw Error('La fiche enregistrée ne correspond plus au moteur de recherche sélectionné.');
+   const v1=!sr&&V1.matches(doc);
+   if(v1&&!v1Scope||!v1&&!covered(b,engine.scope))throw Error('Instrument hors du périmètre de cette fiche.');
    const liaison=Specialist.decrire(doc);
    if(b.ficheSha256!==undefined&&b.ficheSha256!==liaison.ficheSha256)
     return res.status(409).json({success:false,code:'RESEARCH_STRATEGY_CHANGED',error:'La fiche a changé depuis sa sélection. Rechargez les fiches avant de lancer le rejeu.'});
@@ -142,7 +146,7 @@ module.exports=function monter(app,{requireAuth,Market,actifs=Instruments.obteni
     evidence:{schema:1,ficheId:doc.id,ficheHash:liaison.ficheSha256,feeHash:W.hash(fees),train,test,maxFolds,windowPlan:{...plan,maxFolds},ohlcvManifest:history.ohlcvManifest,...(archiveProof?{archiveProof}:{}),publicationAutorisee:false},
     preparation:{origine,reglages,...(regle?{regle}:{})},
     dataMtf:history.dataMtf,
-    limite:sr?'Variante S/R de recherche. Entrée à l’ouverture M5 suivante, stop prioritaire sur bougie ambiguë, sortie intégrale au TP2 (hypothèse, allocations non déclarées), frais déclarés. Aucun accès au compte de trading.':'Variante de recherche. Entrée à l’ouverture M5 suivante, stop prioritaire sur une bougie ambiguë, allocations de sortie selon les réglages et frais déclarés. Aucun accès au compte de trading.'};
+    limite:v1?'Interprétation V1.0 de recherche, paramètres déclarés figés et hypothèses documentées. Le protocole étendu nécessite une archive attestée ; parité live non démontrée. Aucun ordre ni publication.':sr?'Variante S/R de recherche. Entrée à l’ouverture M5 suivante, stop prioritaire sur bougie ambiguë, sortie intégrale au TP2 (hypothèse, allocations non déclarées), frais déclarés. Aucun accès au compte de trading.':'Variante de recherche. Entrée à l’ouverture M5 suivante, stop prioritaire sur une bougie ambiguë, allocations de sortie selon les réglages et frais déclarés. Aucun accès au compte de trading.'};
    if(result.ok){
     report.persistence={persisted:false,reason:'Registre indisponible ou session non identifiée'};
     try{const store=loadProofs();if(store&&req.session?.username){await store.init();report.persistence=await store.save(req.session.username,report);}}catch{report.persistence={persisted:false,reason:'Écriture PostgreSQL non confirmée'};}

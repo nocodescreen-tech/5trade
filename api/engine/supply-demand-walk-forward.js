@@ -3,6 +3,7 @@
 const crypto=require('node:crypto');
 const {eligiblePrefix}=require('./fractal-trend-research');
 const S=require('./supply-demand-research');
+const V1=require('./supply-demand-mtf-v1');
 const WF=require('./walk-forward');
 const F=require('../core/frais');
 const SourcedRule=require('../strategy-engine/sourced-replay-rule');
@@ -13,6 +14,7 @@ const engine='supply-demand-h4-h1-m15-m5-replay-v3';
 const hash=x=>crypto.createHash('sha256').update(JSON.stringify(x)).digest('hex');
 
 function correspond(doc){
+ if(V1.matchesTitle(doc))return V1.matches(doc);
  const title=String(doc?.title||'').toLowerCase().replace(/\s+/g,' ').trim();
  const source=String(doc?.content||'');
  return !!doc?.id&&(!doc.type||doc.type==='strategy')&&doc.actif!==false&&
@@ -25,6 +27,11 @@ function candidats(docs,{symbol,provider,tf},actifs,fees,frais=F){
   ||Number(b.symbol==='R_75')-Number(a.symbol==='R_75'));
  const eligible=provider==='deriv'&&tf==='5m'&&actifsDeriv.some(x=>x.symbol===symbol);
  return docs.filter(correspond).map(d=>{
+  if(V1.matches(d)){
+   const ok=provider==='deriv'&&tf==='5m'&&V1.SCOPE.test(symbol);
+   return {id:d.id,titre:d.title,eligible:ok,supplyDemand:true,sourceV1:true,instrument:'R_75',preparation:V1.PREP,
+    motif:ok?null:'La fiche V1.0 couvre exclusivement R_10, R_25, R_50, R_75 et R_100 chez Deriv en M5.'};
+  }
   const diagnostic=SourcedRule.diagnostiquer(d);
   return {id:d.id,titre:d.title,eligible,supplyDemand:true,
   instrument:actifsDeriv[0]?.symbol||null,preparation:{id:AUTOMATIQUE.id,resume:AUTOMATIQUE.resume},
@@ -50,6 +57,10 @@ const AUTOMATIQUE=Object.freeze({
  resume:'Pivot confirmé sur 2 bougies de chaque côté, base ≤ 1 ATR, mèche ≥ corps, ATR du stop en H1, déclenchement à la clôture, sortie intégrale au TP2 (2R au niveau prévu).'
 });
 function preparer(input,doc,ruleId){
+ if(V1.matchesTitle(doc)){
+  if(!V1.matches(doc)||input!==undefined||ruleId!==undefined)throw Error('Le texte V1.0 et ses réglages figés doivent être conservés.');
+  return {origine:V1.ID,reglages:{params:{version:V1.ID},sorties:[30,70,0],hypotheses:V1.assumptions}};
+ }
  if(ruleId!==undefined){
   if(input!==undefined)throw Error('Choisir le complément sourcé ou les réglages personnalisés, pas les deux.');
   const {regle,etat}=SourcedRule.diagnostiquer(doc);
@@ -95,7 +106,7 @@ const SR_STAGE_LABELS={sr_h1_zone:'S/R H1 : aucune zone à deux réactions confi
  sr_m5_confirmation:'S/R M5 : structure non confirmée',
  sr_m5_already_confirmed:'S/R M5 : première confirmation déjà passée',
  sr_risk_plan:'S/R : confirmation M5 mais stop ou potentiel de 2R non mesurable'};
-function rejouer(window,series,reglages,{symbol,fees,inspect=S.inspecter}={}){
+function rejouer(window,series,reglages,{symbol,fees,inspect=S.inspecter,entryPlan}={}){
  const trades=[],utilisees=new Set();
  const diagnostic={evaluated:0,candidates:0,duplicates:0,entries:0,rejectedAtOpen:0,blockedByPosition:0,byReason:{},openRejections:{invalidRisk:0,pastFirstTarget:0,below2R:0,unavailableTarget:0}};
  let ouverte=null,enAttente=null;
@@ -107,12 +118,15 @@ function rejouer(window,series,reglages,{symbol,fees,inspect=S.inspecter}={}){
  for(let i=0;i<window.length-1;i++){
   const b=window[i];
   if(enAttente){
-   const c=enAttente,p=c.niveaux,side=c.direction==='BUY'?1:-1,entree=b.o;
+   const c=enAttente,side=c.direction==='BUY'?1:-1,entree=b.o;
+   const custom=entryPlan?.(c,entree,symbol,fees);
+   if(custom&&!custom.plan){diagnostic.rejectedAtOpen++;diagnostic.openRejections[custom.reason]=(diagnostic.openRejections[custom.reason]||0)+1;enAttente=null;}else{
+   const p=custom?.plan||c.niveaux;
    const risk=side*(entree-p.stop);
    // Never silently reallocate an exit to a different target or coerce
    // a missing target (null) into a numeric price.
    const targetsAvailable=reglages.sorties.every((fraction,j)=>!fraction||Number.isFinite(p['tp'+(j+1)])&&p['tp'+(j+1)]>0);
-   if(targetsAvailable&&risk>0&&(p.tp1-entree)*side>0&&(p.tp2-entree)*side>=2*risk){
+   if(targetsAvailable&&risk>0&&(p.tp1-entree)*side>0&&(custom?.plan||(p.tp2-entree)*side>=2*risk)){
     ouverte={at:b.t,side,p,entree,risk,gross:0,reste:100,pris:new Set()};diagnostic.entries++;
    }else {
     diagnostic.rejectedAtOpen++;
@@ -120,6 +134,7 @@ function rejouer(window,series,reglages,{symbol,fees,inspect=S.inspecter}={}){
     diagnostic.openRejections[key]++;
    }
    enAttente=null;
+   }
   }
   if(ouverte){
    const resultat=avancer(ouverte,b,reglages.sorties);
@@ -140,6 +155,7 @@ function rejouer(window,series,reglages,{symbol,fees,inspect=S.inspecter}={}){
   if(!c||c.entreeAt!==asOf){
    // Preserve the versioned legacy reason totals, separately recording the
    // finer S/R observations without modifying the old decision evidence.
+   if(lecture.stage?.startsWith('sdv1_')){diagnostic.byStage??={};diagnostic.byStage[lecture.raison]=(diagnostic.byStage[lecture.raison]||0)+1;}
    if(Object.hasOwn(SR_STAGE_LABELS,lecture.stage)){
     const label=SR_STAGE_LABELS[lecture.stage];
     diagnostic.byStage??={};
@@ -149,13 +165,13 @@ function rejouer(window,series,reglages,{symbol,fees,inspect=S.inspecter}={}){
    diagnostic.byReason[reason]=(diagnostic.byReason[reason]||0)+1;continue;
   }
   diagnostic.candidates++;
-  const key=c.zone.detectee+':'+c.direction;
+  const key=entryPlan&&c.zone.id?c.zone.id:c.zone.detectee+':'+c.direction;
   if(!utilisees.has(key)){utilisees.add(key);enAttente=c;}else diagnostic.duplicates++;
  }
  const eligible=Math.max(0,window.length-2);
  return {trades,diagnostic,coverage:{pas:1,skipsSampling:0,eligible,evaluated:diagnostic.evaluated,skipsPosition:diagnostic.blockedByPosition,unprocessed:eligible-diagnostic.evaluated-diagnostic.blockedByPosition}};
 }
-async function executer({series,symbol,doc,reglages,fees,train,test,maxFolds=3,inspect,prepareInspect,engineId}){
+async function executer({series,symbol,doc,reglages,fees,train,test,maxFolds=3,inspect,prepareInspect,engineId,entryPlan}){
  const candles=series.M5,seriesValidees={},finalClose=candles.at(-1)?.t+S.UT.M5;
  const prepared=prepareInspect?prepareInspect(series,{asOf:finalClose}):null;
  // Do not mix feeds, hide gaps or drop candles within a window.
@@ -179,7 +195,7 @@ async function executer({series,symbol,doc,reglages,fees,train,test,maxFolds=3,i
   return byClose.get(input.asOf);
  };
  const result=await WF.walkForward({candles:series.fenetre,candidates:[version(doc,reglages,engineId)],train,test,maxFolds,
-  run:(window,p)=>rejouer(window,series,p.reglages,{symbol,fees,inspect:cachedInspect})});
+  run:(window,p)=>rejouer(window,series,p.reglages,{symbol,fees,inspect:cachedInspect,entryPlan})});
  // A research variant never promotes or rewrites the saved strategy. Keep
  // the existing official verdict closed until an exact registry version exists.
  return {...result,mode:'variante_recherche',publicationAutorisee:false,
