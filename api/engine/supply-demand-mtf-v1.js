@@ -21,11 +21,16 @@ const assumptions=Object.freeze([
 ]);
 const PREP=Object.freeze({id:ID,resume:'Fiche V1.0 : zones H4, dernier BOS H1, premier rejet M15, BOS M5 ≤ 12 bougies, SL 0,2 ATR H1, TP1 30 % à 1R / TP2 70 % à 2R, TP3 désactivé. Hypothèses de recherche documentées.',assumptions});
 function matchesTitle(doc){return !!doc?.id&&(!doc.type||doc.type==='strategy')&&TITLE.test(String(doc.title||'').trim());}
-function matches(doc){
- if(!matchesTitle(doc)||doc.actif===false)return false;
+function matchesSource(doc){
+ if(!doc?.id||(doc.type&&doc.type!=='strategy'))return false;
  const source=String(doc.content||'');
  const parts=source.split(/--- description d'origine ---/i);
  return parts.length<=2&&digest(parts.at(-1))===SOURCE_SHA;
+}
+function matchesFamily(doc){return matchesSource(doc)||matchesTitle(doc);}
+function matches(doc){
+ return matchesSource(doc)&&!doc.rechercherSurTexteEdite&&doc.marchesSource!=='manual'&&
+  !(doc.actif===false&&(doc.activationManuelle===true||doc.source!=='decrite'));
 }
 const close=(b,k)=>b.t+UT[k];
 const sign=d=>d==='BUY'?1:-1;
@@ -127,4 +132,4 @@ function prepareReplayInspector(input,{asOf}){
  }
  return {series,inspect};
 }
-module.exports={ID,SCOPE,PREP,matchesTitle,matches,digest,assumptions,atrSeries,bosSeries,zonesH4,rejection,entryPlan,prepareReplayInspector};
+module.exports={ID,SCOPE,PREP,matchesTitle,matchesSource,matchesFamily,matches,digest,assumptions,atrSeries,bosSeries,zonesH4,rejection,entryPlan,prepareReplayInspector};

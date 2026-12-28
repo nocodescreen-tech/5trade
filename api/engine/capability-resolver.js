@@ -107,6 +107,11 @@ class MissingCapabilityResolver {
     for (const list of knownSourceBlockers) {
       if (!Array.isArray(list)) continue;
       for (const reason of new Set(list.filter(x => typeof x === 'string' && x.trim()).map(x => x.trim()))) {
+        // These server-owned markers concern exact-contract certification, not
+        // operator availability. Only the research compiler may ignore them;
+        // every real unresolved condition and every ambiguity stays blocked.
+        if(reason==='Contrat exact des conditions sources non démontré (analyse indexée).'
+          &&doc.sourceAnalysis?.preuvesProvenance==='sections-indexees-source-v1')continue;
         unresolved.push({ operatorId: 'SOURCE', reason });
       }
     }

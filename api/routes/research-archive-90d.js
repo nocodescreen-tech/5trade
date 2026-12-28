@@ -29,7 +29,7 @@ function register(app,{requireAuth,getQueue,listStrategies,clock=Date.now,active
    const doc=(await listStrategies()).find(x=>x.id===b.strategyId);
    if(!doc||(!require('../engine/supply-demand-walk-forward').correspond(doc)&&!require('../engine/sr-retest-research').correspond(doc)))
      return res.status(422).json({success:false,error:'Fiche spécialiste non reconnue.'});
-   if(V1.matchesTitle(doc)?!V1.matches(doc)||!V1.SCOPE.test(b.symbol):!Policy.activeMatch({symbol:b.symbol,provider:'deriv'},active()))
+   if(V1.matchesFamily(doc)?!V1.matches(doc)||!V1.SCOPE.test(b.symbol):!Policy.activeMatch({symbol:b.symbol,provider:'deriv'},active()))
     return res.status(422).json({success:false,error:'Instrument hors du périmètre de la fiche de recherche.'});
    const p=D.makePlan(b.symbol,clock());
    const existing=await DB.client()`select id,payload from background_jobs where queue='research-history' and status in ('pending','running') and payload->>'owner'=${owner} order by created_at desc limit 1`;

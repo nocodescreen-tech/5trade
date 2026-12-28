@@ -9,6 +9,7 @@ const FAMILY = [
   markets:/^Volatility 10, 25, 50, 75, 100, 150, 250 et leurs variantes disponibles, Boom, Crash et Jump Index\.?$/i}
 ];
 function famille(doc){
+ if(require('../engine/supply-demand-mtf-v1').matchesFamily(doc))return 'supply-demand-mtf-v1';
  if(!doc||(doc.type&&doc.type!=='strategy'))return null;
  return FAMILY.find(x=>x.title.test(String(doc.title||'').trim()))?.id||null;
 }
