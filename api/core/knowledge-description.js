@@ -1,5 +1,28 @@
 'use strict';
 
+const sansAccent=s=>s.normalize('NFD').replace(/\p{M}/gu,'').toLowerCase();
+function sectionsSource(source){
+  if(typeof source!=='string')return [];
+  const marks=[...source.matchAll(/^(?:##\s+(?:\d+[.)]\s*)?|\d+[.)]\s+)([^\r\n]+)$/gm)];
+  return marks.map((m,i)=>({nom:m[1].trim(),texte:source.slice(m.index+m[0].length,marks[i+1]?.index??source.length).trim()}));
+}
+function unitesSource(source){
+  const sections=sectionsSource(source).filter(s=>/^(architecture )?multi-timeframe$|^unites de temps$/.test(sansAccent(s.nom)));
+  if(sections.length!==1)return null;
+  const section=sections[0],raw=sansAccent(section.texte);
+  // Never infer an optional/excluded unit or infer direction from a role label.
+  if(/\b(?:optionnel(?:le)?s?|facultatif|facultative|sauf|exclu(?:e?s?|re|t|sion)|interdit\w*|alternativ\w*|ou)\b|ne pas/.test(raw))return null;
+  const tfMatch=/\b(?:([mhdw])\s*(\d+)|(\d+)\s*([mhdw]))\b/gi;
+  const norm=(m)=> (m[2]||m[3])+(m[1]||m[4]).toLowerCase();
+  const declared=[...section.texte.matchAll(/^\s*(?:[-*]\s+)?([mhdw]\s*\d+|\d+\s*[mhdw])\s*:\s*\S.*$/gmi)];
+  if(!declared.length)return null;
+  const roles=declared.map(m=>({timeframe:norm([...m[1].matchAll(tfMatch)][0]),extrait:m[0].trim()}));
+  const units=[...new Set(roles.map(r=>r.timeframe))];
+  const mentioned=[...new Set([...section.texte.matchAll(tfMatch)].map(norm))];
+  if(units.length!==roles.length||mentioned.length!==units.length||mentioned.some(t=>!units.includes(t)))return null;
+  return {version:'explicit-mtf-source-v1',timeframes:units,roles,extrait:section.texte};
+}
+
 // A strategy is executable configuration, not prose. Never repair truncated
 // output or silently replace missing rules with the motor's default rules.
 function validerFicheDescription(raw, source = null) {
@@ -18,7 +41,12 @@ function validerFicheDescription(raw, source = null) {
   if (new Set(f.regles).size !== f.regles.length) invalide('regles');
   if (!Array.isArray(f.filtres) || f.filtres.some(r => !['volatilite','session','range','structure'].includes(r))) invalide('filtres');
   if (![null,'scalping','intraday','swing'].includes(f.style)) invalide('style');
-  if(source!==null&&Array.isArray(f.timeframes))f.timeframes=f.timeframes.map(t=>typeof t==='string'&&/^[MHDW]\d+$/.test(t)?t.slice(1)+t[0].toLowerCase():t);
+  // An explicitly declared role-by-unit section is authoritative. A model may
+  // emit an object or a verbose label; do not replace the actual source units.
+  delete f.timeframesProvenance;delete f.extractionMode; // these attestations are server-owned
+  const mtf=source!==null?unitesSource(source):null;
+  if(mtf){f.timeframes=mtf.timeframes;f.timeframesProvenance=mtf;}
+  else if(source!==null&&Array.isArray(f.timeframes))f.timeframes=f.timeframes.map(t=>typeof t==='string'&&/^[MHDW]\d+$/.test(t)?t.slice(1)+t[0].toLowerCase():t);
   if (!Array.isArray(f.timeframes) || f.timeframes.some(t => typeof t !== 'string' || !/^\d+[mhdw]$/.test(t))) invalide('timeframes');
   for (const k of ['concepts','motsCles']) if (!Array.isArray(f[k]) || f[k].some(t => !nonVide(t))) invalide(k);
   if (f.seuilAlignes != null && (!Number.isInteger(f.seuilAlignes) || f.seuilAlignes < 1 || f.seuilAlignes > new Set(f.timeframes).size)) invalide('seuilAlignes');
@@ -40,17 +68,16 @@ function extraireSectionsSource(source){
   if(typeof source!=='string')return null;
   const titre=(source.match(/^#\s+([^\r\n]+)$/m)?.[1]||source.trim().split(/\r?\n/,1)[0])?.trim();
   if(!titre||titre.length>90)return null;
-  const markers=[...source.matchAll(/^(?:##\s+(?:\d+[.)]\s*)?|\d+[.)]\s+)([^\r\n]+)$/gm)];
-  if(markers.length<5)return null;
-  const sections=markers.map((m,i)=>({nom:m[1].trim(),texte:source.slice(m.index+m[0].length,markers[i+1]?.index??source.length).trim()}));
-  const normal=s=>s.normalize('NFD').replace(/\p{M}/gu,'').toLowerCase();
-  const select=re=>sections.filter(s=>re.test(normal(s.nom))&&s.texte);
+  const sections=sectionsSource(source);
+  if(sections.length<5)return null;
+  const select=re=>sections.filter(s=>re.test(sansAccent(s.nom))&&s.texte);
   const marches=select(/^marches? compatibles?$/),unites=select(/^(architecture )?multi-timeframe$|^unites de temps$/);
   const entree=select(/^conditions d['’]achat|^conditions de vente|^conditions d['’]entree/);
   const invalidation=select(/^invalidation$|^stop loss$/),objectifs=select(/^take profit$|^objectifs?$/);
   if(!marches.length||!unites.length||!entree.length||!invalidation.length||!objectifs.length)return null;
   const text=ss=>ss.map(s=>s.texte).join('\n\n');
-  const timeframes=[...new Set([...text(unites).matchAll(/\b([MHDW])\s*(\d+)\b/gi)].map(m=>m[2]+m[1].toLowerCase()))];
+  const mtf=unitesSource(source);
+  const timeframes=mtf?.timeframes||[...new Set([...text(unites).matchAll(/\b([MHDW])\s*(\d+)\b/gi)].map(m=>m[2]+m[1].toLowerCase()))];
   if(!timeframes.length)return null;
   return {titre,resume:'Sections originales conservées ; extraction déterministe sans compilation des règles.',entree:text(entree),
     invalidation:text(invalidation),objectif:text(objectifs),contexte:null,regles:[],filtres:[],style:null,timeframes,
@@ -58,7 +85,7 @@ function extraireSectionsSource(source){
     risques:invalidation.map(s=>s.texte),obligatoires:[],conditionsNonImplementees:['Compilation des conditions originales non démontrée.'],
     incertitudes:['Analyse IA indisponible : les sections sont conservées, pas validées pour exécution.'],
     preuves:sections.filter(s=>s.texte).map(s=>({extrait:s.texte,condition:'Section source : '+s.nom})),
-    extractionMode:'sections_source_non_compilees'};
+    ...(mtf?{timeframesProvenance:mtf}:{}),extractionMode:'sections_source_non_compilees'};
 }
 function normaliserMarchesDeclares(marchesBruts) {
   const liste = (Array.isArray(marchesBruts) ? marchesBruts : [marchesBruts])
@@ -116,4 +143,4 @@ function bilanExecutabilite(fiche, moteur) {
   };
 }
 
-module.exports = { validerFicheDescription, bilanExecutabilite, normaliserMarchesDeclares, extraireSectionsSource };
+module.exports = { validerFicheDescription, bilanExecutabilite, normaliserMarchesDeclares, extraireSectionsSource, unitesSource };

@@ -3326,6 +3326,7 @@ Le JSON ci-dessus est un EXEMPLE de format, pas de valeurs à recopier. Le style
   const supportedMarkets = normaliserMarchesDeclares(fiche.marches);
   const knowledgeReview = bilanExecutabilite(fiche, moteur);
   if(fiche.extractionMode==='sections_source_non_compilees'){
+    moteur.seuilAlignes=null; // no inferred minimum for an uncompiled source
     knowledgeReview.statut='a_verifier';knowledgeReview.autoValide=false;knowledgeReview.publication=false;
   }
   const checkTechnique = Signals.profilDepuisStrategie({ id: 'precheck', actif: true, knowledgeReview, moteur }, { ignorerReview: true, ignorerActif: true });
