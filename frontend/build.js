@@ -16,6 +16,7 @@
 const fs = require('fs');
 const path = require('path');
 const Babel = require('./vendor/babel.min.js');
+const {versionApplicationScripts} = require('./asset-version');
 
 const ICI = __dirname;
 const SRC = path.join(ICI, 'src');
@@ -65,5 +66,11 @@ for (const c of CIBLES) {
   const r = compiler(c.entree, c.sortie);
   console.log(`  ${r.entree.padEnd(16)} -> build/${r.sortie.padEnd(14)} ${r.avant} -> ${r.apres}`);
 }
+
+// Versionner les scripts applicatifs à partir de leurs octets réellement servis.
+const index = path.join(ICI, 'index.html');
+const html = fs.readFileSync(index, 'utf8');
+const versioned = versionApplicationScripts(html, ICI);
+if (versioned !== html) fs.writeFileSync(index, versioned);
 
 console.log('\nTerminé. index.html charge build/app.js et build/reactbits.js — plus de Babel dans le navigateur.');

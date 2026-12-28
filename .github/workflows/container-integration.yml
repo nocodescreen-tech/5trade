@@ -55,6 +55,7 @@ jobs:
         run: |
           node --input-type=module <<'JS'
           import assert from 'node:assert/strict';
+          import {createHash} from 'node:crypto';
           const base='http://127.0.0.1:3001';
           async function check(path,status,options={}) {
             const r=await fetch(base+path,{...options,signal:AbortSignal.timeout(10000)});
@@ -79,7 +80,13 @@ jobs:
           await check('/api/login',400,{method:'POST',headers:{'Content-Type':'application/json'},body:'{"username":null,"password":null}'});
           await check('/api/signup',403,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:'rcowner',email:'unconfigured@example.invalid',password:'RcSmoke!2026Long'})});
           const home=await check('/',200);
-          assert.match(await home.text(),/build\/app\.js/);
+          const html=await home.text();
+          assert.match(html,/build\/app\.js/);
+          const quant=html.match(/src="(\/src\/pages\/quant-lab-page\.js\?v=([a-f0-9]{20}))"/);
+          assert.ok(quant,'Quant Lab script must carry its content fingerprint');
+          const quantJs=await check(quant[1],200);
+          const sha=createHash('sha256').update(Buffer.from(await quantJs.arrayBuffer())).digest('hex').slice(0,20);
+          assert.equal(quant[2],sha,'fingerprint must match served Quant Lab script');
           const asset=await check('/build/app.js',200);
           assert.match(await asset.text(),/r\d{4}-\d{2}-\d{2}-[a-z0-9-]+/);
           console.log('Container smoke checks passed.');
