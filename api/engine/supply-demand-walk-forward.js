@@ -14,7 +14,7 @@ const engine='supply-demand-h4-h1-m15-m5-replay-v3';
 const hash=x=>crypto.createHash('sha256').update(JSON.stringify(x)).digest('hex');
 
 function correspond(doc){
- if(V1.matchesTitle(doc))return V1.matches(doc);
+ if(V1.matchesFamily(doc))return V1.matches(doc);
  const title=String(doc?.title||'').toLowerCase().replace(/\s+/g,' ').trim();
  const source=String(doc?.content||'');
  return !!doc?.id&&(!doc.type||doc.type==='strategy')&&doc.actif!==false&&
@@ -57,7 +57,7 @@ const AUTOMATIQUE=Object.freeze({
  resume:'Pivot confirmé sur 2 bougies de chaque côté, base ≤ 1 ATR, mèche ≥ corps, ATR du stop en H1, déclenchement à la clôture, sortie intégrale au TP2 (2R au niveau prévu).'
 });
 function preparer(input,doc,ruleId){
- if(V1.matchesTitle(doc)){
+ if(V1.matchesFamily(doc)){
   if(!V1.matches(doc)||input!==undefined||ruleId!==undefined)throw Error('Le texte V1.0 et ses réglages figés doivent être conservés.');
   return {origine:V1.ID,reglages:{params:{version:V1.ID},sorties:[30,70,0],hypotheses:V1.assumptions}};
  }

@@ -9,6 +9,7 @@
 const crypto = require('node:crypto');
 const { AdaptiveCompiler } = require('./adaptive-compiler');
 const WF = require('./walk-forward');
+const Contracts=require('../strategy-engine/strategy-contract');
 const Frais = require('../core/frais');
 
 const { TF_MS } = require('../core/timeframes');
@@ -53,13 +54,25 @@ function unitsForPlan(plan, provider) {
   return {requiredUnits,motif};
 }
 
+function marketBlock(doc,symbol,provider){
+ const declared=Contracts.marchesDeclares(doc);
+ if(!declared.length)return doc.source==='decrite'?'Marchés non déclarés dans la fiche.':null;
+ return Contracts.filtrerParClasse([doc],symbol,{provider}).compatibles.length?null:'Instrument ou fournisseur non couvert par la fiche.';
+}
+function unavailable(doc,motif,compiled=null,code='WALK_FORWARD_COMPILATION_BLOCKED'){
+ return {id:doc.id,titre:doc.title||doc.id,eligible:false,universal:true,motif,code,
+  blocages:[...new Set([...(compiled?.plan?.contractErrors||[]),...(compiled?.plan?.unresolvedConditions||[]).map(x=>x.reason),motif])],
+  conditionsNonImplementees:doc.structured?.conditionsNonImplementees||[],reviewBlockers:doc.knowledgeReview?.blocages||[]};
+}
 function decrire(doc, { symbol = '', provider = '', tf = '' } = {}) {
-  if (!doc?.id || (doc.type && doc.type !== 'strategy') || doc.actif === false) return null;
+  if (!doc?.id || (doc.type && doc.type !== 'strategy') || (doc.actif === false&&(doc.activationManuelle===true||doc.source!=='decrite'))) return null;
   if(doc.sourceAnalysis?.extractionMode==='sections_source_non_compilees')return null;
+  const market=marketBlock(doc,symbol,provider);
+  if(market)return unavailable(doc,market,null,'WALK_FORWARD_MARKET_MISMATCH');
   const { compiled } = compilerPour(doc, { provider });
-  if (!compiled.plan?.stages?.length) return null;
+  if (!compiled.plan?.stages?.length) return unavailable(doc,'Aucun opérateur exécutable reconnu dans la source.',compiled);
   const units=unitsForPlan(compiled.plan,provider);
-  if(!compiled.researchExecutable&&!units.motif)return null;
+  if(!compiled.researchExecutable&&!units.motif)return unavailable(doc,'Compilation recherche bloquée : consulter les conditions non couvertes.',compiled);
   const triggerMismatch=motifDeclenchement(compiled.plan,tf);
   const motif=units.motif||triggerMismatch;
   const requiredUnits=units.requiredUnits;
@@ -193,6 +206,9 @@ function rejouerFenetre(windowBars, seriesByTf, compiledPlan, compiler, { symbol
 }
 
 async function executer({ doc, candles, seriesByTf = {}, symbol, provider, tf, fees, train, test, maxFolds = 3, pas = 1 }) {
+  if(doc?.actif===false&&(doc.activationManuelle===true||doc.source!=='decrite'))throw Error('Stratégie désactivée manuellement.');
+  const market=marketBlock(doc,symbol,provider);
+  if(market)throw Object.assign(Error(market),{status:422,code:'WALK_FORWARD_MARKET_MISMATCH'});
   if(doc?.sourceAnalysis?.extractionMode==='sections_source_non_compilees')throw Error('Source importée, règles non compilées.');
   const { compiler, compiled } = compilerPour(doc, { provider });
   const units=unitsForPlan(compiled.plan,provider);
@@ -209,7 +225,7 @@ async function executer({ doc, candles, seriesByTf = {}, symbol, provider, tf, f
   if(missingSeries.length)throw Object.assign(Error('Historique requis indisponible : '+missingSeries.join(', ')+'.'),{status:422,code:'WALK_FORWARD_TIMEFRAME_DATA_REQUIRED'});
   const candidate = {
     id: doc.id,
-    version: `universal-${compiled.plan.planHash}`,
+    version: `recherche-${compiled.plan.planHash}`,
     typeVersion: 'variante_recherche',
     raisonVersion: `Moteur universel (${compiled.plan.stages.map((s) => s.operatorId).join(' → ')})`,
     sha256: hash([ENGINE_ID, doc.id, doc.title, doc.content, compiled.plan.planHash])

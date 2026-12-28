@@ -305,7 +305,7 @@
           const specialized=p.supplyDemand||p.srRetest;
           if(source==='archive'&&sync)await batchRequest(api,'/market/archive/sync',{...scope,nombre:count,multiTimeframe:!!specialized,...(!specialized?{strategyId}:{})});
           const report=await batchRequest(api,researchPath(p),{
-            ...scope,source,bougies:source==='archive'?count:800,pas:1,strategyIds:[strategyId],...(specialized?{strategyId,...researchSnapshot(p)}:{})
+            ...scope,source,bougies:source==='archive'?count:800,pas:1,strategyIds:[strategyId],...((specialized||p.universal)?{strategyId,...researchSnapshot(p)}:{})
           });
           if(report.instrument?.symbol!==scope.symbol||report.instrument?.provider!==scope.provider||report.instrument?.timeframe!==scope.tf)
             throw Error('Identité du résultat différente de la sélection');
@@ -560,7 +560,7 @@
             source: wfSource,
             strategyIds: [selected.id],
             ...(regleRechercheId?{regleRechercheId}:{}),
-            ...((selected.supplyDemand||selected.srRetest)?{strategyId:selected.id,...researchSnapshot(selected)}:{}),
+            ...((selected.supplyDemand||selected.srRetest||selected.universal)?{strategyId:selected.id,...researchSnapshot(selected)}:{}),
             ...(selected.supplyDemand&&!selected.sourceV1&&sdManual?{reglages:{
               pivot:sdNumber('pivot'),baseAtrMax:sdNumber('baseAtrMax'),rejetMecheRatio:sdNumber('rejetMecheRatio'),
               atrStopUT:sdSettings.atrStopUT,modeEntree:sdSettings.modeEntree,seuilRetestAtr:sdNumber('seuilRetestAtr'),
@@ -874,7 +874,7 @@
               sdField('tp1','Part au TP1 (%)'),sdField('tp2','Part au TP2 (%)'),sdField('tp3','Part au TP3 (%)')),
             sdManual&&!sdReady&&e('p',{role:'status'},'Complète les champs applicables. Les trois parts doivent totaliser 100 %, avec une part au TP2 ou TP3.')),
           e('button', { type: 'submit', className: 'btn primary', disabled: batchBusy || wfRunning || wfSyncing || (is90d&&!ready90d) || selected?.eligible !== true || !!scoped?.blocage || (selected?.supplyDemand && !selected.sourceV1 && sdManual && !sdReady) },
-            wfRunning ? 'Calcul walk-forward…' : partial90d?'Lancer le rejeu continu partiel (recherche)': (selected?.srRetest||selected?.sourceV1||selected?.supplyDemand&&!sdManual)?'Lancer le rejeu de recherche':'Qualifier ma stratégie (Walk-Forward)'
+            wfRunning ? 'Calcul walk-forward…' : partial90d?'Lancer le rejeu continu partiel (recherche)': (selected?.universal||selected?.srRetest||selected?.sourceV1||selected?.supplyDemand&&!sdManual)?'Lancer le rejeu de recherche':'Qualifier ma stratégie (Walk-Forward)'
           ),
           e('label',{style:{display:'grid',gap:4}},'Historique modèles intégrés',e('select',{className:'inp',value:historyLength,disabled:wfSyncing||wfRunning||qualifying||loopRunning,onChange:ev=>{setHistoryLength(ev.target.value);setQualResults(null);setLoopResults(null);setWfSyncMsg('');}},e('option',{value:'2400'},'2 400 bougies'),e('option',{value:'90d'},'90 jours continus cibles (1 000–50 000 bougies)'),e('option',{value:'50000'},'50 000 bougies maximum'))),
           e('button', { type: 'button', className: 'btn ghost', disabled: batchBusy || wfSyncing || wfRunning || !wfSymbol.trim(), onClick: syncArchive },
@@ -978,7 +978,7 @@
           (selected.titre||selected.id)+' ne peut pas être testée sur ce marché : '+(selected.motif||'contrat incomplet')),
         !weeklyOnly&&blocked.length>0 && e('details', {style:{marginTop:12},open:!eligible.length || undefined},
           e('summary', null, 'Fiches non admissibles (' + blocked.length + ')'),
-          e('ul', null, ...blocked.map(p=>e('li',{key:p.id},e('strong',null,p.titre||p.id), ' : ' + (p.motif || 'contrat incomplet'))))),
+          e('ul', null, ...blocked.map(p=>e('li',{key:p.id},e('strong',null,p.titre||p.id), ' : ' + (p.motif || 'contrat incomplet'), ...[...new Set([...(p.conditionsNonImplementees||[]),...(p.reviewBlockers||[]),...(p.blocages||[])])].filter(x=>x&&x!==p.motif).map((x,i)=>e('div',{key:i,className:'research-muted'},x)))))),
         !weeklyOnly&&wfError && e('p', { role: 'alert', className: 'research-error', style: { marginTop: 10 } }, wfError),
         !weeklyOnly&&wfResult && WalkForwardReport(e,wfResult,{nameFor:id=>fiches.find(p=>p.id===id)?.titre||id,exportProof}),
         !weeklyOnly&&proofScope && proofHistory?.id===proofScope && e('details',{style:{marginTop:12}},

@@ -4437,7 +4437,7 @@ app.get('/api/backtest/walk-forward/candidates',requireAuth,async(req,res)=>{
         if(!chosen.eligible && !chosen.liaison){
           try{
             const uni=UniversalWalkForward.decrire(doc,{symbol,provider,tf});
-            if(uni) return uni;
+            if(uni) return {...uni,blocages:[...new Set([...(uni.blocages||[]),...(chosen.blocages||[])])],conditionsNonImplementees:chosen.conditionsNonImplementees,reviewBlockers:chosen.reviewBlockers};
           }catch(uniErr){
             console.error('[walk-forward/candidates:universal]',doc.id,uniErr?.message||uniErr);
           }
@@ -4525,7 +4525,7 @@ app.post('/api/backtest/walk-forward/universal',requireAuth,async(req,res)=>{
   if(!symbol||!provider||!Market.TF_MS[tf]||!id)return res.status(400).json({success:false,error:'Instrument, fournisseur, unité et stratégie requis'});
   if(b.source!==undefined&&!['archive','live'].includes(b.source))return res.status(400).json({success:false,error:'Source historique invalide'});
   const archived=b.source==='archive';
-  const count=b.bougies??(archived?2400:800),train=b.train??(count>2400?Math.floor(count*.4):400),test=b.test??(count>2400?Math.floor(count*.15):200),pas=b.pas??(count>2400?5:1);
+  const count=b.bougies??(archived?2400:800),train=b.train??Math.floor(count*.5),test=b.test??Math.floor((count-Math.floor(count*.5))/2),pas=b.pas??1;
   const maxFolds=Math.max(2,Math.min(10,Math.floor((count-train)/test)));
   if(![count,train,test,pas].every(Number.isInteger)||count>(archived?10000:800)||train<150||test<100||train+2*test>count||pas<1||pas>10)
     return res.status(400).json({success:false,error:'Paramètres Walk-Forward universel invalides'});
@@ -4538,7 +4538,8 @@ app.post('/api/backtest/walk-forward/universal',requireAuth,async(req,res)=>{
     if(blocage)return res.status(422).json({success:false,code:blocage.code,error:blocage.message});
     const uni=UniversalWalkForward.decrire(doc,{symbol,provider,tf});
     if(!uni)return res.status(422).json({success:false,error:'Cette fiche ne peut pas encore être compilée par le moteur universel.'});
-    if(!uni.eligible)return res.status(422).json({success:false,code:uni.code||UniversalWalkForward.TIMEFRAME_MISMATCH,error:uni.motif});
+    if(!uni.eligible)return res.status(422).json({success:false,code:uni.code||UniversalWalkForward.TIMEFRAME_MISMATCH,error:uni.motif,...(uni.blocages?.length?{blocages:uni.blocages}:{})});
+    if(b.ficheSha256!==undefined&&b.ficheSha256!==uni.liaison.ficheSha256)return res.status(409).json({success:false,code:'RESEARCH_STRATEGY_CHANGED',error:'La fiche a changé : rechargez les candidats.'});
     const O=require('./strategy-engine/orchestrateur-tf');
     const archive=archived?require('./data-engine/provider-candles').repository():null;
     if(archive)await archive.init();
@@ -4574,7 +4575,14 @@ app.post('/api/backtest/walk-forward/universal',requireAuth,async(req,res)=>{
       if(O.cloturesA(rows,unit,firstDecision).length<20)throw Error('Couverture historique MTF insuffisante : '+unit);
       dataMtf.push(await checkUnit(unit,rows,lim));seriesByTf[unit]=rows;
     }
-    const result=await UniversalWalkForward.executer({doc,candles,seriesByTf,symbol,provider,tf,fees,train,test,maxFolds,pas});
+    const abort=new AbortController();
+    const cancel=()=>{if(!res.writableEnded)abort.abort();};
+    res.once?.('close',cancel);
+    if(res.destroyed)cancel();
+    let result;
+    try{result=await require('./engine/walk-forward-worker').runIsolated({kind:'universal',doc,candles,seriesByTf,symbol,provider,tf,fees,train,test,maxFolds,pas},{signal:abort.signal});}
+    finally{res.removeListener?.('close',cancel);}
+    if(res.destroyed)return;
     const report={success:result.ok,...result,instrument:{symbol,provider,timeframe:tf},
       data:{...dataBase,source:archived?'archive':'provider'},dataMtf,
       fees,evidence:{ficheId:doc.id,ficheHash:uni.liaison.ficheSha256,feeHash:UniversalWalkForward.hash(fees),publicationAutorisee:false},

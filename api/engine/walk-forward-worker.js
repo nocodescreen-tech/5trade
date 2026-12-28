@@ -6,12 +6,13 @@ const WF=require('./walk-forward');
 
 async function calculate(input){
  const {kind,candles,profiles,train,test,maxFolds,pas,symbol,tf,provider,fees,risk,series,baseReceipts}=input;
+ if(kind==='universal')return require('./universal-walk-forward').executer(input);
  if(kind==='smc-mtf-research')return require('./smc-mtf-research').replay(input);
  if(kind==='supply-demand'||kind==='sr-retest'){
   const SR=require('./sr-retest-research');
   const W=require('./supply-demand-walk-forward');
   const V1=require('./supply-demand-mtf-v1');
-  if(kind==='supply-demand'&&V1.matchesTitle(input.doc)){
+  if(kind==='supply-demand'&&V1.matchesFamily(input.doc)){
    if(!V1.matches(input.doc)||!V1.SCOPE.test(input.symbol)||input.reglages?.params?.version!==V1.ID||JSON.stringify(input.reglages.sorties)!=='[30,70,0]')throw Error('Contrat source V1.0 invalide');
    return W.executer({...input,prepareInspect:V1.prepareReplayInspector,engineId:V1.ID,entryPlan:V1.entryPlan});
   }
