@@ -208,3 +208,40 @@ test('explicit source role lines restore MTF independently of the provider JSON 
  assert.throws(()=>validerFicheDescription(JSON.stringify({...f,regles:['R5']}),source),e=>e.field==='regles');
  assert.throws(()=>validerFicheDescription(JSON.stringify({...f,preuves:[{extrait:'Faux',condition:'fake'}]}),source),e=>e.field==='preuves');
 });
+test('indexed proof uses literal section bytes without pretending to prove semantic execution',()=>{
+ const K=require('../core/knowledge-description'),sections=K.sectionsSource(ficheSource);
+ const f={...valid,regles:['R2','R3'],obligatoires:['R2','R3'],timeframes:['4h','1h','15m','5m'],seuilAlignes:4,
+  marches:['Deriv'],objectifs:[],risques:[],conditionsNonImplementees:[],incertitudes:[],
+  preuves:[{section:3,condition:'Confirmation de la zone'},{section:'6',condition:'Gestion des objectifs',extrait:'citation IA paraphrasée'}]};
+ const r=JSON.parse(K.validerFicheDescription(JSON.stringify(f),ficheSource));
+ assert.equal(r.preuvesProvenance,'sections-indexees-source-v1');
+ assert.equal(r.preuves[0].extrait,sections[2].texte);
+ assert.equal(r.preuves[1].extrait,sections[5].texte);
+ assert.ok(r.preuves.every(p=>ficheSource.includes(p.extrait)));
+ assert.equal(K.bilanExecutabilite(r,{}).autoValide,false);
+ const doc={id:'indexed',type:'strategy',source:'decrite',actif:true,title:'Fiche',content:ficheSource,sourceAnalysis:r,
+  knowledgeReview:K.bilanExecutabilite(r,{}),moteur:{regles:r.regles,timeframes:r.timeframes}};
+ assert.equal(require('../strategy-engine/auto-completer').autoCompleteStrategy(doc).changed,false);
+ assert.equal(require('../engine/signals').profilDepuisStrategie(doc).executable,false);
+ for(const section of [0,999,-1,'fake',3.2,{}])assert.throws(()=>K.validerFicheDescription(JSON.stringify({...f,preuves:[{section,condition:'X'}]}),ficheSource),e=>e.field==='preuves');
+ assert.throws(()=>K.validerFicheDescription(JSON.stringify(f),'Source informelle et aucun titre de section.'),e=>e.field==='preuves');
+ assert.throws(()=>K.validerFicheDescription(JSON.stringify({...f,preuves:[{extrait:'faux',condition:'X'}]}),ficheSource),e=>e.field==='preuves');
+});
+test('structured import prompt references section numbers and keeps indexed interpretations blocked',async()=>{
+ const cjs=require('node:module').createRequire(require.resolve('../server.js'));
+ const body=server.slice(server.indexOf('async function structurerTexte('),server.indexOf('const { createKnowledgeQueue, splitComplete }'));
+ const K=require('../core/knowledge-description');
+ const f={...valid,regles:['R2','R3'],obligatoires:['R2','R3'],timeframes:['4h','1h','15m','5m'],seuilAlignes:4,
+  marches:['Deriv'],objectifs:[],risques:[],conditionsNonImplementees:[],incertitudes:[],preuves:[{section:3,condition:'Confirmation de la zone'}]};
+ const ctx={...K,require:cjs,Signals:require('../engine/signals'),newId:()=> 'indexed-test',
+  rechercheStrategieEcrite:{pistes:async()=>({sources:[],referencesMethodologiques:[],unitesProposees:[]}),textePistes:()=>''},
+  webSearch:()=>assert.fail('unexpected network'),console:{warn(){}},
+  analyserIA:async(msgs,opts)=>{assert.match(msgs[0].content,/index commençant à 1/);assert.match(msgs[0].content,/"section":3/);return opts.valider(JSON.stringify(f));}};
+ const structurer=vm.runInNewContext(body+'\nstructurerTexte',ctx);
+ const r=await structurer(ficheSource,Date.now()+300000);
+ assert.equal(r.fiche.preuves[0].extrait,K.sectionsSource(ficheSource)[2].texte);
+ assert.equal(r.strategy.knowledgeReview.statut,'a_verifier');assert.equal(r.strategy.actif,false);
+ assert.match(r.strategy.structured.conditionsNonImplementees.join(' '),/Contrat exact/);
+ const auto=await require('../strategy-engine/auto-completer').autoCompleteStrategyAsync(r.strategy,{analyserIA:()=>assert.fail('no inferred promotion')});
+ assert.equal(auto.changed,false);
+});
