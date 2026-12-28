@@ -127,7 +127,7 @@ function autoCompleteStrategy(doc, { now = () => new Date().toISOString() } = {}
   if (!doc || typeof doc !== 'object') return { strategy: doc, changed: false, addedFields: [] };
   if (doc.type && doc.type !== 'strategy') return { strategy: doc, changed: false, addedFields: [] };
   // A source-preserving import is not a compiled contract; do not invent rules on restart.
-  if (doc.sourceAnalysis?.extractionMode==='sections_source_non_compilees') return { strategy:doc,changed:false,addedFields:[] };
+  if (doc.sourceAnalysis?.extractionMode==='sections_source_non_compilees'||doc.sourceAnalysis?.preuvesProvenance==='sections-indexees-source-v1') return { strategy:doc,changed:false,addedFields:[] };
   // A specialist research variant cannot be promoted to a generic executable contract.
   if (SpecialistScope.famille(doc)) return SpecialistScope.corriger(doc,now);
 
@@ -349,7 +349,7 @@ async function inferWithAI(doc, analyserIA) {
 async function autoCompleteStrategyAsync(doc, { analyserIA = null, now = () => new Date().toISOString() } = {}) {
   if (!doc || typeof doc !== 'object') return { strategy: doc, changed: false, addedFields: [] };
   if (doc.type && doc.type !== 'strategy') return { strategy: doc, changed: false, addedFields: [] };
-  if (doc.sourceAnalysis?.extractionMode==='sections_source_non_compilees') return { strategy:doc,changed:false,addedFields:[] };
+  if (doc.sourceAnalysis?.extractionMode==='sections_source_non_compilees'||doc.sourceAnalysis?.preuvesProvenance==='sections-indexees-source-v1') return { strategy:doc,changed:false,addedFields:[] };
   // A specialist research variant cannot be promoted to a generic executable contract.
   if (SpecialistScope.famille(doc)) return SpecialistScope.corriger(doc,now);
 

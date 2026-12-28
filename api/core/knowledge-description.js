@@ -43,7 +43,7 @@ function validerFicheDescription(raw, source = null) {
   if (![null,'scalping','intraday','swing'].includes(f.style)) invalide('style');
   // An explicitly declared role-by-unit section is authoritative. A model may
   // emit an object or a verbose label; do not replace the actual source units.
-  delete f.timeframesProvenance;delete f.extractionMode; // these attestations are server-owned
+  delete f.timeframesProvenance;delete f.extractionMode;delete f.preuvesProvenance; // these attestations are server-owned
   const mtf=source!==null?unitesSource(source):null;
   if(mtf){f.timeframes=mtf.timeframes;f.timeframesProvenance=mtf;}
   else if(source!==null&&Array.isArray(f.timeframes))f.timeframes=f.timeframes.map(t=>typeof t==='string'&&/^[MHDW]\d+$/.test(t)?t.slice(1)+t[0].toLowerCase():t);
@@ -57,8 +57,24 @@ function validerFicheDescription(raw, source = null) {
       if (!Array.isArray(f[key]) || f[key].some(x=>!nonVide(x))) invalide(key);
     }
     if (!Array.isArray(f.obligatoires) || f.obligatoires.some(r=>!f.regles.includes(r))) invalide('obligatoires');
-    if (!Array.isArray(f.preuves) || !f.preuves.length || f.preuves.some(p=>!p || !nonVide(p.extrait) ||
-        !nonVide(p.condition) || !norm(source).includes(norm(p.extrait)))) invalide('preuves');
+    const indexed=extraireSectionsSource(source)?sectionsSource(source):[];
+    if(!Array.isArray(f.preuves)||!f.preuves.length)invalide('preuves');
+    let indexe=false;
+    f.preuves=f.preuves.map(p=>{
+      if(!p||!nonVide(p.condition))invalide('preuves');
+      // The model references the original section by its one-based index.
+      // The server copies the actual source bytes; this proves provenance,
+      // not semantic correctness of an AI-derived trading condition.
+      if(Object.hasOwn(p,'section')){
+        const section=typeof p.section==='string'&&/^\d{1,3}$/.test(p.section)?Number(p.section):p.section;
+        if(!Number.isSafeInteger(section)||section<1||section>indexed.length||!indexed[section-1].texte)invalide('preuves');
+        indexe=true;
+        return {section,extrait:indexed[section-1].texte,condition:p.condition,source:'section_originale'};
+      }
+      if(!nonVide(p.extrait)||!norm(source).includes(norm(p.extrait)))invalide('preuves');
+      return p;
+    });
+    if(indexe)f.preuvesProvenance='sections-indexees-source-v1';
   }
   return JSON.stringify(f);
 }
@@ -117,6 +133,7 @@ function normaliserMarchesDeclares(marchesBruts) {
 
 function bilanExecutabilite(fiche, moteur) {
   const blocages = [...(fiche.conditionsNonImplementees || []), ...(fiche.incertitudes || [])];
+  if(fiche.preuvesProvenance==='sections-indexees-source-v1')blocages.push('Interprétation IA liée à des sections : contrat exécutable exact non démontré.');
   if (!Array.isArray(fiche.regles) || !fiche.regles.length) blocages.push('Aucune règle native correspondante (R1-R4).');
   if (!Array.isArray(fiche.timeframes) || !fiche.timeframes.length) blocages.push('Unités de temps non spécifiées.');
   if (!fiche.invalidation || !String(fiche.invalidation).trim()) blocages.push('Règle d’invalidation (Stop Loss) manquante.');
@@ -143,4 +160,4 @@ function bilanExecutabilite(fiche, moteur) {
   };
 }
 
-module.exports = { validerFicheDescription, bilanExecutabilite, normaliserMarchesDeclares, extraireSectionsSource, unitesSource };
+module.exports = { validerFicheDescription, bilanExecutabilite, normaliserMarchesDeclares, extraireSectionsSource, unitesSource, sectionsSource };
