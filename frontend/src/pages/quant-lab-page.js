@@ -280,7 +280,11 @@
     const rawId=d?.requestId||response?.headers?.get?.('X-Request-ID');
     const id=typeof rawId==='string'&&/^[a-zA-Z0-9-]{1,80}$/.test(rawId)?rawId:null;
     const reason=typeof d?.error==='string'&&d.error.trim()?d.error:`Synchronisation refusée (HTTP ${response.status}) : le serveur n’a pas fourni de diagnostic exploitable.`;
-    return reason+' · '+[scope.symbol,scope.provider,scope.tf,scope.requested+' bougies'].join(' / ')+(h?' · '+h.timeframe+' : '+h.count+'/'+h.requested+' bougies, '+(h.trousReels?.length??0)+' trous réels, '+(h.trousNonVerifies?.length??0)+' intervalles non vérifiés, '+(h.segmentsRepares?.length??0)+' réparations':'')+(Number.isInteger(d?.vendorStatus)?' · Fournisseur HTTP '+d.vendorStatus:'')+(typeof d?.providerCode==='string'&&/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(d.providerCode)?' · Code fournisseur '+d.providerCode:'')+(id?' · Réf. '+id:'');
+    const details=[...(Array.isArray(h?.trousNonVerifies)?h.trousNonVerifies:[]),...(Array.isArray(h?.trousReels)?h.trousReels:[])].slice(0,3).map(g=>{
+      const stamp=n=>Number.isFinite(n)&&Number.isFinite(new Date(n).getTime())?new Date(n).toISOString().replace('T',' ').slice(0,16)+' UTC':'date inconnue';
+      return stamp(g.from)+' → '+stamp(g.to)+' : '+(typeof g.reason==='string'?g.reason.slice(0,250):'motif non documenté');
+    }).join(' ; ');
+    return reason+' · '+[scope.symbol,scope.provider,scope.tf,scope.requested+' bougies'].join(' / ')+(h?' · '+h.timeframe+' : '+h.count+'/'+h.requested+' bougies, '+(h.trousReels?.length??0)+' trous réels, '+(h.trousNonVerifies?.length??0)+' intervalles non vérifiés, '+(h.segmentsRepares?.length??0)+' réparations':'')+(Number.isInteger(d?.vendorStatus)?' · Fournisseur HTTP '+d.vendorStatus:'')+(typeof d?.providerCode==='string'&&/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(d.providerCode)?' · Code fournisseur '+d.providerCode:'')+(details?' · '+details:'')+(id?' · Réf. '+id:'');
   }
   async function batchRequest(api,path,body){
     const r=await api(path,body===undefined?{cache:'no-store'}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});

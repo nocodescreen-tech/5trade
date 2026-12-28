@@ -126,6 +126,8 @@ test('Archive failure displays requested scope and request id even when the prox
  assert.match(fallback,/HTTP 502/);assert.match(fallback,/frxXAUUSD \/ deriv \/ 5m \/ 25920 bougies/);assert.match(fallback,/Réf. req-502/);
  const provider=c.testArchiveSyncError({status:422},{error:'Fournisseur refusé',vendorStatus:451,requestId:'req-provider'},scope);
  assert.match(provider,/Fournisseur refusé/);assert.match(provider,/Fournisseur HTTP 451/);assert.match(provider,/Réf. req-provider/);
+ const detailed=c.testArchiveSyncError({status:422},{error:'Historique MTF non fiable',historyQuality:{timeframe:'1h',requested:415,count:415,trousNonVerifies:[{from:Date.UTC(2026,11,24,23),to:Date.UTC(2026,11,28),reason:'2026-12-25 : horaires contradictoires dans les reçus PostgreSQL'}],trousReels:[],segmentsRepares:[]}},scope);
+ assert.match(detailed,/2026-12-24 23:00 UTC → 2026-12-28 00:00 UTC/);assert.match(detailed,/2026-12-25 : horaires contradictoires/);
 });
 test('new specialist plan explains duration and limited scope without retroactively relabeling old proofs',()=>{
  const r=structuredClone(base);
