@@ -55,6 +55,7 @@ function unitsForPlan(plan, provider) {
 
 function decrire(doc, { symbol = '', provider = '', tf = '' } = {}) {
   if (!doc?.id || (doc.type && doc.type !== 'strategy') || doc.actif === false) return null;
+  if(doc.sourceAnalysis?.extractionMode==='sections_source_non_compilees')return null;
   const { compiled } = compilerPour(doc, { provider });
   if (!compiled.plan?.stages?.length) return null;
   const units=unitsForPlan(compiled.plan,provider);
@@ -192,6 +193,7 @@ function rejouerFenetre(windowBars, seriesByTf, compiledPlan, compiler, { symbol
 }
 
 async function executer({ doc, candles, seriesByTf = {}, symbol, provider, tf, fees, train, test, maxFolds = 3, pas = 1 }) {
+  if(doc?.sourceAnalysis?.extractionMode==='sections_source_non_compilees')throw Error('Source importée, règles non compilées.');
   const { compiler, compiled } = compilerPour(doc, { provider });
   const units=unitsForPlan(compiled.plan,provider);
   if(units.motif)throw Object.assign(new Error(units.motif),{status:422,code:TIMEFRAME_UNSUPPORTED});

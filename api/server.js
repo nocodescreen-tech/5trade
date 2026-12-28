@@ -970,7 +970,7 @@ async function appelGeminiTexte(messages, { maxTokens = 2000, json = false, sign
  * Point d'entrée IA UNIQUE de l'app — NVIDIA NIM en cascade, avec repli Gemini ultra rapide.
  */
 let dernierFournisseur = 'aucun';
-async function analyserIA(messages, { maxTokens = 2000, json = false, route = 'ia', deadline, valider, tentative = 0, stream, clientSignal } = {}) {
+async function analyserIA(messages, { maxTokens = 2000, json = false, route = 'ia', deadline, valider, tentative = 0, stream, clientSignal, preferKnowledgeModel } = {}) {
   const raisons = [], erreursNews = [];
   const newsRoute=route==='news-impact';
   const completeText=route==='chat';
@@ -996,9 +996,16 @@ async function analyserIA(messages, { maxTokens = 2000, json = false, route = 'i
   const baseModels = actifs.length ? actifs : NVIDIA_MODELS;
   const decalage = descriptionLongue && baseModels.length ? tentative % baseModels.length : 0;
   const ordre = [...baseModels.slice(decalage), ...baseModels.slice(0, decalage)];
+  // Prefer the configured model observed returning structured content, only for
+  // this explicitly bounded structured-document import. Other routes unchanged.
+  if(knowledgeRoute&&typeof preferKnowledgeModel==='string'&&ordre.includes(preferKnowledgeModel)){
+    ordre.splice(ordre.indexOf(preferKnowledgeModel),1);ordre.unshift(preferKnowledgeModel);
+  }
   const modeles = knowledgeRoute && reste() > 60000 ? [...ordre, ...ordre] : ordre;
+  let correctionChamp=null;const indisponibles=new Set();
   if (process.env.NVIDIA_API_KEY) {
     for (const modele of modeles) {
+      if(knowledgeRoute&&indisponibles.has(modele))continue;
       clientSignal?.throwIfAborted();
       const reserveGemini = deadline != null && geminiAutorise ? 7000 : 0;
       const restant = Math.min(knowledgeRoute ? essaiConnaissance : 10000, budgetTotal - (Date.now() - debut), reste() - reserveGemini);
@@ -1007,7 +1014,8 @@ async function analyserIA(messages, { maxTokens = 2000, json = false, route = 'i
         break;
       }
       try {
-        const r = await appelNvidia(modele, messages, { maxTokens, json, timeoutMs: restant, strictJson, completeText, stream:flux,
+        const promptCourant=knowledgeRoute&&correctionChamp?[...messages,{role:'user',content:'La réponse précédente a été refusée par le validateur pour le champ '+correctionChamp+'. Réponds à nouveau avec toutes les clés et uniquement les valeurs conformes au texte original. Les citations doivent être littérales.'}]:messages;
+        const r = await appelNvidia(modele, promptCourant, { maxTokens, json, timeoutMs: restant, strictJson, completeText, stream:flux,
           signal: timeout(Math.floor(restant)) });
         const contenuValide = verifier(r.contenu);
         try {
@@ -1027,6 +1035,8 @@ async function analyserIA(messages, { maxTokens = 2000, json = false, route = 'i
       } catch (e) {
         clientSignal?.throwIfAborted();
         if (e.status === 400) throw e;
+        if(knowledgeRoute&&e.httpStatus===404)indisponibles.add(modele);
+        if(knowledgeRoute&&e.code==='KNOWLEDGE_FICHE_INVALID'&&/^[a-zA-Z]+$/.test(e.field||''))correctionChamp=e.field;
         flux?.reset();
         chatIncomplet ||= completeText && e.code==='AI_CHAT_INCOMPLETE';
         if(newsRoute)erreursNews.push(e);
@@ -1064,6 +1074,7 @@ async function analyserIA(messages, { maxTokens = 2000, json = false, route = 'i
     `Aucune IA disponible (${NVIDIA_MODELS.length} modèle(s) essayé(s)). ${raisons.join(' | ')}`
   );
   e.status = 503;
+  if(knowledgeRoute)e.code=correctionChamp?'KNOWLEDGE_FICHE_INVALID':'KNOWLEDGE_AI_UNAVAILABLE';
   if(chatIncomplet)e.code='AI_CHAT_INCOMPLETE';
   if(newsRoute)e.code=NewsImpact.codeEchecIA(erreursNews,{delaiDepasse:reste()<=500});
   throw e;
@@ -3206,7 +3217,7 @@ function decouperEnSections(texte, maxParFiche = 15000) {
  * Transforme UN texte de strategie en fiche exploitable, sans l'enregistrer.
  * Sortie de la route pour pouvoir traiter plusieurs sections d'un document.
  */
-const { validerFicheDescription, bilanExecutabilite, normaliserMarchesDeclares } = require('./core/knowledge-description');
+const { validerFicheDescription, bilanExecutabilite, normaliserMarchesDeclares, extraireSectionsSource } = require('./core/knowledge-description');
 const rechercheStrategieEcrite=require('./core/written-strategy-research');
 async function structurerTexte(texte, deadline, tentative = 0) {
   try {
@@ -3278,17 +3289,21 @@ Réponds en JSON strict, sans texte autour :
   "incertitudes": ["informations manquantes ou ambiguës"],
   "preuves": [{"extrait":"citation exacte du texte source","condition":"condition comprise et expliquée"}]
 }
-Le JSON ci-dessus est un EXEMPLE de format, pas de valeurs à recopier. Le style doit être scalping, intraday, swing ou null. Utilise des timeframes en minuscules (M1 devient 1m, M5 devient 5m). Toutes les clés de l’exemple doivent être présentes. Pour les champs facultatifs inconnus, utilise null ou une liste vide. Choisis uniquement les règles décrites, notamment R1 pour une mèche de balayage. Si aucune règle native ne correspond, ne prétends pas qu’elle existe. N'invente rien : ni seuil, ni objectif, ni condition absente du texte. Documente les conditions avec des citations exactes de la source, y compris les exceptions. Utilise des listes vides si rien n'est indiqué ; aucune valeur par défaut ne doit être présentée comme un choix du trader. La liste regles peut être vide pour un contenu non exécutable. Réponds directement avec le JSON final, sans raisonnement.`;
+Le JSON ci-dessus est un EXEMPLE de format, pas de valeurs à recopier. Le style doit être scalping, intraday, swing ou null. seuilAlignes désigne le nombre d’unités temporelles qui doivent être alignées, pas le nombre de règles natives ; il doit être au plus égal au nombre d’unités déclarées, ou null si inconnu. Utilise des timeframes en minuscules (M1 devient 1m, M5 devient 5m). Toutes les clés de l’exemple doivent être présentes. Pour les champs facultatifs inconnus, utilise null ou une liste vide. Choisis uniquement les règles décrites, notamment R1 pour une mèche de balayage. Si aucune règle native ne correspond, ne prétends pas qu’elle existe. N'invente rien : ni seuil, ni objectif, ni condition absente du texte. Documente les conditions avec des citations exactes de la source, y compris les exceptions. Utilise des listes vides si rien n'est indiqué ; aucune valeur par défaut ne doit être présentée comme un choix du trader. La liste regles peut être vide pour un contenu non exécutable. Réponds directement avec le JSON final, sans raisonnement.`;
 
   let fiche;
+  const sourceStructuree=extraireSectionsSource(texte);
   try {
     const out = await analyserIA([{ role: 'user', content: consigne }], {
-      maxTokens: 6000, json: true, route: 'description-strategie', deadline, tentative,
+      maxTokens: 6000, json: true, route: 'description-strategie', deadline:sourceStructuree?Math.min(deadline,Date.now()+120000):deadline, tentative,
+      ...(sourceStructuree&&typeof NVIDIA_MODELS!=='undefined'?{preferKnowledgeModel:NVIDIA_MODELS.find(m=>/super-vl/.test(m))}:{}),
       valider: raw => validerFicheDescription(raw, texte)
     });
     fiche = JSON.parse(out);
   } catch (e) {
-    throw new Error(`L'analyse du texte a échoué (${e.message}).`)
+    if(!sourceStructuree)throw Object.assign(new Error('L’analyse IA du texte n’a pas abouti.'),{code:e.code||'KNOWLEDGE_AI_UNAVAILABLE'});
+    fiche=sourceStructuree;
+    console.warn('[Knowledge] Sections structurées conservées sans compilation IA');
   }
 
   // Le moteur est normalisé : aucune valeur hors bornes n'entre en base.
@@ -3310,11 +3325,14 @@ Le JSON ci-dessus est un EXEMPLE de format, pas de valeurs à recopier. Le style
 
   const supportedMarkets = normaliserMarchesDeclares(fiche.marches);
   const knowledgeReview = bilanExecutabilite(fiche, moteur);
+  if(fiche.extractionMode==='sections_source_non_compilees'){
+    knowledgeReview.statut='a_verifier';knowledgeReview.autoValide=false;knowledgeReview.publication=false;
+  }
   const checkTechnique = Signals.profilDepuisStrategie({ id: 'precheck', actif: true, knowledgeReview, moteur }, { ignorerReview: true, ignorerActif: true });
   const actifAuto = knowledgeReview.statut === 'valide' && checkTechnique.executable === true && moteur.regles.length > 0;
   // Persist the AI-assisted edit as sourced research, never a silent runtime override.
   const completionEcrite=require('./core/written-strategy-completion');
-  recherche.completion=await completionEcrite.completer(fiche,recherche,analyserIA,{deadline});
+  recherche.completion=fiche.extractionMode==='sections_source_non_compilees'?{etat:'analyse_indisponible',hypotheses:[],restants:[],publication:false}:await completionEcrite.completer(fiche,recherche,analyserIA,{deadline});
   notesRecherche=[notesRecherche,completionEcrite.notes(recherche.completion)].filter(Boolean).join(' ');
   fiche.recherche=recherche;
   fiche.notesRecherche=notesRecherche;

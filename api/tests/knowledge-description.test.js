@@ -102,3 +102,88 @@ test('deep analysis requires source evidence and auto-validates when no technica
   assert.equal(sansSl.statut,'a_verifier');
   assert.equal(sansSl.autoValide,false);
 });
+
+const {extraireSectionsSource,bilanExecutabilite}=require('../core/knowledge-description');
+const ficheSource=`# Supply & Demand MTF — Exemple
+## 1. Marchés compatibles
+Indices synthétiques Deriv : Volatility 75.
+## 2. Architecture multi-timeframe
+H4 : zones. H1 : biais. M15 : rejet. M5 : entrée.
+## 3. Conditions d'achat
+Rejet haussier M15 clôturé et BOS M5.
+## 4. Conditions de vente
+Rejet baissier M15 clôturé et BOS M5.
+## 5. Stop Loss
+Marge 0,2 ATR H1 au-delà de la zone.
+## 6. Take Profit
+TP1 30 % à 1R ; TP2 70 % à 2R ; TP3 0 %.
+## 7. Invalidation
+Clôture H4 au-delà de la zone ou inversion H1.`;
+test('fallback preserves exact sections and units without claiming an executable contract',()=>{
+ for(const source of [ficheSource,ficheSource.replace(/^#+ /gm,'')]){
+  const f=extraireSectionsSource(source);
+  assert.ok(f);
+  assert.deepEqual(f.timeframes,['4h','1h','15m','5m']);
+  assert.match(f.entree,/Rejet haussier/);assert.match(f.entree,/Rejet baissier/);
+  assert.match(f.objectif,/TP2 70 %/);assert.match(f.invalidation,/0,2 ATR/);
+  assert.deepEqual(f.regles,[]);assert.equal(f.extractionMode,'sections_source_non_compilees');
+  assert.ok(f.preuves.every(p=>source.includes(p.extrait)));
+  assert.equal(bilanExecutabilite(f,{}).autoValide,false);
+  const doc={id:'source-only',title:f.titre,content:source,actif:true,type:'strategy',source:'decrite',sourceAnalysis:f,knowledgeReview:bilanExecutabilite(f,{}),moteur:{regles:[],timeframes:f.timeframes}};
+  const auto=require('../strategy-engine/auto-completer').autoCompleteStrategy(doc);
+  assert.equal(auto.changed,false);assert.deepEqual(auto.strategy,doc);
+  assert.equal(require('../engine/universal-walk-forward').decrire(doc,{symbol:'R_75',provider:'deriv',tf:'5m'}),null);
+  assert.equal(require('../engine/signals').profilDepuisStrategie(doc).executable,false);
+ }
+ assert.equal(extraireSectionsSource('Une stratégie non structurée de rejet EMA.'),null);
+ assert.equal(extraireSectionsSource(ficheSource.replace('## 6. Take Profit','## 6. Divers')),null);
+});
+test('knowledge provider chain skips a model returning 404 and retries with a specific safe validator field',async()=>{
+ const source='Balayage puis retour. TP au POC.';
+ const deep={...valid,obligatoires:['R1'],marches:['Deriv'],objectifs:['POC'],risques:[],conditionsNonImplementees:[],incertitudes:[],preuves:[{extrait:'TP au POC.',condition:'Objectif POC'}]};
+ const calls=[];
+ const run=cascade({models:['a','b','c'],nvidia:async(m,msgs)=>{
+  calls.push([m,msgs]);
+  if(m==='a')throw Object.assign(Error('HTTP 404'),{httpStatus:404});
+  if(m==='b')return {contenu:JSON.stringify({...deep,preuves:[{extrait:'citation inventée',condition:'fake'}]}),modele:m,usage:{}};
+  return {contenu:JSON.stringify(deep),modele:m,usage:{}};
+ },gemini:async()=>{throw Error('unexpected')}});
+ const out=await run([{role:'user',content:source}],{route:'description-strategie',json:true,deadline:Date.now()+120000,valider:r=>validerFicheDescription(r,source)});
+ assert.deepEqual(JSON.parse(out),deep);assert.deepEqual(calls.map(x=>x[0]),['a','b','c']);
+ assert.match(calls[2][1].at(-1).content,/champ preuves/);
+ assert.doesNotMatch(calls[2][1].at(-1).content,/citation inventée/);
+});
+test('four declared timeframes can align even when only two rule operators exist',()=>{
+ const source='H4 puis H1 puis M15 puis M5. BOS et réaction zone.';
+ const f={...valid,regles:['R2','R3'],obligatoires:['R2','R3'],timeframes:['H4','H1','M15','M5'],seuilAlignes:4,
+  marches:['Deriv'],objectifs:[],risques:[],conditionsNonImplementees:[],incertitudes:[],preuves:[{extrait:'BOS et réaction zone.',condition:'Confirmation'}]};
+ const result=JSON.parse(validerFicheDescription(JSON.stringify(f),source));
+ assert.deepEqual(result.timeframes,['4h','1h','15m','5m']);assert.equal(result.seuilAlignes,4);
+ assert.throws(()=>validerFicheDescription(JSON.stringify({...f,seuilAlignes:5}),source),e=>e.field==='seuilAlignes');
+});
+test('actual description structurer preserves source during AI outage and prevents async auto-promotion',async()=>{
+ const cjs=require('node:module').createRequire(require.resolve('../server.js'));
+ const body=server.slice(server.indexOf('async function structurerTexte('),server.indexOf('const { createKnowledgeQueue, splitComplete }'));
+ const K=require('../core/knowledge-description');
+ let calls=0;
+ const ctx={...K,require:cjs,Signals:require('../engine/signals'),newId:()=> 'import-test',
+  rechercheStrategieEcrite:{pistes:async()=>({sources:[],referencesMethodologiques:[],unitesProposees:[]}),textePistes:()=>''},
+  webSearch:()=>assert.fail('unexpected network'),console:{warn(){}},
+  analyserIA:async()=>{calls++;throw Error('provider timeout');}};
+ const structurer=vm.runInNewContext(body+'\nstructurerTexte',ctx);
+ const result=await structurer(ficheSource,Date.now()+300000);
+ assert.equal(result.strategy.content.split("--- description d'origine ---\n")[1],ficheSource);
+ assert.equal(result.fiche.extractionMode,'sections_source_non_compilees');
+ assert.equal(result.strategy.knowledgeReview.statut,'a_verifier');assert.equal(result.strategy.knowledgeReview.publication,false);
+ assert.equal(result.strategy.moteur.regles.length,0);assert.equal(calls,1);
+ const auto=await require('../strategy-engine/auto-completer').autoCompleteStrategyAsync(result.strategy,{analyserIA:()=>assert.fail('no unsafe inference')});
+ assert.equal(auto.changed,false);assert.equal(auto.strategy,result.strategy);
+ assert.equal(require('../engine/signals').profilDepuisStrategie({...result.strategy,actif:true}).executable,false);
+ await assert.rejects(structurer('Source informelle sans sections explicites.',Date.now()+300000),e=>e.code==='KNOWLEDGE_AI_UNAVAILABLE');
+});
+test('preferred structured model is selected only if configured and a 404 is not retried in the same cascade',async()=>{
+ const calls=[];
+ const run=cascade({models:['a','b','c'],nvidia:async(m)=>{calls.push(m);throw Object.assign(Error('HTTP 404'),{httpStatus:404})},gemini:async()=>{throw Error('unexpected')}});
+ await assert.rejects(run([],{route:'description-strategie',preferKnowledgeModel:'c',json:true,valider:validerFicheDescription,deadline:Date.now()+120000}),e=>e.code==='KNOWLEDGE_AI_UNAVAILABLE');
+ assert.deepEqual(calls,['c','a','b']);
+});

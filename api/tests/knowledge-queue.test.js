@@ -107,3 +107,13 @@ test('saving a described strategy defaults to active without granting publicatio
     assert.equal(saved[0].knowledgeReview.publication,false);
   }
 });
+
+test('failed imports expose a safe classified reason without exposing source or provider details',async()=>{
+ for(const [code,expected] of [['KNOWLEDGE_FICHE_INVALID','pas conforme'],['KNOWLEDGE_AI_UNAVAILABLE','indisponible']]){
+  const q=createKnowledgeQueue({db:memory(),maxAttempts:1,analyze:async()=>{throw Object.assign(Error('secret-provider-data'),{code})},save:async()=>assert.fail('must not write')});
+  const j=await q.enqueue('owner','Description privée suffisamment longue.',true);
+  await q.tick();const s=await q.get('owner',j.id);
+  assert.equal(s.status,'failed');assert.match(s.erreur,new RegExp(expected));
+  assert.doesNotMatch(s.erreur,/secret-provider-data|Description privée/);
+ }
+});

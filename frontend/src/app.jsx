@@ -1266,7 +1266,7 @@ function AddKnowledge({ refresh }) {
                 <div style={{ display:'flex', alignItems:'center', gap:8, flexWrap:'wrap', marginBottom:9 }}>
                   <b style={{ fontSize:14 }}>{fiche.strategy.title}</b>
                   <span className="badge" style={{ background:'rgba(245,158,11,.14)', color:'#fbbf24' }}>
-                    {fiche.enregistree === true ? 'Stratégie enregistrée · inscrite au suivi' : 'Aperçu · pas dans la bibliothèque'}
+                    {fiche.fiche?.extractionMode==='sections_source_non_compilees' ? (fiche.enregistree===true?'Source enregistrée · règles non compilées':'Source prévisualisée · règles non compilées') : fiche.enregistree === true ? 'Stratégie enregistrée · inscrite au suivi' : 'Aperçu · pas dans la bibliothèque'}
                   </span>
                   {fiche.moteur.style && <span className="tag">{fiche.moteur.style}</span>}
                   {(fiche.moteur.timeframes || []).map(t => <span key={t} className="tag">{t}</span>)}

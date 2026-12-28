@@ -129,7 +129,8 @@ function createKnowledgeQueue({db, analyze, save, now = Date.now, maxAttempts = 
         } catch(e) {
           await checkpoint(j,k=>{
             const section=k.sections[i];section.attempts++;
-            retry(k,section.attempts,'Section '+(i+1)+'/'+k.sections.length+' non validée. '+(section.attempts < maxAttempts ? 'Nouvelle tentative automatique prévue. ' : 'Renvoyer le même texte reprend les sections restantes. ')+'Les sections précédentes sont conservées.');
+            const diagnostic=e.code==='KNOWLEDGE_FICHE_INVALID'?'La réponse de l’IA n’est pas conforme à la fiche. ':e.code==='KNOWLEDGE_AI_UNAVAILABLE'?'L’IA est indisponible ou n’a pas répondu dans le délai. ':'Analyse technique non aboutie. ';
+            retry(k,section.attempts,'Section '+(i+1)+'/'+k.sections.length+' non validée. '+diagnostic+(section.attempts < maxAttempts ? 'Nouvelle tentative automatique prévue. ' : 'Renvoyer le même texte reprend les sections restantes. ')+'Les sections précédentes sont conservées.');
           });
         }
         return;
