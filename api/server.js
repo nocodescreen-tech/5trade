@@ -3681,8 +3681,25 @@ async function calculerDecisionDirecte(query) {
     const contexteMarche=await require('./moteurs/live-context').collect(closed,{symbol,provider,timeframe:tf},{calendar:filtreCalendrier});
 
     const patternState=await require('./engine/pattern-policy').loadPatternState(DB);
+    let fundamentalContext=null;
+    try{
+      const {evaluateFundamentalContext}=require('./market-intelligence/fundamental-context');
+      const {evaluateMacroPolicy,loadMacroEvents}=require('./market-intelligence/macro-policy');
+      const GoldMacro=require('./sources/gold-macro');
+      const [events,goldMacro]=await Promise.all([
+        loadMacroEvents({chargerCalendrier:f=>News.chargerCalendrier(f)},false).catch(()=>null),
+        GoldMacro.snapshot().catch(()=>null)
+      ]);
+      const macroPolicy=evaluateMacroPolicy({events,instrument:symbol.replace(/^frx/i,'').toUpperCase()});
+      fundamentalContext=evaluateFundamentalContext({symbol,parArticle:NewsImpact.parArticle(),macroPolicy,goldMacro});
+    }catch{}
+    const engineZones=Object.values(confluencesStrategie||{}).flatMap(c=>
+      (c?.detail||[]).flatMap(st=>Array.isArray(st?.zones)?st.zones:[])
+    );
     const decision = DecisionEngine.decider(closed, { symbol, provider,timeframe: tf,at:atDecision }, {
       contexteMarche,patternState,evidenceOnly:true,
+      fundamentalContext,
+      exigerConfluenceFondamentale: query.exigerNews === '1' || query.exigerNews === 'true',
       profils: options.profils.map(p=>SignalPolicy.executionProfile(p,confluencesStrategie)),
       strategieStricte: options.mode === 'auto' || options.mode === 'manuel',
       confluencesStrategie,
@@ -3715,6 +3732,7 @@ async function calculerDecisionDirecte(query) {
       confluenceSource: 'strategie',
       profilesRefuses,
       confluencesStrategie,
+      engineZones,
       atDecision,
       selection: selection ? {
         motif: selection.motif,

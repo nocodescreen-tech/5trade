@@ -2006,8 +2006,21 @@ function History({ history }) {
    Zoom, déplacement et échelle de prix sont natifs (molette, glisser-déposer). */
 const CHART_GEOMETRY_LAYERS=[['sr','Support / résistance'],['sd','Offre / demande'],['triangle','Figures'],['sweep','Balayages'],['trend','Trendlines'],['fib','Fibonacci'],['golden','Golden Zone'],['ote','OTE'],['crt','CRT']];
 const DEFAULT_GEOMETRY_LAYERS=Object.fromEntries(CHART_GEOMETRY_LAYERS.map(([key])=>[key,!['fib','golden','ote','crt'].includes(key)]));
-function PriceChart({ candles, levels, signal, height, symbol, tf, provider, report, calques = {}, aiAnnotations = null, crtProjection = null, tpoProfile = null, showVolume = true }) {
+function PriceChart({ candles, levels, signal, height, symbol, tf, provider, report, calques = {}, aiAnnotations = null, crtProjection = null, tpoProfile = null, showVolume = true, engineZones = null }) {
   const boxRef = useRef(null);
+  const drawStorageKey = `5trade:drawings:${symbol || 'default'}`;
+  const [drawTool, setDrawTool] = useState('none');
+  const [manualDrawings, setManualDrawings] = useState(() => {
+    try { const raw = localStorage.getItem(drawStorageKey); return raw ? JSON.parse(raw) : []; } catch { return []; }
+  });
+  const [draftDrawing, setDraftDrawing] = useState(null);
+  useEffect(() => {
+    try { const raw = localStorage.getItem(drawStorageKey); setManualDrawings(raw ? JSON.parse(raw) : []); } catch { setManualDrawings([]); }
+    setDraftDrawing(null);
+  }, [drawStorageKey]);
+  useEffect(() => {
+    try { localStorage.setItem(drawStorageKey, JSON.stringify(manualDrawings)); } catch {}
+  }, [drawStorageKey, manualDrawings]);
   const overlayRef = useRef(null);
   const api = useRef({ chart: null, series: null, vol: null, lines: [], aiLines: [], full: true });
   // Suit le couple symbole/unité de temps : tout changement impose un
@@ -2499,6 +2512,76 @@ function PriceChart({ candles, levels, signal, height, symbol, tf, provider, rep
         }
       }
 
+      // Zones IA (FVG / OB / zones retournées par /api/chart/ai-annotate)
+      const aiZones = Array.isArray(aiAnnotations?.zones) ? aiAnnotations.zones : [];
+      for (const z of aiZones.slice(0, 12)) {
+        const hi = Number(z?.high ?? z?.top ?? z?.max);
+        const lo = Number(z?.low ?? z?.bottom ?? z?.min);
+        if (!Number.isFinite(hi) || !Number.isFinite(lo)) continue;
+        const y1 = yDe(Math.max(hi, lo)), y2 = yDe(Math.min(hi, lo));
+        if (y1 === null || y2 === null) continue;
+        const x1 = z.fromTime ? (xDe(Math.floor(Number(z.fromTime) / 1000)) ?? 0) : 0;
+        const x2 = z.toTime ? (xDe(Math.floor(Number(z.toTime) / 1000)) ?? plotW) : plotW;
+        const isBull = /bull|achat|buy|demand/i.test(String(z.direction || z.bias || z.label || ''));
+        ctx.fillStyle = z.color || (isBull ? 'rgba(56,189,248,0.14)' : 'rgba(167,139,250,0.14)');
+        ctx.strokeStyle = isBull ? 'rgba(56,189,248,0.65)' : 'rgba(167,139,250,0.65)';
+        ctx.lineWidth = 1;
+        ctx.fillRect(Math.min(x1, x2), y1, Math.max(12, Math.abs(x2 - x1)), Math.max(2, y2 - y1));
+        ctx.strokeRect(Math.min(x1, x2), y1, Math.max(12, Math.abs(x2 - x1)), Math.max(2, y2 - y1));
+        ctx.fillStyle = isBull ? '#7dd3fc' : '#c4b5fd';
+        ctx.font = 'bold 10px monospace';
+        ctx.fillText(String(z.label || z.type || 'Zone IA').slice(0, 28), Math.min(x1, x2) + 4, y1 + 11);
+      }
+
+      // Zones réelles du moteur MTF (avec provenance TF + opérateur)
+      const engZones = Array.isArray(engineZones) ? engineZones : (Array.isArray(rep.engineZones) ? rep.engineZones : []);
+      for (const z of engZones.slice(0, 12)) {
+        const hi = Number(z?.high), lo = Number(z?.low);
+        if (!Number.isFinite(hi) || !Number.isFinite(lo)) continue;
+        const y1 = yDe(Math.max(hi, lo)), y2 = yDe(Math.min(hi, lo));
+        if (y1 === null || y2 === null) continue;
+        ctx.fillStyle = 'rgba(250,204,21,0.11)';
+        ctx.strokeStyle = 'rgba(250,204,21,0.65)';
+        ctx.lineWidth = 1.2;
+        ctx.setLineDash([4, 3]);
+        ctx.fillRect(0, y1, plotW, Math.max(2, y2 - y1));
+        ctx.strokeRect(0, y1, plotW, Math.max(2, y2 - y1));
+        ctx.setLineDash([]);
+        ctx.fillStyle = '#fde047';
+        ctx.font = 'bold 10px monospace';
+        ctx.fillText(`${z.tf || ''} · ${z.operator || z.role || 'Moteur'}`.trim(), 8, y1 + 11);
+      }
+
+      // Tracés manuels persistés (Ligne H, Tendance, Zone)
+      const allDrawings = draftDrawing ? [...manualDrawings, draftDrawing] : manualDrawings;
+      for (const d of allDrawings) {
+        if (!d) continue;
+        if (d.type === 'hline' && Number.isFinite(d.p1)) {
+          const y = yDe(d.p1);
+          if (y === null) continue;
+          ctx.strokeStyle = '#38bdf8';
+          ctx.lineWidth = 1.5;
+          ctx.beginPath(); ctx.moveTo(0, y + 0.5); ctx.lineTo(plotW, y + 0.5); ctx.stroke();
+          ctx.fillStyle = '#38bdf8';
+          ctx.font = '10px monospace';
+          ctx.fillText(d.p1.toFixed(2), 6, y - 4);
+        } else if (d.type === 'trend' && Number.isFinite(d.p1) && Number.isFinite(d.p2)) {
+          const x1 = xDe(d.t1), y1 = yDe(d.p1), x2 = xDe(d.t2), y2 = yDe(d.p2);
+          if ([x1, y1, x2, y2].some(v => v === null)) continue;
+          ctx.strokeStyle = '#f59e0b';
+          ctx.lineWidth = 2;
+          ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+        } else if (d.type === 'zone' && Number.isFinite(d.p1) && Number.isFinite(d.p2)) {
+          const x1 = xDe(d.t1), y1 = yDe(Math.max(d.p1, d.p2)), x2 = xDe(d.t2), y2 = yDe(Math.min(d.p1, d.p2));
+          if ([x1, y1, x2, y2].some(v => v === null)) continue;
+          ctx.fillStyle = 'rgba(56,189,248,0.16)';
+          ctx.strokeStyle = '#38bdf8';
+          ctx.lineWidth = 1.2;
+          ctx.fillRect(Math.min(x1, x2), y1, Math.abs(x2 - x1), Math.max(2, y2 - y1));
+          ctx.strokeRect(Math.min(x1, x2), y1, Math.abs(x2 - x1), Math.max(2, y2 - y1));
+        }
+      }
+
       // On ne declenche un rendu que si le compte change : redessiner au zoom ne
       // doit pas provoquer une cascade de rendus React.
       ctx.restore();
@@ -2523,12 +2606,54 @@ function PriceChart({ candles, levels, signal, height, symbol, tf, provider, rep
       try { chart.timeScale().unsubscribeVisibleLogicalRangeChange(dessiner); } catch (e) {}
       api.current.dessiner = null;
     };
-  }, [candles, report, levels, signal, symbol,tf,provider,libPrete,autoDraw,utLabel,calques.zones, calques.structure, calques.sweeps, calques.niveaux, calques.orderflow, calques.tpo, tpoProfile, calques.geometry, crtProjection]);
+  }, [candles, report, levels, signal, symbol,tf,provider,libPrete,autoDraw,utLabel,calques.zones, calques.structure, calques.sweeps, calques.niveaux, calques.orderflow, calques.tpo, tpoProfile, calques.geometry, crtProjection, aiAnnotations, engineZones, manualDrawings, draftDrawing]);
 
   const reset = () => { try { api.current.chart.timeScale().fitContent(); } catch (e) {} };
+  const coordToPoint = (ev) => {
+    const cvs = overlayRef.current, { chart, series } = api.current;
+    if (!cvs || !chart || !series) return null;
+    const rect = cvs.getBoundingClientRect();
+    const x = ev.clientX - rect.left, y = ev.clientY - rect.top;
+    const p = series.coordinateToPrice(y);
+    let t = chart.timeScale().coordinateToTime(x);
+    if (t && typeof t === 'object' && Number.isFinite(t.year)) t = Math.floor(Date.UTC(t.year, t.month - 1, t.day) / 1000);
+    if (!Number.isFinite(p) || !Number.isFinite(t)) return null;
+    return { t, p };
+  };
+  const onCanvasMouseDown = (ev) => {
+    if (drawTool === 'none') return;
+    const pt = coordToPoint(ev);
+    if (!pt) return;
+    if (drawTool === 'hline') {
+      setManualDrawings(prev => [...prev, { id: Date.now(), type: 'hline', p1: pt.p }]);
+      setDrawTool('none');
+    } else {
+      setDraftDrawing({ id: Date.now(), type: drawTool, t1: pt.t, p1: pt.p, t2: pt.t, p2: pt.p });
+    }
+  };
+  const onCanvasMouseMove = (ev) => {
+    if (!draftDrawing) return;
+    const pt = coordToPoint(ev);
+    if (pt) setDraftDrawing(prev => prev ? { ...prev, t2: pt.t, p2: pt.p } : null);
+  };
+  const onCanvasMouseUp = () => {
+    if (!draftDrawing) return;
+    setManualDrawings(prev => [...prev, draftDrawing]);
+    setDraftDrawing(null);
+    setDrawTool('none');
+  };
 
   return (
     <div className="workspace-chart">
+    <div style={{ display:'flex', alignItems:'center', gap:6, flexWrap:'wrap', marginBottom:6, fontSize:11.5 }}>
+      <span style={{ color:'var(--muted)' }}>Outils tracé :</span>
+      {[['none','Curseur'],['hline','Ligne H'],['trend','Tendance'],['zone','Zone']].map(([id,lbl])=>(
+        <button key={id} type="button" className={`btn ghost sm${drawTool===id?' active':''}`}
+          style={drawTool===id?{borderColor:'#38bdf8',color:'#38bdf8'}:undefined}
+          onClick={()=>{setDraftDrawing(null);setDrawTool(id);}}>{lbl}</button>
+      ))}
+      {manualDrawings.length>0&&<button type="button" className="btn ghost sm" onClick={()=>setManualDrawings([])}>Effacer ({manualDrawings.length})</button>}
+    </div>
     <div className="chart-mobile" style={{ position: 'relative' }}>
       <div ref={boxRef} className="chart-mobile" style={{ width: '100%', height, borderRadius: 10, overflow: 'hidden' }} />
       {/* Calque de ZONES par-dessus les bougies : order blocks, FVG, premium /
@@ -2536,8 +2661,11 @@ function PriceChart({ candles, levels, signal, height, symbol, tf, provider, rep
           rectangles — on dessine donc nous-mêmes, en convertissant le prix et le
           temps en pixels. Le calque suit le zoom et le déplacement. */}
       <canvas ref={overlayRef} data-testid="chart-overlay-canvas"
+        onMouseDown={onCanvasMouseDown} onMouseMove={onCanvasMouseMove} onMouseUp={onCanvasMouseUp}
         style={{ position:'absolute', inset:0, width:'100%', height:'100%',
-          pointerEvents:'none', borderRadius:10, zIndex:3 }} />
+          pointerEvents: drawTool !== 'none' ? 'auto' : 'none',
+          cursor: drawTool !== 'none' ? 'crosshair' : 'default',
+          borderRadius:10, zIndex:3 }} />
       {/* Preuve visible que le calque tourne : si ce compteur est absent, le
           navigateur affiche encore l'ancienne page (cache). S'il affiche 0
           partout, les données ne sont pas arrivées. */}
@@ -4879,7 +5007,7 @@ const workspaceGroups = {
   strategies:[['strategies','Bibliothèque','fa-book'],['add','Ajouter une stratégie','fa-plus']],
   systeme:[['systeme','Services & santé','fa-shield-halved'],['outils','Outils','fa-toolbox']]
 };
-function LiveMarket({ onToJournal }) {
+function LiveMarket({ onToJournal, target = null, onTargetConsumed = null }) {
   const [workspaceView, setWorkspaceView] = useState('chart');
   const [decisionSnapshot,setDecisionSnapshot]=useState(null);
   const [aiAnnotations, setAiAnnotations] = useState(null);
@@ -4889,6 +5017,13 @@ function LiveMarket({ onToJournal }) {
   const [symbol, setSymbol] = useState('frxXAUUSD');
   const [provider, setProvider] = useState('deriv');
   const [tf, setTf] = useState('5m');
+  useEffect(() => {
+    if (!target || !target.symbol) return;
+    setSymbol(target.symbol);
+    if (target.provider) setProvider(target.provider);
+    if (target.tf) setTf(target.tf);
+    if (typeof onTargetConsumed === 'function') onTargetConsumed();
+  }, [target]);
   const [weeklyView,setWeeklyView]=useState(false);
   useEffect(()=>{if(provider!=='binance')setWeeklyView(false);},[provider]);
   const [liveWatches, setLiveWatches] = useState([]);
@@ -5904,6 +6039,7 @@ function LiveMarket({ onToJournal }) {
                   levels={observedChartScope===chartScope&&report?report.levels:[]} signal={observedChartScope===chartScope?(meilleurSetup||(decision&&decision.signal)):null}
                   tpoProfile={chartTpo}
                   aiAnnotations={aiAnnotations?.symbol===symbol&&aiAnnotations?.tf===tf&&aiAnnotations?.provider===provider?aiAnnotations:null}
+                  engineZones={observedChartScope===chartScope?(decisionSnapshot?.engineZones||decision?.engineZones||null):null}
                   height={big ? (etroi ? 460 : 620) : (etroi ? 300 : 430)} symbol={symbol} tf={tf} provider={provider}
                   crtProjection={crtProjection}
                   calques={{
@@ -8605,155 +8741,6 @@ const LEXIQUE = [
   { f:'Risque', sigle:'RR', nom:'Risk / Reward', fr:'risque / gain',
     def:"Rapport entre la distance à l'objectif et la distance à l'invalidation, prévu puis réalisé.",
     ou:"Champ « R prévu » de chaque trade du journal" },
-  { f:'Moteur', sigle:'Confluence', nom:'Multi-timeframe alignment', fr:'alignement multi-unités',
-    def:"Les unités de temps doivent aller dans le même sens, sinon le signal reste « à surveiller ».",
-    ou:"Panneau « Alignement des unités de temps »" },
-  { f:'Moteur', sigle:'R1..R4', nom:'Les quatre familles de règles', fr:'règles du moteur',
-    def:"R1 balayage · R2 rupture de structure · R3 zone réactive · R4 position dans le range. Une confirmation en exige deux.",
-    ou:"Sélecteur de stratégie et verdict en direct" }
-];
-
-function Termes() {
-  const [filtre, setFiltre] = useState('');
-  const [famille, setFamille] = useState('Toutes');
-  // Termes ajoutés par l'utilisateur : ils complètent le vocabulaire du moteur.
-  const [persos, setPersos] = useState([]);
-  const [concepts, setConcepts] = useState([]);   // base de concepts du moteur (32)
-  const [edition, setEdition] = useState(null);
-  const [ouvert, setOuvert] = useState(false);
-  const [form, setForm] = useState({ sigle:'', nom:'', fr:'', famille:'Autre', def:'', ou:'' });
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState('');
-
-  // Deux sources : le lexique personnel (modifiable) et la base de concepts du
-  // moteur — celle-la meme qui est injectee dans l'analyse IA avant qu'elle conclue.
-  const charger = async () => {
-    try {
-      const d = await (await api('/termes')).json();
-      if (d.success) setPersos(d.termes || []);
-    } catch (e) { /* le lexique du moteur reste disponible */ }
-    try {
-      const d = await (await api('/concepts')).json();
-      if (d.success) setConcepts(d.concepts || []);
-    } catch (e) { /* les termes du moteur restent affiches */ }
-  };
-  useEffect(() => { charger(); }, []);
-
-  const VIDE = { sigle:'', nom:'', fr:'', famille:'Autre', def:'', ou:'' };
-  // Familles de la base de concepts, alignees sur celles du lexique.
-  const CAT_FAMILLE = { structure:'Structure', zones:'Zones', liquidite:'Liquidité',
-    prix:'Prix', temps:'Temps', momentum:'Momentum', base:'Base', gestion:'Risque' };
-  // Un sigle deja couvert par le lexique n'est pas repete : on ajoute seulement
-  // ce que la base de concepts apporte en plus.
-  const siglesCouverts = new Set(LEXIQUE.map(t => String(t.sigle).toLowerCase()));
-  const duMoteur = concepts.filter(c => {
-    const s = String(c.terme || '').split('—')[0].trim().toLowerCase();
-    return s && !siglesCouverts.has(s);
-  }).map(c => ({
-    f: CAT_FAMILLE[c.categorie] || 'Autre',
-    sigle: String(c.terme || '').split('—')[0].trim(),
-    nom: String(c.terme || '').split('—')[1] ? String(c.terme).split('—')[1].trim() : String(c.terme || ''),
-    fr: '',
-    def: c.definition,
-    ou: (c.identification || [])[0] || 'injecté dans l\'analyse IA',
-    piege: (c.pieges || [])[0] || '',
-    moteur: true,
-    id: 'mc_' + c.id
-  }));
-  const tous = [
-    ...LEXIQUE,
-    ...duMoteur,
-    ...persos.map(t => ({ f: t.famille, sigle: t.sigle, nom: t.nom, fr: t.fr, def: t.def,
-      ou: t.ou || 'terme ajouté par vous', id: t.id, perso: true }))
-  ];
-  const familles = ['Toutes', ...new Set(tous.map(t => t.f))];
-  const liste = tous.filter(t =>
-    (famille === 'Toutes' || t.f === famille) &&
-    (!filtre.trim() || `${t.sigle} ${t.nom} ${t.fr} ${t.def}`.toLowerCase().includes(filtre.toLowerCase())));
-
-  const enregistrer = async () => {
-    if (!form.sigle.trim() || !form.nom.trim()) { setErr('Le sigle et le nom complet sont requis'); return; }
-    setBusy(true); setErr('');
-    try {
-      const r = await api(edition && edition.id ? '/termes/' + edition.id : '/termes', {
-        method: edition && edition.id ? 'PUT' : 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(form)
-      });
-      const d = await r.json();
-      if (!r.ok) throw new Error(d.error || 'Enregistrement refusé');
-      setEdition(null); setForm(VIDE); setOuvert(false);
-      await charger();
-    } catch (e) { setErr(e.message); }
-    finally { setBusy(false); }
-  };
-
-  const supprimer = async (id) => {
-    try { await api('/termes/' + id, { method:'DELETE' }); await charger(); } catch (e) {}
-  };
-
-  const ouvrirEdition = (t) => {
-    setEdition(t); setOuvert(true); setErr('');
-    setForm({ sigle: t.sigle, nom: t.nom, fr: t.fr || '', famille: t.f || 'Autre',
-      def: t.def || '', ou: t.ou || '' });
-  };
-
-  return (
-    <div className="workspace-page glossary-workspace">
-      <Reveal>
-        <h2 style={{ margin:'0 0 6px', fontSize:22 }}>
-          <i className="fas fa-graduation-cap" style={{ color:'var(--info)', marginRight:10 }}></i>Termes
-        </h2>
-        <p style={{ color:'var(--muted)', fontSize:13.5, margin:'0 0 16px', maxWidth:760 }}>
-          Chaque terme indique ce que le moteur calcule réellement et où le voir.
-          Les {LEXIQUE.length} termes du moteur sont évalués sur chaque graphique avant l'analyse ;
-          ajoutez les vôtres pour compléter ce vocabulaire.
-        </p>
-      </Reveal>
-
-      <Reveal delay={60}>
-        <div style={{ display:'flex', gap:10, flexWrap:'wrap', alignItems:'center', marginBottom:14 }}>
-          <input className="fld" aria-label="Rechercher un terme" placeholder="Rechercher un terme…" value={filtre}
-            onChange={e => setFiltre(e.target.value)} style={{ maxWidth:260 }} />
-          {familles.map(f => (
-            <button key={f} aria-pressed={famille===f} onClick={() => setFamille(f)}
-              className={famille === f ? 'btn sm' : 'btn ghost sm'}>{f}</button>
-          ))}
-          <button className="btn sm" style={{ marginLeft:'auto' }}
-            onClick={() => { setEdition(null); setForm(VIDE); setErr(''); setOuvert(o => !o); }}>
-            <i className={`fas ${ouvert ? 'fa-xmark' : 'fa-plus'}`}></i>
-            {ouvert ? 'Fermer' : 'Ajouter un terme'}
-          </button>
-        </div>
-      </Reveal>
-
-      {ouvert && (
-        <Reveal>
-          <div className="panel" style={{ padding:'14px 16px', marginBottom:16,
-            display:'grid', gap:9, borderColor:'rgba(96,165,250,.35)' }}>
-            <b style={{ fontSize:13 }}>
-              {edition ? `Modifier « ${edition.sigle} »` : 'Nouveau terme'}
-            </b>
-            <div style={{ display:'grid', gap:9, gridTemplateColumns:'repeat(auto-fit,minmax(180px,1fr))' }}>
-              <label style={{ fontSize:12 }}>
-                <div style={{ color:'var(--muted)', marginBottom:3 }}>Sigle *</div>
-                <input className="fld" value={form.sigle} maxLength={24}
-                  onChange={e => setForm(f => ({ ...f, sigle:e.target.value }))} placeholder="ex. IFVG" />
-              </label>
-              <label style={{ fontSize:12 }}>
-                <div style={{ color:'var(--muted)', marginBottom:3 }}>Nom complet *</div>
-                <input className="fld" value={form.nom} maxLength={80}
-                  onChange={e => setForm(f => ({ ...f, nom:e.target.value }))}
-                  placeholder="ex. Inverse Fair Value Gap" />
-              </label>
-              <label style={{ fontSize:12 }}>
-                <div style={{ color:'var(--muted)', marginBottom:3 }}>Nom français</div>
-                <input className="fld" value={form.fr} maxLength={60}
-                  onChange={e => setForm(f => ({ ...f, fr:e.target.value }))}
-                  placeholder="ex. déséquilibre inversé" />
-              </label>
-              <label style={{ fontSize:12 }}>
-                <div style={{ color:'var(--muted)', marginBottom:3 }}>Famille</div>
                 <select className="fld" aria-label="Famille de connaissance" value={form.famille}
                   onChange={e => setForm(f => ({ ...f, famille:e.target.value }))}>
                   {['Structure','Zones','Prix','Flux','Risque','Moteur','Autre'].map(x =>
@@ -9966,6 +9953,7 @@ const TAB_TO_ROUTE = {
 };
 
 function Dashboard({ user, onLogout, pendingCommand, onCommandConsumed, themeMode, onToggleTheme, quickActions }) {
+  const [terminalTarget, setTerminalTarget] = useState(null);
   const [tab, setTab] = useState(() => {
     if(typeof window==='undefined')return 'live';
     const root=ROUTE_TO_TAB[window.location.pathname]||'live';
@@ -10238,9 +10226,9 @@ function Dashboard({ user, onLogout, pendingCommand, onCommandConsumed, themeMod
           </>)}
 
           <Garde>
-            {tab === 'live' && <LiveMarket onToJournal={sendToJournal} />}
-            {tab === 'radar' && (typeof MarketRadarPage === 'function' ? <MarketRadarPage api={api} onOpenTerminal={() => navigateTab('live')} /> : <div className="panel" style={{padding:18}}>Module Market Radar non chargé — rechargez avec Ctrl+Maj+R.</div>)}
-            {tab === 'signals' && (typeof SignalsCenterPage === 'function' ? <SignalsCenterPage api={api} onToJournal={sendToJournal} onOpenTerminal={() => navigateTab('live')} /> : <div className="panel" style={{padding:18}}>Module Signaux non chargé — rechargez avec Ctrl+Maj+R.</div>)}
+            {tab === 'live' && <LiveMarket onToJournal={sendToJournal} target={terminalTarget} onTargetConsumed={() => setTerminalTarget(null)} />}
+            {tab === 'radar' && (typeof MarketRadarPage === 'function' ? <MarketRadarPage api={api} onOpenTerminal={(t) => { if (t?.symbol) setTerminalTarget(t); navigateTab('live'); }} /> : <div className="panel" style={{padding:18}}>Module Market Radar non chargé — rechargez avec Ctrl+Maj+R.</div>)}
+            {tab === 'signals' && (typeof SignalsCenterPage === 'function' ? <SignalsCenterPage api={api} onToJournal={sendToJournal} onOpenTerminal={(t) => { if (t?.symbol) setTerminalTarget(t); navigateTab('live'); }} /> : <div className="panel" style={{padding:18}}>Module Signaux non chargé — rechargez avec Ctrl+Maj+R.</div>)}
             {(tab === 'macro' || tab === 'cot') && (typeof MacroCenterPage === 'function' ? <MacroCenterPage api={api} view={tab==='cot'?'cot':'calendar'} onOpenNews={() => navigateTab('news')} /> : <div className="panel" style={{padding:18}}>Module Macro non chargé — rechargez avec Ctrl+Maj+R.</div>)}
             {tab === 'quant' && (typeof QuantLabPage === 'function' ? <QuantLabPage api={api} /> : <div className="panel" style={{padding:18}}>Module Quant Lab non chargé — rechargez avec Ctrl+Maj+R.</div>)}
             {tab === 'risk' && (typeof RiskCenterPage === 'function' ? <RiskCenterPage api={api} /> : <div className="panel" style={{padding:18}}>Module Risk Center non chargé — rechargez avec Ctrl+Maj+R.</div>)}

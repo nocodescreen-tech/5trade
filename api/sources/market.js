@@ -729,6 +729,26 @@ function ensureStream(p, tf) {
   openStream(state);
 }
 
+function applyStreamCandle(providerId, symbol, tf, candle) {
+  const k = keyOf(providerId, symbol, tf);
+  const prev = buffers.get(k)?.at(-1);
+  if (!applyCandle(providerId, symbol, tf, candle)) return [];
+  const emitted = [];
+  const step = TF_MS[tf];
+  if (prev && prev.closed !== true && Number.isFinite(step) && candle.t > prev.t &&
+      candle.t >= prev.t + step && prev.t + step <= Date.now()) {
+    const buf = buffers.get(k);
+    const closedPrev = { ...prev, closed: true };
+    if (buf && buf.length >= 2 && buf[buf.length - 2]?.t === prev.t) {
+      buf[buf.length - 2] = closedPrev;
+      saveCacheSoon();
+    }
+    emitted.push(closedPrev);
+  }
+  emitted.push(candle);
+  return emitted;
+}
+
 function openStream(state) {
   if (state.disposed || streams.get(state.key) !== state) return;
   const { p, symbols, tf } = state;
@@ -766,10 +786,13 @@ function openStream(state) {
     let parsed; try { parsed = p.parse(msg); } catch { return; }
     if (!parsed || !symbols.includes(parsed.symbol)) return;
     state.attempts = 0;
-    if (!applyCandle(p.id, parsed.symbol, tf, parsed.candle)) return;
-    for (const s of subscribers) {
-      if (s.provider === p.id && s.tf === tf && s.symbol === parsed.symbol) {
-        try { s.onCandle(parsed.candle); } catch {}
+    const emitted = applyStreamCandle(p.id, parsed.symbol, tf, parsed.candle);
+    if (!emitted.length) return;
+    for (const c of emitted) {
+      for (const s of subscribers) {
+        if (s.provider === p.id && s.tf === tf && s.symbol === parsed.symbol) {
+          try { s.onCandle(c); } catch {}
+        }
       }
     }
   });
@@ -859,5 +882,5 @@ module.exports = {
   loadCache, cacheInfo,
   // Exposé pour le canonique : l'ordre et la continuité des bougies sont ce que
   // tout le moteur suppose, ils doivent être testables.
-  assainirBougies, marquerEnCours
+  assainirBougies, marquerEnCours, applyStreamCandle
 };

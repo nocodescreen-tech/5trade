@@ -40,7 +40,7 @@ function computeQuantMetrics(trades = [], { initialCapital = 10_000, minSampleFo
     };
   }
 
-  let wins = 0, grossProfit = 0, grossLoss = 0;
+  let wins = 0, losses = 0, grossProfit = 0, grossLoss = 0;
   let equity = initialCapital, peak = initialCapital;
   let maxDrawdown = 0, maxDrawdownPct = 0;
   let curLossStreak = 0, maxLosingStreak = 0;
@@ -72,6 +72,7 @@ function computeQuantMetrics(trades = [], { initialCapital = 10_000, minSampleFo
       grossProfit += pnl;
       curLossStreak = 0;
     } else if (pnl < 0) {
+      losses++;
       grossLoss += Math.abs(pnl);
       curLossStreak++;
       if (curLossStreak > maxLosingStreak) maxLosingStreak = curLossStreak;
@@ -101,6 +102,9 @@ function computeQuantMetrics(trades = [], { initialCapital = 10_000, minSampleFo
 
   const netProfit = equity - initialCapital;
   const winRate = Number(((wins / tradeCount) * 100).toFixed(2));
+  const decisiveCount = wins + losses;
+  const decisiveWinRate = decisiveCount > 0 ? Number(((wins / decisiveCount) * 100).toFixed(2)) : null;
+  const sampleReliable = tradeCount >= 30;
   const profitFactor = grossLoss > 0 ? Number((grossProfit / grossLoss).toFixed(3)) : null;
   const expectancy = Number((netProfit / tradeCount).toFixed(4));
   const averageR = rValues.length ? Number((rValues.reduce((a, b) => a + b, 0) / rValues.length).toFixed(3)) : null;
@@ -127,12 +131,16 @@ function computeQuantMetrics(trades = [], { initialCapital = 10_000, minSampleFo
   return {
     tradeCount,
     winRate,
+    decisiveWinRate,
+    sampleReliable,
     profitFactor,
     sansPerte: grossLoss === 0 && grossProfit > 0,
     drawdownBasis,
     initialCapital,
     expectancy,
+    expectancyUnit: 'currency',
     averageR,
+    averageRUnit: 'R',
     maxDrawdown: Number(maxDrawdown.toFixed(4)),
     maxDrawdownPct: Number(maxDrawdownPct.toFixed(2)),
     sharpeRatio,

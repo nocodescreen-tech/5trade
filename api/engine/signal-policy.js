@@ -41,6 +41,30 @@ function publication({decision,profile,symbol,provider,tf,at,confluence,context,
  const dedupKey=buildDeduplicationKey({instrument:symbol,provider,timeframe:tf,strategyId:profile.id,strategyVersion:profile.version,direction:d,barTimestamp:at});
  return {ok:true,dedupKey,rr:valid.rr,ordersEnabled:false,winner,levels:{entry,stop,target1,target2,target3},direction:d};
 }
+function advisoryPublication({decision,profile,symbol,provider,tf,at,confluence,context,minRR=1.5,forceMin=0}={}){
+ const fail=reason=>({ok:false,reason,ordersEnabled:false,advisory:true});
+ if(!symbol||!provider||!tf||!Number.isFinite(at)||at<=0)return fail('Identité ou clôture du signal non vérifiée');
+ if(!['ACHAT','VENTE'].includes(decision?.decision))return fail('Aucune direction ACHAT/VENTE établie');
+ const d=decision.decision==='ACHAT'?'BUY':'SELL';
+ if(confluence?.direction&&['BUY','SELL'].includes(confluence.direction)&&confluence.direction!==d)return fail('Direction de la séquence incompatible');
+ const id=profile?.id?'strat:'+profile.id:null;
+ const winner=(id&&decision.signauxRetenus?.find(s=>s.id===id))||decision.signal||decision.signauxRetenus?.[0];
+ if(!winner)return fail('Aucun signal rattaché à la décision');
+ if(forceMin>0&&Number.isFinite(winner.force)&&winner.force<forceMin)return fail('Force sous le seuil déclaré de notification');
+ const entry=winner.levels?.entry??winner.entree,stop=winner.levels?.stop??winner.stop;
+ const target1=winner.levels?.target1??winner.objectifs?.[0]??null;
+ const target2=winner.levels?.target2??winner.objectifs?.[1]??null;
+ const target3=winner.levels?.target3??winner.objectifs?.[2]??null;
+ const valid=validateLevels({direction:d,entry,stopLoss:stop,tp1:target1,tp2:target2,tp3:target3,minRR});
+ if(!valid.ok)return fail(valid.reason);
+ const dedupKey=buildDeduplicationKey({instrument:symbol,provider,timeframe:tf,strategyId:profile?.id||'advisory',strategyVersion:profile?.version||'0.0.0-obs',direction:d,barTimestamp:at});
+ return {
+  ok:true,advisory:true,qualificationState:profile?.versionEtat||'draft',
+  contextVerified:context?.ok===true,confluenceAligned:confluence?.aligne===true,
+  dedupKey,rr:valid.rr,ordersEnabled:false,winner,
+  levels:{entry,stop,target1,target2,target3},direction:d
+ };
+}
 // The Journal follows TP1/TP2; TP3 remains visible in the publication record.
 function planJournal(resultat){
  if(resultat?.ok!==true)return null;
@@ -49,4 +73,4 @@ function planJournal(resultat){
    entree:Number(entry),stop:Number(stop),
    objectifs:[target1,target2].filter(x=>x!=null).map(Number),rr:resultat.rr};
 }
-module.exports={executionProfile,activeMatch,publication,planJournal};
+module.exports={executionProfile,activeMatch,publication,advisoryPublication,planJournal};

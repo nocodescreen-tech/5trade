@@ -238,7 +238,7 @@
       panel('Observations prospectives · paper',
         e('p',null,'Un prix touché dans les bougies ne prouve pas une exécution. Les cas ambigus restent distincts.'),
         table(['Heure','Instrument/provider','UT','Fiche','Résultat'],(feeds.paper?.observations||[]).map(x=>{const a=x.snapshot||x;return [displayTime(a.observedAt),a.symbol+' · '+value(a.provider),a.timeframe,[a.strategyId,a.strategyVersion].filter(Boolean).join(' · '),x.outcome?.status||'En observation'];}),'Aucune observation disponible.'),
-        onOpenTerminal&&e('button',{type:'button',className:'btn ghost sm',onClick:onOpenTerminal},'Ouvrir le Terminal'))
+        onOpenTerminal&&e('button',{type:'button',className:'btn ghost sm',onClick:()=>onOpenTerminal(selected&&selected.symbol?{symbol:selected.symbol,tf:selected.timeframe||selected.tf,provider:selected.provider}:undefined)},'Ouvrir le Terminal'))
     );
   }
   global.SignalsCenterPage=SignalsCenterPage;

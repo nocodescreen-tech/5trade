@@ -1041,10 +1041,28 @@ function decider(candles, meta, options = {}) {
 
   if (options.fundamentalContext && typeof options.fundamentalContext === 'object') {
     const { alignmentFor } = require('../market-intelligence/fundamental-context');
+    const alignment = alignmentFor(options.fundamentalContext.bias, verdict.biais);
     verdict.fundamentalContext = {
       ...options.fundamentalContext,
-      alignment: alignmentFor(options.fundamentalContext.bias, verdict.biais)
+      alignment
     };
+    const isDirectional = verdict.decision === 'ACHAT' || verdict.decision === 'VENTE';
+    if (isDirectional && options.fundamentalContext.macroBlocked === true && options.reserverNews !== false) {
+      verdict.decision = 'ATTENTE';
+      verdict.raison = options.fundamentalContext.macroReason || 'Fenêtre macro/news à haut impact — exécution différée';
+      verdict.canonicalSignal = { ...verdict.canonicalSignal, state: 'BLOCKED', executionPermission: false };
+    } else if (
+      isDirectional &&
+      (options.exigerConfluenceFondamentale === true || options.fundamentalContext.enforceAlignment === true) &&
+      alignment === 'COUNTER'
+    ) {
+      verdict.decision = 'ATTENTE';
+      verdict.raison = `Biais fondamental/news (${options.fundamentalContext.bias}) opposé au setup technique`;
+      verdict.canonicalSignal = { ...verdict.canonicalSignal, state: 'WAITING', executionPermission: false };
+    } else if (isDirectional && alignment === 'ALIGNED') {
+      verdict.newsAligned = true;
+      verdict.raison = `${verdict.raison} · Confluence News/Macro ${options.fundamentalContext.bias} alignée (${verdict.decision})`;
+    }
   }
 
   return verdict;

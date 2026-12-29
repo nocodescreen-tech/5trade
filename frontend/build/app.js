@@ -1454,7 +1454,7 @@ function Analyzer({
       return;
     }
     const units = autoTf ? ['AUTO'] : tfs.split(',').map(x => x.trim().toUpperCase()).filter(Boolean);
-    if (!autoTf && (units.length !== files.length || units.some(x => !['M1', 'M5', 'M15', 'M30', 'H1', 'H4', 'D1'].includes(x)))) {
+    if (!autoTf && (units.length !== files.length || units.some(x => !['M1', 'M5', 'M15', 'M30', 'H1', 'H2', 'H4', 'H8', 'D1'].includes(x)))) {
       setErr('Indiquez une unité de temps valide par capture.');
       return;
     }
@@ -2542,7 +2542,7 @@ function AddKnowledge({
       background: 'rgba(245,158,11,.14)',
       color: '#fbbf24'
     }
-  }, fiche.enregistree === true ? 'Stratégie enregistrée · inscrite au suivi' : 'Aperçu · pas dans la bibliothèque'), fiche.moteur.style && /*#__PURE__*/React.createElement("span", {
+  }, fiche.fiche?.extractionMode === 'sections_source_non_compilees' ? fiche.enregistree === true ? 'Source enregistrée · règles non compilées' : 'Source prévisualisée · règles non compilées' : fiche.enregistree === true ? 'Stratégie enregistrée · inscrite au suivi' : 'Aperçu · pas dans la bibliothèque'), fiche.moteur.style && /*#__PURE__*/React.createElement("span", {
     className: "tag"
   }, fiche.moteur.style), (fiche.moteur.timeframes || []).map(t => /*#__PURE__*/React.createElement("span", {
     key: t,
@@ -3008,7 +3008,9 @@ function Strategies({
       className: 'strategy-meta'
     }, 'Obligatoires : ' + p.obligatoires.join(' · ')), p?.marches?.length > 0 && React.createElement('div', {
       className: 'strategy-meta'
-    }, 'Marchés : ' + p.marches.join(' · ')), p?.knowledgeReview?.blocages?.length > 0 && React.createElement('ul', {
+    }, 'Marchés : ' + p.marches.join(' · ')), p?.specialistScope && React.createElement('div', {
+      className: 'strategy-meta'
+    }, 'Marchés dans la description originale : ' + p.specialistScope.instruments + ' (qualification exacte non disponible).'), p?.knowledgeReview?.blocages?.length > 0 && React.createElement('ul', {
       className: 'strategy-meta',
       'aria-label': 'Blocages contrat',
       style: {
@@ -3093,7 +3095,7 @@ function Strategies({
     id: 'R4',
     label: 'Position premium / discount'
   }];
-  const TF_INFO = ['1m', '5m', '15m', '30m', '1h', '4h', '1d'];
+  const TF_INFO = ['1m', '5m', '15m', '30m', '1h', '2h', '4h', '8h', '1d'];
   const STYLES_INFO = [{
     id: '',
     label: '— aucun (déduit du texte) —'
@@ -3127,7 +3129,10 @@ function Strategies({
     label: 'Énergies'
   }, {
     id: 'synthetique',
-    label: 'Synthétique'
+    label: 'Synthétique (tous fournisseurs)'
+  }, {
+    id: 'synthetique:deriv',
+    label: 'Synthétique · Deriv uniquement'
   }];
   const ouvrirEdition = s => {
     setEditing(s.id);
@@ -3743,7 +3748,10 @@ function Strategies({
       fontSize: 11.5,
       color: 'var(--muted)'
     }
-  }, "March\xE9s :"), MARCHES_INFO.map(mk => /*#__PURE__*/React.createElement("label", {
+  }, "March\xE9s :"), [...MARCHES_INFO, ...(form.supportedMarkets || []).filter(id => !MARCHES_INFO.some(m => m.id === id)).map(id => ({
+    id,
+    label: id
+  }))].map(mk => /*#__PURE__*/React.createElement("label", {
     key: mk.id,
     style: {
       display: 'flex',
@@ -3816,7 +3824,7 @@ function Strategies({
       gap: 8,
       alignItems: 'center'
     }
-  }, editing !== s.id && (!s.type || s.type === 'strategy') && /*#__PURE__*/React.createElement(React.Fragment, null, readiness(s) === 'inactive' || readiness(s) === 'incomplete' || s.knowledgeReview?.statut === 'a_verifier' ? /*#__PURE__*/React.createElement("button", {
+  }, editing !== s.id && (!s.type || s.type === 'strategy') && /*#__PURE__*/React.createElement(React.Fragment, null, (profilsReels?.get(s.id)?.specialistResearchOnly ? readiness(s) === 'inactive' : readiness(s) === 'inactive' || readiness(s) === 'incomplete' || s.knowledgeReview?.statut === 'a_verifier') ? /*#__PURE__*/React.createElement("button", {
     onClick: () => validerOuBasculer(s, true),
     disabled: busy || qualifBusy === s.id,
     style: {
@@ -3828,7 +3836,7 @@ function Strategies({
       cursor: 'pointer',
       fontSize: 11.5
     }
-  }, "Valider & Activer") : /*#__PURE__*/React.createElement("button", {
+  }, profilsReels?.get(s.id)?.specialistResearchOnly ? 'Activer la recherche' : 'Valider & Activer') : /*#__PURE__*/React.createElement("button", {
     onClick: () => validerOuBasculer(s, false),
     disabled: busy || qualifBusy === s.id,
     style: {
@@ -3842,8 +3850,8 @@ function Strategies({
     }
   }, "D\xE9sactiver"), /*#__PURE__*/React.createElement("button", {
     onClick: () => qualifierPourAlertes(s),
-    disabled: busy || qualifBusy !== null,
-    title: "Valide la fiche et lance la qualification OOS pour obtenir une version publiable en alertes",
+    disabled: busy || qualifBusy !== null || profilsReels?.get(s.id)?.specialistResearchOnly,
+    title: profilsReels?.get(s.id)?.specialistResearchOnly ? 'Qualification exacte non disponible : variante de recherche dans Quant Lab' : 'Valide la fiche et lance la qualification OOS pour obtenir une version publiable en alertes',
     style: {
       background: 'none',
       border: '1px solid rgba(56,189,248,.45)',
@@ -3853,7 +3861,7 @@ function Strategies({
       cursor: 'pointer',
       fontSize: 11.5
     }
-  }, qualifBusy === s.id ? 'Qualification…' : 'Qualifier (Alertes)')), typeof s.sourceUrl === 'string' && /^https?:\/\//i.test(s.sourceUrl) && /*#__PURE__*/React.createElement("a", {
+  }, profilsReels?.get(s.id)?.specialistResearchOnly ? 'Recherche uniquement' : qualifBusy === s.id ? 'Qualification…' : 'Qualifier (Alertes)')), typeof s.sourceUrl === 'string' && /^https?:\/\//i.test(s.sourceUrl) && /*#__PURE__*/React.createElement("a", {
     href: s.sourceUrl,
     target: "_blank",
     rel: "noreferrer",
@@ -4029,9 +4037,36 @@ function PriceChart({
   calques = {},
   aiAnnotations = null,
   crtProjection = null,
-  tpoProfile = null
+  tpoProfile = null,
+  showVolume = true,
+  engineZones = null
 }) {
   const boxRef = useRef(null);
+  const drawStorageKey = `5trade:drawings:${symbol || 'default'}`;
+  const [drawTool, setDrawTool] = useState('none');
+  const [manualDrawings, setManualDrawings] = useState(() => {
+    try {
+      const raw = localStorage.getItem(drawStorageKey);
+      return raw ? JSON.parse(raw) : [];
+    } catch {
+      return [];
+    }
+  });
+  const [draftDrawing, setDraftDrawing] = useState(null);
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(drawStorageKey);
+      setManualDrawings(raw ? JSON.parse(raw) : []);
+    } catch {
+      setManualDrawings([]);
+    }
+    setDraftDrawing(null);
+  }, [drawStorageKey]);
+  useEffect(() => {
+    try {
+      localStorage.setItem(drawStorageKey, JSON.stringify(manualDrawings));
+    } catch {}
+  }, [drawStorageKey, manualDrawings]);
   const overlayRef = useRef(null);
   const api = useRef({
     chart: null,
@@ -4157,15 +4192,15 @@ function PriceChart({
       priceLineColor: 'rgba(255,255,255,.4)',
       priceLineStyle: LC.LineStyle.Dashed
     });
-    const vol = chart.addHistogramSeries({
+    const vol = showVolume ? chart.addHistogramSeries({
       priceFormat: {
         type: 'volume'
       },
       priceScaleId: 'vol',
       lastValueVisible: false,
       priceLineVisible: false
-    });
-    chart.priceScale('vol').applyOptions({
+    }) : null;
+    if (vol) chart.priceScale('vol').applyOptions({
       scaleMargins: {
         top: 0.82,
         bottom: 0
@@ -4218,7 +4253,7 @@ function PriceChart({
         full: true
       };
     };
-  }, [libPrete]);
+  }, [libPrete, showVolume]);
 
   // setData au premier chargement (ou après changement de symbole/timeframe),
   // puis update du seul dernier point : c'est ce qui rend le direct fluide.
@@ -4364,7 +4399,9 @@ function PriceChart({
       '15m': 900000,
       '30m': 1800000,
       '1h': 3600000,
+      '2h': 7200000,
       '4h': 14400000,
+      '8h': 28800000,
       '1d': 86400000
     }[tf];
     const tAt = signal && graph?.markerTime(candles, signal, step);
@@ -4843,6 +4880,91 @@ function PriceChart({
         }
       }
 
+      // Zones IA (FVG / OB / zones retournées par /api/chart/ai-annotate)
+      const aiZones = Array.isArray(aiAnnotations?.zones) ? aiAnnotations.zones : [];
+      for (const z of aiZones.slice(0, 12)) {
+        const hi = Number(z?.high ?? z?.top ?? z?.max);
+        const lo = Number(z?.low ?? z?.bottom ?? z?.min);
+        if (!Number.isFinite(hi) || !Number.isFinite(lo)) continue;
+        const y1 = yDe(Math.max(hi, lo)),
+          y2 = yDe(Math.min(hi, lo));
+        if (y1 === null || y2 === null) continue;
+        const x1 = z.fromTime ? xDe(Math.floor(Number(z.fromTime) / 1000)) ?? 0 : 0;
+        const x2 = z.toTime ? xDe(Math.floor(Number(z.toTime) / 1000)) ?? plotW : plotW;
+        const isBull = /bull|achat|buy|demand/i.test(String(z.direction || z.bias || z.label || ''));
+        ctx.fillStyle = z.color || (isBull ? 'rgba(56,189,248,0.14)' : 'rgba(167,139,250,0.14)');
+        ctx.strokeStyle = isBull ? 'rgba(56,189,248,0.65)' : 'rgba(167,139,250,0.65)';
+        ctx.lineWidth = 1;
+        ctx.fillRect(Math.min(x1, x2), y1, Math.max(12, Math.abs(x2 - x1)), Math.max(2, y2 - y1));
+        ctx.strokeRect(Math.min(x1, x2), y1, Math.max(12, Math.abs(x2 - x1)), Math.max(2, y2 - y1));
+        ctx.fillStyle = isBull ? '#7dd3fc' : '#c4b5fd';
+        ctx.font = 'bold 10px monospace';
+        ctx.fillText(String(z.label || z.type || 'Zone IA').slice(0, 28), Math.min(x1, x2) + 4, y1 + 11);
+      }
+
+      // Zones réelles du moteur MTF (avec provenance TF + opérateur)
+      const engZones = Array.isArray(engineZones) ? engineZones : Array.isArray(rep.engineZones) ? rep.engineZones : [];
+      for (const z of engZones.slice(0, 12)) {
+        const hi = Number(z?.high),
+          lo = Number(z?.low);
+        if (!Number.isFinite(hi) || !Number.isFinite(lo)) continue;
+        const y1 = yDe(Math.max(hi, lo)),
+          y2 = yDe(Math.min(hi, lo));
+        if (y1 === null || y2 === null) continue;
+        ctx.fillStyle = 'rgba(250,204,21,0.11)';
+        ctx.strokeStyle = 'rgba(250,204,21,0.65)';
+        ctx.lineWidth = 1.2;
+        ctx.setLineDash([4, 3]);
+        ctx.fillRect(0, y1, plotW, Math.max(2, y2 - y1));
+        ctx.strokeRect(0, y1, plotW, Math.max(2, y2 - y1));
+        ctx.setLineDash([]);
+        ctx.fillStyle = '#fde047';
+        ctx.font = 'bold 10px monospace';
+        ctx.fillText(`${z.tf || ''} · ${z.operator || z.role || 'Moteur'}`.trim(), 8, y1 + 11);
+      }
+
+      // Tracés manuels persistés (Ligne H, Tendance, Zone)
+      const allDrawings = draftDrawing ? [...manualDrawings, draftDrawing] : manualDrawings;
+      for (const d of allDrawings) {
+        if (!d) continue;
+        if (d.type === 'hline' && Number.isFinite(d.p1)) {
+          const y = yDe(d.p1);
+          if (y === null) continue;
+          ctx.strokeStyle = '#38bdf8';
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          ctx.moveTo(0, y + 0.5);
+          ctx.lineTo(plotW, y + 0.5);
+          ctx.stroke();
+          ctx.fillStyle = '#38bdf8';
+          ctx.font = '10px monospace';
+          ctx.fillText(d.p1.toFixed(2), 6, y - 4);
+        } else if (d.type === 'trend' && Number.isFinite(d.p1) && Number.isFinite(d.p2)) {
+          const x1 = xDe(d.t1),
+            y1 = yDe(d.p1),
+            x2 = xDe(d.t2),
+            y2 = yDe(d.p2);
+          if ([x1, y1, x2, y2].some(v => v === null)) continue;
+          ctx.strokeStyle = '#f59e0b';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(x1, y1);
+          ctx.lineTo(x2, y2);
+          ctx.stroke();
+        } else if (d.type === 'zone' && Number.isFinite(d.p1) && Number.isFinite(d.p2)) {
+          const x1 = xDe(d.t1),
+            y1 = yDe(Math.max(d.p1, d.p2)),
+            x2 = xDe(d.t2),
+            y2 = yDe(Math.min(d.p1, d.p2));
+          if ([x1, y1, x2, y2].some(v => v === null)) continue;
+          ctx.fillStyle = 'rgba(56,189,248,0.16)';
+          ctx.strokeStyle = '#38bdf8';
+          ctx.lineWidth = 1.2;
+          ctx.fillRect(Math.min(x1, x2), y1, Math.abs(x2 - x1), Math.max(2, y2 - y1));
+          ctx.strokeRect(Math.min(x1, x2), y1, Math.abs(x2 - x1), Math.max(2, y2 - y1));
+        }
+      }
+
       // On ne declenche un rendu que si le compte change : redessiner au zoom ne
       // doit pas provoquer une cascade de rendus React.
       ctx.restore();
@@ -4872,15 +4994,100 @@ function PriceChart({
       } catch (e) {}
       api.current.dessiner = null;
     };
-  }, [candles, report, levels, signal, symbol, tf, provider, libPrete, autoDraw, utLabel, calques.zones, calques.structure, calques.sweeps, calques.niveaux, calques.orderflow, calques.tpo, tpoProfile, calques.geometry, crtProjection]);
+  }, [candles, report, levels, signal, symbol, tf, provider, libPrete, autoDraw, utLabel, calques.zones, calques.structure, calques.sweeps, calques.niveaux, calques.orderflow, calques.tpo, tpoProfile, calques.geometry, crtProjection, aiAnnotations, engineZones, manualDrawings, draftDrawing]);
   const reset = () => {
     try {
       api.current.chart.timeScale().fitContent();
     } catch (e) {}
   };
+  const coordToPoint = ev => {
+    const cvs = overlayRef.current,
+      {
+        chart,
+        series
+      } = api.current;
+    if (!cvs || !chart || !series) return null;
+    const rect = cvs.getBoundingClientRect();
+    const x = ev.clientX - rect.left,
+      y = ev.clientY - rect.top;
+    const p = series.coordinateToPrice(y);
+    let t = chart.timeScale().coordinateToTime(x);
+    if (t && typeof t === 'object' && Number.isFinite(t.year)) t = Math.floor(Date.UTC(t.year, t.month - 1, t.day) / 1000);
+    if (!Number.isFinite(p) || !Number.isFinite(t)) return null;
+    return {
+      t,
+      p
+    };
+  };
+  const onCanvasMouseDown = ev => {
+    if (drawTool === 'none') return;
+    const pt = coordToPoint(ev);
+    if (!pt) return;
+    if (drawTool === 'hline') {
+      setManualDrawings(prev => [...prev, {
+        id: Date.now(),
+        type: 'hline',
+        p1: pt.p
+      }]);
+      setDrawTool('none');
+    } else {
+      setDraftDrawing({
+        id: Date.now(),
+        type: drawTool,
+        t1: pt.t,
+        p1: pt.p,
+        t2: pt.t,
+        p2: pt.p
+      });
+    }
+  };
+  const onCanvasMouseMove = ev => {
+    if (!draftDrawing) return;
+    const pt = coordToPoint(ev);
+    if (pt) setDraftDrawing(prev => prev ? {
+      ...prev,
+      t2: pt.t,
+      p2: pt.p
+    } : null);
+  };
+  const onCanvasMouseUp = () => {
+    if (!draftDrawing) return;
+    setManualDrawings(prev => [...prev, draftDrawing]);
+    setDraftDrawing(null);
+    setDrawTool('none');
+  };
   return /*#__PURE__*/React.createElement("div", {
     className: "workspace-chart"
   }, /*#__PURE__*/React.createElement("div", {
+    style: {
+      display: 'flex',
+      alignItems: 'center',
+      gap: 6,
+      flexWrap: 'wrap',
+      marginBottom: 6,
+      fontSize: 11.5
+    }
+  }, /*#__PURE__*/React.createElement("span", {
+    style: {
+      color: 'var(--muted)'
+    }
+  }, "Outils trac\xE9 :"), [['none', 'Curseur'], ['hline', 'Ligne H'], ['trend', 'Tendance'], ['zone', 'Zone']].map(([id, lbl]) => /*#__PURE__*/React.createElement("button", {
+    key: id,
+    type: "button",
+    className: `btn ghost sm${drawTool === id ? ' active' : ''}`,
+    style: drawTool === id ? {
+      borderColor: '#38bdf8',
+      color: '#38bdf8'
+    } : undefined,
+    onClick: () => {
+      setDraftDrawing(null);
+      setDrawTool(id);
+    }
+  }, lbl)), manualDrawings.length > 0 && /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    className: "btn ghost sm",
+    onClick: () => setManualDrawings([])
+  }, "Effacer (", manualDrawings.length, ")")), /*#__PURE__*/React.createElement("div", {
     className: "chart-mobile",
     style: {
       position: 'relative'
@@ -4897,12 +5104,16 @@ function PriceChart({
   }), /*#__PURE__*/React.createElement("canvas", {
     ref: overlayRef,
     "data-testid": "chart-overlay-canvas",
+    onMouseDown: onCanvasMouseDown,
+    onMouseMove: onCanvasMouseMove,
+    onMouseUp: onCanvasMouseUp,
     style: {
       position: 'absolute',
       inset: 0,
       width: '100%',
       height: '100%',
-      pointerEvents: 'none',
+      pointerEvents: drawTool !== 'none' ? 'auto' : 'none',
+      cursor: drawTool !== 'none' ? 'crosshair' : 'default',
       borderRadius: 10,
       zIndex: 3
     }
@@ -8823,9 +9034,11 @@ function MarketScreenerBar({
 function MultiTimeframeBar({
   currentTf,
   onSelectTf,
-  confluence
+  confluence,
+  provider,
+  symbol
 }) {
-  const tfs = ['1m', '5m', '15m', '1h', '4h'];
+  const tfs = ['1m', '5m', '15m', '30m', '1h', '2h', '4h', '8h', '1d', ...(window.weeklyDataAvailable?.(provider, symbol) ? ['1w'] : [])];
   const confScore = confluence && Number.isFinite(confluence.score) ? Math.round(confluence.score * 100) : null;
   const sensConf = confluence && confluence.direction ? confluence.direction : null;
   const colSens = sensConf === 'BUY' || sensConf === 'long' ? 'var(--ok)' : sensConf === 'SELL' || sensConf === 'short' ? 'var(--bad)' : 'var(--muted)';
@@ -8840,13 +9053,19 @@ function MultiTimeframeBar({
       border: '1px solid var(--border)',
       marginBottom: 8,
       flexWrap: 'wrap',
-      gap: 8
+      gap: 8,
+      minWidth: 0,
+      maxWidth: '100%',
+      boxSizing: 'border-box'
     }
   }, /*#__PURE__*/React.createElement("div", {
     style: {
       display: 'flex',
       alignItems: 'center',
-      gap: 6
+      gap: 6,
+      flexWrap: 'wrap',
+      minWidth: 0,
+      maxWidth: '100%'
     }
   }, /*#__PURE__*/React.createElement("span", {
     style: {
@@ -8877,13 +9096,16 @@ function MultiTimeframeBar({
         color: sel ? 'var(--brand-ink)' : 'var(--txt)',
         borderColor: sel ? 'var(--brand)' : 'var(--border)'
       }
-    }, t);
+    }, t === '1w' ? 'W1 · données' : t);
   })), /*#__PURE__*/React.createElement("div", {
     style: {
       display: 'flex',
       alignItems: 'center',
       gap: 8,
-      fontSize: 11
+      fontSize: 11,
+      flexWrap: 'wrap',
+      minWidth: 0,
+      maxWidth: '100%'
     }
   }, confScore !== null && /*#__PURE__*/React.createElement("span", {
     style: {
@@ -9142,7 +9364,9 @@ function StrategyAlignmentPanel({
     '15m': 'M15',
     '30m': 'M30',
     '1h': 'H1',
+    '2h': 'H2',
     '4h': 'H4',
+    '8h': 'H8',
     '1d': 'D1'
   })[x] || String(x || '').toUpperCase();
   const macro = data?.fundamentalContext;
@@ -9323,7 +9547,9 @@ const workspaceGroups = {
   systeme: [['systeme', 'Services & santé', 'fa-shield-halved'], ['outils', 'Outils', 'fa-toolbox']]
 };
 function LiveMarket({
-  onToJournal
+  onToJournal,
+  target = null,
+  onTargetConsumed = null
 }) {
   const [workspaceView, setWorkspaceView] = useState('chart');
   const [decisionSnapshot, setDecisionSnapshot] = useState(null);
@@ -9337,6 +9563,17 @@ function LiveMarket({
   const [symbol, setSymbol] = useState('frxXAUUSD');
   const [provider, setProvider] = useState('deriv');
   const [tf, setTf] = useState('5m');
+  useEffect(() => {
+    if (!target || !target.symbol) return;
+    setSymbol(target.symbol);
+    if (target.provider) setProvider(target.provider);
+    if (target.tf) setTf(target.tf);
+    if (typeof onTargetConsumed === 'function') onTargetConsumed();
+  }, [target]);
+  const [weeklyView, setWeeklyView] = useState(false);
+  useEffect(() => {
+    if (provider !== 'binance') setWeeklyView(false);
+  }, [provider]);
   const [liveWatches, setLiveWatches] = useState([]);
   const [liveEvents, setLiveEvents] = useState([]);
   const [mtfProfile, setMtfProfile] = useState('INTRADAY');
@@ -9345,6 +9582,7 @@ function LiveMarket({
   const marketIntel = marketIntelResponse?.scope === intelScope ? marketIntelResponse.data : null;
   const [intelRefreshKey, setIntelRefreshKey] = useState(0);
   useEffect(() => {
+    if (weeklyView) return;
     let active = true;
     api(`/market/intelligence?symbol=${encodeURIComponent(symbol)}&provider=${encodeURIComponent(provider)}&profile=${encodeURIComponent(mtfProfile)}`).then(r => r.ok ? r.json().catch(() => null) : null).then(d => {
       if (active && d?.success) setMarketIntel({
@@ -9355,8 +9593,14 @@ function LiveMarket({
     return () => {
       active = false;
     };
-  }, [symbol, provider, mtfProfile, intelRefreshKey]);
+  }, [symbol, provider, mtfProfile, intelRefreshKey, weeklyView]);
   useEffect(() => {
+    if (weeklyView) {
+      setAiAnnotations(null);
+      setLiveWatches([]);
+      setLiveEvents([]);
+      return;
+    }
     let active = true;
     setAiAnnotations(null);
     api(`/chart/annotations?symbol=${encodeURIComponent(symbol)}&tf=${encodeURIComponent(tf)}&provider=${encodeURIComponent(provider)}`).then(r => r.json().catch(() => null)).then(d => {
@@ -9406,7 +9650,7 @@ function LiveMarket({
       active = false;
       if (unsub) unsub();
     };
-  }, [symbol, tf, provider]);
+  }, [symbol, tf, provider, weeklyView]);
   const [profondeur, setProfondeur] = useState(300);
   const [mode, setMode] = useState('auto');
   const [strategiesChoisies, setStrategiesChoisies] = useState([]);
@@ -9463,7 +9707,14 @@ function LiveMarket({
   }, [decision, symbol]);
 
   // L’unité du graphique ne change pas la surveillance.
-  const changerTf = setTf;
+  const changerTf = unit => {
+    if (unit === '1w') {
+      if (window.weeklyDataAvailable?.(provider, symbol)) setWeeklyView(true);
+      return;
+    }
+    setWeeklyView(false);
+    setTf(unit);
+  };
 
   // Calques visuels SMC interactifs sur le graphique
   const [calqueAutoDraw, setCalqueAutoDraw] = useState(true);
@@ -9599,7 +9850,9 @@ function LiveMarket({
   }, [calqueTpo, observedChartScope, chartScope, offline, tpoPacket, candles, symbol, provider, tf]);
   const marketKey = JSON.stringify([symbol, tf, provider, profondeur]);
   const referenceOptions = {
-    '1d': ['1w'],
+    '1d': [],
+    '8h': ['1d'],
+    '2h': ['1d', '4h'],
     '1h': ['1d'],
     '15m': ['4h'],
     '5m': ['4h', '1h'],
@@ -9608,7 +9861,7 @@ function LiveMarket({
   const referenceTf = referenceOptions.includes(crtReference) ? crtReference : '';
   const crtKey = JSON.stringify([chartScope, referenceTf]);
   useEffect(() => {
-    if (!geometry.crt || !calqueAutoDraw || !referenceTf) return;
+    if (weeklyView || !geometry.crt || !calqueAutoDraw || !referenceTf) return;
     const controller = new AbortController();
     let active = true;
     const pull = async () => {
@@ -9637,7 +9890,7 @@ function LiveMarket({
       controller.abort();
       clearInterval(interval);
     };
-  }, [crtKey, geometry.crt, calqueAutoDraw]);
+  }, [crtKey, geometry.crt, calqueAutoDraw, weeklyView]);
   const crtProjection = useMemo(() => {
     if (!referenceTf) return null;
     if (crtSource?.key !== crtKey || !crtSource.bars.length || offline || observedChartScope !== chartScope) return {
@@ -9676,6 +9929,7 @@ function LiveMarket({
   const marketKeyRef = useRef(marketKey);
   marketKeyRef.current = marketKey;
   const load = useCallback(async () => {
+    if (weeklyView) return;
     if (marketRequest.current?.key === marketKey) return;
     marketRequest.current?.controller.abort();
     const controller = new AbortController();
@@ -9722,8 +9976,9 @@ function LiveMarket({
     } finally {
       if (marketRequest.current === request) marketRequest.current = null;
     }
-  }, [symbol, tf, provider, profondeur, marketKey, chartScope]);
+  }, [symbol, tf, provider, profondeur, marketKey, chartScope, weeklyView]);
   useEffect(() => {
+    if (weeklyView) return;
     let vivant = true;
     const recharger = () => {
       if (vivant) load();
@@ -9744,7 +9999,7 @@ function LiveMarket({
       marketRequest.current?.controller.abort();
       marketRequest.current = null;
     };
-  }, [load]);
+  }, [load, weeklyView]);
 
   // Raccourcis clavier pro en direct (UT 1-5, Catalogue C, Deriv D, Rafraîchir R)
   useEffect(() => {
@@ -9759,6 +10014,13 @@ function LiveMarket({
 
   // Décision complète du moteur (arbitrage 5 niveaux) — et alignement MTF.
   useEffect(() => {
+    if (weeklyView) {
+      setDecision(null);
+      setDecisionSnapshot(null);
+      setConfluence(null);
+      setVerdict(null);
+      return;
+    }
     let vivant = true;
     const inflight = new Set();
     const controller = new AbortController();
@@ -9851,11 +10113,12 @@ function LiveMarket({
       clearInterval(iStat);
       clearInterval(iJour);
     };
-  }, [paramsCommuns]);
+  }, [paramsCommuns, weeklyView]);
 
   // Le flux ne peut alimenter le graphique qu'après un hello du périmètre demandé.
   useEffect(() => {
     setLive(false);
+    if (weeklyView) return;
     let alive = true,
       verified = false;
     const es = new EventSource(`/api/market/stream?symbol=${encodeURIComponent(symbol)}&tf=${tf}&provider=${provider}`);
@@ -9900,11 +10163,11 @@ function LiveMarket({
       alive = false;
       es.close();
     };
-  }, [symbol, tf, provider, profondeur, chartScope]);
+  }, [symbol, tf, provider, profondeur, chartScope, weeklyView]);
 
   // Ticks bruts (prix réel).
   useEffect(() => {
-    if (!symbol) return;
+    if (!symbol || weeklyView) return;
     setTick(null);
     setTickRate(0);
     tickPrec.current = null;
@@ -9934,11 +10197,12 @@ function LiveMarket({
       clearInterval(compteur);
       es.close();
     };
-  }, [symbol, provider]);
+  }, [symbol, provider, weeklyView]);
 
   // Verdict en direct (SSE) : repli immédiat du Decision Center.
   useEffect(() => {
     setSse(null);
+    if (weeklyView) return;
     const es = new EventSource(`/api/signals/stream?${paramsCommuns()}`);
     es.addEventListener('signal', ev => {
       try {
@@ -9946,7 +10210,7 @@ function LiveMarket({
       } catch (e) {/* trame illisible */}
     });
     return () => es.close();
-  }, [paramsCommuns]);
+  }, [paramsCommuns, weeklyView]);
   const analyser = async () => {
     setBusy(true);
     setErr('');
@@ -9998,6 +10262,70 @@ function LiveMarket({
       }
     } : s;
   })();
+
+  // W1 observation is isolated from the operational execution timeframe.
+  if (weeklyView && window.weeklyDataAvailable?.(provider, symbol)) return /*#__PURE__*/React.createElement("div", {
+    className: "workspace-page"
+  }, /*#__PURE__*/React.createElement("section", {
+    className: "panel",
+    style: {
+      padding: 12,
+      marginBottom: 12
+    }
+  }, /*#__PURE__*/React.createElement("div", {
+    style: {
+      display: 'flex',
+      flexWrap: 'wrap',
+      gap: 8,
+      alignItems: 'center'
+    }
+  }, /*#__PURE__*/React.createElement("b", null, symbol, " \xB7 ", provider === 'deriv' ? 'Deriv D1 agrégé' : 'Binance natif', " \xB7 W1 observation"), /*#__PURE__*/React.createElement("select", {
+    className: "fld",
+    "aria-label": provider === 'deriv' ? 'Instrument W1 Deriv' : 'Instrument W1 Binance',
+    value: symbol,
+    onChange: ev => setSymbol(ev.target.value)
+  }, (meta.symbols || []).filter(s => s.provider === provider && window.weeklyDataAvailable?.(provider, s.symbol)).map(s => /*#__PURE__*/React.createElement("option", {
+    key: s.symbol,
+    value: s.symbol
+  }, s.label, " (", s.symbol, ")"))), /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    className: "btn ghost sm",
+    onClick: () => setWeeklyView(false)
+  }, "Retour au moteur de d\xE9cision")), /*#__PURE__*/React.createElement(MultiTimeframeBar, {
+    currentTf: "1w",
+    provider: provider,
+    symbol: symbol,
+    onSelectTf: changerTf,
+    confluence: null
+  })), typeof window.WeeklyNativePanel === 'function' ? /*#__PURE__*/React.createElement(window.WeeklyNativePanel, {
+    key: symbol + '|' + provider,
+    api: api,
+    symbol: symbol,
+    provider: provider,
+    renderChart: rows => /*#__PURE__*/React.createElement(PriceChart, {
+      candles: rows,
+      levels: [],
+      signal: null,
+      report: null,
+      symbol: symbol,
+      tf: "1w",
+      provider: provider,
+      showVolume: provider === 'binance',
+      height: etroi ? 300 : 430,
+      calques: {
+        autoDraw: false,
+        structure: false,
+        sweeps: false,
+        zones: false,
+        niveaux: false,
+        orderflow: false,
+        tpo: false,
+        ema: false
+      }
+    })
+  }) : /*#__PURE__*/React.createElement("p", {
+    role: "alert"
+  }, "Module d\u2019observation W1 indisponible."));
   return /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("details", {
     className: "workspace-market-list"
   }, /*#__PURE__*/React.createElement("summary", null, "March\xE9s surveill\xE9s \xB7 ", actifs.length), /*#__PURE__*/React.createElement(MarketScreenerBar, {
@@ -10468,10 +10796,10 @@ function LiveMarket({
     },
     value: tf,
     onChange: e => changerTf(e.target.value)
-  }, (meta.timeframes || []).map(t => /*#__PURE__*/React.createElement("option", {
+  }, [...(meta.timeframes || []), ...(window.weeklyDataAvailable?.(provider, symbol) ? ['1w'] : [])].map(t => /*#__PURE__*/React.createElement("option", {
     key: t,
     value: t
-  }, t))), /*#__PURE__*/React.createElement("select", {
+  }, t === '1w' ? 'W1 · données' : t))), /*#__PURE__*/React.createElement("select", {
     className: "fld",
     "aria-label": "Mode d'analyse",
     style: {
@@ -10645,6 +10973,8 @@ function LiveMarket({
     hidden: workspaceView !== 'chart'
   }, /*#__PURE__*/React.createElement(MultiTimeframeBar, {
     currentTf: tf,
+    provider: provider,
+    symbol: symbol,
     onSelectTf: t => changerTf(t),
     confluence: confluence
   }), /*#__PURE__*/React.createElement("div", {
@@ -10965,6 +11295,7 @@ function LiveMarket({
     signal: observedChartScope === chartScope ? meilleurSetup || decision && decision.signal : null,
     tpoProfile: chartTpo,
     aiAnnotations: aiAnnotations?.symbol === symbol && aiAnnotations?.tf === tf && aiAnnotations?.provider === provider ? aiAnnotations : null,
+    engineZones: observedChartScope === chartScope ? decisionSnapshot?.engineZones || decision?.engineZones || null : null,
     height: big ? etroi ? 460 : 620 : etroi ? 300 : 430,
     symbol: symbol,
     tf: tf,
@@ -12452,7 +12783,7 @@ function ResearchWorkbench() {
       setTf(e.target.value);
       reset();
     }
-  }, ['1m', '5m', '15m', '30m', '1h', '4h', '1d'].map(t => h('option', {
+  }, ['1m', '5m', '15m', '30m', '1h', '2h', '4h', '8h', '1d'].map(t => h('option', {
     key: t,
     value: t
   }, t)))), h('label', null, 'Historique', h('select', {
@@ -12765,7 +13096,7 @@ function BacktestPanel() {
       setTf(e.target.value);
       setRes(null);
     }
-  }, ['1m', '5m', '15m', '30m', '1h', '4h', '1d'].map(t => /*#__PURE__*/React.createElement("option", {
+  }, ['1m', '5m', '15m', '30m', '1h', '2h', '4h', '8h', '1d'].map(t => /*#__PURE__*/React.createElement("option", {
     key: t,
     value: t
   }, t))), /*#__PURE__*/React.createElement("select", {
@@ -14463,7 +14794,9 @@ function TradingViewChart({
     '15m': '15',
     '30m': '30',
     '1h': '60',
+    '2h': '120',
     '4h': '240',
+    '8h': '480',
     '1d': 'D'
   }[tf] || '5';
   const src = 'https://s.tradingview.com/widgetembed/' + `?symbol=${encodeURIComponent(symbole)}` + `&interval=${intervalle}` + '&theme=dark&style=1&locale=fr&timezone=Etc%2FUTC' + '&withdateranges=1&hide_side_toolbar=0&allow_symbol_change=0&save_image=1' + '&studies=Volume%40tv-basicstudies';
@@ -14683,7 +15016,7 @@ function PanneauScan() {
     },
     value: tf,
     onChange: e => setTf(e.target.value)
-  }, ['5m', '15m', '1h', '4h'].map(t => /*#__PURE__*/React.createElement("option", {
+  }, ['5m', '15m', '1h', '2h', '4h', '8h'].map(t => /*#__PURE__*/React.createElement("option", {
     key: t,
     value: t
   }, t))), /*#__PURE__*/React.createElement("select", {
@@ -16864,6 +17197,17 @@ function OperationsCenter({
   };
   const dt = v => v && Number.isFinite(new Date(v).getTime()) ? new Date(v).toLocaleString() : '—';
   const val = v => v === null || v === undefined ? '—' : String(v);
+  const scannerDetail = c => {
+    const d = window.ScanDiagnosticPresentation?.normalize(c.diagnosticsScan);
+    if (!d) return c.error || '—';
+    return h('div', {
+      'aria-label': 'Bilan du scanner automatique'
+    }, h('div', null, 'Planificateur · ' + d.total + ' motif(s) exact(s) · ' + d.incidentsTechniques + ' incident(s) techniques'), ...d.groups.filter(g => g.count > 0).map(g => h('div', {
+      key: g.key
+    }, g.label + ' : ' + g.count)), h('div', {
+      className: 'research-muted'
+    }, 'Observation uniquement. Aucune publication ni ordre.'), c.lastAttemptAt && h('small', null, 'Dernière tentative : ' + dt(c.lastAttemptAt)));
+  };
   const table = (columns, rows) => h('div', {
     className: 'research-table-wrap'
   }, h('table', {
@@ -16903,7 +17247,7 @@ function OperationsCenter({
     className: 'research-muted'
   }, notice), tab === 'health' && data && h('div', null, h('p', {
     className: 'research-muted'
-  }, 'Mesure locale du ' + dt(data.at) + ' · livraison externe non vérifiée'), table(['Service', 'État', 'Dernière activité', 'Détail'], (data.checks || []).map(c => [c.name, statuses[c.state] || c.state, dt(c.lastRun), c.coverage ? h('div', null, h('div', null, c.coverage.marchesSelectionnes + ' marché(s) surveillé(s) sur ' + c.coverage.marchesActifs + ' actif(s)'), h('div', null, c.coverage.ciblesEvaluees + '/' + c.coverage.ciblesDuLot + ' cible(s) évaluée(s) · ' + c.coverage.tentatives + ' lecture(s) · ' + c.coverage.ciblesPlanifiees + ' cible(s) au plan'), c.coverage.fermeturesAttendues > 0 && h('div', null, c.coverage.fermeturesAttendues + ' fermeture(s) attendue(s), horaire indicatif'), h('div', null, 'Dernière évaluation : ' + dt(c.lastSuccessfulEvaluation)), c.error && h('div', null, c.error)) : c.error || '—']))), tab === 'notifications' && data && h('div', null, h('p', {
+  }, 'Mesure locale du ' + dt(data.at) + ' · livraison externe non vérifiée'), table(['Service', 'État', 'Dernière activité', 'Détail'], (data.checks || []).map(c => [c.name, statuses[c.state] || c.state, dt(c.lastRun), c.name === 'Scanner' ? scannerDetail(c) : c.coverage ? h('div', null, h('div', null, c.coverage.marchesSelectionnes + ' marché(s) surveillé(s) sur ' + c.coverage.marchesActifs + ' actif(s)'), h('div', null, c.coverage.ciblesEvaluees + '/' + c.coverage.ciblesDuLot + ' cible(s) évaluée(s) · ' + c.coverage.tentatives + ' lecture(s) · ' + c.coverage.ciblesPlanifiees + ' cible(s) au plan'), c.coverage.fermeturesAttendues > 0 && h('div', null, c.coverage.fermeturesAttendues + ' fermeture(s) attendue(s), horaire indicatif'), h('div', null, 'Dernière évaluation : ' + dt(c.lastSuccessfulEvaluation)), c.error && h('div', null, c.error)) : c.error || '—']))), tab === 'notifications' && data && h('div', null, h('p', {
     className: 'research-muted'
   }, 'File Telegram programmée · dernière activité ' + dt(data.lastRun)), h('div', {
     className: 'research-metrics'
@@ -17557,7 +17901,7 @@ function Outils() {
     "aria-label": "Unit\xE9 de temps de l'outil",
     value: tf,
     onChange: e => setTf(e.target.value)
-  }, ['1m', '5m', '15m', '1h', '4h', '1d'].map(t => /*#__PURE__*/React.createElement("option", {
+  }, ['1m', '5m', '15m', '30m', '1h', '2h', '4h', '8h', '1d'].map(t => /*#__PURE__*/React.createElement("option", {
     key: t,
     value: t
   }, t)))), /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("label", {
@@ -18833,6 +19177,7 @@ function Dashboard({
   onToggleTheme,
   quickActions
 }) {
+  const [terminalTarget, setTerminalTarget] = useState(null);
   const [tab, setTab] = useState(() => {
     if (typeof window === 'undefined') return 'live';
     const root = ROUTE_TO_TAB[window.location.pathname] || 'live';
@@ -19377,10 +19722,15 @@ function Dashboard({
     result: result,
     onToJournal: sendToJournal
   })), /*#__PURE__*/React.createElement(Garde, null, tab === 'live' && /*#__PURE__*/React.createElement(LiveMarket, {
-    onToJournal: sendToJournal
+    onToJournal: sendToJournal,
+    target: terminalTarget,
+    onTargetConsumed: () => setTerminalTarget(null)
   }), tab === 'radar' && (typeof MarketRadarPage === 'function' ? /*#__PURE__*/React.createElement(MarketRadarPage, {
     api: api,
-    onOpenTerminal: () => navigateTab('live')
+    onOpenTerminal: t => {
+      if (t?.symbol) setTerminalTarget(t);
+      navigateTab('live');
+    }
   }) : /*#__PURE__*/React.createElement("div", {
     className: "panel",
     style: {
@@ -19389,7 +19739,10 @@ function Dashboard({
   }, "Module Market Radar non charg\xE9 \u2014 rechargez avec Ctrl+Maj+R.")), tab === 'signals' && (typeof SignalsCenterPage === 'function' ? /*#__PURE__*/React.createElement(SignalsCenterPage, {
     api: api,
     onToJournal: sendToJournal,
-    onOpenTerminal: () => navigateTab('live')
+    onOpenTerminal: t => {
+      if (t?.symbol) setTerminalTarget(t);
+      navigateTab('live');
+    }
   }) : /*#__PURE__*/React.createElement("div", {
     className: "panel",
     style: {

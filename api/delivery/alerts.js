@@ -835,6 +835,10 @@ async function verifierBrut(force = false) {
         const conf=confluencesStrategie?.['strat:'+profil?.id];
         const at=closes.at(-1).t+step;
         autorisationPublication=SignalPolicy.publication({decision,profile:profil,symbol:m.symbol,provider:m.provider,tf:m.tf,at,confluence:conf,context,minRR:c.rrMin,forceMin:c.forceMin});
+        if (!autorisationPublication.ok && deps.allowAdvisory === true && typeof SignalPolicy.advisoryPublication === 'function') {
+          const adv = SignalPolicy.advisoryPublication({decision,profile:profil,symbol:m.symbol,provider:m.provider,tf:m.tf,at,confluence:conf,context,minRR:c.rrMin,forceMin:c.forceMin});
+          if (adv.ok) autorisationPublication = adv;
+        }
         const reasons=autorisationPublication.ok?[]:[decision?.raison,autorisationPublication.reason].filter(Boolean);
         const stageProofs=(conf?.detail||[]).map(st=>({
           condition:[st.role,st.tf].filter(Boolean).join(' · '),

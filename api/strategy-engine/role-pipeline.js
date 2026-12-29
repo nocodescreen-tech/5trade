@@ -3,12 +3,13 @@
 // These are stage functions, not strategies. They never add a rule to a
 // profile: the strategy owns any evidence that can authorize its trigger.
 const Structure = require('../engine/structure');
+const { OperatorRegistry } = require('../engine/operator-registry');
 const SUBSETS = {
   // A setup declares location/reaction (sweep, break in a breakout strategy,
   // zone, extension-to-mean). A later check may also require displacement.
-  setup: ['R1', 'R2', 'R3', 'R8'],
-  confirmation: ['R1', 'R2', 'R3', 'R7', 'R8'],
-  refinement: ['R1', 'R2', 'R3', 'R7', 'R8']
+  setup: ['R1', 'R2', 'R3', 'R8', 'R9'],
+  confirmation: ['R1', 'R2', 'R3', 'R7', 'R8', 'R9'],
+  refinement: ['R1', 'R2', 'R3', 'R7', 'R8', 'R9']
 };
 const unique = xs => [...new Set(xs)];
 const sides = {bullish:'BUY',bearish:'SELL'};
@@ -24,11 +25,12 @@ function closedOhlc(bars) {
 function stageProfile(profile,role) {
   const declared=Array.isArray(profile.regles)?profile.regles:[];
   const spec=profile.roleStages?.[role];
-  if(spec!==undefined && (!spec||typeof spec!=='object'||Array.isArray(spec)||!Array.isArray(spec.regles)||
+  if(spec!==undefined && (!spec||typeof spec!=='object'||Array.isArray(spec)||(!Array.isArray(spec.regles)&&!Array.isArray(spec.operators))||
     (spec.obligatoires!==undefined&&!Array.isArray(spec.obligatoires))))return null;
-  if(!spec&&role==='execution')return declared.length?profile:null;
+  const operators=unique(spec?.operators??(Array.isArray(profile.operators)?profile.operators:[]));
+  if(!spec&&role==='execution')return (declared.length||operators.length)?{...profile,operators}:null;
   const regles=unique(spec?.regles??declared.filter(x=>SUBSETS[role]?.includes(x)));
-  if(!regles.length||regles.some(r=>!declared.includes(r)))return null;
+  if((!regles.length&&!operators.length)||regles.some(r=>!declared.includes(r)))return null;
   const globales=Array.isArray(profile.obligatoires)?profile.obligatoires:[];
   const obligatoires=unique([...(spec?.obligatoires??[]),...globales.filter(r=>regles.includes(r))]);
   if(obligatoires.some(r=>!regles.includes(r)))return null;
@@ -91,8 +93,46 @@ function ouvrirEtape({bars,tf,role,profile,symbol,provider,at,closeAt,precedents
     return {...common,direction:'NEUTRE',status:'refuse',raison:'Bougies clôturées valides non disponibles.'};
   if(role==='contexte'||role==='surveillance')return {...contextStage(bars,profile,role),...common};
   const p=stageProfile(profile,role);
-  if(!p||typeof signals?.detect!=='function')
+  if(!p||(typeof signals?.detect!=='function'&&!(Array.isArray(p.operators)&&p.operators.length)))
     return {...common,direction:'NEUTRE',status:'refuse',raison:'Aucune règle de stratégie implémentée pour cette étape.'};
+  const antecedents=precedents.filter(x=>x.role!=='surveillance'&&x.role!=='refinement');
+  const upstreamBull=antecedents.find(x=>directional.has(x.direction))?.direction;
+  const upstreamOpDir=upstreamBull==='BUY'?'BULLISH':(upstreamBull==='SELL'?'BEARISH':null);
+  if(Array.isArray(p.operators)&&p.operators.length&&!p.regles.length){
+    const reg=new OperatorRegistry();
+    const matched=[];
+    for(const opId of p.operators){
+      const op=reg.get(opId);
+      if(!op)continue;
+      const res=op.evaluate(bars,{direction:upstreamOpDir});
+      if(res?.matched){
+        const dir=res.direction==='BULLISH'?'BUY':(res.direction==='BEARISH'?'SELL':'NEUTRE');
+        matched.push({opId:op.id,dir,res,description:op.description});
+      }
+    }
+    const dirCounts={BUY:0,SELL:0};
+    for(const m of matched){if(m.dir==='BUY'||m.dir==='SELL')dirCounts[m.dir]++;}
+    const votedDir=dirCounts.BUY>dirCounts.SELL?'BUY':(dirCounts.SELL>dirCounts.BUY?'SELL':'NEUTRE');
+    const sign=directional.has(votedDir);
+    const preuves=matched.filter(m=>m.dir===votedDir||!sign).map(m=>({
+      type:'operator',operator:m.opId,id:`${m.opId}:${m.res.t||bars.at(-1).t}`,
+      price:Number.isFinite(m.res.level)?m.res.level:(m.res.zone?.eq??null),
+      zone:m.res.zone?{...m.res.zone,tf,role,operator:m.opId}:null,
+      source:m.opId,raison:m.description
+    }));
+    const oppositions=antecedents.filter(x=>directional.has(x.direction)&&x.direction!==votedDir);
+    const upstreamMissing=antecedents.filter(x=>!x.support&&!x.contexteNeutre);
+    const status=sign&&preuves.length>0&&oppositions.length===0&&upstreamMissing.length===0?'confirme':sign?'surveiller':'surveiller';
+    const raison=oppositions.length?'Direction opposée au plan de '+oppositions.map(x=>x.tf).join(', ')+'.'
+      :upstreamMissing.length?'Étape amont non établie : '+upstreamMissing.map(x=>x.tf).join(', ')+'.'
+      :sign?`Opérateur(s) ${matched.map(m=>m.opId).join(', ')} confirmé(s) sur ${tf}.`
+      :`En attente de déclenchement (${p.operators.join(', ')}) sur ${tf}.`;
+    return {
+      ...common,direction:sign?votedDir:'NEUTRE',trend:sign?(votedDir==='BUY'?'bullish':'bearish'):'range',
+      status,support:status==='confirme',confirmations:preuves.length,raison,preuves,
+      regles:[],operators:p.operators,zones:preuves.map(x=>x.zone).filter(Boolean)
+    };
+  }
   const v=signals.detect(bars,meta,{...p,strict:true});
   if(!v||typeof v!=='object')return {...common,direction:'NEUTRE',status:'refuse',raison:'Détecteur sans verdict exploitable.'};
   // Proof must come from observed rule output, not a label, vote count, or
@@ -100,7 +140,6 @@ function ouvrirEtape({bars,tf,role,profile,symbol,provider,at,closeAt,precedents
   const sign=directional.has(v.direction),reglesOK=Array.isArray(v.rules)?v.rules.filter(r=>p.regles.includes(r.rule)&&r.direction===v.direction&&r.preuve):[];
   const preuves=reglesOK.map(r=>({type:'regle',rule:r.rule,id:r.preuve,
     price:Number.isFinite(r.level)?r.level:null,source:r.source??null,raison:r.detail??null}));
-  const antecedents=precedents.filter(x=>x.role!=='surveillance'&&x.role!=='refinement');
   const oppositions=antecedents.filter(x=>directional.has(x.direction)&&x.direction!==v.direction);
   const upstreamMissing=antecedents.filter(x=>!x.support&&!x.contexteNeutre);
   const necessary=Math.max(1,p.seuilRegles??1);
