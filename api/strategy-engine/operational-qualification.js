@@ -28,11 +28,16 @@ function inputScope(value, market){
 // Admission is shared by manual qualification and the scheduler. Only native
 // continuous feeds are supported until we can replay closed sessions/news
 // without interpreting gaps as candles or guessing historic context.
-function marketReadiness({symbol,provider},market){
+function marketReadiness({symbol,provider},marketOrOpts,maybeMarket){
+ const isMarketObj = Boolean(marketOrOpts && typeof marketOrOpts.providerById==='function');
+ const m = isMarketObj ? marketOrOpts : (maybeMarket || marketOrOpts);
+ const sessionAllowed = (!isMarketObj && typeof marketOrOpts?.allowSessionMarkets==='boolean')
+  ? marketOrOpts.allowSessionMarkets
+  : (process.env.QUALIFY_SESSION_MARKETS==='1');
  const classification=classifier(symbol,{provider});
  let item;
  try {
-  const source=market.providerById?.(provider);
+  const source=m?.providerById?.(provider);
   if(source?.id===provider)item=source.symbols?.find(row=>row.symbol===symbol);
  } catch { /* Yahoo history is a separate adapter, not a Radar provider. */ }
  const blockers=[];
@@ -41,6 +46,8 @@ function marketReadiness({symbol,provider},market){
   context={mode:'continuous',venue:'deriv-synthetic'};
  else if(provider==='binance'&&classification.classe==='crypto'&&!classification.proxy&&item?.kind==='crypto')
   context={mode:'continuous',venue:'binance-spot'};
+ else if(sessionAllowed && !classification.proxy && classification.reconnu && ['deriv','yahoo','twelvedata'].includes(provider) && ['forex','metaux','indices','crypto'].includes(classification.classe))
+  context={mode:'session-aware',venue:`${provider}-${classification.classe}`};
  else if(classification.proxy)
   blockers.push('PROXY_NON_ADMISSIBLE');
  else {

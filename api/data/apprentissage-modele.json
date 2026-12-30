@@ -1,0 +1,35 @@
+{
+ "versionSchema": 1,
+ "etatModele": "ombre",
+ "modele": null,
+ "version": 0,
+ "calibrage": {
+  "n": 0,
+  "brier": null,
+  "ece": null
+ },
+ "dernierCycle": "2026-12-30T23:14:00.329Z",
+ "cycles": [
+  {
+   "date": "2026-12-30T22:34:20.211Z",
+   "echantillon": 0,
+   "decision": "refuse",
+   "raison": "0 trade(s) clôturé(s) exploitables, 30 requis pour apprendre honnêtement",
+   "oos": null
+  },
+  {
+   "date": "2026-12-30T23:11:18.069Z",
+   "echantillon": 0,
+   "decision": "refuse",
+   "raison": "0 trade(s) clôturé(s) exploitables, 30 requis pour apprendre honnêtement",
+   "oos": null
+  },
+  {
+   "date": "2026-12-30T23:14:00.329Z",
+   "echantillon": 0,
+   "decision": "refuse",
+   "raison": "0 trade(s) clôturé(s) exploitables, 30 requis pour apprendre honnêtement",
+   "oos": null
+  }
+ ]
+}

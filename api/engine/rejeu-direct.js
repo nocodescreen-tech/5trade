@@ -206,6 +206,15 @@ function rejouer(candles, meta, opts = {}, reglages = {}) {
     const autorise = estExecutable && (risqueValide || modeSansRisque);
 
     if (verdict && s && (verdict.decision === 'ACHAT' || verdict.decision === 'VENTE') && autorise) {
+      const entryPrice = s.levels ? s.levels.entry : s.entree;
+      const nextBar = serie[i + 1];
+      if ((optionsPas.exigerToucheEntree === true || reglages.exigerToucheEntree === true) &&
+          (!nextBar || !Number.isFinite(entryPrice) || nextBar.l > entryPrice || nextBar.h < entryPrice)) {
+        skipsPosition++;
+        i += pas;
+        n++;
+        continue;
+      }
       const sig = {
         cle: `rejeu:${meta.symbol}:${serie[i].t}`,
         id: `rejeu:${serie[i].t}`,

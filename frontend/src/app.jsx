@@ -2006,10 +2006,13 @@ function History({ history }) {
    Zoom, déplacement et échelle de prix sont natifs (molette, glisser-déposer). */
 const CHART_GEOMETRY_LAYERS=[['sr','Support / résistance'],['sd','Offre / demande'],['triangle','Figures'],['sweep','Balayages'],['trend','Trendlines'],['fib','Fibonacci'],['golden','Golden Zone'],['ote','OTE'],['crt','CRT']];
 const DEFAULT_GEOMETRY_LAYERS=Object.fromEntries(CHART_GEOMETRY_LAYERS.map(([key])=>[key,!['fib','golden','ote','crt'].includes(key)]));
-function PriceChart({ candles, levels, signal, height, symbol, tf, provider, report, calques = {}, aiAnnotations = null, crtProjection = null, tpoProfile = null, showVolume = true, engineZones = null }) {
+function PriceChart({ candles, levels, signal, height, symbol, tf, provider, report, calques = {}, aiAnnotations = null, crtProjection = null, tpoProfile = null, showVolume = true, engineZones = null, onCrosshairTime = null, syncTime = null, onNeedMoreHistory = null, onCreateOrder = null }) {
   const boxRef = useRef(null);
   const drawStorageKey = `5trade:drawings:${symbol || 'default'}`;
   const [drawTool, setDrawTool] = useState('none');
+  const [indSma50, setIndSma50] = useState(false);
+  const [indEma200, setIndEma200] = useState(false);
+  const [indBb, setIndBb] = useState(false);
   const [manualDrawings, setManualDrawings] = useState(() => {
     try { const raw = localStorage.getItem(drawStorageKey); return raw ? JSON.parse(raw) : []; } catch { return []; }
   });
@@ -2081,9 +2084,16 @@ function PriceChart({ candles, levels, signal, height, symbol, tf, provider, rep
     const vol = showVolume?chart.addHistogramSeries({ priceFormat: { type: 'volume' }, priceScaleId: 'vol',
       lastValueVisible: false, priceLineVisible: false }):null;
     if(vol)chart.priceScale('vol').applyOptions({ scaleMargins: { top: 0.82, bottom: 0 } });
-    const line=(color)=>chart.addLineSeries({color,lineWidth:2,priceLineVisible:false,lastValueVisible:false,crosshairMarkerVisible:false});
-    api.current = { chart, series, vol, ema9:line('#fbbf24'), ema21:line('#38bdf8'), lines: [], full: true };
+    const line=(color,w=2)=>chart.addLineSeries({color,lineWidth:w,priceLineVisible:false,lastValueVisible:false,crosshairMarkerVisible:false});
+    api.current = { chart, series, vol, ema9:line('#fbbf24'), ema21:line('#38bdf8'), sma50:line('#a78bfa',1.5), ema200:line('#f472b6',1.5), bbUp:line('rgba(56,189,248,.55)',1), bbLow:line('rgba(56,189,248,.55)',1), lines: [], full: true };
     snapshotRef.current=null;
+    const chHandler = (param) => {
+      if (typeof onCrosshairTime !== 'function') return;
+      let t = param?.time ?? null;
+      if (t && typeof t === 'object' && Number.isFinite(t.year)) t = Math.floor(Date.UTC(t.year, t.month - 1, t.day) / 1000);
+      onCrosshairTime(Number.isFinite(t) ? t : null);
+    };
+    try { chart.subscribeCrosshairMove(chHandler); } catch {}
 
     // La taille ne doit jamais rester à zéro : dans un onglet en arrière-plan
     // ou un panneau pas encore disposé, clientWidth vaut 0 et le graphique
@@ -2098,6 +2108,7 @@ function PriceChart({ candles, levels, signal, height, symbol, tf, provider, rep
     const t1 = setTimeout(fit, 250);
     const t2 = setTimeout(fit, 1200);
     return () => {
+      try { chart.unsubscribeCrosshairMove(chHandler); } catch {}
       clearTimeout(t1); clearTimeout(t2); ro.disconnect(); chart.remove();
       api.current = { chart: null, series: null, vol: null, lines: [], full: true };
     };
@@ -2109,7 +2120,7 @@ function PriceChart({ candles, levels, signal, height, symbol, tf, provider, rep
     // Toute erreur de dessin est rattrapée ici : elle ne doit jamais remonter à
     // React et faire disparaître toute l'interface (erreur vécue).
     try {
-    const { chart, series, vol, ema9, ema21 } = api.current;
+    const { chart, series, vol, ema9, ema21, sma50, ema200, bbUp, bbLow } = api.current;
     const graph=window.FiveTradeChartSeries;
     if (!series||!graph) return;
     const scoped=JSON.stringify([symbol,tf,provider]), old=api.current.full?null:snapshotRef.current;
@@ -2130,13 +2141,37 @@ function PriceChart({ candles, levels, signal, height, symbol, tf, provider, rep
       ema21?.setData(calques.ema?graph.ema(bars,21):[]);
       api.current.emaVisible=!!calques.ema;
     }
+    if(!old||refreshEma||api.current.indKey!==`${indSma50}|${indEma200}|${indBb}`){
+      const closedBars=bars.filter(b=>b.closed!==false);
+      const smaData=(n)=>{
+        const out=[];
+        for(let i=n-1;i<closedBars.length;i++){
+          let s=0;for(let k=0;k<n;k++)s+=closedBars[i-k].c;
+          out.push({time:graph.toTime(closedBars[i]),value:s/n});
+        }
+        return out;
+      };
+      sma50?.setData(indSma50?smaData(50):[]);
+      ema200?.setData(indEma200?graph.ema(bars,200):[]);
+      if(indBb&&closedBars.length>=20){
+        const up=[],lo=[];
+        for(let i=19;i<closedBars.length;i++){
+          let s=0;for(let k=0;k<20;k++)s+=closedBars[i-k].c;
+          const m=s/20;let v=0;for(let k=0;k<20;k++)v+=(closedBars[i-k].c-m)**2;
+          const sd=Math.sqrt(v/20),t=graph.toTime(closedBars[i]);
+          up.push({time:t,value:m+2*sd});lo.push({time:t,value:m-2*sd});
+        }
+        bbUp?.setData(up);bbLow?.setData(lo);
+      }else{bbUp?.setData([]);bbLow?.setData([]);}
+      api.current.indKey=`${indSma50}|${indEma200}|${indBb}`;
+    }
     api.current.lastClose=bars.at(-1)?.c??null;
     api.current.lastTime=bars.length?graph.toTime(bars.at(-1)):null;
     snapshotRef.current=next.state;api.current.full=false;
     } catch (e) {
       api.current.full = true;
     }
-  }, [candles, symbol, tf, provider, libPrete, calques.ema]);
+  }, [candles, symbol, tf, provider, libPrete, calques.ema, indSma50, indEma200, indBb]);
 
   // Niveaux calculés (FVG, order blocks, swings, liquidité) en lignes de prix
   useEffect(() => {
@@ -2552,7 +2587,7 @@ function PriceChart({ candles, levels, signal, height, symbol, tf, provider, rep
         ctx.fillText(`${z.tf || ''} · ${z.operator || z.role || 'Moteur'}`.trim(), 8, y1 + 11);
       }
 
-      // Tracés manuels persistés (Ligne H, Tendance, Zone)
+      // Tracés manuels persistés (Ligne H, Tendance, Zone, Fib, Mesure, Long/Short)
       const allDrawings = draftDrawing ? [...manualDrawings, draftDrawing] : manualDrawings;
       for (const d of allDrawings) {
         if (!d) continue;
@@ -2579,6 +2614,69 @@ function PriceChart({ candles, levels, signal, height, symbol, tf, provider, rep
           ctx.lineWidth = 1.2;
           ctx.fillRect(Math.min(x1, x2), y1, Math.abs(x2 - x1), Math.max(2, y2 - y1));
           ctx.strokeRect(Math.min(x1, x2), y1, Math.abs(x2 - x1), Math.max(2, y2 - y1));
+        } else if (d.type === 'fib' && Number.isFinite(d.p1) && Number.isFinite(d.p2)) {
+          const x1 = xDe(d.t1), x2 = xDe(d.t2);
+          if (x1 === null || x2 === null) continue;
+          const left = Math.min(x1, x2), right = Math.max(x1, x2, left + 40);
+          for (const ratio of [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1]) {
+            const p = d.p1 + (d.p2 - d.p1) * ratio;
+            const y = yDe(p);
+            if (y === null) continue;
+            ctx.strokeStyle = ratio === 0.618 || ratio === 0.5 ? '#f59e0b' : 'rgba(148,163,184,0.65)';
+            ctx.lineWidth = ratio === 0.618 || ratio === 0.5 ? 1.4 : 1;
+            ctx.beginPath(); ctx.moveTo(left, y + 0.5); ctx.lineTo(right, y + 0.5); ctx.stroke();
+            ctx.fillStyle = '#cbd5e1';
+            ctx.font = '10px monospace';
+            ctx.fillText(`${ratio.toFixed(3)} (${p.toFixed(2)})`, left + 4, y - 3);
+          }
+        } else if (d.type === 'measure' && Number.isFinite(d.p1) && Number.isFinite(d.p2)) {
+          const x1 = xDe(d.t1), y1 = yDe(d.p1), x2 = xDe(d.t2), y2 = yDe(d.p2);
+          if ([x1, y1, x2, y2].some(v => v === null)) continue;
+          const dp = d.p2 - d.p1, pct = d.p1 ? (dp / d.p1) * 100 : 0;
+          ctx.fillStyle = dp >= 0 ? 'rgba(16,185,129,0.14)' : 'rgba(239,68,68,0.14)';
+          ctx.strokeStyle = dp >= 0 ? '#10b981' : '#ef4444';
+          ctx.lineWidth = 1.2;
+          ctx.fillRect(Math.min(x1, x2), Math.min(y1, y2), Math.abs(x2 - x1), Math.max(2, Math.abs(y2 - y1)));
+          ctx.strokeRect(Math.min(x1, x2), Math.min(y1, y2), Math.abs(x2 - x1), Math.max(2, Math.abs(y2 - y1)));
+          ctx.fillStyle = '#f8fafc';
+          ctx.font = 'bold 10.5px monospace';
+          ctx.fillText(`${dp >= 0 ? '+' : ''}${dp.toFixed(2)} (${pct >= 0 ? '+' : ''}${pct.toFixed(2)}%)`, Math.min(x1, x2) + 4, Math.min(y1, y2) + 13);
+        } else if ((d.type === 'long' || d.type === 'short') && Number.isFinite(d.p1) && Number.isFinite(d.p2)) {
+          const isLong = d.type === 'long';
+          const entry = d.p1, sl = d.p2;
+          const risk = Math.abs(entry - sl);
+          if (risk <= 0) continue;
+          const tp = Number.isFinite(d.tp) ? d.tp : (isLong ? entry + risk * 2 : entry - risk * 2);
+          const x1 = xDe(d.t1), x2 = Math.max(xDe(d.t2) ?? (x1 + 80), (x1 ?? 0) + 60);
+          const yE = yDe(entry), ySL = yDe(sl), yTP = yDe(tp);
+          if ([x1, yE, ySL, yTP].some(v => v === null)) continue;
+          const rr = Math.abs(tp - entry) / risk;
+          // Profit zone
+          ctx.fillStyle = 'rgba(16,185,129,0.18)';
+          ctx.strokeStyle = '#10b981';
+          ctx.lineWidth = 1.2;
+          ctx.fillRect(x1, Math.min(yE, yTP), Math.abs(x2 - x1), Math.max(2, Math.abs(yTP - yE)));
+          ctx.strokeRect(x1, Math.min(yE, yTP), Math.abs(x2 - x1), Math.max(2, Math.abs(yTP - yE)));
+          // Risk zone
+          ctx.fillStyle = 'rgba(239,68,68,0.18)';
+          ctx.strokeStyle = '#ef4444';
+          ctx.fillRect(x1, Math.min(yE, ySL), Math.abs(x2 - x1), Math.max(2, Math.abs(ySL - yE)));
+          ctx.strokeRect(x1, Math.min(yE, ySL), Math.abs(x2 - x1), Math.max(2, Math.abs(ySL - yE)));
+          ctx.fillStyle = '#f8fafc';
+          ctx.font = 'bold 10.5px monospace';
+          ctx.fillText(`${isLong ? 'LONG' : 'SHORT'} · R:R ${rr.toFixed(2)} · TP ${tp.toFixed(2)} / SL ${sl.toFixed(2)}`, x1 + 4, Math.min(yE, yTP) + 12);
+        }
+      }
+
+      // Ligne verticale de synchronisation Multi-UT
+      if (Number.isFinite(syncTime)) {
+        const sx = xDe(syncTime);
+        if (sx !== null && sx >= 0 && sx <= plotW) {
+          ctx.strokeStyle = 'rgba(56,189,248,0.75)';
+          ctx.lineWidth = 1;
+          ctx.setLineDash([4, 4]);
+          ctx.beginPath(); ctx.moveTo(sx + 0.5, 0); ctx.lineTo(sx + 0.5, plotH); ctx.stroke();
+          ctx.setLineDash([]);
         }
       }
 
@@ -2600,7 +2698,13 @@ function PriceChart({ candles, levels, signal, height, symbol, tf, provider, rep
       if (rafSync) return;
       rafSync = requestAnimationFrame(() => { rafSync = 0; dessiner(); });
     };
+    const onRangeChange = (r) => {
+      if (r && Number.isFinite(r.from) && r.from < 5 && typeof onNeedMoreHistory === 'function') {
+        onNeedMoreHistory();
+      }
+    };
     try { chart.timeScale().subscribeVisibleLogicalRangeChange(dessiner); } catch (e) {}
+    try { chart.timeScale().subscribeVisibleLogicalRangeChange(onRangeChange); } catch (e) {}
     const boxEl = boxRef.current;
     if (boxEl) {
       boxEl.addEventListener('wheel', scheduleDessiner, { passive: true });
@@ -2620,9 +2724,10 @@ function PriceChart({ candles, levels, signal, height, symbol, tf, provider, rep
         boxEl.removeEventListener('pointerup', scheduleDessiner);
       }
       try { chart.timeScale().unsubscribeVisibleLogicalRangeChange(dessiner); } catch (e) {}
+      try { chart.timeScale().unsubscribeVisibleLogicalRangeChange(onRangeChange); } catch (e) {}
       api.current.dessiner = null;
     };
-  }, [candles, report, levels, signal, symbol,tf,provider,libPrete,autoDraw,utLabel,calques.zones, calques.structure, calques.sweeps, calques.niveaux, calques.orderflow, calques.tpo, tpoProfile, calques.geometry, crtProjection, aiAnnotations, engineZones, manualDrawings, draftDrawing]);
+  }, [candles, report, levels, signal, symbol,tf,provider,libPrete,autoDraw,utLabel,calques.zones, calques.structure, calques.sweeps, calques.niveaux, calques.orderflow, calques.tpo, tpoProfile, calques.geometry, crtProjection, aiAnnotations, engineZones, manualDrawings, draftDrawing, syncTime]);
 
   const reset = () => { try { api.current.chart.timeScale().fitContent(); } catch (e) {} };
   const coordToPoint = (ev) => {
@@ -2659,16 +2764,35 @@ function PriceChart({ candles, levels, signal, height, symbol, tf, provider, rep
     setDrawTool('none');
   };
 
+  const lastPositionDrawing = [...manualDrawings].reverse().find(d => d && (d.type === 'long' || d.type === 'short') && Number.isFinite(d.p1) && Number.isFinite(d.p2) && Math.abs(d.p1 - d.p2) > 0);
+  const lastPosOrder = lastPositionDrawing ? (() => {
+    const isLong = lastPositionDrawing.type === 'long';
+    const entry = lastPositionDrawing.p1, sl = lastPositionDrawing.p2, risk = Math.abs(entry - sl);
+    const tp = isLong ? entry + risk * 2 : entry - risk * 2;
+    return { direction: isLong ? 'BUY' : 'SELL', entry: +entry.toFixed(4), stop: +sl.toFixed(4), target1: +tp.toFixed(4), rr: +(Math.abs(tp - entry) / risk).toFixed(2) };
+  })() : null;
+
   return (
     <div className="workspace-chart">
     <div style={{ display:'flex', alignItems:'center', gap:6, flexWrap:'wrap', marginBottom:6, fontSize:11.5 }}>
-      <span style={{ color:'var(--muted)' }}>Outils tracé :</span>
-      {[['none','Curseur'],['hline','Ligne H'],['trend','Tendance'],['zone','Zone']].map(([id,lbl])=>(
+      <span style={{ color:'var(--muted)' }}>Outils :</span>
+      {[['none','Curseur'],['hline','Ligne H'],['trend','Tendance'],['zone','Zone'],['fib','Fib'],['measure','Mesure'],['long','Pos. Long'],['short','Pos. Short']].map(([id,lbl])=>(
         <button key={id} type="button" className={`btn ghost sm${drawTool===id?' active':''}`}
           style={drawTool===id?{borderColor:'#38bdf8',color:'#38bdf8'}:undefined}
           onClick={()=>{setDraftDrawing(null);setDrawTool(id);}}>{lbl}</button>
       ))}
+      {manualDrawings.length>0&&<button type="button" className="btn ghost sm" onClick={()=>setManualDrawings(prev=>prev.slice(0,-1))}>Annuler</button>}
       {manualDrawings.length>0&&<button type="button" className="btn ghost sm" onClick={()=>setManualDrawings([])}>Effacer ({manualDrawings.length})</button>}
+      {lastPosOrder && typeof onCreateOrder === 'function' && (
+        <button type="button" className="btn sm" style={{ background:'rgba(16,185,129,.18)', borderColor:'#10b981', color:'#34d399' }}
+          onClick={() => onCreateOrder(lastPosOrder)}>
+          Passer ordre {lastPosOrder.direction} (R:R {lastPosOrder.rr})
+        </button>
+      )}
+      <span style={{ color:'var(--muted)', marginLeft:6 }}>Ind. :</span>
+      <button type="button" className={`btn ghost sm${indSma50?' active':''}`} style={indSma50?{borderColor:'#a78bfa',color:'#c4b5fd'}:undefined} onClick={()=>setIndSma50(v=>!v)}>SMA 50</button>
+      <button type="button" className={`btn ghost sm${indEma200?' active':''}`} style={indEma200?{borderColor:'#f472b6',color:'#f9a8d4'}:undefined} onClick={()=>setIndEma200(v=>!v)}>EMA 200</button>
+      <button type="button" className={`btn ghost sm${indBb?' active':''}`} style={indBb?{borderColor:'#38bdf8',color:'#7dd3fc'}:undefined} onClick={()=>setIndBb(v=>!v)}>BB 20</button>
     </div>
     <div className="chart-mobile" style={{ position: 'relative' }}>
       <div ref={boxRef} className="chart-mobile" style={{ width: '100%', height, borderRadius: 10, overflow: 'hidden' }} />
@@ -5122,6 +5246,14 @@ function LiveMarket({ onToJournal, target = null, onTargetConsumed = null }) {
     return () => { active = false; if (unsub) unsub(); };
   }, [symbol, tf,provider,weeklyView]);
   const [profondeur, setProfondeur] = useState(300);
+  const [syncTime, setSyncTime] = useState(null);
+  const lastHistoryBumpRef = useRef(0);
+  const handleNeedMoreHistory = useCallback(() => {
+    const nowMs = Date.now();
+    if (nowMs - lastHistoryBumpRef.current < 2500) return;
+    lastHistoryBumpRef.current = nowMs;
+    setProfondeur(p => (p < 1000 ? Math.min(1000, p + 300) : p));
+  }, []);
   const [mode, setMode] = useState('auto');
   const [strategiesChoisies, setStrategiesChoisies] = useState([]);
   const [choixOuvert, setChoixOuvert] = useState(false);
@@ -6096,6 +6228,8 @@ function LiveMarket({ onToJournal, target = null, onTargetConsumed = null }) {
                         report={htfData.scope===`${symbol}|${provider}|${htf}`?htfData.report:null}
                         levels={htfData.scope===`${symbol}|${provider}|${htf}`&&htfData.report?htfData.report.levels:[]}
                         signal={null}
+                        syncTime={syncTime}
+                        onCrosshairTime={setSyncTime}
                         height={big ? 460 : 360} symbol={symbol} tf={htf} provider={provider}
                         calques={{ autoDraw:calqueAutoDraw, geometry, structure:calqueStructure, sweeps:calqueSweeps, zones:calqueZones, niveaux:calqueNiveaux, orderflow:false, tpo:false, ema:calqueEma }}
                       />
@@ -6108,6 +6242,10 @@ function LiveMarket({ onToJournal, target = null, onTargetConsumed = null }) {
                       tpoProfile={chartTpo}
                       aiAnnotations={aiAnnotations?.symbol===symbol&&aiAnnotations?.tf===tf&&aiAnnotations?.provider===provider?aiAnnotations:null}
                       engineZones={observedChartScope===chartScope?(decisionSnapshot?.engineZones||decision?.engineZones||null):null}
+                      syncTime={splitHtf?syncTime:null}
+                      onCrosshairTime={splitHtf?setSyncTime:null}
+                      onNeedMoreHistory={handleNeedMoreHistory}
+                      onCreateOrder={ord => onToJournal && onToJournal({ pair: symbol, direction: ord.direction, entry: ord.entry, stop: ord.stop, target1: ord.target1, timeframe: tf, reason: `Position tracée sur ${symbol} (${tf}) · R:R ${ord.rr}` })}
                       height={big ? (etroi ? 460 : 620) : (etroi ? 300 : (splitHtf ? 360 : 430))} symbol={symbol} tf={tf} provider={provider}
                       crtProjection={crtProjection}
                       calques={{

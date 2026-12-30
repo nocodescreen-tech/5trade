@@ -136,3 +136,15 @@ test('Signals.profilDepuisStrategie and Monitoring.executable accept operator-dr
   assert.deepEqual(prof.operators, ['OB', 'FVG']);
   assert.equal(Monitoring.executable(prof), true);
 });
+
+test('operational-qualification marketReadiness supports session-aware real markets when enabled', () => {
+  const OQ = require('../strategy-engine/operational-qualification');
+  const market = { providerById: require('../sources/market').providerById };
+  const blocked = OQ.marketReadiness({ symbol: 'frxXAUUSD', provider: 'deriv' }, market);
+  assert.equal(blocked.admissibleAuRejeu, false);
+
+  const allowed = OQ.marketReadiness({ symbol: 'frxXAUUSD', provider: 'deriv' }, { allowSessionMarkets: true }, market);
+  assert.equal(allowed.admissibleAuRejeu, true);
+  assert.equal(allowed.context.mode, 'session-aware');
+  assert.equal(allowed.context.venue, 'deriv-metaux');
+});
