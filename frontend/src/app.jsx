@@ -2677,11 +2677,13 @@ function PriceChart({ candles, levels, signal, height, symbol, tf, provider, rep
           rectangles — on dessine donc nous-mêmes, en convertissant le prix et le
           temps en pixels. Le calque suit le zoom et le déplacement. */}
       <canvas ref={overlayRef} data-testid="chart-overlay-canvas"
-        onMouseDown={onCanvasMouseDown} onMouseMove={onCanvasMouseMove} onMouseUp={onCanvasMouseUp}
         style={{ position:'absolute', inset:0, width:'100%', height:'100%',
-          pointerEvents: drawTool !== 'none' ? 'auto' : 'none',
-          cursor: drawTool !== 'none' ? 'crosshair' : 'default',
-          borderRadius:10, zIndex:3 }} />
+          pointerEvents:'none', borderRadius:10, zIndex:3 }} />
+      {drawTool !== 'none' && (
+        <div onMouseDown={onCanvasMouseDown} onMouseMove={onCanvasMouseMove} onMouseUp={onCanvasMouseUp}
+          style={{ position:'absolute', inset:0, width:'100%', height:'100%',
+            pointerEvents:'auto', cursor:'crosshair', borderRadius:10, zIndex:4 }} />
+      )}
       {/* Preuve visible que le calque tourne : si ce compteur est absent, le
           navigateur affiche encore l'ancienne page (cache). S'il affiche 0
           partout, les données ne sont pas arrivées. */}

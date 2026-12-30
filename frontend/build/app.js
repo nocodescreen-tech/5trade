@@ -5129,6 +5129,16 @@ function PriceChart({
   }), /*#__PURE__*/React.createElement("canvas", {
     ref: overlayRef,
     "data-testid": "chart-overlay-canvas",
+    style: {
+      position: 'absolute',
+      inset: 0,
+      width: '100%',
+      height: '100%',
+      pointerEvents: 'none',
+      borderRadius: 10,
+      zIndex: 3
+    }
+  }), drawTool !== 'none' && /*#__PURE__*/React.createElement("div", {
     onMouseDown: onCanvasMouseDown,
     onMouseMove: onCanvasMouseMove,
     onMouseUp: onCanvasMouseUp,
@@ -5137,10 +5147,10 @@ function PriceChart({
       inset: 0,
       width: '100%',
       height: '100%',
-      pointerEvents: drawTool !== 'none' ? 'auto' : 'none',
-      cursor: drawTool !== 'none' ? 'crosshair' : 'default',
+      pointerEvents: 'auto',
+      cursor: 'crosshair',
       borderRadius: 10,
-      zIndex: 3
+      zIndex: 4
     }
   }), libMissing && /*#__PURE__*/React.createElement("div", {
     style: {
