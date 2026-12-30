@@ -9571,9 +9571,32 @@ function LiveMarket({
     if (typeof onTargetConsumed === 'function') onTargetConsumed();
   }, [target]);
   const [weeklyView, setWeeklyView] = useState(false);
+  const [splitHtf, setSplitHtf] = useState(false);
+  const [htf, setHtf] = useState('4h');
+  const [htfData, setHtfData] = useState({
+    candles: [],
+    report: null,
+    scope: ''
+  });
   useEffect(() => {
     if (provider !== 'binance') setWeeklyView(false);
   }, [provider]);
+  useEffect(() => {
+    if (!splitHtf || weeklyView || vue !== 'app') return;
+    let active = true;
+    const targetScope = `${symbol}|${provider}|${htf}`;
+    Promise.all([api(`/market/candles?symbol=${encodeURIComponent(symbol)}&tf=${encodeURIComponent(htf)}&count=200&provider=${encodeURIComponent(provider)}`).then(r => r.ok ? r.json().catch(() => null) : null), api(`/market/structure?symbol=${encodeURIComponent(symbol)}&tf=${encodeURIComponent(htf)}&count=200&provider=${encodeURIComponent(provider)}`).then(r => r.ok ? r.json().catch(() => null) : null)]).then(([cRes, sRes]) => {
+      if (!active) return;
+      setHtfData({
+        candles: Array.isArray(cRes?.candles) ? cRes.candles : [],
+        report: sRes?.report || sRes || null,
+        scope: targetScope
+      });
+    }).catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [splitHtf, weeklyView, symbol, provider, htf]);
   const [liveWatches, setLiveWatches] = useState([]);
   const [liveEvents, setLiveEvents] = useState([]);
   const [mtfProfile, setMtfProfile] = useState('INTRADAY');
@@ -10981,7 +11004,42 @@ function LiveMarket({
     className: "chart-pro-panel"
   }, /*#__PURE__*/React.createElement("div", {
     className: "workspace-chart-heading"
-  }, /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("h2", null, symbol, " \xB7 ", window.FiveTradeAutoDraw?.labels[tf] || String(tf).toUpperCase()), /*#__PURE__*/React.createElement("p", null, providerLabel, " \xB7 ", offline ? 'Données en cache' : live ? 'Flux connecté' : 'En attente du flux')), /*#__PURE__*/React.createElement("button", {
+  }, /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("h2", null, symbol, " \xB7 ", window.FiveTradeAutoDraw?.labels[tf] || String(tf).toUpperCase()), /*#__PURE__*/React.createElement("p", null, providerLabel, " \xB7 ", offline ? 'Données en cache' : live ? 'Flux connecté' : 'En attente du flux')), /*#__PURE__*/React.createElement("div", {
+    style: {
+      display: 'flex',
+      gap: 6,
+      alignItems: 'center',
+      flexWrap: 'wrap'
+    }
+  }, /*#__PURE__*/React.createElement("button", {
+    className: `btn ghost sm${splitHtf ? ' active' : ''}`,
+    type: "button",
+    style: splitHtf ? {
+      borderColor: '#38bdf8',
+      color: '#38bdf8'
+    } : undefined,
+    onClick: () => setSplitHtf(v => !v),
+    title: "Afficher l'unit\xE9 de temps sup\xE9rieure (HTF) \xE0 c\xF4t\xE9 de l'unit\xE9 d'ex\xE9cution"
+  }, /*#__PURE__*/React.createElement("i", {
+    className: "fas fa-columns",
+    "aria-hidden": "true"
+  }), " Multi-UT"), splitHtf && /*#__PURE__*/React.createElement("select", {
+    className: "fld",
+    "aria-label": "Unit\xE9 sup\xE9rieure HTF",
+    value: htf,
+    onChange: e => setHtf(e.target.value),
+    style: {
+      width: 'auto',
+      padding: '4px 8px',
+      fontSize: 12
+    }
+  }, /*#__PURE__*/React.createElement("option", {
+    value: "1h"
+  }, "HTF 1H"), /*#__PURE__*/React.createElement("option", {
+    value: "4h"
+  }, "HTF 4H"), /*#__PURE__*/React.createElement("option", {
+    value: "1d"
+  }, "HTF 1D")), /*#__PURE__*/React.createElement("button", {
     className: "btn ghost sm",
     type: "button",
     onClick: load,
@@ -10989,7 +11047,7 @@ function LiveMarket({
   }, /*#__PURE__*/React.createElement("i", {
     className: "fas fa-rotate",
     "aria-hidden": "true"
-  }), " Actualiser")), /*#__PURE__*/React.createElement("div", {
+  }), " Actualiser"))), /*#__PURE__*/React.createElement("div", {
     className: "smc-layers-bar"
   }, /*#__PURE__*/React.createElement("span", {
     className: "smc-layers-title"
@@ -11288,7 +11346,47 @@ function LiveMarket({
     style: {
       padding: 10
     }
-  }, vue === 'app' ? /*#__PURE__*/React.createElement(PriceChart, {
+  }, vue === 'app' ? /*#__PURE__*/React.createElement("div", {
+    style: splitHtf ? {
+      display: 'grid',
+      gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))',
+      gap: 10
+    } : undefined
+  }, splitHtf && /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("div", {
+    style: {
+      fontSize: 11,
+      fontWeight: 600,
+      color: '#93c5fd',
+      marginBottom: 4
+    }
+  }, "HTF Contexte \xB7 ", htf.toUpperCase()), /*#__PURE__*/React.createElement(PriceChart, {
+    candles: htfData.scope === `${symbol}|${provider}|${htf}` ? htfData.candles : [],
+    report: htfData.scope === `${symbol}|${provider}|${htf}` ? htfData.report : null,
+    levels: htfData.scope === `${symbol}|${provider}|${htf}` && htfData.report ? htfData.report.levels : [],
+    signal: null,
+    height: big ? 460 : 360,
+    symbol: symbol,
+    tf: htf,
+    provider: provider,
+    calques: {
+      autoDraw: calqueAutoDraw,
+      geometry,
+      structure: calqueStructure,
+      sweeps: calqueSweeps,
+      zones: calqueZones,
+      niveaux: calqueNiveaux,
+      orderflow: false,
+      tpo: false,
+      ema: calqueEma
+    }
+  })), /*#__PURE__*/React.createElement("div", null, splitHtf && /*#__PURE__*/React.createElement("div", {
+    style: {
+      fontSize: 11,
+      fontWeight: 600,
+      color: '#34d399',
+      marginBottom: 4
+    }
+  }, "LTF Ex\xE9cution \xB7 ", tf.toUpperCase()), /*#__PURE__*/React.createElement(PriceChart, {
     candles: observedChartScope === chartScope ? candles : [],
     report: observedChartScope === chartScope ? report : null,
     levels: observedChartScope === chartScope && report ? report.levels : [],
@@ -11296,7 +11394,7 @@ function LiveMarket({
     tpoProfile: chartTpo,
     aiAnnotations: aiAnnotations?.symbol === symbol && aiAnnotations?.tf === tf && aiAnnotations?.provider === provider ? aiAnnotations : null,
     engineZones: observedChartScope === chartScope ? decisionSnapshot?.engineZones || decision?.engineZones || null : null,
-    height: big ? etroi ? 460 : 620 : etroi ? 300 : 430,
+    height: big ? etroi ? 460 : 620 : etroi ? 300 : splitHtf ? 360 : 430,
     symbol: symbol,
     tf: tf,
     provider: provider,
@@ -11312,7 +11410,7 @@ function LiveMarket({
       tpo: calqueTpo,
       ema: calqueEma
     }
-  }) : /*#__PURE__*/React.createElement(TradingViewChart, {
+  }))) : /*#__PURE__*/React.createElement(TradingViewChart, {
     symbole: cur && cur.tv,
     tf: tf,
     height: big ? etroi ? 460 : 620 : etroi ? 300 : 430

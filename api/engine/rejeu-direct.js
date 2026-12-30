@@ -35,8 +35,8 @@ const traceMtf=path=>path?{
 function rejouer(candles, meta, opts = {}, reglages = {}) {
   const serie = (candles || []).filter(c => c && c.closed !== false).sort((a, b) => a.t - b.t);
   const fenetre = Math.max(60, Number(reglages.fenetre) || 300);
-  const pas = Math.max(1, Number(reglages.pas) || 5);
-  const maxEtapes = Math.max(1, Number(reglages.maxEtapes) || 200);
+  const pas = Math.max(1, Number(reglages.pas) || 1);
+  const maxEtapes = Math.max(1, Number(reglages.maxEtapes) || 1000);
 
   const trades = [];
   const etapes = [];

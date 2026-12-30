@@ -5025,7 +5025,27 @@ function LiveMarket({ onToJournal, target = null, onTargetConsumed = null }) {
     if (typeof onTargetConsumed === 'function') onTargetConsumed();
   }, [target]);
   const [weeklyView,setWeeklyView]=useState(false);
+  const [splitHtf, setSplitHtf] = useState(false);
+  const [htf, setHtf] = useState('4h');
+  const [htfData, setHtfData] = useState({ candles: [], report: null, scope: '' });
   useEffect(()=>{if(provider!=='binance')setWeeklyView(false);},[provider]);
+  useEffect(() => {
+    if (!splitHtf || weeklyView || vue !== 'app') return;
+    let active = true;
+    const targetScope = `${symbol}|${provider}|${htf}`;
+    Promise.all([
+      api(`/market/candles?symbol=${encodeURIComponent(symbol)}&tf=${encodeURIComponent(htf)}&count=200&provider=${encodeURIComponent(provider)}`).then(r => r.ok ? r.json().catch(() => null) : null),
+      api(`/market/structure?symbol=${encodeURIComponent(symbol)}&tf=${encodeURIComponent(htf)}&count=200&provider=${encodeURIComponent(provider)}`).then(r => r.ok ? r.json().catch(() => null) : null)
+    ]).then(([cRes, sRes]) => {
+      if (!active) return;
+      setHtfData({
+        candles: Array.isArray(cRes?.candles) ? cRes.candles : [],
+        report: sRes?.report || sRes || null,
+        scope: targetScope
+      });
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [splitHtf, weeklyView, symbol, provider, htf]);
   const [liveWatches, setLiveWatches] = useState([]);
   const [liveEvents, setLiveEvents] = useState([]);
   const [mtfProfile, setMtfProfile] = useState('INTRADAY');
@@ -5870,7 +5890,21 @@ function LiveMarket({ onToJournal, target = null, onTargetConsumed = null }) {
           <div className="chart-pro-panel">
             <div className="workspace-chart-heading">
               <div><h2>{symbol} · {window.FiveTradeAutoDraw?.labels[tf]||String(tf).toUpperCase()}</h2><p>{providerLabel} · {offline?'Données en cache':live?'Flux connecté':'En attente du flux'}</p></div>
-              <button className="btn ghost sm" type="button" onClick={load} disabled={busy}><i className="fas fa-rotate" aria-hidden="true"/> Actualiser</button>
+              <div style={{ display:'flex', gap:6, alignItems:'center', flexWrap:'wrap' }}>
+                <button className={`btn ghost sm${splitHtf?' active':''}`} type="button"
+                  style={splitHtf?{borderColor:'#38bdf8',color:'#38bdf8'}:undefined}
+                  onClick={() => setSplitHtf(v => !v)} title="Afficher l'unité de temps supérieure (HTF) à côté de l'unité d'exécution">
+                  <i className="fas fa-columns" aria-hidden="true"/> Multi-UT
+                </button>
+                {splitHtf && (
+                  <select className="fld" aria-label="Unité supérieure HTF" value={htf} onChange={e => setHtf(e.target.value)} style={{ width:'auto', padding:'4px 8px', fontSize:12 }}>
+                    <option value="1h">HTF 1H</option>
+                    <option value="4h">HTF 4H</option>
+                    <option value="1d">HTF 1D</option>
+                  </select>
+                )}
+                <button className="btn ghost sm" type="button" onClick={load} disabled={busy}><i className="fas fa-rotate" aria-hidden="true"/> Actualiser</button>
+              </div>
             </div>
             {/* Barre de calques interactifs de Structure, Flux & Outils */}
             <div className="smc-layers-bar">
@@ -6035,24 +6069,42 @@ function LiveMarket({ onToJournal, target = null, onTargetConsumed = null }) {
             {/* Rendu Graphique (Canvas local avec calques ou TradingView) */}
             <div style={{ padding: 10 }}>
               {vue === 'app' ? (
-                <PriceChart candles={observedChartScope===chartScope?candles:[]} report={observedChartScope===chartScope?report:null}
-                  levels={observedChartScope===chartScope&&report?report.levels:[]} signal={observedChartScope===chartScope?(meilleurSetup||(decision&&decision.signal)):null}
-                  tpoProfile={chartTpo}
-                  aiAnnotations={aiAnnotations?.symbol===symbol&&aiAnnotations?.tf===tf&&aiAnnotations?.provider===provider?aiAnnotations:null}
-                  engineZones={observedChartScope===chartScope?(decisionSnapshot?.engineZones||decision?.engineZones||null):null}
-                  height={big ? (etroi ? 460 : 620) : (etroi ? 300 : 430)} symbol={symbol} tf={tf} provider={provider}
-                  crtProjection={crtProjection}
-                  calques={{
-                    autoDraw:calqueAutoDraw, geometry,
-                    structure: calqueStructure,
-                    sweeps: calqueSweeps,
-                    zones: calqueZones,
-                    niveaux: calqueNiveaux,
-                    orderflow: calqueOrderFlow,
-                    tpo: calqueTpo,
-                    ema: calqueEma,
-                  }}
-                />
+                <div style={splitHtf ? { display:'grid', gridTemplateColumns:'repeat(auto-fit, minmax(340px, 1fr))', gap:10 } : undefined}>
+                  {splitHtf && (
+                    <div>
+                      <div style={{ fontSize:11, fontWeight:600, color:'#93c5fd', marginBottom:4 }}>HTF Contexte · {htf.toUpperCase()}</div>
+                      <PriceChart
+                        candles={htfData.scope===`${symbol}|${provider}|${htf}`?htfData.candles:[]}
+                        report={htfData.scope===`${symbol}|${provider}|${htf}`?htfData.report:null}
+                        levels={htfData.scope===`${symbol}|${provider}|${htf}`&&htfData.report?htfData.report.levels:[]}
+                        signal={null}
+                        height={big ? 460 : 360} symbol={symbol} tf={htf} provider={provider}
+                        calques={{ autoDraw:calqueAutoDraw, geometry, structure:calqueStructure, sweeps:calqueSweeps, zones:calqueZones, niveaux:calqueNiveaux, orderflow:false, tpo:false, ema:calqueEma }}
+                      />
+                    </div>
+                  )}
+                  <div>
+                    {splitHtf && <div style={{ fontSize:11, fontWeight:600, color:'#34d399', marginBottom:4 }}>LTF Exécution · {tf.toUpperCase()}</div>}
+                    <PriceChart candles={observedChartScope===chartScope?candles:[]} report={observedChartScope===chartScope?report:null}
+                      levels={observedChartScope===chartScope&&report?report.levels:[]} signal={observedChartScope===chartScope?(meilleurSetup||(decision&&decision.signal)):null}
+                      tpoProfile={chartTpo}
+                      aiAnnotations={aiAnnotations?.symbol===symbol&&aiAnnotations?.tf===tf&&aiAnnotations?.provider===provider?aiAnnotations:null}
+                      engineZones={observedChartScope===chartScope?(decisionSnapshot?.engineZones||decision?.engineZones||null):null}
+                      height={big ? (etroi ? 460 : 620) : (etroi ? 300 : (splitHtf ? 360 : 430))} symbol={symbol} tf={tf} provider={provider}
+                      crtProjection={crtProjection}
+                      calques={{
+                        autoDraw:calqueAutoDraw, geometry,
+                        structure: calqueStructure,
+                        sweeps: calqueSweeps,
+                        zones: calqueZones,
+                        niveaux: calqueNiveaux,
+                        orderflow: calqueOrderFlow,
+                        tpo: calqueTpo,
+                        ema: calqueEma,
+                      }}
+                    />
+                  </div>
+                </div>
               ) : (
                 <TradingViewChart
                   symbole={cur && cur.tv}
@@ -8741,6 +8793,155 @@ const LEXIQUE = [
   { f:'Risque', sigle:'RR', nom:'Risk / Reward', fr:'risque / gain',
     def:"Rapport entre la distance à l'objectif et la distance à l'invalidation, prévu puis réalisé.",
     ou:"Champ « R prévu » de chaque trade du journal" },
+  { f:'Moteur', sigle:'Confluence', nom:'Multi-timeframe alignment', fr:'alignement multi-unités',
+    def:"Les unités de temps doivent aller dans le même sens, sinon le signal reste « à surveiller ».",
+    ou:"Panneau « Alignement des unités de temps »" },
+  { f:'Moteur', sigle:'R1..R4', nom:'Les quatre familles de règles', fr:'règles du moteur',
+    def:"R1 balayage · R2 rupture de structure · R3 zone réactive · R4 position dans le range. Une confirmation en exige deux.",
+    ou:"Sélecteur de stratégie et verdict en direct" }
+];
+
+function Termes() {
+  const [filtre, setFiltre] = useState('');
+  const [famille, setFamille] = useState('Toutes');
+  // Termes ajoutés par l'utilisateur : ils complètent le vocabulaire du moteur.
+  const [persos, setPersos] = useState([]);
+  const [concepts, setConcepts] = useState([]);   // base de concepts du moteur (32)
+  const [edition, setEdition] = useState(null);
+  const [ouvert, setOuvert] = useState(false);
+  const [form, setForm] = useState({ sigle:'', nom:'', fr:'', famille:'Autre', def:'', ou:'' });
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+
+  // Deux sources : le lexique personnel (modifiable) et la base de concepts du
+  // moteur — celle-la meme qui est injectee dans l'analyse IA avant qu'elle conclue.
+  const charger = async () => {
+    try {
+      const d = await (await api('/termes')).json();
+      if (d.success) setPersos(d.termes || []);
+    } catch (e) { /* le lexique du moteur reste disponible */ }
+    try {
+      const d = await (await api('/concepts')).json();
+      if (d.success) setConcepts(d.concepts || []);
+    } catch (e) { /* les termes du moteur restent affiches */ }
+  };
+  useEffect(() => { charger(); }, []);
+
+  const VIDE = { sigle:'', nom:'', fr:'', famille:'Autre', def:'', ou:'' };
+  // Familles de la base de concepts, alignees sur celles du lexique.
+  const CAT_FAMILLE = { structure:'Structure', zones:'Zones', liquidite:'Liquidité',
+    prix:'Prix', temps:'Temps', momentum:'Momentum', base:'Base', gestion:'Risque' };
+  // Un sigle deja couvert par le lexique n'est pas repete : on ajoute seulement
+  // ce que la base de concepts apporte en plus.
+  const siglesCouverts = new Set(LEXIQUE.map(t => String(t.sigle).toLowerCase()));
+  const duMoteur = concepts.filter(c => {
+    const s = String(c.terme || '').split('—')[0].trim().toLowerCase();
+    return s && !siglesCouverts.has(s);
+  }).map(c => ({
+    f: CAT_FAMILLE[c.categorie] || 'Autre',
+    sigle: String(c.terme || '').split('—')[0].trim(),
+    nom: String(c.terme || '').split('—')[1] ? String(c.terme).split('—')[1].trim() : String(c.terme || ''),
+    fr: '',
+    def: c.definition,
+    ou: (c.identification || [])[0] || 'injecté dans l\'analyse IA',
+    piege: (c.pieges || [])[0] || '',
+    moteur: true,
+    id: 'mc_' + c.id
+  }));
+  const tous = [
+    ...LEXIQUE,
+    ...duMoteur,
+    ...persos.map(t => ({ f: t.famille, sigle: t.sigle, nom: t.nom, fr: t.fr, def: t.def,
+      ou: t.ou || 'terme ajouté par vous', id: t.id, perso: true }))
+  ];
+  const familles = ['Toutes', ...new Set(tous.map(t => t.f))];
+  const liste = tous.filter(t =>
+    (famille === 'Toutes' || t.f === famille) &&
+    (!filtre.trim() || `${t.sigle} ${t.nom} ${t.fr} ${t.def}`.toLowerCase().includes(filtre.toLowerCase())));
+
+  const enregistrer = async () => {
+    if (!form.sigle.trim() || !form.nom.trim()) { setErr('Le sigle et le nom complet sont requis'); return; }
+    setBusy(true); setErr('');
+    try {
+      const r = await api(edition && edition.id ? '/termes/' + edition.id : '/termes', {
+        method: edition && edition.id ? 'PUT' : 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(form)
+      });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error || 'Enregistrement refusé');
+      setEdition(null); setForm(VIDE); setOuvert(false);
+      await charger();
+    } catch (e) { setErr(e.message); }
+    finally { setBusy(false); }
+  };
+
+  const supprimer = async (id) => {
+    try { await api('/termes/' + id, { method:'DELETE' }); await charger(); } catch (e) {}
+  };
+
+  const ouvrirEdition = (t) => {
+    setEdition(t); setOuvert(true); setErr('');
+    setForm({ sigle: t.sigle, nom: t.nom, fr: t.fr || '', famille: t.f || 'Autre',
+      def: t.def || '', ou: t.ou || '' });
+  };
+
+  return (
+    <div className="workspace-page glossary-workspace">
+      <Reveal>
+        <h2 style={{ margin:'0 0 6px', fontSize:22 }}>
+          <i className="fas fa-graduation-cap" style={{ color:'var(--info)', marginRight:10 }}></i>Termes
+        </h2>
+        <p style={{ color:'var(--muted)', fontSize:13.5, margin:'0 0 16px', maxWidth:760 }}>
+          Chaque terme indique ce que le moteur calcule réellement et où le voir.
+          Les {LEXIQUE.length} termes du moteur sont évalués sur chaque graphique avant l'analyse ;
+          ajoutez les vôtres pour compléter ce vocabulaire.
+        </p>
+      </Reveal>
+
+      <Reveal delay={60}>
+        <div style={{ display:'flex', gap:10, flexWrap:'wrap', alignItems:'center', marginBottom:14 }}>
+          <input className="fld" aria-label="Rechercher un terme" placeholder="Rechercher un terme…" value={filtre}
+            onChange={e => setFiltre(e.target.value)} style={{ maxWidth:260 }} />
+          {familles.map(f => (
+            <button key={f} aria-pressed={famille===f} onClick={() => setFamille(f)}
+              className={famille === f ? 'btn sm' : 'btn ghost sm'}>{f}</button>
+          ))}
+          <button className="btn sm" style={{ marginLeft:'auto' }}
+            onClick={() => { setEdition(null); setForm(VIDE); setErr(''); setOuvert(o => !o); }}>
+            <i className={`fas ${ouvert ? 'fa-xmark' : 'fa-plus'}`}></i>
+            {ouvert ? 'Fermer' : 'Ajouter un terme'}
+          </button>
+        </div>
+      </Reveal>
+
+      {ouvert && (
+        <Reveal>
+          <div className="panel" style={{ padding:'14px 16px', marginBottom:16,
+            display:'grid', gap:9, borderColor:'rgba(96,165,250,.35)' }}>
+            <b style={{ fontSize:13 }}>
+              {edition ? `Modifier « ${edition.sigle} »` : 'Nouveau terme'}
+            </b>
+            <div style={{ display:'grid', gap:9, gridTemplateColumns:'repeat(auto-fit,minmax(180px,1fr))' }}>
+              <label style={{ fontSize:12 }}>
+                <div style={{ color:'var(--muted)', marginBottom:3 }}>Sigle *</div>
+                <input className="fld" value={form.sigle} maxLength={24}
+                  onChange={e => setForm(f => ({ ...f, sigle:e.target.value }))} placeholder="ex. IFVG" />
+              </label>
+              <label style={{ fontSize:12 }}>
+                <div style={{ color:'var(--muted)', marginBottom:3 }}>Nom complet *</div>
+                <input className="fld" value={form.nom} maxLength={80}
+                  onChange={e => setForm(f => ({ ...f, nom:e.target.value }))}
+                  placeholder="ex. Inverse Fair Value Gap" />
+              </label>
+              <label style={{ fontSize:12 }}>
+                <div style={{ color:'var(--muted)', marginBottom:3 }}>Nom français</div>
+                <input className="fld" value={form.fr} maxLength={60}
+                  onChange={e => setForm(f => ({ ...f, fr:e.target.value }))}
+                  placeholder="ex. déséquilibre inversé" />
+              </label>
+              <label style={{ fontSize:12 }}>
+                <div style={{ color:'var(--muted)', marginBottom:3 }}>Famille</div>
                 <select className="fld" aria-label="Famille de connaissance" value={form.famille}
                   onChange={e => setForm(f => ({ ...f, famille:e.target.value }))}>
                   {['Structure','Zones','Prix','Flux','Risque','Moteur','Autre'].map(x =>

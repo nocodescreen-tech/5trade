@@ -683,14 +683,14 @@
     const overtrading = quant?.overtrading || {};
 
     const kpis = [
-      ['Trades clôturés', metrics.tradeCount ?? 0],
-      ['Win Rate', fmt(metrics.winRate, ' %')],
+      ['Trades clôturés', `${metrics.tradeCount ?? 0}${metrics.tradeCount > 0 && metrics.sampleReliable === false ? ' (< 30 : échantillon faible)' : ''}`],
+      ['Win Rate (tranchés)', metrics.decisiveWinRate != null ? `${metrics.decisiveWinRate} %` : fmt(metrics.winRate, ' %')],
       ['Profit Factor', metrics.sansPerte===true?'Sans perte observée':fmt(metrics.profitFactor)],
-      ['Expectancy', fmt(metrics.expectancy)],
-      ['R moyen', fmt(metrics.averageR, ' R')],
+      ['Expectancy (devise)', fmt(metrics.expectancy, ' $')],
+      ['R moyen (R)', fmt(metrics.averageR, ' R')],
       ['Drawdown max', fmt(metrics.maxDrawdownPct, ' %')],
-      ['Sharpe Ratio', fmt(metrics.sharpeRatio)],
-      ['Sortino Ratio', fmt(metrics.sortinoRatio)],
+      ['Sharpe Ratio', metrics.sampleReliable === false && metrics.tradeCount > 0 ? `${fmt(metrics.sharpeRatio)} (n<30)` : fmt(metrics.sharpeRatio)],
+      ['Sortino Ratio', metrics.sampleReliable === false && metrics.tradeCount > 0 ? `${fmt(metrics.sortinoRatio)} (n<30)` : fmt(metrics.sortinoRatio)],
       ['Recovery Factor', fmt(metrics.recoveryFactor)],
       ['Série perdante max', metrics.maxLosingStreak ?? 0]
     ];
