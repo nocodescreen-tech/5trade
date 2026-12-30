@@ -259,9 +259,17 @@ const deriv = {
     const o = msg.ohlc;
     if (typeof o.symbol !== 'string' || !o.symbol || [o.open_time, o.open, o.high, o.low, o.close].some(v => v == null || v === '' || !Number.isFinite(Number(v)))) return null;
     if (+o.open_time <= 0 || +o.low <= 0 || +o.high < Math.max(+o.open, +o.close, +o.low) || +o.low > Math.min(+o.open, +o.close)) return null;
+    // Clôture déduite du temps porteur : si le tick (epoch) est postérieur à
+    // la fin de la période de la bougie (open_time + granularity), elle est
+    // nécessairement clôturée. Complète la fermeture par roulement
+    // (applyStreamCandle) : un dernier update reçu après la borne de clôture
+    // porte enfin closed:true, au lieu de false à perpétuité.
+    const bougieCloturee =
+      Number(o.granularity) > 0 && Number(o.epoch) > 0
+      && (Number(o.open_time) + Number(o.granularity)) * 1000 <= Number(o.epoch) * 1000;
     return {
       symbol: o.symbol,
-      candle: { t: o.open_time * 1000, o: +o.open, h: +o.high, l: +o.low, c: +o.close, v: 0, closed: false }
+      candle: { t: o.open_time * 1000, o: +o.open, h: +o.high, l: +o.low, c: +o.close, v: 0, closed: bougieCloturee }
     };
   },
 
