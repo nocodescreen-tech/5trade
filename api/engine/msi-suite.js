@@ -1,20 +1,16 @@
 'use strict';
 // Partie 2/2 du module Market Structure Intelligence — voir market-structure-intelligence.js (point d'entrée).
+// Contenu identique à main : figures graphiques, régimes de price action, moteur de retournement,
+// chaîne de raisonnement, orchestrateur MTF, régimes de marché, détecteur SMC Sweep→OB/FVG→Retest.
 
+const crypto = require('node:crypto');
 const { PRESET_PROFILES, createStrategyTimeframeProfile } = require('./strategy-timeframe-profile');
 const { MTF_PROFILES, findSwings, analyzeCandles, analyzeMarketStructure, analyzeLiquidityAndSmc } = require('./msi-core');
 
-function objIdSuite(prefix, key) {
-  const crypto = require('node:crypto');
+function objId(prefix, key) {
   return `${prefix}_${crypto.createHash('sha1').update(String(key)).digest('hex').slice(0, 10)}`;
 }
-const objId = objIdSuite;
 
-/**
- * Chart Pattern Engine: detects Double/Triple Top & Bottom, Head & Shoulders,
- * Triangles, Channels, Wedges (Biseaux), Flags/Pennants, and Rectangles.
- * Never marks a pattern confirmed without a breakout close beyond its boundary/neckline.
- */
 function analyzeChartPatterns(closedCandles = [], atr = 0) {
   if (!Array.isArray(closedCandles) || closedCandles.length < 12) return [];
   const patterns = [];
@@ -88,9 +84,6 @@ function analyzeChartPatterns(closedCandles = [], atr = 0) {
   return patterns.slice(-6);
 }
 
-/**
- * Classifies current Price Action regime and breakout state.
- */
 function classifyPriceAction(closedCandles = [], structure = {}, liquidity = {}, atr = 0) {
   if (!Array.isArray(closedCandles) || closedCandles.length < 6) {
     return { regime: 'CONSOLIDATION', breakoutState: 'NONE' };
@@ -129,9 +122,6 @@ function classifyPriceAction(closedCandles = [], structure = {}, liquidity = {},
   return { regime, breakoutState };
 }
 
-/**
- * 7-step Reversal Engine: tracks reversal clues progressively without inventing signals.
- */
 function evaluateReversal({ structure = {}, candlestick = {}, liquidity = {}, priceAction = {} } = {}) {
   const steps = [
     { step: 1, name: 'Tendance en cours', satisfied: structure.dominantTrend !== 'NEUTRAL' },
@@ -238,9 +228,6 @@ function buildReasoningChain({ roles = [], exec = {}, profileSpec = MTF_PROFILES
   };
 }
 
-/**
- * Main entry point for 5Trade Market Structure Intelligence across an MTF profile.
- */
 function analyzeMarketStructureIntelligence({
   symbol = '',
   provider = 'deriv',
@@ -356,9 +343,6 @@ function analyzeMarketStructureIntelligence({
   };
 }
 
-/**
- * Dedicated Market Regime Intelligence Engine.
- */
 function classifyMarketRegime(closedCandles = [], structure = {}, atr = 0) {
   if (!Array.isArray(closedCandles) || closedCandles.length < 10) {
     return { regime: 'DONNEES_INSUFFISANTES', volatility: 'UNKNOWN', atrRatio: null };
@@ -419,7 +403,5 @@ module.exports = {
   classifyMarketRegime,
   checkStrategyRegimeCompatibility,
   findNestedMtfZones,
-  analyzeMarketStructureIntelligence,
-  evaluateSmcSweepObFvgRetest
+  analyzeMarketStructureIntelligence
 };
-// evaluateSmcSweepObFvgRetest est défini ci-dessous et attaché à la fin du fichier (voir suite du commit).
