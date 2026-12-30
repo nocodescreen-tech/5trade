@@ -842,19 +842,21 @@ function profilDepuisStrategie(doc, options = {}) {
   if (doc.moteur && typeof doc.moteur === 'object') {
     const m = normaliserMoteur(doc.moteur);
     const regles = m.regles;
+    const operators = Array.isArray(doc.moteur.operators) ? [...new Set(doc.moteur.operators.map(x => String(x || '').trim().toUpperCase()).filter(Boolean))] : [];
     const erreurs = [];
-    if (!regles.length) erreurs.push('aucune règle implémentée');
+    if (!regles.length && !operators.length) erreurs.push('aucune règle implémentée');
     if (m.reglesEcartees.length) erreurs.push('règles inconnues : '+m.reglesEcartees.join(', '));
     if (m.filtresEcartes.length) erreurs.push('filtres inconnus : '+m.filtresEcartes.join(', '));
     if (m.timeframesRefusees?.length) erreurs.push('timeframes inconnus : '+m.timeframesRefusees.join(', '));
     if (Array.isArray(doc.moteur.obligatoires) && doc.moteur.obligatoires.some(r=>!regles.includes(r))) erreurs.push('condition obligatoire non implémentée');
-    if (m.seuilRegles > regles.length) erreurs.push('seuil supérieur au nombre de règles');
+    if (m.seuilRegles > regles.length && !operators.length) erreurs.push('seuil supérieur au nombre de règles');
     if (!options.ignorerReview && doc.knowledgeReview?.statut === 'a_verifier') erreurs.push('contrat de stratégie non vérifié');
     if (!options.ignorerActif && doc.actif === false) erreurs.push('stratégie désactivée');
     return {
       id: doc.id || null,
       titre: doc.title || null,
       regles,
+      operators,
       // Ce que la stratégie DEMANDAIT sans l'obtenir (typiquement R5). Sans cette
       // remontée, une stratégie qui réclamait R5 semblait l'appliquer alors que le
       // moteur l'avait jetée. L'écran peut désormais le dire.

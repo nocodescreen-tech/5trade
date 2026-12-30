@@ -3,7 +3,7 @@ const normalize=v=>String(v??'').trim().toLowerCase();
 const list=v=>Array.isArray(v)?v.map(normalize).filter(Boolean):[];
 const {marchesDeclares,normaliserUnites,normaliserEtapes,marcheConnu,marcheCompatible}=require('./strategy-contract');
 function executable(p){
- return !!(p&&p.executable!==false&&p.actif!==false&&!p.partiel&&!p.reglesEcartees?.length&&!p.filtresEcartes?.length&&!p.timeframesRefusees?.length&&Array.isArray(p.regles)&&p.regles.length);
+ return !!(p&&p.executable!==false&&p.actif!==false&&!p.partiel&&!p.reglesEcartees?.length&&!p.filtresEcartes?.length&&!p.timeframesRefusees?.length&&((Array.isArray(p.regles)&&p.regles.length)||(Array.isArray(p.operators)&&p.operators.length)));
 }
 function compatible(p,{classe,symbol,provider,timeframe,regime,proxy}={}){
  if(!p)return {ok:true};
@@ -40,7 +40,7 @@ function profilDeclare(doc, profileFor) {
     .slice(0,12).map(x=>x.trim().slice(0,220));
   if(nonImplementees.length) manquants.push('conditions de la source non implémentées');
   if (doc.knowledgeReview?.statut==='a_verifier') manquants.push('contrat de stratégie non vérifié');
-  if (!m || !Array.isArray(m.regles) || !m.regles.length) manquants.push('description seule : moteur de règles explicite requis');
+  if (!m || ((!Array.isArray(m.regles) || !m.regles.length) && (!Array.isArray(m.operators) || !m.operators.length))) manquants.push('description seule : moteur de règles ou opérateurs explicite requis');
   if (!marches.length) manquants.push('marchés non déclarés');
   if (marches.some(x=>!marcheConnu(x))) manquants.push('marché inconnu dans la fiche');
   manquants.push(...tf.erreurs,...stages.erreurs);

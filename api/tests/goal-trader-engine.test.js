@@ -116,3 +116,23 @@ test('quant-metrics exposes decisiveWinRate and sampleReliable flag', () => {
   assert.equal(m.expectancyUnit, 'currency');
   assert.equal(m.averageRUnit, 'R');
 });
+
+test('Signals.profilDepuisStrategie and Monitoring.executable accept operator-driven strategies', () => {
+  const Signals = require('../engine/signals');
+  const Monitoring = require('../strategy-engine/monitoring-profile');
+  const doc = {
+    id: 'op_strat_1',
+    title: 'Stratégie opérateurs génériques',
+    actif: true,
+    version: '1.0.0',
+    knowledgeReview: { statut: 'verifie' },
+    moteur: {
+      operators: ['OB', 'FVG'],
+      timeframes: { contexte: ['H4'], execution: ['M15'] }
+    }
+  };
+  const prof = Signals.profilDepuisStrategie(doc);
+  assert.equal(prof.executable, true);
+  assert.deepEqual(prof.operators, ['OB', 'FVG']);
+  assert.equal(Monitoring.executable(prof), true);
+});

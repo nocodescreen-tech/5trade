@@ -2594,15 +2594,31 @@ function PriceChart({ candles, levels, signal, height, symbol, tf, provider, rep
 
     api.current.dessiner = dessiner;
     dessiner();
-    // Redessin à chaque déplacement, zoom ou redimensionnement : sans ces
-    // abonnements les zones resteraient collées à leur position d'origine.
+    // Redessin à chaque déplacement, zoom (temps ET axe vertical des prix) ou redimensionnement.
+    let rafSync = 0;
+    const scheduleDessiner = () => {
+      if (rafSync) return;
+      rafSync = requestAnimationFrame(() => { rafSync = 0; dessiner(); });
+    };
     try { chart.timeScale().subscribeVisibleLogicalRangeChange(dessiner); } catch (e) {}
+    const boxEl = boxRef.current;
+    if (boxEl) {
+      boxEl.addEventListener('wheel', scheduleDessiner, { passive: true });
+      boxEl.addEventListener('pointermove', scheduleDessiner, { passive: true });
+      boxEl.addEventListener('pointerup', scheduleDessiner, { passive: true });
+    }
     const ro = new ResizeObserver(dessiner);
     ro.observe(cvs);
     const t1 = setTimeout(dessiner, 120);
     const t2 = setTimeout(dessiner, 700);
     return () => {
       clearTimeout(t1); clearTimeout(t2); ro.disconnect();
+      if (rafSync) cancelAnimationFrame(rafSync);
+      if (boxEl) {
+        boxEl.removeEventListener('wheel', scheduleDessiner);
+        boxEl.removeEventListener('pointermove', scheduleDessiner);
+        boxEl.removeEventListener('pointerup', scheduleDessiner);
+      }
       try { chart.timeScale().unsubscribeVisibleLogicalRangeChange(dessiner); } catch (e) {}
       api.current.dessiner = null;
     };
