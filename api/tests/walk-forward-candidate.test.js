@@ -9,7 +9,7 @@ const bad={id:'trend',title:'Brouillon de tendance',type:'strategy',actif:false,
 test('walk-forward eligibility distinguishes draft, incomplete, wrong market/UT and retired version',()=>{
  const inspect=(doc,s=scope,v)=>Candidate.inspecter(doc,s,Signals.profilDepuisStrategie,v);
  assert.equal(inspect(active).ok,true);
- assert.match(inspect(bad).motif,/désactivée.*moteur de règles explicite/);
+ assert.match(inspect(bad).motif,/désactivée.*moteur de règles(?: ou opérateurs)? explicite/);
  assert.equal(inspect({...bad,actif:true}).ok,false);
  assert.match(inspect(active,{...scope,provider:'yahoo'}).motif,/instrument ou fournisseur/);
  assert.match(inspect(active,{...scope,symbol:'frxXAGUSD'}).motif,/instrument ou fournisseur/);
