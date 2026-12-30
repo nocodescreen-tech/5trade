@@ -286,6 +286,30 @@ const { requireAdmin } = require('../security/rbac');
     }
   });
 
+  // ─── IA autonome qui apprend (modèle de scoring validé hors échantillon) ───
+  // Advisory pur : le conseil annote les décisions, il n'ouvre ni ne bloque
+  // rien. Boucle ombre → validation → promotion/rétrogradation dans
+  // engine/apprentissage-modele.js ; cycle quotidien via apprentissage/index.js.
+  router.get('/api/apprentissage-modele/etat', requireAuth, (req, res) => {
+    try {
+      res.json({ success: true, apprentissage: require('../engine/apprentissage-modele').etatApprentissage() });
+    } catch (e) {
+      res.status(500).json({ success: false, error: e.message });
+    }
+  });
+  router.post('/api/apprentissage-modele/cycle', requireAuth, async (req, res) => {
+    try {
+      if (typeof db?.listTrades !== 'function') {
+        return res.status(503).json({ success: false, error: 'Journal des trades indisponible' });
+      }
+      const trades = await db.listTrades();
+      const rapport = require('../engine/apprentissage-modele').executerCycle(trades);
+      res.json({ success: true, rapport });
+    } catch (e) {
+      res.status(500).json({ success: false, error: e.message });
+    }
+  });
+
   return router;
 }
 

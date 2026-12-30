@@ -408,6 +408,9 @@ function backtest({ candles, signalFn, riskPct = 1, initialCapital = null, maxPo
   const stats = computeStats(trades);
   return {
     ...stats,
+    // Les trades clôturés sont retournés : un consommateur (backtestUI) les
+    // lisait alors qu'ils n'étaient jamais exposés — liste toujours vide.
+    trades,
     capitalFinal: +capital.toFixed(2),
     rendementPct: +((capital - depart) / depart * 100).toFixed(2),
     initialCapital: depart,

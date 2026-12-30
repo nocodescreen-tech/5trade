@@ -225,8 +225,22 @@ async function boucleQuotidienne({ market, tradesVeille, metrics14j, jour } = {}
     console.warn(`[apprentissage] espérance ${expectancyReelle} R sur ${mesures.trades} trades — retour arrière requis`);
   }
 
+  // 9. IA autonome — modèle de scoring (engine/apprentissage-modele.js) :
+  // réentraînement sur les issues réelles du journal des trades, validation
+  // hors échantillon (chronologique) et calibrage, puis promotion ou
+  // rétrogradation AUTONOME en état « conseil ». Advisory pur : aucun effet
+  // sur une décision, aucun ordre. Un échec ici n'arrête pas la boucle.
+  let modele = null;
+  try {
+    const db = require('../core/db');
+    const ModeleScore = require('../engine/apprentissage-modele');
+    modele = ModeleScore.executerCycle(await db.listTrades());
+  } catch (e) {
+    modele = { decision: 'refuse', raison: `cycle indisponible : ${e && e.message ? e.message : 'cause inconnue'}` };
+  }
+
   return {
-    candidats, rejeux, decisions, promotions, shadow, retrogrades, journal,
+    candidats, rejeux, decisions, promotions, shadow, retrogrades, journal, modele,
     bilan: { ...bilan, mesures14j: mesures }
   };
 }

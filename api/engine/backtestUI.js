@@ -24,8 +24,16 @@ const { calculerDrawdown } = require('../risk/drawdownProtection');
 function backtestVisuel({ candles, signalFn, riskPct = 1, initialCapital = 10000 }) {
   const result = backtest({ candles, signalFn, riskPct, initialCapital });
 
-  // Formater la courbe de equity pour l'affichage
-  const equityCurve = result.equityCurve || [];
+  // `backtest()` ne produit pas de courbe d'equity : on la reconstruit à
+  // partir des clôtures réelles des trades (capital + PnL cumulé), au lieu
+  // d'afficher une courbe vide sans le dire.
+  const equityCurve = Array.isArray(result.equityCurve) && result.equityCurve.length
+    ? result.equityCurve
+    : (() => {
+        const fermes = (result.trades || []).slice().sort((a, b) => (a.closedAt || 0) - (b.closedAt || 0));
+        let cap = result.initialCapital || initialCapital;
+        return fermes.map(t => { cap += t.pnl || 0; return { t: t.closedAt, value: +cap.toFixed(2) }; });
+      })();
 
   // Calculer le drawdown à chaque point
   const drawdownCurve = [];
@@ -54,7 +62,13 @@ function backtestVisuel({ candles, signalFn, riskPct = 1, initialCapital = 10000
 
   const avgWin = wins.length ? wins.reduce((a, t) => a + t.pnl, 0) / wins.length : 0;
   const avgLoss = losses.length ? losses.reduce((a, t) => a + t.pnl, 0) / losses.length : 0;
-  const profitFactor = avgLoss !== 0 ? Math.abs(avgWin / avgLoss) : 0;
+  // Profit factor VRAI : somme des gains / somme des pertes. L'ancienne
+  // formule (gain moyen / perte moyenne) ne coïncide avec un profit factor
+  // que si les nombres de gains et de pertes sont égaux — trompeur dès
+  // qu'ils diffèrent, c'est-à-dire presque toujours.
+  const sommeGains = wins.reduce((a, t) => a + t.pnl, 0);
+  const sommePertes = Math.abs(losses.reduce((a, t) => a + t.pnl, 0));
+  const profitFactor = sommePertes !== 0 ? sommeGains / sommePertes : (sommeGains > 0 ? Infinity : 0);
 
   // Série de trades consécutifs
   let maxWins = 0, maxLosses = 0, currentWins = 0, currentLosses = 0;
