@@ -104,7 +104,7 @@ test('one catalogue can keep the saved Supply/Demand fiche visible outside M5',(
  const wf=require('../engine/supply-demand-walk-forward');
  const doc={id:'sd',title:'Supply/Demand Deriv Indices H4-M5',content:'H4 H1 M15 M5 ATR RBR DBD'};
  const actifs=[{symbol:'R_75',provider:'deriv',actif:true},{symbol:'R_50',provider:'deriv',actif:false}];
- const args=[actifs,{parSymbole:{R_75:{spread:.8,glissement:.15}}];
+ const args=[actifs,{parSymbole:{R_75:{spread:.8,glissement:.15}}}];
  const c=tf=>wf.candidats([doc],{symbol:'R_75',provider:'deriv',tf},...args)[0];
  assert.equal(c('15m').eligible,false);
  assert.equal(c('15m').instrument,'R_75');
