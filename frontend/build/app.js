@@ -9915,7 +9915,7 @@ function LiveMarket({
     return () => {
       active = false;
     };
-  }, [splitHtf, weeklyView, symbol, provider, htf]);
+  }, [splitHtf, weeklyView, symbol, provider, htf, intelRefreshKey]);
   useEffect(() => {
     if (chartLayout !== '3' || weeklyView || vue !== 'app') return;
     let active = true;
@@ -9931,7 +9931,7 @@ function LiveMarket({
     return () => {
       active = false;
     };
-  }, [chartLayout, weeklyView, symbol, provider, htf2]);
+  }, [chartLayout, weeklyView, symbol, provider, htf2, intelRefreshKey]);
   const [liveWatches, setLiveWatches] = useState([]);
   const [liveEvents, setLiveEvents] = useState([]);
   const [mtfProfile, setMtfProfile] = useState('INTRADAY');
