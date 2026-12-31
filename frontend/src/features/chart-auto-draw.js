@@ -152,24 +152,48 @@
   const events = [];
   const now = last.t + (steps[tf] || 0);
 
-  const obs = [...(report?.orderBlocks || []), ...(auto.breakerBlocks || [])];
+  const obs = [...(report?.orderBlocks || []), ...(auto.breakerBlocks || []), ...(auto.zones || [])];
   const nearOb = obs.find(z => Number.isFinite(z.low) && Number.isFinite(z.high) && last.l <= z.high * 1.001 && last.h >= z.low * 0.999);
   const nearFvg = (report?.fvgs || []).find(f => Number.isFinite(f.low) && Number.isFinite(f.high) && last.l <= f.high && last.h >= f.low);
+  const atrVal = closed.slice(-14).reduce((s, x, i) => {
+    const prev = closed[closed.length - 15 + i]?.c ?? x.o;
+    return s + Math.max(x.h - x.l, Math.abs(x.h - prev), Math.abs(x.l - prev));
+  }, 0) / 14;
+  const fmtPx = (v) => Number.isFinite(v) ? (Math.abs(v) >= 100 ? v.toFixed(2) : v.toFixed(5)) : '—';
+  const buildPlan = (zone, dirHint) => {
+    const isBull = dirHint === 'HAUSSIER' || dirHint === 'BULLISH';
+    const isBear = dirHint === 'BAISSIER' || dirHint === 'BEARISH';
+    if (!isBull && !isBear) return null;
+    const entry = zone ? (isBull ? zone.high : zone.low) : last.c;
+    const distBase = zone ? Math.abs(zone.high - zone.low) : atrVal;
+    const stop = isBull ? (zone ? zone.low : entry - atrVal) - 0.2 * atrVal : (zone ? zone.high : entry + atrVal) + 0.2 * atrVal;
+    const risk = Math.max(1e-8, Math.abs(entry - stop), 0.3 * distBase);
+    const tp1 = isBull ? entry + 1.5 * risk : entry - 1.5 * risk;
+    const tp2 = isBull ? entry + 2.5 * risk : entry - 2.5 * risk;
+    return { sens: isBull ? 'ACHAT' : 'VENTE', entry, stop, tp1, tp2, zoneText: zone ? `${fmtPx(zone.low)}–${fmtPx(zone.high)}` : fmtPx(entry) };
+  };
+  const activeZone = nearOb || nearFvg || obs.at(-1) || null;
+  const plan = buildPlan(activeZone, auto.trend);
 
   if (!actives.length) {
     let proposition = `Suivi de structure (${label} ${auto.trend}) : attendre cassure BOS + retest confirmé, SL structurel, TP 2R.`;
-    if (auto.trend !== 'RANGING' && (nearOb || auto.breakerBlocks?.length || auto.breaks?.length)) {
-      proposition = `Continuation OB/Breaker (${mtfText}) : cassure BOS + retour sur zone OB/Breaker + clôture ${auto.trend === 'HAUSSIER' ? 'haussière' : 'baissière'}, SL hors zone + 0.2 ATR, TP1 1.5R / TP2 2.5R.`;
-    } else if (auto.trend !== 'RANGING' && nearFvg) {
-      proposition = `Pullback FVG (${mtfText}) : retour dans FVG + rejet en clôture ${label} dans le sens ${auto.trend === 'HAUSSIER' ? 'haussier' : 'baissier'}, SL hors FVG, TP 2R.`;
+    if (plan) {
+      proposition = `${plan.sens} sur zone ${plan.zoneText} (${mtfText}) · Entrée ${fmtPx(plan.entry)} · SL ${fmtPx(plan.stop)} · TP1 ${fmtPx(plan.tp1)} (1.5R) · TP2 ${fmtPx(plan.tp2)} (2.5R).`;
     } else if (auto.sweeps?.length || auto.trend === 'RANGING') {
       proposition = `Liquidity Sweep + CHoCH (${mtfText}) : prise de liquidité + réintégration en clôture + BOS inverse, SL au-delà du sweep, TP 2R.`;
     }
     events.push({
       at: now,
       type: 'PROPOSITION IA',
-      tone: 'info',
-      label: `Hypothèse IA (aucune stratégie active) · Stratégie proposée : ${proposition}`
+      tone: plan ? (plan.sens === 'ACHAT' ? 'ok' : 'bad') : 'info',
+      label: `Hypothèse IA (aucune stratégie active) · ${proposition}`
+    });
+  } else if (plan && (nearOb || nearFvg)) {
+    events.push({
+      at: now,
+      type: 'PLAN ZONE',
+      tone: plan.sens === 'ACHAT' ? 'ok' : 'bad',
+      label: `${sourceTag} · ${plan.sens} possible sur zone ${plan.zoneText} · Entrée ${fmtPx(plan.entry)} · SL ${fmtPx(plan.stop)} · TP1 ${fmtPx(plan.tp1)} · TP2 ${fmtPx(plan.tp2)}`
     });
   }
 

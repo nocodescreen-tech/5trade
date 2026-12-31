@@ -214,15 +214,16 @@ function registerArchiveSyncRoutes(app, { requireAuth, loadAllStrategies, saveSt
         if(fenetre.length<800)throw Error('M5 : historique continu insuffisant');
         const start=fenetre[0].t,end=fenetre.at(-1).t+step;
         const coverage=[{timeframe:'5m',count:m5.length,first:m5[0].t,last:m5.at(-1).t+step,ohlcvProof:OHLCV.fingerprint(m5,{symbol,provider,tf:'5m',asOf})}];
-        for(const unit of ['4h','1h','15m']){
+        const mtfResults=await Promise.all(['4h','1h','15m'].map(async unit=>{
           const s=Market.TF_MS[unit],count=Math.ceil((asOf-start)/s)+101;
           if(count>10000)throw Error('Historique trop ancien : '+unit);
           await sync(unit,count);
           const rows=prefix(await repo.read(symbol,unit,provider,{limite:count,jusqua:end-s}),{step:s,asOf:end});
           if(rows.filter(x=>x.t+s<=start+step).length<20||end-(rows.at(-1)?.t+s)>=s)
             throw Error('Couverture '+unit+' insuffisante au début ou à la fin');
-          coverage.push({timeframe:unit,count:rows.length,first:rows[0].t,last:rows.at(-1).t+s,ohlcvProof:OHLCV.fingerprint(rows,{symbol,provider,tf:unit,asOf:end})});
-        }
+          return {timeframe:unit,count:rows.length,first:rows[0].t,last:rows.at(-1).t+s,ohlcvProof:OHLCV.fingerprint(rows,{symbol,provider,tf:unit,asOf:end})};
+        }));
+        coverage.push(...mtfResults);
         return res.json({success:true,provider,symbol,tf,obtenues:fenetre.length,jours:+((end-start)/86400000).toFixed(1),pgSynced:true,coverage});
       }catch(e){return res.status(422).json({success:false,error:String(e.message).slice(0,220)});}
     }
