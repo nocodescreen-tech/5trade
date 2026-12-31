@@ -171,3 +171,17 @@ test('actual universal research POST rejects the same mismatch as its candidate 
   assert.match(matching.error, /history boundary/);
   assert.equal(historyReads, 1);
 });
+
+test('universal engine surfaces specific compilation blockers in motif instead of generic placeholder', () => {
+  const blockedDoc = {
+    ...timeframeFixture,
+    id: 'sd-blocked',
+    title: 'Institutional Supply & Demand Pro',
+    structured: { conditionsNonImplementees: ['Filtre de spread dynamique non modélisé.'] }
+  };
+  const described = UniversalWF.decrire(blockedDoc, { symbol: 'R_75', provider: 'deriv', tf: '15m' });
+  assert.equal(described.eligible, false);
+  assert.equal(described.code, 'WALK_FORWARD_COMPILATION_BLOCKED');
+  assert.match(described.motif, /Filtre de spread dynamique non modélisé\./);
+  assert.deepEqual(described.conditionsNonImplementees, ['Filtre de spread dynamique non modélisé.']);
+});

@@ -72,7 +72,11 @@ function decrire(doc, { symbol = '', provider = '', tf = '' } = {}) {
   const { compiled } = compilerPour(doc, { provider });
   if (!compiled.plan?.stages?.length) return unavailable(doc,'Aucun opérateur exécutable reconnu dans la source.',compiled);
   const units=unitsForPlan(compiled.plan,provider);
-  if(!compiled.researchExecutable&&!units.motif)return unavailable(doc,'Compilation recherche bloquée : consulter les conditions non couvertes.',compiled);
+  if(!compiled.researchExecutable&&!units.motif){
+    const raisons=[...new Set([...(compiled.plan?.contractErrors||[]),...(compiled.plan?.unresolvedConditions||[]).map(x=>x.reason)].filter(Boolean))];
+    const motifBlocage=raisons.length?`Compilation recherche bloquée : ${raisons.join(' · ')}`:'Compilation recherche bloquée : consulter les conditions non couvertes.';
+    return unavailable(doc,motifBlocage,compiled);
+  }
   const triggerMismatch=motifDeclenchement(compiled.plan,tf);
   const motif=units.motif||triggerMismatch;
   const requiredUnits=units.requiredUnits;

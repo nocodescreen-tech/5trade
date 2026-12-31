@@ -166,13 +166,16 @@ function registerArchiveSyncRoutes(app, { requireAuth, loadAllStrategies, saveSt
           return {timeframe:unit,requested,count:rows.length,first:rows[0].t,last:rows.at(-1).t,ohlcvProof:OHLCV.fingerprint(rows,{symbol,provider,tf:unit,asOf:end}),fermeturesConfirmees:result.proof.receipts.filter(r=>r.from>=rows[0].t&&r.to<=rows.at(-1).t),segmentsRepares:result.segmentsRepares,etatSynchronisation:'verifie'};
         };
         if(universal)coverage.push(verifyCoverage(tf,candles,baseSync,nombre));
-        for(const unit of units){
+        const unitResults=await Promise.all(units.map(async unit=>{
           const duration=Market.TF_MS[unit];
           if(!duration)throw Error('Unité non supportée : '+unit);
           const count=Math.ceil((asOf-start)/duration)+301;
           if(count>50000)throw Error('Historique trop ancien : '+unit);
           const result=await sync(unit,count);
-          if(universal){
+          return {unit,duration,result};
+        }));
+        if(universal){
+          for(const {unit,duration,result} of unitResults){
             const limit=Math.ceil((end-start)/duration)+300;
             const rows=result.rows.filter(b=>b.t+duration<=end).slice(-limit);
             coverage.push(verifyCoverage(unit,rows,result,limit));

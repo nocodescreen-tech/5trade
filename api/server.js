@@ -5238,9 +5238,22 @@ async function start() {
     requireAuth,quota:enforceAiQuota('maxAiCallsPerMonth'),
     repo:require('./chat-crud/conversations').create(),
     history:require('./chat-crud/historique'),
-    answer:(message,ctx)=>ChatCrud.repondreLibre(message,{...ctx,
-      ia:(messages,opts)=>analyserIA(messages,{maxTokens:opts.maxTokens,route:'chat',stream:ctx.stream,clientSignal:ctx.signal})
-    })
+    answer:async (message,ctx)=>{
+      const ia=(messages,opts)=>analyserIA(messages,{maxTokens:opts.maxTokens,route:'chat',stream:ctx.stream,clientSignal:ctx.signal});
+      const Parseur=require('./chat-crud/parseur');
+      const Routeur=require('./chat-crud/routeur');
+      const parsed=Parseur.parser(message);
+      const isConfirmation=/^(oui|ok|confirmer?|yes|non|annuler?|no|cancel)$/i.test(String(message||'').trim());
+      const isCrud=parsed&&!parsed.llm&&parsed.verbe!=='INCONNU'&&Routeur.router(parsed).domaine!=='inconnu';
+      if(isConfirmation||isCrud){
+        const r=await ChatCrud.executer(message,{utilisateur:ctx.utilisateur,ia});
+        if(r&&typeof r.texte==='string'){
+          if(ctx.stream&&typeof ctx.stream.delta==='function')ctx.stream.delta(r.texte);
+          return r;
+        }
+      }
+      return ChatCrud.repondreLibre(message,{...ctx,ia});
+    }
   });
 
   // GET /api/chat/historique — les derniers échanges, du plus ancien au récent.

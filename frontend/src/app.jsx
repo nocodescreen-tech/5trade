@@ -2234,12 +2234,33 @@ function PriceChart({ candles, levels, signal, height, symbol, tf, provider, rep
       }));
   }, [aiAnnotations, candles?.length, symbol, tf, libPrete]);
 
-  // Marqueurs indépendants : conserver les motifs en même temps que le signal réel.
+  // Marqueurs indépendants : conserver les motifs en même temps que le signal réel + structure enrichie.
   useEffect(() => {
     const {series}=api.current;if(!series)return;
     const graph=window.FiveTradeChartSeries;
     const known=new Set((candles||[]).filter(b=>b.closed===true).map(b=>Math.floor(b.t/1000)));
     const marks=(aiAnnotations?.markers||[]).filter(m=>known.has(Number(m.time))).slice(-4).map(m=>({time:Number(m.time),position:m.position||'belowBar',shape:m.shape||'circle',color:m.color||'#a78bfa',text:m.text||'Motif'}));
+    if(autoDraw&&calques.structure!==false){
+      for(const sp of (autoDraw.structurePoints||[]).slice(-6)){
+        if(!known.has(Number(sp.at)))continue;
+        const bull=sp.tag==='HH'||sp.tag==='HL';
+        marks.push({time:Number(sp.at),position:sp.kind==='high'?'aboveBar':'belowBar',shape:'circle',color:bull?'#34d399':'#f87171',text:sp.tag});
+      }
+      for(const brk of (autoDraw.breaks||[]).slice(-3)){
+        if(!known.has(Number(brk.at)))continue;
+        const bull=brk.direction==='BULLISH';
+        marks.push({time:Number(brk.at),position:bull?'belowBar':'aboveBar',shape:bull?'arrowUp':'arrowDown',color:bull?'#2dd4bf':'#fb7185',text:'BOS'});
+      }
+      for(const rt of (autoDraw.retests||[]).slice(-2)){
+        if(!known.has(Number(rt.at)))continue;
+        marks.push({time:Number(rt.at),position:rt.direction==='BULLISH'?'belowBar':'aboveBar',shape:'square',color:'#fbbf24',text:'Retest'});
+      }
+      for(const ct of (autoDraw.continuations||[]).slice(-2)){
+        if(!known.has(Number(ct.at)))continue;
+        const bull=ct.direction==='BULLISH';
+        marks.push({time:Number(ct.at),position:bull?'belowBar':'aboveBar',shape:bull?'arrowUp':'arrowDown',color:'#38bdf8',text:'Cont.'});
+      }
+    }
     const step=({'1m':60000,'5m':300000,'15m':900000,'30m':1800000,'1h':3600000,'2h':7200000,'4h':14400000,'8h':28800000,'1d':86400000})[tf];
     const tAt=signal&&graph?.markerTime(candles,signal,step);
     if(Number.isFinite(tAt)){
@@ -2248,7 +2269,7 @@ function PriceChart({ candles, levels, signal, height, symbol, tf, provider, rep
       marks.push({time:tAt,position:buy?'belowBar':'aboveBar',color:confirmed?(buy?'#22d38a':'#f2545b'):'#94a3b8',shape:buy?'arrowUp':'arrowDown',text:(confirmed?'SETUP ':'RÈGLES ')+(buy?'ACHAT ':'VENTE ')+utLabel});
     }
     try{series.setMarkers(marks.sort((a,b)=>a.time-b.time));}catch{}
-  },[aiAnnotations,signal,candles,symbol,tf,provider,libPrete,utLabel]);
+  },[aiAnnotations,signal,candles,symbol,tf,provider,libPrete,utLabel,autoDraw,calques.structure]);
 
   // ── Calque de zones : OB, FVG, liquidité, premium/discount, OTE ──
   // Tout est redessiné quand les données changent, quand on zoome ou qu'on
@@ -2399,6 +2420,13 @@ function PriceChart({ candles, levels, signal, height, symbol, tf, provider, rep
 
       // Liquidité : là où sont posés les stops.
       if (calques.structure !== false) {
+        if (autoDraw && Array.isArray(autoDraw.breakerBlocks)) {
+          for (const bb of autoDraw.breakerBlocks) {
+            if (!bb || !Number.isFinite(bb.low) || !Number.isFinite(bb.high)) continue;
+            compte.ob++;
+            zone(bb.from, bb.to, bb.low, bb.high, bb.fill || 'rgba(56,189,248,.12)', bb.color || '#38bdf8', bb.label || ('Breaker ' + utLabel));
+          }
+        }
         ctx.font = '10px ui-sans-serif, system-ui, sans-serif';
         for (const l of (rep.liquidity || []).filter(l=>Number.isFinite(l.price)).sort((a,b)=>Math.abs(a.price-api.current.lastClose)-Math.abs(b.price-api.current.lastClose)).slice(0,3)) {
           const y = Y(l.price);
@@ -5172,9 +5200,13 @@ function LiveMarket({ onToJournal, target = null, onTargetConsumed = null }) {
     if (typeof onTargetConsumed === 'function') onTargetConsumed();
   }, [target]);
   const [weeklyView,setWeeklyView]=useState(false);
-  const [splitHtf, setSplitHtf] = useState(false);
+  const [chartLayout, setChartLayout] = useState('1');
+  const splitHtf = chartLayout !== '1';
+  const [showChartTools, setShowChartTools] = useState(false);
   const [htf, setHtf] = useState('4h');
+  const [htf2, setHtf2] = useState('1h');
   const [htfData, setHtfData] = useState({ candles: [], report: null, scope: '' });
+  const [htf2Data, setHtf2Data] = useState({ candles: [], report: null, scope: '' });
   useEffect(()=>{if(provider!=='binance')setWeeklyView(false);},[provider]);
   useEffect(() => {
     if (!splitHtf || weeklyView || vue !== 'app') return;
@@ -5193,6 +5225,23 @@ function LiveMarket({ onToJournal, target = null, onTargetConsumed = null }) {
     }).catch(() => {});
     return () => { active = false; };
   }, [splitHtf, weeklyView, symbol, provider, htf]);
+  useEffect(() => {
+    if (chartLayout !== '3' || weeklyView || vue !== 'app') return;
+    let active = true;
+    const targetScope = `${symbol}|${provider}|${htf2}`;
+    Promise.all([
+      api(`/market/candles?symbol=${encodeURIComponent(symbol)}&tf=${encodeURIComponent(htf2)}&count=200&provider=${encodeURIComponent(provider)}`).then(r => r.ok ? r.json().catch(() => null) : null),
+      api(`/market/structure?symbol=${encodeURIComponent(symbol)}&tf=${encodeURIComponent(htf2)}&count=200&provider=${encodeURIComponent(provider)}`).then(r => r.ok ? r.json().catch(() => null) : null)
+    ]).then(([cRes, sRes]) => {
+      if (!active) return;
+      setHtf2Data({
+        candles: Array.isArray(cRes?.candles) ? cRes.candles : [],
+        report: sRes?.report || sRes || null,
+        scope: targetScope
+      });
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [chartLayout, weeklyView, symbol, provider, htf2]);
   const [liveWatches, setLiveWatches] = useState([]);
   const [liveEvents, setLiveEvents] = useState([]);
   const [mtfProfile, setMtfProfile] = useState('INTRADAY');
@@ -6044,23 +6093,47 @@ function LiveMarket({ onToJournal, target = null, onTargetConsumed = null }) {
           {/* Panneau Graphique Pro & Calques SMC */}
           <div className="chart-pro-panel">
             <div className="workspace-chart-heading">
-              <div><h2>{symbol} · {window.FiveTradeAutoDraw?.labels[tf]||String(tf).toUpperCase()}</h2><p>{providerLabel} · {offline?'Données en cache':live?'Flux connecté':'En attente du flux'}</p></div>
+              <div>
+                <h2>{symbol} · {window.FiveTradeAutoDraw?.labels[tf]||String(tf).toUpperCase()}</h2>
+                <p>{providerLabel} · {offline?'Données en cache':live?'Flux connecté':'En attente du flux'}{last ? ` · O ${ttFmt(last.o)} H ${ttFmt(last.h)} L ${ttFmt(last.l)} C ${ttFmt(last.c)}` : ''}</p>
+              </div>
               <div style={{ display:'flex', gap:6, alignItems:'center', flexWrap:'wrap' }}>
-                <button className={`btn ghost sm${splitHtf?' active':''}`} type="button"
-                  style={splitHtf?{borderColor:'#38bdf8',color:'#38bdf8'}:undefined}
-                  onClick={() => setSplitHtf(v => !v)} title="Afficher l'unité de temps supérieure (HTF) à côté de l'unité d'exécution">
-                  <i className="fas fa-columns" aria-hidden="true"/> Multi-UT
-                </button>
+                <div className="btn-group" role="group" aria-label="Disposition graphiques" style={{ display:'inline-flex', gap:4 }}>
+                  <button className={`btn ghost sm${chartLayout==='1'?' active':''}`} type="button"
+                    style={chartLayout==='1'?{borderColor:'#38bdf8',color:'#38bdf8'}:undefined}
+                    onClick={() => setChartLayout('1')}>1 Graphique</button>
+                  <button className={`btn ghost sm${chartLayout==='2'?' active':''}`} type="button"
+                    style={chartLayout==='2'?{borderColor:'#38bdf8',color:'#38bdf8'}:undefined}
+                    onClick={() => setChartLayout('2')}>2 Graphiques</button>
+                  <button className={`btn ghost sm${chartLayout==='3'?' active':''}`} type="button"
+                    style={chartLayout==='3'?{borderColor:'#38bdf8',color:'#38bdf8'}:undefined}
+                    onClick={() => setChartLayout('3')} title="Afficher 3 graphiques Multi-Timeframe sur la même paire">
+                    <i className="fas fa-table-columns" aria-hidden="true"/> 3 Graphiques MTF
+                  </button>
+                </div>
                 {splitHtf && (
                   <select className="fld" aria-label="Unité supérieure HTF" value={htf} onChange={e => setHtf(e.target.value)} style={{ width:'auto', padding:'4px 8px', fontSize:12 }}>
-                    <option value="1h">HTF 1H</option>
-                    <option value="4h">HTF 4H</option>
                     <option value="1d">HTF 1D</option>
+                    <option value="4h">HTF 4H</option>
+                    <option value="1h">HTF 1H</option>
                   </select>
                 )}
+                {chartLayout==='3' && (
+                  <select className="fld" aria-label="Unité intermédiaire MTF" value={htf2} onChange={e => setHtf2(e.target.value)} style={{ width:'auto', padding:'4px 8px', fontSize:12 }}>
+                    <option value="1h">MTF 1H</option>
+                    <option value="30m">MTF 30M</option>
+                    <option value="15m">MTF 15M</option>
+                  </select>
+                )}
+                <button className={`btn ghost sm${showChartTools?' active':''}`} type="button"
+                  onClick={() => setShowChartTools(v => !v)}>
+                  <i className="fas fa-sliders" aria-hidden="true"/> Calques &amp; Outils
+                </button>
                 <button className="btn ghost sm" type="button" onClick={load} disabled={busy}><i className="fas fa-rotate" aria-hidden="true"/> Actualiser</button>
               </div>
             </div>
+            {showChartTools && (
+            <div>
             {/* Barre de calques interactifs de Structure, Flux & Outils */}
             <div className="smc-layers-bar">
               <span className="smc-layers-title">
@@ -6220,14 +6293,16 @@ function LiveMarket({ onToJournal, target = null, onTargetConsumed = null }) {
                 </div>
               )}
             </div>
+            </div>
+            )}
 
             {/* Rendu Graphique (Canvas local avec calques ou TradingView) */}
             <div style={{ padding: 10 }}>
               {vue === 'app' ? (
-                <div style={splitHtf ? { display:'grid', gridTemplateColumns:'repeat(auto-fit, minmax(340px, 1fr))', gap:10 } : undefined}>
+                <div className={chartLayout==='3' ? 'mtf-3-grid' : undefined} style={chartLayout==='2' ? { display:'grid', gridTemplateColumns:'repeat(auto-fit, minmax(340px, 1fr))', gap:10 } : undefined}>
                   {splitHtf && (
                     <div>
-                      <div style={{ fontSize:11, fontWeight:600, color:'#93c5fd', marginBottom:4 }}>HTF Contexte · {htf.toUpperCase()}</div>
+                      <div style={{ fontSize:11, fontWeight:600, color:'#93c5fd', marginBottom:4 }}>{symbol} · HTF {htf.toUpperCase()}</div>
                       <PriceChart
                         candles={htfData.scope===`${symbol}|${provider}|${htf}`?htfData.candles:[]}
                         report={htfData.scope===`${symbol}|${provider}|${htf}`?htfData.report:null}
@@ -6235,13 +6310,28 @@ function LiveMarket({ onToJournal, target = null, onTargetConsumed = null }) {
                         signal={null}
                         syncTime={syncTime}
                         onCrosshairTime={setSyncTime}
-                        height={big ? 460 : 360} symbol={symbol} tf={htf} provider={provider}
+                        height={big ? 460 : (chartLayout==='3' ? 380 : 360)} symbol={symbol} tf={htf} provider={provider}
+                        calques={{ autoDraw:calqueAutoDraw, geometry, structure:calqueStructure, sweeps:calqueSweeps, zones:calqueZones, niveaux:calqueNiveaux, orderflow:false, tpo:false, ema:calqueEma }}
+                      />
+                    </div>
+                  )}
+                  {chartLayout==='3' && (
+                    <div>
+                      <div style={{ fontSize:11, fontWeight:600, color:'#fbbf24', marginBottom:4 }}>{symbol} · MTF {htf2.toUpperCase()}</div>
+                      <PriceChart
+                        candles={htf2Data.scope===`${symbol}|${provider}|${htf2}`?htf2Data.candles:[]}
+                        report={htf2Data.scope===`${symbol}|${provider}|${htf2}`?htf2Data.report:null}
+                        levels={htf2Data.scope===`${symbol}|${provider}|${htf2}`&&htf2Data.report?htf2Data.report.levels:[]}
+                        signal={null}
+                        syncTime={syncTime}
+                        onCrosshairTime={setSyncTime}
+                        height={big ? 460 : 380} symbol={symbol} tf={htf2} provider={provider}
                         calques={{ autoDraw:calqueAutoDraw, geometry, structure:calqueStructure, sweeps:calqueSweeps, zones:calqueZones, niveaux:calqueNiveaux, orderflow:false, tpo:false, ema:calqueEma }}
                       />
                     </div>
                   )}
                   <div>
-                    {splitHtf && <div style={{ fontSize:11, fontWeight:600, color:'#34d399', marginBottom:4 }}>LTF Exécution · {tf.toUpperCase()}</div>}
+                    {splitHtf && <div style={{ fontSize:11, fontWeight:600, color:'#34d399', marginBottom:4 }}>{symbol} · LTF {tf.toUpperCase()}</div>}
                     <PriceChart candles={observedChartScope===chartScope?candles:[]} report={observedChartScope===chartScope?report:null}
                       levels={observedChartScope===chartScope&&report?report.levels:[]} signal={observedChartScope===chartScope?(meilleurSetup||(decision&&decision.signal)):null}
                       tpoProfile={chartTpo}
@@ -10056,14 +10146,39 @@ function Pilote() {
     if(activeRef.current?.id)drafts.current.set(activeRef.current.id,texte);
   };
   const envoyer=texte=>{
-    const conversation=activeRef.current, message=String(texte||'').trim();
-    if(!conversation||conversation.readOnly||!message||busy||edition)return;
+    const message=String(texte||'').trim();
+    if(!message||busy||edition)return;
+    if(activeRef.current?.readOnly)return;
     operation('réponse',async()=>{
+      let conversation=activeRef.current;
+      if(!conversation){
+        const created=await requete(base,'POST',{});
+        const newId=created.conversation?.id;
+        if(!newId)throw Error('Création de conversation non confirmée');
+        const detail=await requete(url(newId));
+        appliquer(detail,newId);
+        conversation=activeRef.current;
+      }
+      const pendingId='pending-'+Date.now();
+      const precedents=messages;
+      modifierSaisie('');
+      setMessages(prev=>[...prev,{id:pendingId,role:'user',texte:message,creeAt:new Date().toISOString()}]);
+      defiler();
       const data={message};
       if(conversation.revision!==undefined)data.revision=conversation.revision;
-      const answer=await generer(url(conversation.id)+'/messages','POST',data);
-      // The server is authoritative. A lost refresh must not invite a duplicate resend.
-      modifierSaisie('');
+      let answer;
+      try{
+        answer=await generer(url(conversation.id)+'/messages','POST',data);
+      }catch(e){
+        try{
+          const reloaded=await requete(url(conversation.id));
+          appliquer(reloaded,conversation.id);
+        }catch{
+          setMessages(precedents);
+          modifierSaisie(message);
+        }
+        throw e;
+      }
       try{appliquer(await requete(url(conversation.id)),conversation.id);}
       catch(e){setErreur('Message accepté, historique non rechargé. Ouvre de nouveau la conversation.');return;}
       if(answer.confirmation_requise===true)setConfirmationActive(true);

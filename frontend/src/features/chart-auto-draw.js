@@ -6,7 +6,7 @@
  const sec=b=>b.t/1000;
  const dep=(path,name)=>typeof module==="object"&&module.exports?require(path):root[name];
  function analyze(raw,tf,scope={}){
-  const label=labels[tf],empty={tf,label,levels:[],zones:[],sweeps:[],segments:[],fibonacci:[],fibZones:[],trendlines:[],crt:[],reason:'Historique clôturé insuffisant ou non chronologique'};
+  const label=labels[tf],empty={tf,label,trend:'RANGING',structurePoints:[],breaks:[],breakerBlocks:[],retests:[],continuations:[],levels:[],zones:[],sweeps:[],segments:[],fibonacci:[],fibZones:[],trendlines:[],crt:[],reason:'Historique clôturé insuffisant ou non chronologique'};
   if(!label||!Array.isArray(raw))return empty;
   const b=raw.filter(x=>x?.closed===true).slice(-240);
   if(b.length<30||b.some((x,i)=>!valid(x)||(i&&x.t<=b[i-1].t)))return empty;
@@ -72,7 +72,69 @@
    const observed=crtEngine.analyze({...crtInput,config:{referenceOpenMs:ref.t,maxTriggerBars:8}});
    if(observed.sweep){crtStudy=observed;break;}
   }
-  return {tf,label,fibonacci:[...fib.levels,...fib.projections],fibZones:fib.zones,trendlines,
+  const structurePoints=[];
+  let prevHigh=null,prevLow=null;
+  for(const p of pivots){
+   if(p.kind==='high'){
+    const tag=prevHigh?(p.price>prevHigh.price?'HH':'LH'):'H';
+    structurePoints.push({at:p.at,i:p.i,price:p.price,kind:'high',tag});
+    prevHigh=p;
+   }else{
+    const tag=prevLow?(p.price>prevLow.price?'HL':'LL'):'L';
+    structurePoints.push({at:p.at,i:p.i,price:p.price,kind:'low',tag});
+    prevLow=p;
+   }
+  }
+  const lastH=structurePoints.filter(s=>s.kind==='high').at(-1);
+  const lastL=structurePoints.filter(s=>s.kind==='low').at(-1);
+  const trend=lastH?.tag==='HH'&&lastL?.tag==='HL'?'HAUSSIER':lastH?.tag==='LH'&&lastL?.tag==='LL'?'BAISSIER':'RANGING';
+
+  const breaks=[];
+  for(let i=4;i<b.length;i++){
+   const x=b[i],prevBar=b[i-1];
+   const ph=pivots.filter(p=>p.kind==='high'&&p.confirmed<i).at(-1);
+   if(ph&&prevBar.c<=ph.price&&x.c>ph.price){
+    breaks.push({at:sec(x),i,level:ph.price,direction:'BULLISH',label:'BOS + '+label});
+   }
+   const pl=pivots.filter(p=>p.kind==='low'&&p.confirmed<i).at(-1);
+   if(pl&&prevBar.c>=pl.price&&x.c<pl.price){
+    breaks.push({at:sec(x),i,level:pl.price,direction:'BEARISH',label:'BOS - '+label});
+   }
+  }
+
+  const breakerBlocks=[];
+  for(let i=2;i<b.length-3;i++){
+   const ob=b[i];
+   if(ob.c<ob.o){
+    const brk=b.slice(i+1).find(y=>y.c>ob.h);
+    if(brk&&!b.slice(b.indexOf(brk)+1).some(y=>y.c<ob.l)){
+     breakerBlocks.push({kind:'demand',direction:'BULLISH',from:sec(ob),to:sec(end),at:sec(brk),low:ob.l,high:ob.h,label:'Breaker + '+label,color:'#38bdf8',fill:'rgba(56,189,248,.12)'});
+    }
+   }else if(ob.c>ob.o){
+    const brk=b.slice(i+1).find(y=>y.c<ob.l);
+    if(brk&&!b.slice(b.indexOf(brk)+1).some(y=>y.c>ob.h)){
+     breakerBlocks.push({kind:'supply',direction:'BEARISH',from:sec(ob),to:sec(end),at:sec(brk),low:ob.l,high:ob.h,label:'Breaker - '+label,color:'#f59e0b',fill:'rgba(245,158,11,.12)'});
+    }
+   }
+  }
+
+  const retests=[],continuations=[];
+  for(const brk of breaks.slice(-6)){
+   for(let j=brk.i+1;j<b.length;j++){
+    const y=b[j];
+    const touched=brk.direction==='BULLISH'?(y.l<=brk.level&&y.c>=brk.level):(y.h>=brk.level&&y.c<=brk.level);
+    if(!touched)continue;
+    retests.push({at:sec(y),i:j,level:brk.level,direction:brk.direction,label:'Retest '+label});
+    const next=b[j+1]||y;
+    if(brk.direction==='BULLISH'?next.c>next.o&&next.c>brk.level:next.c<next.o&&next.c<brk.level){
+     continuations.push({at:sec(next),i:j+1,level:brk.level,direction:brk.direction,label:'Continuation '+label});
+    }
+    break;
+   }
+  }
+
+  return {tf,label,trend,structurePoints:structurePoints.slice(-8),breaks:breaks.slice(-4),breakerBlocks:breakerBlocks.slice(-2),retests:retests.slice(-4),continuations:continuations.slice(-4),
+   fibonacci:[...fib.levels,...fib.projections],fibZones:fib.zones,trendlines,
    crt:crtStudy.levels,crtStudy,levels,zones:zones.slice(-2),sweeps:sweeps.slice(-3),segments,reason:null,closedAt:end.t+steps[tf]};
  }
  const methods={analyze,labels,steps};

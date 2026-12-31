@@ -35,6 +35,7 @@ const CONCEPT_CATALOG = [
   { pattern: /\b(donchian(\s+channels?)?|canal\s+donchian)\b/i, operatorId: 'DONCHIAN_CHANNELS', primitive: 'donchian', role: 'confirmation', stage: 5 },
   { pattern: /\b(atr|average\s+true\s+range)\b/i, operatorId: 'ATR', primitive: 'atr', role: 'confirmation', stage: 5 },
   { pattern: /\b(inside\s+bar|bougie\s+int[eé]rieure)\b/i, operatorId: 'INSIDE_BAR', primitive: 'inside_bar', role: 'execution', stage: 6 },
+  { pattern: /\b(continuation(?:\s+de\s+tendance)?|trend\s+continuation)\b/i, operatorId: 'CONTINUATION', primitive: 'continuation_trend', role: 'execution', stage: 6 },
   { pattern: /\b(retest|rejet|rebond|pullback|confirmation)\b/i, operatorId: 'RETEST', primitive: 'zone_retest', role: 'execution', stage: 6 }
 ];
 

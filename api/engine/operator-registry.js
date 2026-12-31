@@ -347,6 +347,29 @@ const PRIMITIVE_SPECS = Object.freeze({
       return { matched: false, reason: 'Aucun Breaker Block confirmé' };
     }
   },
+  continuation_trend: {
+    id: 'CONTINUATION',
+    category: 'STRUCTURE',
+    description: 'Continuation de tendance : structure HH/HL ou LH/LL confirmée + cassure + retest + reprise en clôture.',
+    paramsSchema: { direction: { type: 'string', nullable: true } },
+    invalidationRule: 'Clôture inverse sous le dernier HL (hausse) ou au-dessus du dernier LH (baisse).',
+    evaluate(candles, { afterT = 0, direction = null } = {}) {
+      if (!Array.isArray(candles) || candles.length < 12) return { matched: false, reason: 'Bougies insuffisantes pour Continuation' };
+      const swing = PRIMITIVE_SPECS.swing_structure_sequence.evaluate(candles, { afterT: 0 });
+      const bos = PRIMITIVE_SPECS.structure_break.evaluate(candles, { afterT, direction });
+      const end = candles[candles.length - 1];
+      if (!swing.matched || !bos.matched || !end || end.t <= afterT) {
+        return { matched: false, reason: 'Aucune continuation HH/HL ou LH/LL confirmée' };
+      }
+      if (swing.direction && bos.direction && swing.direction !== bos.direction) {
+        return { matched: false, reason: 'Tendance et cassure non alignées pour une continuation' };
+      }
+      const dir = bos.direction || swing.direction;
+      const reprise = dir === 'BULLISH' ? end.c > end.o : end.c < end.o;
+      if (!reprise) return { matched: false, reason: 'Reprise en clôture attendue dans le sens de la tendance' };
+      return { matched: true, direction: dir, t: end.t, level: bos.level || end.c };
+    }
+  },
   mitigation_block: {
     id: 'MITIGATION_BLOCK',
     category: 'SMC',
@@ -624,7 +647,8 @@ class OperatorRegistry {
       ['DONCHIAN_CHANNELS', 'donchian_channels', ['donchian', 'donchian channels']],
       ['VWAP', 'vwap_tick', ['vwap']],
       ['POC_TPO_VAH_VAL', 'tpo_value_area', ['poc', 'tpo', 'vah', 'val', 'value area']],
-      ['HH_HL_LH_LL', 'swing_structure_sequence', ['hh', 'hl', 'lh', 'll', 'hh/hl', 'lh/ll']]
+      ['HH_HL_LH_LL', 'swing_structure_sequence', ['hh', 'hl', 'lh', 'll', 'hh/hl', 'lh/ll']],
+      ['CONTINUATION', 'continuation_trend', ['continuation', 'continuation de tendance', 'trend continuation']]
     ];
     for (const [id, primitive, aliases] of builtins) {
       const spec = PRIMITIVE_SPECS[primitive];

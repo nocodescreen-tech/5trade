@@ -4449,7 +4449,7 @@ function PriceChart({
     }));
   }, [aiAnnotations, candles?.length, symbol, tf, libPrete]);
 
-  // Marqueurs indépendants : conserver les motifs en même temps que le signal réel.
+  // Marqueurs indépendants : conserver les motifs en même temps que le signal réel + structure enrichie.
   useEffect(() => {
     const {
       series
@@ -4464,6 +4464,51 @@ function PriceChart({
       color: m.color || '#a78bfa',
       text: m.text || 'Motif'
     }));
+    if (autoDraw && calques.structure !== false) {
+      for (const sp of (autoDraw.structurePoints || []).slice(-6)) {
+        if (!known.has(Number(sp.at))) continue;
+        const bull = sp.tag === 'HH' || sp.tag === 'HL';
+        marks.push({
+          time: Number(sp.at),
+          position: sp.kind === 'high' ? 'aboveBar' : 'belowBar',
+          shape: 'circle',
+          color: bull ? '#34d399' : '#f87171',
+          text: sp.tag
+        });
+      }
+      for (const brk of (autoDraw.breaks || []).slice(-3)) {
+        if (!known.has(Number(brk.at))) continue;
+        const bull = brk.direction === 'BULLISH';
+        marks.push({
+          time: Number(brk.at),
+          position: bull ? 'belowBar' : 'aboveBar',
+          shape: bull ? 'arrowUp' : 'arrowDown',
+          color: bull ? '#2dd4bf' : '#fb7185',
+          text: 'BOS'
+        });
+      }
+      for (const rt of (autoDraw.retests || []).slice(-2)) {
+        if (!known.has(Number(rt.at))) continue;
+        marks.push({
+          time: Number(rt.at),
+          position: rt.direction === 'BULLISH' ? 'belowBar' : 'aboveBar',
+          shape: 'square',
+          color: '#fbbf24',
+          text: 'Retest'
+        });
+      }
+      for (const ct of (autoDraw.continuations || []).slice(-2)) {
+        if (!known.has(Number(ct.at))) continue;
+        const bull = ct.direction === 'BULLISH';
+        marks.push({
+          time: Number(ct.at),
+          position: bull ? 'belowBar' : 'aboveBar',
+          shape: bull ? 'arrowUp' : 'arrowDown',
+          color: '#38bdf8',
+          text: 'Cont.'
+        });
+      }
+    }
     const step = {
       '1m': 60000,
       '5m': 300000,
@@ -4490,7 +4535,7 @@ function PriceChart({
     try {
       series.setMarkers(marks.sort((a, b) => a.time - b.time));
     } catch {}
-  }, [aiAnnotations, signal, candles, symbol, tf, provider, libPrete, utLabel]);
+  }, [aiAnnotations, signal, candles, symbol, tf, provider, libPrete, utLabel, autoDraw, calques.structure]);
 
   // ── Calque de zones : OB, FVG, liquidité, premium/discount, OTE ──
   // Tout est redessiné quand les données changent, quand on zoome ou qu'on
@@ -4766,6 +4811,13 @@ function PriceChart({
 
       // Liquidité : là où sont posés les stops.
       if (calques.structure !== false) {
+        if (autoDraw && Array.isArray(autoDraw.breakerBlocks)) {
+          for (const bb of autoDraw.breakerBlocks) {
+            if (!bb || !Number.isFinite(bb.low) || !Number.isFinite(bb.high)) continue;
+            compte.ob++;
+            zone(bb.from, bb.to, bb.low, bb.high, bb.fill || 'rgba(56,189,248,.12)', bb.color || '#38bdf8', bb.label || 'Breaker ' + utLabel);
+          }
+        }
         ctx.font = '10px ui-sans-serif, system-ui, sans-serif';
         for (const l of (rep.liquidity || []).filter(l => Number.isFinite(l.price)).sort((a, b) => Math.abs(a.price - api.current.lastClose) - Math.abs(b.price - api.current.lastClose)).slice(0, 3)) {
           const y = Y(l.price);
@@ -9830,9 +9882,17 @@ function LiveMarket({
     if (typeof onTargetConsumed === 'function') onTargetConsumed();
   }, [target]);
   const [weeklyView, setWeeklyView] = useState(false);
-  const [splitHtf, setSplitHtf] = useState(false);
+  const [chartLayout, setChartLayout] = useState('1');
+  const splitHtf = chartLayout !== '1';
+  const [showChartTools, setShowChartTools] = useState(false);
   const [htf, setHtf] = useState('4h');
+  const [htf2, setHtf2] = useState('1h');
   const [htfData, setHtfData] = useState({
+    candles: [],
+    report: null,
+    scope: ''
+  });
+  const [htf2Data, setHtf2Data] = useState({
     candles: [],
     report: null,
     scope: ''
@@ -9856,6 +9916,22 @@ function LiveMarket({
       active = false;
     };
   }, [splitHtf, weeklyView, symbol, provider, htf]);
+  useEffect(() => {
+    if (chartLayout !== '3' || weeklyView || vue !== 'app') return;
+    let active = true;
+    const targetScope = `${symbol}|${provider}|${htf2}`;
+    Promise.all([api(`/market/candles?symbol=${encodeURIComponent(symbol)}&tf=${encodeURIComponent(htf2)}&count=200&provider=${encodeURIComponent(provider)}`).then(r => r.ok ? r.json().catch(() => null) : null), api(`/market/structure?symbol=${encodeURIComponent(symbol)}&tf=${encodeURIComponent(htf2)}&count=200&provider=${encodeURIComponent(provider)}`).then(r => r.ok ? r.json().catch(() => null) : null)]).then(([cRes, sRes]) => {
+      if (!active) return;
+      setHtf2Data({
+        candles: Array.isArray(cRes?.candles) ? cRes.candles : [],
+        report: sRes?.report || sRes || null,
+        scope: targetScope
+      });
+    }).catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [chartLayout, weeklyView, symbol, provider, htf2]);
   const [liveWatches, setLiveWatches] = useState([]);
   const [liveEvents, setLiveEvents] = useState([]);
   const [mtfProfile, setMtfProfile] = useState('INTRADAY');
@@ -11271,26 +11347,50 @@ function LiveMarket({
     className: "chart-pro-panel"
   }, /*#__PURE__*/React.createElement("div", {
     className: "workspace-chart-heading"
-  }, /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("h2", null, symbol, " \xB7 ", window.FiveTradeAutoDraw?.labels[tf] || String(tf).toUpperCase()), /*#__PURE__*/React.createElement("p", null, providerLabel, " \xB7 ", offline ? 'Données en cache' : live ? 'Flux connecté' : 'En attente du flux')), /*#__PURE__*/React.createElement("div", {
+  }, /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("h2", null, symbol, " \xB7 ", window.FiveTradeAutoDraw?.labels[tf] || String(tf).toUpperCase()), /*#__PURE__*/React.createElement("p", null, providerLabel, " \xB7 ", offline ? 'Données en cache' : live ? 'Flux connecté' : 'En attente du flux', last ? ` · O ${ttFmt(last.o)} H ${ttFmt(last.h)} L ${ttFmt(last.l)} C ${ttFmt(last.c)}` : '')), /*#__PURE__*/React.createElement("div", {
     style: {
       display: 'flex',
       gap: 6,
       alignItems: 'center',
       flexWrap: 'wrap'
     }
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "btn-group",
+    role: "group",
+    "aria-label": "Disposition graphiques",
+    style: {
+      display: 'inline-flex',
+      gap: 4
+    }
   }, /*#__PURE__*/React.createElement("button", {
-    className: `btn ghost sm${splitHtf ? ' active' : ''}`,
+    className: `btn ghost sm${chartLayout === '1' ? ' active' : ''}`,
     type: "button",
-    style: splitHtf ? {
+    style: chartLayout === '1' ? {
       borderColor: '#38bdf8',
       color: '#38bdf8'
     } : undefined,
-    onClick: () => setSplitHtf(v => !v),
-    title: "Afficher l'unit\xE9 de temps sup\xE9rieure (HTF) \xE0 c\xF4t\xE9 de l'unit\xE9 d'ex\xE9cution"
+    onClick: () => setChartLayout('1')
+  }, "1 Graphique"), /*#__PURE__*/React.createElement("button", {
+    className: `btn ghost sm${chartLayout === '2' ? ' active' : ''}`,
+    type: "button",
+    style: chartLayout === '2' ? {
+      borderColor: '#38bdf8',
+      color: '#38bdf8'
+    } : undefined,
+    onClick: () => setChartLayout('2')
+  }, "2 Graphiques"), /*#__PURE__*/React.createElement("button", {
+    className: `btn ghost sm${chartLayout === '3' ? ' active' : ''}`,
+    type: "button",
+    style: chartLayout === '3' ? {
+      borderColor: '#38bdf8',
+      color: '#38bdf8'
+    } : undefined,
+    onClick: () => setChartLayout('3'),
+    title: "Afficher 3 graphiques Multi-Timeframe sur la m\xEAme paire"
   }, /*#__PURE__*/React.createElement("i", {
-    className: "fas fa-columns",
+    className: "fas fa-table-columns",
     "aria-hidden": "true"
-  }), " Multi-UT"), splitHtf && /*#__PURE__*/React.createElement("select", {
+  }), " 3 Graphiques MTF")), splitHtf && /*#__PURE__*/React.createElement("select", {
     className: "fld",
     "aria-label": "Unit\xE9 sup\xE9rieure HTF",
     value: htf,
@@ -11301,12 +11401,35 @@ function LiveMarket({
       fontSize: 12
     }
   }, /*#__PURE__*/React.createElement("option", {
-    value: "1h"
-  }, "HTF 1H"), /*#__PURE__*/React.createElement("option", {
+    value: "1d"
+  }, "HTF 1D"), /*#__PURE__*/React.createElement("option", {
     value: "4h"
   }, "HTF 4H"), /*#__PURE__*/React.createElement("option", {
-    value: "1d"
-  }, "HTF 1D")), /*#__PURE__*/React.createElement("button", {
+    value: "1h"
+  }, "HTF 1H")), chartLayout === '3' && /*#__PURE__*/React.createElement("select", {
+    className: "fld",
+    "aria-label": "Unit\xE9 interm\xE9diaire MTF",
+    value: htf2,
+    onChange: e => setHtf2(e.target.value),
+    style: {
+      width: 'auto',
+      padding: '4px 8px',
+      fontSize: 12
+    }
+  }, /*#__PURE__*/React.createElement("option", {
+    value: "1h"
+  }, "MTF 1H"), /*#__PURE__*/React.createElement("option", {
+    value: "30m"
+  }, "MTF 30M"), /*#__PURE__*/React.createElement("option", {
+    value: "15m"
+  }, "MTF 15M")), /*#__PURE__*/React.createElement("button", {
+    className: `btn ghost sm${showChartTools ? ' active' : ''}`,
+    type: "button",
+    onClick: () => setShowChartTools(v => !v)
+  }, /*#__PURE__*/React.createElement("i", {
+    className: "fas fa-sliders",
+    "aria-hidden": "true"
+  }), " Calques & Outils"), /*#__PURE__*/React.createElement("button", {
     className: "btn ghost sm",
     type: "button",
     onClick: load,
@@ -11314,7 +11437,7 @@ function LiveMarket({
   }, /*#__PURE__*/React.createElement("i", {
     className: "fas fa-rotate",
     "aria-hidden": "true"
-  }), " Actualiser"))), /*#__PURE__*/React.createElement("div", {
+  }), " Actualiser"))), showChartTools && /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("div", {
     className: "smc-layers-bar"
   }, /*#__PURE__*/React.createElement("span", {
     className: "smc-layers-title"
@@ -11609,12 +11732,13 @@ function LiveMarket({
       background: 'rgba(167,139,250,.14)',
       color: '#c4b5fd'
     }
-  }, aiAnnotations.strategies.filter(s => s.qualifieeOOS).length, "/", aiAnnotations.strategies.length, " strat. OOS")))), /*#__PURE__*/React.createElement("div", {
+  }, aiAnnotations.strategies.filter(s => s.qualifieeOOS).length, "/", aiAnnotations.strategies.length, " strat. OOS"))))), /*#__PURE__*/React.createElement("div", {
     style: {
       padding: 10
     }
   }, vue === 'app' ? /*#__PURE__*/React.createElement("div", {
-    style: splitHtf ? {
+    className: chartLayout === '3' ? 'mtf-3-grid' : undefined,
+    style: chartLayout === '2' ? {
       display: 'grid',
       gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))',
       gap: 10
@@ -11626,16 +11750,45 @@ function LiveMarket({
       color: '#93c5fd',
       marginBottom: 4
     }
-  }, "HTF Contexte \xB7 ", htf.toUpperCase()), /*#__PURE__*/React.createElement(PriceChart, {
+  }, symbol, " \xB7 HTF ", htf.toUpperCase()), /*#__PURE__*/React.createElement(PriceChart, {
     candles: htfData.scope === `${symbol}|${provider}|${htf}` ? htfData.candles : [],
     report: htfData.scope === `${symbol}|${provider}|${htf}` ? htfData.report : null,
     levels: htfData.scope === `${symbol}|${provider}|${htf}` && htfData.report ? htfData.report.levels : [],
     signal: null,
     syncTime: syncTime,
     onCrosshairTime: setSyncTime,
-    height: big ? 460 : 360,
+    height: big ? 460 : chartLayout === '3' ? 380 : 360,
     symbol: symbol,
     tf: htf,
+    provider: provider,
+    calques: {
+      autoDraw: calqueAutoDraw,
+      geometry,
+      structure: calqueStructure,
+      sweeps: calqueSweeps,
+      zones: calqueZones,
+      niveaux: calqueNiveaux,
+      orderflow: false,
+      tpo: false,
+      ema: calqueEma
+    }
+  })), chartLayout === '3' && /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("div", {
+    style: {
+      fontSize: 11,
+      fontWeight: 600,
+      color: '#fbbf24',
+      marginBottom: 4
+    }
+  }, symbol, " \xB7 MTF ", htf2.toUpperCase()), /*#__PURE__*/React.createElement(PriceChart, {
+    candles: htf2Data.scope === `${symbol}|${provider}|${htf2}` ? htf2Data.candles : [],
+    report: htf2Data.scope === `${symbol}|${provider}|${htf2}` ? htf2Data.report : null,
+    levels: htf2Data.scope === `${symbol}|${provider}|${htf2}` && htf2Data.report ? htf2Data.report.levels : [],
+    signal: null,
+    syncTime: syncTime,
+    onCrosshairTime: setSyncTime,
+    height: big ? 460 : 380,
+    symbol: symbol,
+    tf: htf2,
     provider: provider,
     calques: {
       autoDraw: calqueAutoDraw,
@@ -11655,7 +11808,7 @@ function LiveMarket({
       color: '#34d399',
       marginBottom: 4
     }
-  }, "LTF Ex\xE9cution \xB7 ", tf.toUpperCase()), /*#__PURE__*/React.createElement(PriceChart, {
+  }, symbol, " \xB7 LTF ", tf.toUpperCase()), /*#__PURE__*/React.createElement(PriceChart, {
     candles: observedChartScope === chartScope ? candles : [],
     report: observedChartScope === chartScope ? report : null,
     levels: observedChartScope === chartScope && report ? report.levels : [],
@@ -18999,17 +19152,46 @@ function Pilote() {
     if (activeRef.current?.id) drafts.current.set(activeRef.current.id, texte);
   };
   const envoyer = texte => {
-    const conversation = activeRef.current,
-      message = String(texte || '').trim();
-    if (!conversation || conversation.readOnly || !message || busy || edition) return;
+    const message = String(texte || '').trim();
+    if (!message || busy || edition) return;
+    if (activeRef.current?.readOnly) return;
     operation('réponse', async () => {
+      let conversation = activeRef.current;
+      if (!conversation) {
+        const created = await requete(base, 'POST', {});
+        const newId = created.conversation?.id;
+        if (!newId) throw Error('Création de conversation non confirmée');
+        const detail = await requete(url(newId));
+        appliquer(detail, newId);
+        conversation = activeRef.current;
+      }
+      const pendingId = 'pending-' + Date.now();
+      const precedents = messages;
+      modifierSaisie('');
+      setMessages(prev => [...prev, {
+        id: pendingId,
+        role: 'user',
+        texte: message,
+        creeAt: new Date().toISOString()
+      }]);
+      defiler();
       const data = {
         message
       };
       if (conversation.revision !== undefined) data.revision = conversation.revision;
-      const answer = await generer(url(conversation.id) + '/messages', 'POST', data);
-      // The server is authoritative. A lost refresh must not invite a duplicate resend.
-      modifierSaisie('');
+      let answer;
+      try {
+        answer = await generer(url(conversation.id) + '/messages', 'POST', data);
+      } catch (e) {
+        try {
+          const reloaded = await requete(url(conversation.id));
+          appliquer(reloaded, conversation.id);
+        } catch {
+          setMessages(precedents);
+          modifierSaisie(message);
+        }
+        throw e;
+      }
       try {
         appliquer(await requete(url(conversation.id)), conversation.id);
       } catch (e) {

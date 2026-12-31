@@ -26,7 +26,7 @@ async function evaluer(action) {
   }
 
   // Lecture : toujours OK
-  if (['MONTRE', 'EXPLIQUE', 'AIDE'].includes(verbe)) {
+  if (['MONTRE', 'EXPLIQUE', 'AIDE', 'BACKTESTE'].includes(verbe)) {
     return { niveau: 'lecture', confirmation_requise: false };
   }
   // APPRENDS : distinguer fait simple, règle d'interdiction et impact sur le risque global
