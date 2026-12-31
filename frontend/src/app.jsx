@@ -5299,6 +5299,22 @@ function LiveMarket({ onToJournal, target = null, onTargetConsumed = null }) {
       : null;
     return () => { active = false; if (unsub) unsub(); };
   }, [symbol, tf,provider,weeklyView]);
+  const liveNarrative = useMemo(() => {
+    if (weeklyView || observedChartScope !== chartScope) return [];
+    const htfAuto = splitHtf && htfData.candles?.length ? window.FiveTradeAutoDraw?.analyze(htfData.candles, htf, { symbol, provider }) : null;
+    return window.FiveTradeAutoDraw?.narrateLiveStructure?.({
+      symbol, tf, candles, report, marketIntel, playbooks, htfTrend: htfAuto?.trend ? `${htf.toUpperCase()} ${htfAuto.trend}` : null
+    }) || [];
+  }, [weeklyView, observedChartScope, chartScope, symbol, tf, provider, candles, report, marketIntel, playbooks, splitHtf, htfData.candles, htf]);
+  const mergedLiveEvents = useMemo(() => {
+    const seen = new Set();
+    return [...liveEvents, ...liveNarrative].filter(ev => {
+      const key = `${ev.type}|${ev.label}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    }).slice(0, 8);
+  }, [liveEvents, liveNarrative]);
   const [profondeur, setProfondeur] = useState(300);
   const [syncTime, setSyncTime] = useState(null);
   const lastHistoryBumpRef = useRef(0);
@@ -6367,17 +6383,17 @@ function LiveMarket({ onToJournal, target = null, onTargetConsumed = null }) {
 
             {/* Journal horodaté d'événements Live (sous le graphique) */}
             <div style={{ padding: '8px 14px', borderTop: '1px solid var(--border)', background: 'rgba(15,23,42,.35)' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: liveEvents.length ? 6 : 0 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: mergedLiveEvents.length ? 6 : 0 }}>
                 <span style={{ fontSize: 10.5, fontWeight: 700, letterSpacing: '.06em', color: 'var(--dim)', textTransform: 'uppercase' }}>
                   <i className="fas fa-stream" style={{ marginRight: 6, color: TT.accent }}></i>Journal live des événements · {symbol}
                 </span>
                 <span style={{ fontSize: 10.5, color: 'var(--dim)' }}>
-                  {liveWatches.length ? `${liveWatches.length} zone(s) sous surveillance` : 'Observation passive'}
+                  {liveWatches.length ? `${liveWatches.length} zone(s) sous surveillance` : 'Lecture live MTF'}
                 </span>
               </div>
-              {liveEvents.length > 0 ? (
+              {mergedLiveEvents.length > 0 ? (
                 <div style={{ display: 'grid', gap: 4, maxHeight: 112, overflowY: 'auto' }}>
-                  {liveEvents.map((ev, i) => (
+                  {mergedLiveEvents.map((ev, i) => (
                     <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 11, color: 'var(--muted)' }}>
                       <span style={{ fontFamily: 'monospace', fontSize: 10, color: 'var(--dim)' }}>
                         {new Date(ev.at).toLocaleTimeString('fr-FR', { hour12: false })}

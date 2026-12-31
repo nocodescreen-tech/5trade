@@ -10009,6 +10009,31 @@ function LiveMarket({
       if (unsub) unsub();
     };
   }, [symbol, tf, provider, weeklyView]);
+  const liveNarrative = useMemo(() => {
+    if (weeklyView || observedChartScope !== chartScope) return [];
+    const htfAuto = splitHtf && htfData.candles?.length ? window.FiveTradeAutoDraw?.analyze(htfData.candles, htf, {
+      symbol,
+      provider
+    }) : null;
+    return window.FiveTradeAutoDraw?.narrateLiveStructure?.({
+      symbol,
+      tf,
+      candles,
+      report,
+      marketIntel,
+      playbooks,
+      htfTrend: htfAuto?.trend ? `${htf.toUpperCase()} ${htfAuto.trend}` : null
+    }) || [];
+  }, [weeklyView, observedChartScope, chartScope, symbol, tf, provider, candles, report, marketIntel, playbooks, splitHtf, htfData.candles, htf]);
+  const mergedLiveEvents = useMemo(() => {
+    const seen = new Set();
+    return [...liveEvents, ...liveNarrative].filter(ev => {
+      const key = `${ev.type}|${ev.label}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    }).slice(0, 8);
+  }, [liveEvents, liveNarrative]);
   const [profondeur, setProfondeur] = useState(300);
   const [syncTime, setSyncTime] = useState(null);
   const lastHistoryBumpRef = useRef(0);
@@ -11859,7 +11884,7 @@ function LiveMarket({
       display: 'flex',
       justifyContent: 'space-between',
       alignItems: 'center',
-      marginBottom: liveEvents.length ? 6 : 0
+      marginBottom: mergedLiveEvents.length ? 6 : 0
     }
   }, /*#__PURE__*/React.createElement("span", {
     style: {
@@ -11880,14 +11905,14 @@ function LiveMarket({
       fontSize: 10.5,
       color: 'var(--dim)'
     }
-  }, liveWatches.length ? `${liveWatches.length} zone(s) sous surveillance` : 'Observation passive')), liveEvents.length > 0 ? /*#__PURE__*/React.createElement("div", {
+  }, liveWatches.length ? `${liveWatches.length} zone(s) sous surveillance` : 'Lecture live MTF')), mergedLiveEvents.length > 0 ? /*#__PURE__*/React.createElement("div", {
     style: {
       display: 'grid',
       gap: 4,
       maxHeight: 112,
       overflowY: 'auto'
     }
-  }, liveEvents.map((ev, i) => /*#__PURE__*/React.createElement("div", {
+  }, mergedLiveEvents.map((ev, i) => /*#__PURE__*/React.createElement("div", {
     key: i,
     style: {
       display: 'flex',
