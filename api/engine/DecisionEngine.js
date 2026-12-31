@@ -24,6 +24,7 @@ const Modele = require('./modele');
 const { evaluateRiskGuard } = require('../risk/risk-guard');
 const { createCanonicalSignal } = require('./signal-lifecycle');
 const { detectStructure, detectLiquidity, detectOrderBlocks, detectFVG, computePremiumDiscount } = require('./smc-zones');
+const ApprentissageModele = require('./apprentissage-modele');
 
 const r2 = x => (Number.isFinite(x) ? +x.toFixed(2) : null);
 const r3 = x => (Number.isFinite(x) ? +x.toFixed(3) : null);
@@ -1066,6 +1067,14 @@ function decider(candles, meta, options = {}) {
       verdict.newsAligned = true;
       verdict.raison = `${verdict.raison} · Confluence News/Macro ${options.fundamentalContext.bias} alignée (${verdict.decision})`;
     }
+  }
+
+  // IA autonome qui apprend — annotation ADVISORY du signal retenu.
+  // Elle n'ouvre, ne bloque et ne dimensionne aucune position.
+  try {
+    verdict.apprentissage = ApprentissageModele.conseil(verdict.signal);
+  } catch {
+    verdict.apprentissage = { disponible: false, raison: 'apprentissage indisponible' };
   }
 
   return verdict;
