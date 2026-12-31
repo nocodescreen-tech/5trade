@@ -7,6 +7,19 @@ const { MissingCapabilityResolver } = require('./capability-resolver');
 const { extractTimeframesFromSource, parseNaturalTimeframeInstruction, createStrategyTimeframeProfile } = require('./strategy-timeframe-profile');
 const { fromStrategyTimeframeProfile } = require('../strategy-engine/strategy-contract');
 const { analyzeCandles } = require('./market-structure-intelligence');
+const { TF_MS } = require('../core/timeframes');
+
+function closedSlice(bars, tf, nowMs, limit = 300) {
+  const step = TF_MS[tf];
+  if (!Array.isArray(bars) || !bars.length || !step || !Number.isFinite(nowMs)) return [];
+  let lo = 0, hi = bars.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (bars[mid] && bars[mid].t + step <= nowMs) lo = mid + 1;
+    else hi = mid;
+  }
+  return bars.slice(Math.max(0, lo - limit), lo);
+}
 
 /**
  * 5Trade Adaptive Strategy Compiler & Executor (V3).
@@ -137,7 +150,8 @@ class AdaptiveCompiler {
 
     const execTf = compiledPlan.timeframeProfile?.roles?.trigger;
     if (!execTf) return { evaluated: false, confirmed: false, status: 'MISSING_EXECUTION_TIMEFRAME', researchOnly: true, noRealOrders: true };
-    const execAnalysis = analyzeCandles(seriesByTf[execTf] || seriesByTf[execTf.toUpperCase()] || [], execTf, nowMs);
+    const execRaw = seriesByTf[execTf] || seriesByTf[execTf.toUpperCase()] || [];
+    const execAnalysis = analyzeCandles(closedSlice(execRaw, execTf, nowMs), execTf, nowMs);
     const execClosed = execAnalysis.closedCandles || [];
     if (execClosed.length < 10) {
       return {
@@ -180,7 +194,7 @@ class AdaptiveCompiler {
           noRealOrders: true
         };
       }
-      const tfAnalysis = analyzeCandles(rawSeries, roleTf, nowMs);
+      const tfAnalysis = analyzeCandles(closedSlice(rawSeries, roleTf, nowMs), roleTf, nowMs);
       const candles = tfAnalysis.closedCandles || [];
 
       const res = op.evaluate(candles, {
