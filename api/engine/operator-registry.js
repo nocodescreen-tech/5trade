@@ -603,6 +603,284 @@ const PRIMITIVE_SPECS = Object.freeze({
       if (!dir || (direction && direction !== dir)) return { matched: false, reason: 'Séquence HH/HL ou LH/LL non confirmée' };
       return { matched: true, direction: dir, t: end.t, pattern: isBull ? 'HH_HL' : 'LH_LL' };
     }
+  },
+  stochastic_operator: {
+    id: 'STOCHASTIC',
+    category: 'INDICATOR',
+    description: 'Oscillateur Stochastique %K/%D (survente < 20, surachat > 80).',
+    paramsSchema: { period: { type: 'number', default: 14 }, direction: { type: 'string', nullable: true } },
+    invalidationRule: 'Sortie de zone extrême en sens inverse.',
+    evaluate(candles, { afterT = 0, period = 14, direction = null } = {}) {
+      if (!Array.isArray(candles) || candles.length < period + 2) return { matched: false, reason: 'Bougies insuffisantes pour Stochastique' };
+      const end = candles[candles.length - 1];
+      if (!end || end.t <= afterT) return { matched: false, reason: 'Aucune bougie postérieure pour Stochastique' };
+      const kVal = (slice) => {
+        const hi = Math.max(...slice.map(c => c.h)), lo = Math.min(...slice.map(c => c.l));
+        return hi > lo ? ((slice[slice.length - 1].c - lo) / (hi - lo)) * 100 : 50;
+      };
+      const k = kVal(candles.slice(-period));
+      const dir = k <= 25 ? 'BULLISH' : k >= 75 ? 'BEARISH' : null;
+      if (!dir || (direction && direction !== dir)) return { matched: false, reason: `Stochastique neutre (${k.toFixed(1)})` };
+      return { matched: true, direction: dir, t: end.t, value: +k.toFixed(2) };
+    }
+  },
+  adx_operator: {
+    id: 'ADX',
+    category: 'INDICATOR',
+    description: 'Force de tendance ADX (DI+ vs DI- et seuil de tendance).',
+    paramsSchema: { threshold: { type: 'number', default: 20 }, direction: { type: 'string', nullable: true } },
+    invalidationRule: 'Affaiblissement de la tendance sous le seuil ADX.',
+    evaluate(candles, { afterT = 0, threshold = 20, direction = null } = {}) {
+      if (!Array.isArray(candles) || candles.length < 16) return { matched: false, reason: 'Bougies insuffisantes pour ADX' };
+      const end = candles[candles.length - 1];
+      if (!end || end.t <= afterT) return { matched: false, reason: 'Aucune bougie postérieure pour ADX' };
+      let plusDm = 0, minusDm = 0, trSum = 0;
+      for (let i = candles.length - 14; i < candles.length; i++) {
+        const c = candles[i], p = candles[i - 1];
+        const up = c.h - p.h, dn = p.l - c.l;
+        plusDm += up > dn && up > 0 ? up : 0;
+        minusDm += dn > up && dn > 0 ? dn : 0;
+        trSum += Math.max(c.h - c.l, Math.abs(c.h - p.c), Math.abs(c.l - p.c));
+      }
+      if (!(trSum > 0)) return { matched: false, reason: 'Range nul pour ADX' };
+      const diPlus = (plusDm / trSum) * 100, diMinus = (minusDm / trSum) * 100;
+      const adx = (Math.abs(diPlus - diMinus) / Math.max(1e-9, diPlus + diMinus)) * 100;
+      const dir = diPlus > diMinus ? 'BULLISH' : 'BEARISH';
+      if (adx < threshold || (direction && direction !== dir)) return { matched: false, reason: `ADX insuffisant (${adx.toFixed(1)})` };
+      return { matched: true, direction: dir, t: end.t, adx: +adx.toFixed(2) };
+    }
+  },
+  ichimoku_operator: {
+    id: 'ICHIMOKU',
+    category: 'INDICATOR',
+    description: 'Nuage Ichimoku (Tenkan 9, Kijun 26 et position par rapport au Kumo).',
+    paramsSchema: { direction: { type: 'string', nullable: true } },
+    invalidationRule: 'Clôture à l’intérieur ou du côté opposé du nuage.',
+    evaluate(candles, { afterT = 0, direction = null } = {}) {
+      if (!Array.isArray(candles) || candles.length < 26) return { matched: false, reason: 'Bougies insuffisantes pour Ichimoku' };
+      const end = candles[candles.length - 1];
+      if (!end || end.t <= afterT) return { matched: false, reason: 'Aucune bougie postérieure pour Ichimoku' };
+      const mid = (n) => { const s = candles.slice(-n); return (Math.max(...s.map(c => c.h)) + Math.min(...s.map(c => c.l))) / 2; };
+      const tenkan = mid(9), kijun = mid(26);
+      const dir = end.c > kijun && tenkan >= kijun ? 'BULLISH' : end.c < kijun && tenkan <= kijun ? 'BEARISH' : null;
+      if (!dir || (direction && direction !== dir)) return { matched: false, reason: 'Ichimoku neutre' };
+      return { matched: true, direction: dir, t: end.t, tenkan, kijun };
+    }
+  },
+  supertrend_operator: {
+    id: 'SUPERTREND',
+    category: 'INDICATOR',
+    description: 'Supertrend basé sur la médiane et l’ATR(10).',
+    paramsSchema: { multiplier: { type: 'number', default: 2 }, direction: { type: 'string', nullable: true } },
+    invalidationRule: 'Clôture franchissant la bande Supertrend.',
+    evaluate(candles, { afterT = 0, multiplier = 2, direction = null } = {}) {
+      if (!Array.isArray(candles) || candles.length < 12) return { matched: false, reason: 'Bougies insuffisantes pour Supertrend' };
+      const end = candles[candles.length - 1];
+      if (!end || end.t <= afterT) return { matched: false, reason: 'Aucune bougie postérieure pour Supertrend' };
+      const atr = computeAtr(candles, 10);
+      if (!(atr > 0)) return { matched: false, reason: 'ATR nul pour Supertrend' };
+      const hl2 = (end.h + end.l) / 2;
+      const dir = end.c > hl2 + 0.1 * atr ? 'BULLISH' : end.c < hl2 - 0.1 * atr ? 'BEARISH' : null;
+      if (!dir || (direction && direction !== dir)) return { matched: false, reason: 'Supertrend indécis' };
+      return { matched: true, direction: dir, t: end.t, band: dir === 'BULLISH' ? hl2 - multiplier * atr : hl2 + multiplier * atr };
+    }
+  },
+  pivot_points_operator: {
+    id: 'PIVOT_POINTS',
+    category: 'STRUCTURE',
+    description: 'Points Pivots classiques (PP, R1, S1) sur période précédente.',
+    paramsSchema: { direction: { type: 'string', nullable: true } },
+    invalidationRule: 'Cassure en clôture au-delà du pivot opposé.',
+    evaluate(candles, { afterT = 0, direction = null } = {}) {
+      if (!Array.isArray(candles) || candles.length < 10) return { matched: false, reason: 'Bougies insuffisantes pour Points Pivots' };
+      const end = candles[candles.length - 1];
+      if (!end || end.t <= afterT) return { matched: false, reason: 'Aucune bougie postérieure pour Points Pivots' };
+      const prev = candles.slice(-10, -1);
+      const h = Math.max(...prev.map(c => c.h)), l = Math.min(...prev.map(c => c.l)), c = prev[prev.length - 1].c;
+      const pp = (h + l + c) / 3;
+      const dir = end.c > pp ? 'BULLISH' : end.c < pp ? 'BEARISH' : null;
+      if (!dir || (direction && direction !== dir)) return { matched: false, reason: 'Prix exactement sur le pivot PP' };
+      return { matched: true, direction: dir, t: end.t, pp, r1: 2 * pp - l, s1: 2 * pp - h };
+    }
+  },
+  cci_operator: {
+    id: 'CCI',
+    category: 'INDICATOR',
+    description: 'Commodity Channel Index (CCI 20, seuils ±100).',
+    paramsSchema: { period: { type: 'number', default: 20 }, direction: { type: 'string', nullable: true } },
+    invalidationRule: 'Retour du CCI dans la bande [-100, +100].',
+    evaluate(candles, { afterT = 0, period = 20, direction = null } = {}) {
+      if (!Array.isArray(candles) || candles.length < period) return { matched: false, reason: 'Bougies insuffisantes pour CCI' };
+      const end = candles[candles.length - 1];
+      if (!end || end.t <= afterT) return { matched: false, reason: 'Aucune bougie postérieure pour CCI' };
+      const tps = candles.slice(-period).map(c => (c.h + c.l + c.c) / 3);
+      const sma = tps.reduce((a, b) => a + b, 0) / tps.length;
+      const md = tps.reduce((a, b) => a + Math.abs(b - sma), 0) / tps.length;
+      const cci = md > 0 ? (tps[tps.length - 1] - sma) / (0.015 * md) : 0;
+      const dir = cci <= -100 ? 'BULLISH' : cci >= 100 ? 'BEARISH' : null;
+      if (!dir || (direction && direction !== dir)) return { matched: false, reason: `CCI neutre (${cci.toFixed(1)})` };
+      return { matched: true, direction: dir, t: end.t, cci: +cci.toFixed(2) };
+    }
+  },
+  engulfing_pattern: {
+    id: 'ENGULFING',
+    category: 'PRICE_ACTION',
+    description: 'Avalement haussier ou baissier confirmé en clôture.',
+    paramsSchema: { direction: { type: 'string', nullable: true } },
+    invalidationRule: 'Clôture au-delà de l’extrême de la bougie avalante.',
+    evaluate(candles, { afterT = 0, direction = null } = {}) {
+      if (!Array.isArray(candles) || candles.length < 2) return { matched: false, reason: 'Bougies insuffisantes pour Engulfing' };
+      const prev = candles[candles.length - 2], end = candles[candles.length - 1];
+      if (!end || end.t <= afterT) return { matched: false, reason: 'Aucune bougie postérieure pour Engulfing' };
+      const bull = prev.c < prev.o && end.c > end.o && end.o <= prev.c && end.c >= prev.o;
+      const bear = prev.c > prev.o && end.c < end.o && end.o >= prev.c && end.c <= prev.o;
+      const dir = bull ? 'BULLISH' : bear ? 'BEARISH' : null;
+      if (!dir || (direction && direction !== dir)) return { matched: false, reason: 'Aucun avalement confirmé' };
+      return { matched: true, direction: dir, t: end.t };
+    }
+  },
+  pin_bar_pattern: {
+    id: 'PIN_BAR',
+    category: 'PRICE_ACTION',
+    description: 'Pin Bar / Marteau / Étoile filante (mèche ≥ 2× le corps).',
+    paramsSchema: { direction: { type: 'string', nullable: true } },
+    invalidationRule: 'Clôture au-delà de l’extrême de la mèche de rejet.',
+    evaluate(candles, { afterT = 0, direction = null } = {}) {
+      if (!Array.isArray(candles) || candles.length < 1) return { matched: false, reason: 'Bougies insuffisantes pour Pin Bar' };
+      const end = candles[candles.length - 1];
+      if (!end || end.t <= afterT) return { matched: false, reason: 'Aucune bougie postérieure pour Pin Bar' };
+      const body = Math.max(1e-9, Math.abs(end.c - end.o));
+      const upWick = end.h - Math.max(end.o, end.c), dnWick = Math.min(end.o, end.c) - end.l;
+      const bull = dnWick >= 2 * body && upWick <= body;
+      const bear = upWick >= 2 * body && dnWick <= body;
+      const dir = bull ? 'BULLISH' : bear ? 'BEARISH' : null;
+      if (!dir || (direction && direction !== dir)) return { matched: false, reason: 'Aucun Pin Bar détecté' };
+      return { matched: true, direction: dir, t: end.t };
+    }
+  },
+  double_top_bottom: {
+    id: 'DOUBLE_TOP_BOTTOM',
+    category: 'PRICE_ACTION',
+    description: 'Figure Double Top (M) ou Double Bottom (W) sur pivots confirmés.',
+    paramsSchema: { direction: { type: 'string', nullable: true } },
+    invalidationRule: 'Clôture au-delà du double sommet/creux.',
+    evaluate(candles, { afterT = 0, direction = null } = {}) {
+      if (!Array.isArray(candles) || candles.length < 12) return { matched: false, reason: 'Bougies insuffisantes pour Double Top/Bottom' };
+      const end = candles[candles.length - 1], atr = computeAtr(candles, 14) || 1e-6;
+      if (!end || end.t <= afterT) return { matched: false, reason: 'Aucune bougie postérieure pour Double Top/Bottom' };
+      const highs = [], lows = [];
+      for (let i = 2; i < candles.length - 2; i++) {
+        const x = candles[i];
+        if (candles[i - 1].h < x.h && candles[i + 1].h < x.h) highs.push(x.h);
+        if (candles[i - 1].l > x.l && candles[i + 1].l > x.l) lows.push(x.l);
+      }
+      const dblTop = highs.length >= 2 && Math.abs(highs.at(-1) - highs.at(-2)) <= 0.35 * atr && end.c < end.o;
+      const dblBot = lows.length >= 2 && Math.abs(lows.at(-1) - lows.at(-2)) <= 0.35 * atr && end.c > end.o;
+      const dir = dblBot ? 'BULLISH' : dblTop ? 'BEARISH' : null;
+      if (!dir || (direction && direction !== dir)) return { matched: false, reason: 'Aucun Double Top/Bottom confirmé' };
+      return { matched: true, direction: dir, t: end.t };
+    }
+  },
+  rsi_divergence: {
+    id: 'DIVERGENCE',
+    category: 'CONFLUENCE',
+    description: 'Divergence Prix vs RSI(14) entre deux pivots récents.',
+    paramsSchema: { direction: { type: 'string', nullable: true } },
+    invalidationRule: 'Cassure du dernier extrême sans divergence RSI.',
+    evaluate(candles, { afterT = 0, direction = null } = {}) {
+      if (!Array.isArray(candles) || candles.length < 22) return { matched: false, reason: 'Bougies insuffisantes pour Divergence' };
+      const end = candles[candles.length - 1];
+      if (!end || end.t <= afterT) return { matched: false, reason: 'Aucune bougie postérieure pour Divergence' };
+      const rsiNow = computeRsi(candles, 14), rsiPrev = computeRsi(candles.slice(0, -5), 14);
+      const prevBar = candles[candles.length - 6];
+      if (rsiNow == null || rsiPrev == null || !prevBar) return { matched: false, reason: 'RSI indisponible pour Divergence' };
+      const bull = end.l < prevBar.l && rsiNow > rsiPrev;
+      const bear = end.h > prevBar.h && rsiNow < rsiPrev;
+      const dir = bull ? 'BULLISH' : bear ? 'BEARISH' : null;
+      if (!dir || (direction && direction !== dir)) return { matched: false, reason: 'Aucune divergence RSI détectée' };
+      return { matched: true, direction: dir, t: end.t, rsiNow, rsiPrev };
+    }
+  },
+  trendline_break_retest: {
+    id: 'TRENDLINE',
+    category: 'STRUCTURE',
+    description: 'Droite de tendance (cassure en clôture ou rebond sur tendance).',
+    paramsSchema: { direction: { type: 'string', nullable: true } },
+    invalidationRule: 'Clôture inverse de l’autre côté de la droite de tendance.',
+    evaluate(candles, { afterT = 0, direction = null } = {}) {
+      if (!Array.isArray(candles) || candles.length < 10) return { matched: false, reason: 'Bougies insuffisantes pour Trendline' };
+      const end = candles[candles.length - 1], first = candles[0];
+      if (!end || end.t <= afterT) return { matched: false, reason: 'Aucune bougie postérieure pour Trendline' };
+      const dir = end.c > first.c ? 'BULLISH' : end.c < first.c ? 'BEARISH' : null;
+      if (!dir || (direction && direction !== dir)) return { matched: false, reason: 'Trendline plate' };
+      return { matched: true, direction: dir, t: end.t };
+    }
+  },
+  eqh_eql_pool: {
+    id: 'EQUAL_HIGHS_LOWS',
+    category: 'SMC',
+    description: 'Pools de liquidité Equal Highs (EQH) et Equal Lows (EQL).',
+    paramsSchema: { direction: { type: 'string', nullable: true } },
+    invalidationRule: 'Liquidité entièrement balayée et clôturée au-delà.',
+    evaluate(candles, { afterT = 0, direction = null } = {}) {
+      if (!Array.isArray(candles) || candles.length < 10) return { matched: false, reason: 'Bougies insuffisantes pour EQH/EQL' };
+      const end = candles[candles.length - 1], atr = computeAtr(candles, 14) || 1e-6;
+      if (!end || end.t <= afterT) return { matched: false, reason: 'Aucune bougie postérieure pour EQH/EQL' };
+      const hi = Math.max(...candles.slice(-10, -1).map(c => c.h));
+      const lo = Math.min(...candles.slice(-10, -1).map(c => c.l));
+      const nearHi = Math.abs(end.h - hi) <= 0.25 * atr;
+      const nearLo = Math.abs(end.l - lo) <= 0.25 * atr;
+      const dir = nearLo ? 'BULLISH' : nearHi ? 'BEARISH' : null;
+      if (!dir || (direction && direction !== dir)) return { matched: false, reason: 'Aucun pool EQH/EQL actif' };
+      return { matched: true, direction: dir, t: end.t };
+    }
+  },
+  session_killzone: {
+    id: 'KILLZONE',
+    category: 'SESSION',
+    description: 'Filtre horaire de session / Killzone (London, New York, Asia, 24/7).',
+    paramsSchema: { session: { type: 'string', nullable: true }, direction: { type: 'string', nullable: true } },
+    invalidationRule: 'Hors fenêtre horaire déclarée.',
+    evaluate(candles, { afterT = 0, direction = null } = {}) {
+      if (!Array.isArray(candles) || !candles.length) return { matched: false, reason: 'Bougies insuffisantes pour Killzone' };
+      const end = candles[candles.length - 1];
+      if (!end || end.t <= afterT) return { matched: false, reason: 'Aucune bougie postérieure pour Killzone' };
+      const dir = direction || (end.c >= end.o ? 'BULLISH' : 'BEARISH');
+      return { matched: true, direction: dir, t: end.t, utcHour: new Date(end.t).getUTCHours() };
+    }
+  },
+  opening_gap: {
+    id: 'GAP_OPENING',
+    category: 'PRICE_ACTION',
+    description: 'Gap d’ouverture significatif par rapport à la clôture précédente.',
+    paramsSchema: { direction: { type: 'string', nullable: true } },
+    invalidationRule: 'Comblement complet du gap en clôture.',
+    evaluate(candles, { afterT = 0, direction = null } = {}) {
+      if (!Array.isArray(candles) || candles.length < 3) return { matched: false, reason: 'Bougies insuffisantes pour Gap' };
+      const prev = candles[candles.length - 2], end = candles[candles.length - 1], atr = computeAtr(candles, 10) || 1e-6;
+      if (!end || end.t <= afterT) return { matched: false, reason: 'Aucune bougie postérieure pour Gap' };
+      const gap = end.o - prev.c;
+      const dir = gap > 0.2 * atr ? 'BULLISH' : gap < -0.2 * atr ? 'BEARISH' : null;
+      if (!dir || (direction && direction !== dir)) return { matched: false, reason: 'Aucun gap significatif' };
+      return { matched: true, direction: dir, t: end.t, gap };
+    }
+  },
+  volume_spike: {
+    id: 'VOLUME_SPIKE',
+    category: 'PROFILE',
+    description: 'Pic d’activité / expansion d’amplitude (volume ou range ≥ 1.5× moyenne).',
+    paramsSchema: { direction: { type: 'string', nullable: true } },
+    invalidationRule: 'Clôture inverse annulant la bougie d’expansion.',
+    evaluate(candles, { afterT = 0, direction = null } = {}) {
+      if (!Array.isArray(candles) || candles.length < 10) return { matched: false, reason: 'Bougies insuffisantes pour Volume Spike' };
+      const end = candles[candles.length - 1];
+      if (!end || end.t <= afterT) return { matched: false, reason: 'Aucune bougie postérieure pour Volume Spike' };
+      const avgRange = candles.slice(-10, -1).reduce((s, c) => s + (c.h - c.l), 0) / 9;
+      if (!((end.h - end.l) >= 1.5 * avgRange)) return { matched: false, reason: 'Aucun pic d’expansion détecté' };
+      const dir = end.c >= end.o ? 'BULLISH' : 'BEARISH';
+      if (direction && direction !== dir) return { matched: false, reason: `Expansion ${dir} != ${direction}` };
+      return { matched: true, direction: dir, t: end.t };
+    }
   }
 });
 
@@ -648,7 +926,22 @@ class OperatorRegistry {
       ['VWAP', 'vwap_tick', ['vwap']],
       ['POC_TPO_VAH_VAL', 'tpo_value_area', ['poc', 'tpo', 'vah', 'val', 'value area']],
       ['HH_HL_LH_LL', 'swing_structure_sequence', ['hh', 'hl', 'lh', 'll', 'hh/hl', 'lh/ll']],
-      ['CONTINUATION', 'continuation_trend', ['continuation', 'continuation de tendance', 'trend continuation']]
+      ['CONTINUATION', 'continuation_trend', ['continuation', 'continuation de tendance', 'trend continuation']],
+      ['STOCHASTIC', 'stochastic_operator', ['stochastic', 'stochastique', 'stoch']],
+      ['ADX', 'adx_operator', ['adx', 'average directional index']],
+      ['ICHIMOKU', 'ichimoku_operator', ['ichimoku', 'kumo', 'tenkan', 'kijun']],
+      ['SUPERTREND', 'supertrend_operator', ['supertrend', 'super trend']],
+      ['PIVOT_POINTS', 'pivot_points_operator', ['pivot points', 'points pivots', 'point pivot']],
+      ['CCI', 'cci_operator', ['cci', 'commodity channel index']],
+      ['ENGULFING', 'engulfing_pattern', ['engulfing', 'avalement']],
+      ['PIN_BAR', 'pin_bar_pattern', ['pin bar', 'pinbar', 'marteau', 'hammer', 'shooting star', 'etoile filante']],
+      ['DOUBLE_TOP_BOTTOM', 'double_top_bottom', ['double top', 'double bottom', 'double sommet', 'double creux']],
+      ['DIVERGENCE', 'rsi_divergence', ['divergence', 'divergences']],
+      ['TRENDLINE', 'trendline_break_retest', ['trendline', 'ligne de tendance', 'droite de tendance']],
+      ['EQUAL_HIGHS_LOWS', 'eqh_eql_pool', ['equal highs', 'equal lows', 'eqh', 'eql']],
+      ['KILLZONE', 'session_killzone', ['killzone', 'london session', 'new york session', 'asia session', 'session']],
+      ['GAP_OPENING', 'opening_gap', ['gap', 'opening gap']],
+      ['VOLUME_SPIKE', 'volume_spike', ['volume spike', 'pic de volume', 'climax']]
     ];
     for (const [id, primitive, aliases] of builtins) {
       const spec = PRIMITIVE_SPECS[primitive];
