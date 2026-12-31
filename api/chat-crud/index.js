@@ -191,7 +191,11 @@ async function repondreLibre(message, ctx, raison) {
   ];
 
   try {
-    const texte = await ctx.ia(messages, { maxTokens: 1800, route: 'chat' });
+    // Budget IA porté à 3 000 tokens (réconciliation #219 → #220) : 1 800
+    // laissait des réponses longues tronquées en plein milieu d'un raisonnement.
+    // Le repli reste inchangé : une réponse vide ou interrompue ne remplace
+    // jamais l'échange existant.
+    const texte = await ctx.ia(messages, { maxTokens: 3000, route: 'chat' });
     const propre = String(texte || '').trim();
     if (!propre) throw new Error('réponse vide');
     return { texte: propre, action: null, ia: true, raison: raison || null };

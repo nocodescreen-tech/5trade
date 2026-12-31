@@ -117,6 +117,25 @@ const server=http.createServer(async(req,res)=>{
    await open();await page.getByRole('button',{name:'Scénario initial',exact:true}).click();
    await page.getByText('Question initiale',{exact:true}).waitFor();
    assert.equal(await composer.inputValue(),'brouillon à préserver');
+   // Recherche de conversation (réconciliation #219 → #220) : le filtre local
+   // par titre isole le fil cherché sans requête serveur, reste insensible à
+   // la casse, et annonce honnêtement l'absence de résultat.
+   await open();
+   const recherche=page.getByRole('searchbox',{name:'Rechercher une conversation'});
+   await recherche.fill('garder');
+   assert.equal(await page.getByRole('button',{name:'Scénario initial',exact:true}).count(),0,'la recherche masque les fils non correspondants');
+   await page.getByRole('button',{name:'Conversation à garder',exact:true}).click();
+   await page.getByText('Message préservé.').waitFor();
+   await open();
+   await recherche.fill('zzz-inexistant');
+   assert.equal(await page.getByRole('button',{name:'Conversation à garder',exact:true}).count(),0,'aucun fil ne correspond à zzz-inexistant');
+   assert.equal(await page.getByRole('button',{name:'Scénario initial',exact:true}).count(),0);
+   await page.getByText('Aucune conversation ne correspond').waitFor();
+   await recherche.fill('scénario');
+   assert.equal(await page.getByRole('button',{name:'Conversation à garder',exact:true}).count(),0,'le filtre est insensible à la casse');
+   await page.getByRole('button',{name:'Scénario initial',exact:true}).click();
+   await page.getByText('Question initiale',{exact:true}).waitFor();
+   assert.equal(await composer.inputValue(),'brouillon à préserver');
    await page.getByRole('button',{name:'Modifier ce message'}).first().click();
    const edit=page.getByRole('textbox',{name:'Modifier le message'});
    await edit.fill('Question corrigée');

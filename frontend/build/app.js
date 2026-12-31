@@ -18769,6 +18769,7 @@ function Pilote() {
   const [busy, setBusy] = useState('');
   const [apercu, setApercu] = useState('');
   const [historique, setHistorique] = useState(false);
+  const [recherche, setRecherche] = useState('');
   const [erreur, setErreur] = useState('');
   const [confirmationActive, setConfirmationActive] = useState(false);
   const cadreRef = useRef(null),
@@ -18776,6 +18777,11 @@ function Pilote() {
     champRef = useRef(null),
     historiqueRef = useRef(null),
     editionRef = useRef(null);
+  // Recherche de conversation (réconciliation #219 → #220) : filtre local par
+  // titre, sensible à la casse près, sans requête serveur — la liste est déjà
+  // chargée et reste réactive pendant la saisie.
+  const rechercheMinuscule = recherche.trim().toLowerCase();
+  const conversationsVisibles = rechercheMinuscule ? conversations.filter(c => String(c.title || '').toLowerCase().includes(rechercheMinuscule)) : conversations;
   const verrou = useRef(false),
     generation = useRef(0),
     activeRef = useRef(null),
@@ -19097,9 +19103,16 @@ function Pilote() {
   }, /*#__PURE__*/React.createElement("i", {
     className: "fas fa-xmark",
     "aria-hidden": "true"
-  }))), busy === 'historique' && /*#__PURE__*/React.createElement("p", {
+  }))), /*#__PURE__*/React.createElement("input", {
+    className: "fld pilote-history-search",
+    type: "search",
+    value: recherche,
+    onChange: e => setRecherche(e.target.value),
+    placeholder: "Rechercher une conversation",
+    "aria-label": "Rechercher une conversation"
+  }), busy === 'historique' && /*#__PURE__*/React.createElement("p", {
     role: "status"
-  }, "Chargement de l\u2019historique\u2026"), !conversations.length && !busy && /*#__PURE__*/React.createElement("p", null, "Aucune conversation enregistr\xE9e."), conversations.map(c => /*#__PURE__*/React.createElement("div", {
+  }, "Chargement de l\u2019historique\u2026"), !conversations.length && !busy && /*#__PURE__*/React.createElement("p", null, "Aucune conversation enregistr\xE9e."), conversations.length > 0 && !busy && rechercheMinuscule && !conversationsVisibles.length && /*#__PURE__*/React.createElement("p", null, "Aucune conversation ne correspond \xE0 \xAB ", recherche.trim(), " \xBB."), conversationsVisibles.map(c => /*#__PURE__*/React.createElement("div", {
     className: 'pilote-history-row' + (active?.id === c.id ? ' is-selected' : ''),
     key: c.id
   }, /*#__PURE__*/React.createElement("button", {

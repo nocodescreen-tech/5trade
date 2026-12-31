@@ -9912,9 +9912,17 @@ function Pilote() {
   const [busy,setBusy]=useState('');
   const [apercu,setApercu]=useState('');
   const [historique,setHistorique]=useState(false);
+  const [recherche,setRecherche]=useState('');
   const [erreur,setErreur]=useState('');
   const [confirmationActive,setConfirmationActive]=useState(false);
   const cadreRef=useRef(null),filRef=useRef(null), champRef=useRef(null), historiqueRef=useRef(null), editionRef=useRef(null);
+  // Recherche de conversation (réconciliation #219 → #220) : filtre local par
+  // titre, sensible à la casse près, sans requête serveur — la liste est déjà
+  // chargée et reste réactive pendant la saisie.
+  const rechercheMinuscule=recherche.trim().toLowerCase();
+  const conversationsVisibles=rechercheMinuscule
+    ?conversations.filter(c=>String(c.title||'').toLowerCase().includes(rechercheMinuscule))
+    :conversations;
   const verrou=useRef(false), generation=useRef(0), activeRef=useRef(null), drafts=useRef(new Map());
   const requeteEnCours=useRef(null);
   const base='/chat/conversations';
@@ -10096,9 +10104,11 @@ function Pilote() {
       <div className="pilote-columns">
       <aside className={'pilote-history'+(historique?' is-open':'')} id="pilote-conversations" aria-label="Historique des conversations">
         <div className="pilote-sidebar-head"><strong>Conversations</strong><button className="btn ghost pilote-history-toggle" onClick={()=>{setHistorique(false);historiqueRef.current?.focus();}} aria-label="Fermer l’historique"><i className="fas fa-xmark" aria-hidden="true"></i></button></div>
+        <input className="fld pilote-history-search" type="search" value={recherche} onChange={e=>setRecherche(e.target.value)} placeholder="Rechercher une conversation" aria-label="Rechercher une conversation" />
         {busy==='historique'&&<p role="status">Chargement de l’historique…</p>}
         {!conversations.length&&!busy&&<p>Aucune conversation enregistrée.</p>}
-        {conversations.map(c=><div className={'pilote-history-row'+(active?.id===c.id?' is-selected':'')} key={c.id}>
+        {conversations.length>0&&!busy&&rechercheMinuscule&&!conversationsVisibles.length&&<p>Aucune conversation ne correspond à « {recherche.trim()} ».</p>}
+        {conversationsVisibles.map(c=><div className={'pilote-history-row'+(active?.id===c.id?' is-selected':'')} key={c.id}>
           <button type="button" className="pilote-history-open" aria-current={active?.id===c.id?'true':undefined} disabled={!!busy} onClick={()=>selectionner(c.id)} title={c.title||'Conversation sans titre'}>{c.title||'Conversation sans titre'}</button>
           <button type="button" className="btn ghost pilote-history-delete" disabled={!!busy} onClick={()=>effacer(c)} aria-label={'Supprimer '+(c.title||'la conversation')}><i className="fas fa-trash" aria-hidden="true"></i></button>
         </div>)}
