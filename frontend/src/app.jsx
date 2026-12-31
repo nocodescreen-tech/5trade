@@ -5208,6 +5208,7 @@ function LiveMarket({ onToJournal, target = null, onTargetConsumed = null }) {
   const [htfData, setHtfData] = useState({ candles: [], report: null, scope: '' });
   const [htf2Data, setHtf2Data] = useState({ candles: [], report: null, scope: '' });
   useEffect(()=>{if(provider!=='binance')setWeeklyView(false);},[provider]);
+  const [intelRefreshKey, setIntelRefreshKey] = useState(0);
   useEffect(() => {
     if (!splitHtf || weeklyView || vue !== 'app') return;
     let active = true;
@@ -5248,7 +5249,6 @@ function LiveMarket({ onToJournal, target = null, onTargetConsumed = null }) {
   const [marketIntelResponse, setMarketIntel] = useState(null);
   const intelScope=JSON.stringify([symbol,provider,mtfProfile]);
   const marketIntel=marketIntelResponse?.scope===intelScope?marketIntelResponse.data:null;
-  const [intelRefreshKey, setIntelRefreshKey] = useState(0);
   useEffect(() => {
     if(weeklyView)return;
     let active = true;

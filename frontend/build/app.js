@@ -9900,6 +9900,7 @@ function LiveMarket({
   useEffect(() => {
     if (provider !== 'binance') setWeeklyView(false);
   }, [provider]);
+  const [intelRefreshKey, setIntelRefreshKey] = useState(0);
   useEffect(() => {
     if (!splitHtf || weeklyView || vue !== 'app') return;
     let active = true;
@@ -9938,7 +9939,6 @@ function LiveMarket({
   const [marketIntelResponse, setMarketIntel] = useState(null);
   const intelScope = JSON.stringify([symbol, provider, mtfProfile]);
   const marketIntel = marketIntelResponse?.scope === intelScope ? marketIntelResponse.data : null;
-  const [intelRefreshKey, setIntelRefreshKey] = useState(0);
   useEffect(() => {
     if (weeklyView) return;
     let active = true;
