@@ -152,6 +152,27 @@
   const events = [];
   const now = last.t + (steps[tf] || 0);
 
+  const obs = [...(report?.orderBlocks || []), ...(auto.breakerBlocks || [])];
+  const nearOb = obs.find(z => Number.isFinite(z.low) && Number.isFinite(z.high) && last.l <= z.high * 1.001 && last.h >= z.low * 0.999);
+  const nearFvg = (report?.fvgs || []).find(f => Number.isFinite(f.low) && Number.isFinite(f.high) && last.l <= f.high && last.h >= f.low);
+
+  if (!actives.length) {
+    let proposition = `Suivi de structure (${label} ${auto.trend}) : attendre cassure BOS + retest confirmé, SL structurel, TP 2R.`;
+    if (auto.trend !== 'RANGING' && (nearOb || auto.breakerBlocks?.length || auto.breaks?.length)) {
+      proposition = `Continuation OB/Breaker (${mtfText}) : cassure BOS + retour sur zone OB/Breaker + clôture ${auto.trend === 'HAUSSIER' ? 'haussière' : 'baissière'}, SL hors zone + 0.2 ATR, TP1 1.5R / TP2 2.5R.`;
+    } else if (auto.trend !== 'RANGING' && nearFvg) {
+      proposition = `Pullback FVG (${mtfText}) : retour dans FVG + rejet en clôture ${label} dans le sens ${auto.trend === 'HAUSSIER' ? 'haussier' : 'baissier'}, SL hors FVG, TP 2R.`;
+    } else if (auto.sweeps?.length || auto.trend === 'RANGING') {
+      proposition = `Liquidity Sweep + CHoCH (${mtfText}) : prise de liquidité + réintégration en clôture + BOS inverse, SL au-delà du sweep, TP 2R.`;
+    }
+    events.push({
+      at: now,
+      type: 'PROPOSITION IA',
+      tone: 'info',
+      label: `Hypothèse IA (aucune stratégie active) · Stratégie proposée : ${proposition}`
+    });
+  }
+
   // 1. Cassure (BOS) récente + projection conditionnelle OB / FVG
   const lastBrk = auto.breaks?.at(-1);
   if (lastBrk) {
@@ -165,8 +186,6 @@
   }
 
   // 2. Test d'une zone OB ou Breaker Block -> continuation dans le sens du marché
-  const obs = [...(report?.orderBlocks || []), ...(auto.breakerBlocks || [])];
-  const nearOb = obs.find(z => Number.isFinite(z.low) && Number.isFinite(z.high) && last.l <= z.high * 1.001 && last.h >= z.low * 0.999);
   if (nearOb) {
     const isBreaker = String(nearOb.label || '').includes('Breaker');
     events.push({
@@ -178,7 +197,6 @@
   }
 
   // 3. Retour sur zone FVG
-  const nearFvg = (report?.fvgs || []).find(f => Number.isFinite(f.low) && Number.isFinite(f.high) && last.l <= f.high && last.h >= f.low);
   if (nearFvg) {
     events.push({
       at: now,
