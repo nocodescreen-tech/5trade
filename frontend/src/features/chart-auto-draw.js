@@ -137,6 +137,86 @@
    fibonacci:[...fib.levels,...fib.projections],fibZones:fib.zones,trendlines,
    crt:crtStudy.levels,crtStudy,levels,zones:zones.slice(-2),sweeps:sweeps.slice(-3),segments,reason:null,closedAt:end.t+steps[tf]};
  }
- const methods={analyze,labels,steps};
+ function narrateLiveStructure({ symbol = '', tf = '', candles = [], report = null, marketIntel = null, playbooks = [], htfTrend = null } = {}) {
+  const closed = Array.isArray(candles) ? candles.filter(b => b?.closed === true) : [];
+  if (closed.length < 30) return [];
+  const auto = analyze(closed, tf, { symbol });
+  const last = closed.at(-1);
+  const label = labels[tf] || String(tf || '').toUpperCase();
+  const actives = (Array.isArray(playbooks) ? playbooks : []).filter(p => p && p.actif !== false);
+  const sourceTag = actives.length
+    ? `Stratégie (${actives.slice(0, 2).map(p => p.title || p.titre || p.id).join(', ')})`
+    : 'Hypothèse IA (aucune stratégie active)';
+  const htfInfo = htfTrend || marketIntel?.mtf?.bias || null;
+  const mtfText = htfInfo ? `MTF ${htfInfo} → ${label} ${auto.trend}` : `${label} ${auto.trend}`;
+  const events = [];
+  const now = last.t + (steps[tf] || 0);
+
+  // 1. Cassure (BOS) récente + projection conditionnelle OB / FVG
+  const lastBrk = auto.breaks?.at(-1);
+  if (lastBrk) {
+    const dir = lastBrk.direction === 'BULLISH' ? 'haussière' : 'baissière';
+    events.push({
+      at: lastBrk.at * 1000,
+      type: 'CASSURE BOS',
+      tone: lastBrk.direction === 'BULLISH' ? 'ok' : 'bad',
+      label: `${sourceTag} · Cassure ${dir} (${mtfText}) — attente de retour sur zone OB ou FVG pour continuation.`
+    });
+  }
+
+  // 2. Test d'une zone OB ou Breaker Block -> continuation dans le sens du marché
+  const obs = [...(report?.orderBlocks || []), ...(auto.breakerBlocks || [])];
+  const nearOb = obs.find(z => Number.isFinite(z.low) && Number.isFinite(z.high) && last.l <= z.high * 1.001 && last.h >= z.low * 0.999);
+  if (nearOb) {
+    const isBreaker = String(nearOb.label || '').includes('Breaker');
+    events.push({
+      at: now,
+      type: isBreaker ? 'BREAKER' : 'ZONE OB',
+      tone: 'warn',
+      label: `${sourceTag} · Prix sur ${isBreaker ? 'Breaker Block' : 'zone OB'} (${mtfText}) — test de zone, continuation probable si clôture confirmée.`
+    });
+  }
+
+  // 3. Retour sur zone FVG
+  const nearFvg = (report?.fvgs || []).find(f => Number.isFinite(f.low) && Number.isFinite(f.high) && last.l <= f.high && last.h >= f.low);
+  if (nearFvg) {
+    events.push({
+      at: now,
+      type: 'ZONE FVG',
+      tone: 'info',
+      label: `${sourceTag} · Retour sur FVG (${mtfText}) — réaction conditionnelle selon la structure ${label}.`
+    });
+  }
+
+  // 4. Retest & Continuation confirmés
+  const lastCont = auto.continuations?.at(-1);
+  if (lastCont) {
+    events.push({
+      at: lastCont.at * 1000,
+      type: 'CONTINUATION',
+      tone: lastCont.direction === 'BULLISH' ? 'ok' : 'bad',
+      label: `${sourceTag} · Continuation ${lastCont.direction === 'BULLISH' ? 'haussière' : 'baissière'} après retest (${mtfText}).`
+    });
+  } else if (auto.retests?.at(-1)) {
+    const rt = auto.retests.at(-1);
+    events.push({
+      at: rt.at * 1000,
+      type: 'RETEST',
+      tone: 'warn',
+      label: `${sourceTag} · Retest de cassure (${mtfText}) — validation en attente sur clôture ${label}.`
+    });
+  }
+
+  if (!events.length) {
+    events.push({
+      at: now,
+      type: 'STRUCTURE',
+      tone: 'info',
+      label: `${sourceTag} · Tendance ${mtfText} — observation des cassures, zones OB et FVG en direct.`
+    });
+  }
+  return events.slice(0, 6);
+}
+ const methods={analyze,narrateLiveStructure,labels,steps};
  if(typeof module==='object'&&module.exports)module.exports=methods;else root.FiveTradeAutoDraw=methods;
 })(typeof window!=='undefined'?window:globalThis);
