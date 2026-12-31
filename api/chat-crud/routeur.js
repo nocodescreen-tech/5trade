@@ -46,6 +46,7 @@ const DOMAINE_PAR_VERBE = {
   ACTIVE: 'strategies',
   DÉSACTIVE: 'strategies',
   CRÉE: 'strategies',
+  BACKTESTE: 'strategies',
   APPRENDS: 'memoire'
 };
 
@@ -106,9 +107,12 @@ function router(action) {
     },
     strategies: {
       MONTRE: cmdStrategies.lister,
+      CRÉE: cmdStrategies.creer,
+      MODIFIE: cmdStrategies.modifier,
       SUPPRIME: cmdStrategies.supprimer,
       ACTIVE: cmdStrategies.activer,
       DÉSACTIVE: cmdStrategies.desactiver,
+      BACKTESTE: cmdStrategies.backtester,
     },
     parametres: {
       MONTRE: cmdParametres.lister,

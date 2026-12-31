@@ -85,7 +85,13 @@ function register(app,{requireAuth,quota,repo,history,answer}){
       const user={id:edit?item.messages[idx].id:randomUUID(),role:'user',texte:message,editable:true,creeAt:new Date().toISOString()};
       const assistant={id:randomUUID(),role:'assistant',texte,creeAt:new Date().toISOString()};
       await repo.replace(owner,id,item.revision,[...earlier,user,assistant]);
-      return {texte,revision:item.revision+1};
+      return {
+        texte,
+        revision:item.revision+1,
+        ...(result?.confirmation_requise?{confirmation_requise:true}:{}),
+        ...(result?.action?{action:result.action}:{}),
+        ...(result?.resultat?{resultat:result.resultat}:{})
+      };
     });
   }
   const generation=typeof quota==='function'?[quota]:[];

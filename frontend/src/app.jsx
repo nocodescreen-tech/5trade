@@ -10048,14 +10048,39 @@ function Pilote() {
     if(activeRef.current?.id)drafts.current.set(activeRef.current.id,texte);
   };
   const envoyer=texte=>{
-    const conversation=activeRef.current, message=String(texte||'').trim();
-    if(!conversation||conversation.readOnly||!message||busy||edition)return;
+    const message=String(texte||'').trim();
+    if(!message||busy||edition)return;
+    if(activeRef.current?.readOnly)return;
     operation('réponse',async()=>{
+      let conversation=activeRef.current;
+      if(!conversation){
+        const created=await requete(base,'POST',{});
+        const newId=created.conversation?.id;
+        if(!newId)throw Error('Création de conversation non confirmée');
+        const detail=await requete(url(newId));
+        appliquer(detail,newId);
+        conversation=activeRef.current;
+      }
+      const pendingId='pending-'+Date.now();
+      const precedents=messages;
+      modifierSaisie('');
+      setMessages(prev=>[...prev,{id:pendingId,role:'user',texte:message,creeAt:new Date().toISOString()}]);
+      defiler();
       const data={message};
       if(conversation.revision!==undefined)data.revision=conversation.revision;
-      const answer=await generer(url(conversation.id)+'/messages','POST',data);
-      // The server is authoritative. A lost refresh must not invite a duplicate resend.
-      modifierSaisie('');
+      let answer;
+      try{
+        answer=await generer(url(conversation.id)+'/messages','POST',data);
+      }catch(e){
+        try{
+          const reloaded=await requete(url(conversation.id));
+          appliquer(reloaded,conversation.id);
+        }catch{
+          setMessages(precedents);
+          modifierSaisie(message);
+        }
+        throw e;
+      }
       try{appliquer(await requete(url(conversation.id)),conversation.id);}
       catch(e){setErreur('Message accepté, historique non rechargé. Ouvre de nouveau la conversation.');return;}
       if(answer.confirmation_requise===true)setConfirmationActive(true);

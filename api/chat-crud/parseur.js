@@ -44,8 +44,11 @@ const PATTERNS = [
   { regex: /^qu'est-ce que tu (?:sais|connais)/i, verbe: 'MONTRE', sujet: 'memoire' },
   { regex: /^qu'est-ce que tu as appris/i, verbe: 'MONTRE', sujet: 'apprentissage' },
 
+  // BACKTESTE (QuantLab Walk-Forward recherche)
+  { regex: /^(?:backteste?|lance\s+(?:un\s+|le\s+)?backtest(?:\s+quantlab)?|teste\s+(?:en\s+)?(?:walk[- ]forward|quantlab))\s+(.+)$/i, verbe: 'BACKTESTE' },
+
   // CRÉE
-  { regex: /^(?:cr[ée]e|ajoute|nouvelle?)\s+(?:une\s+)?(.+)$/i, verbe: 'CRÉE' },
+  { regex: /^(?:je\s+veux\s+que\s+tu\s+)?(?:cr[ée]es?|ajoutes?|nouvelle?)\s+(?:une\s+|cette\s+)?(.+)$/i, verbe: 'CRÉE' },
 
   // MODIFIE
   { regex: /^(?:modifie|ajuste|change|r[èe]gle|configure)\s+(.+)$/i, verbe: 'MODIFIE' },

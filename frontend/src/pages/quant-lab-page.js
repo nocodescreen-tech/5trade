@@ -279,7 +279,10 @@
     const h=d?.historyQuality;
     const rawId=d?.requestId||response?.headers?.get?.('X-Request-ID');
     const id=typeof rawId==='string'&&/^[a-zA-Z0-9-]{1,80}$/.test(rawId)?rawId:null;
-    const reason=typeof d?.error==='string'&&d.error.trim()?d.error:`Synchronisation refusée (HTTP ${response.status}) : le serveur n’a pas fourni de diagnostic exploitable.`;
+    const timeoutMsg=(response.status===524||response.status===504)
+      ?`Délai serveur/Cloudflare dépassé (HTTP ${response.status}) : la synchronisation de ${ctx.requested||''} bougies a dépassé 100 s. Essaie avec 1 200 bougies ou réessaie.`
+      :null;
+    const reason=typeof d?.error==='string'&&d.error.trim()?d.error:(timeoutMsg||`Synchronisation refusée (HTTP ${response.status}) : le serveur n’a pas fourni de diagnostic exploitable.`);
     const details=[...(Array.isArray(h?.trousNonVerifies)?h.trousNonVerifies:[]),...(Array.isArray(h?.trousReels)?h.trousReels:[])].slice(0,3).map(g=>{
       const stamp=n=>Number.isFinite(n)&&Number.isFinite(new Date(n).getTime())?new Date(n).toISOString().replace('T',' ').slice(0,16)+' UTC':'date inconnue';
       return stamp(g.from)+' → '+stamp(g.to)+' : '+(typeof g.reason==='string'?g.reason.slice(0,250):'motif non documenté');
@@ -979,8 +982,11 @@
         scoped && !scoped.error && !eligible.length && e('p',{className:'research-muted'}, fiches.some(p=>((p.supplyDemand||p.srRetest)&&p.instrument)||p.suggestedTriggerTf)
           ?'Aucune fiche testable dans ce périmètre. Sélectionne une fiche proposant un test pour passer à son unité de déclenchement déclarée.'
           :'Aucune stratégie testable sur cet instrument, ce fournisseur et cette unité.'),
-        !weeklyOnly&&selected && !selected.eligible && e('p',{role:'status',className:'research-error'},
-          (selected.titre||selected.id)+' ne peut pas être testée sur ce marché : '+(selected.motif||'contrat incomplet')),
+        !weeklyOnly&&selected && !selected.eligible && e('div',{role:'status',className:'research-error'},
+          e('p',{style:{margin:0}},(selected.titre||selected.id)+' ne peut pas être testée sur ce marché : '+(selected.motif||'contrat incomplet')),
+          ...[...new Set([...(selected.conditionsNonImplementees||[]),...(selected.reviewBlockers||[]),...(selected.blocages||[])])]
+            .filter(x=>x&&x!==selected.motif)
+            .map((x,i)=>e('div',{key:i,className:'research-muted',style:{marginTop:4}},x))),
         !weeklyOnly&&blocked.length>0 && e('details', {style:{marginTop:12},open:!eligible.length || undefined},
           e('summary', null, 'Fiches non admissibles (' + blocked.length + ')'),
           e('ul', null, ...blocked.map(p=>e('li',{key:p.id},e('strong',null,p.titre||p.id), ' : ' + (p.motif || 'contrat incomplet'), ...[...new Set([...(p.conditionsNonImplementees||[]),...(p.reviewBlockers||[]),...(p.blocages||[])])].filter(x=>x&&x!==p.motif).map((x,i)=>e('div',{key:i,className:'research-muted'},x)))))),
