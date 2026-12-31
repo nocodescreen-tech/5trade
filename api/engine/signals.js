@@ -507,13 +507,13 @@ function filtresDisponibles(report) {
       cle: 'rsi', label: 'RSI (surachat/survente)',
       ok: (() => {
         const vals = report._rsi || [];
-        if (!vals.length) return true;
+        if (!vals.length) return false;
         const lastRsi = vals[vals.length - 1];
         return lastRsi >= 30 && lastRsi <= 70;
       })(),
       detail: (() => {
         const vals = report._rsi || [];
-        if (!vals.length) return 'RSI indisponible (historique trop court)';
+        if (!vals.length) return 'RSI indisponible (historique trop court) — filtre non vérifié';
         const lastRsi = vals[vals.length - 1];
         return `RSI ${lastRsi.toFixed(1)}${lastRsi > 70 ? ' — surachat' : lastRsi < 30 ? ' — survente' : ' — neutre'}`;
       })(),
@@ -660,7 +660,10 @@ const REGLES_INFO = {
 const sansAccents = s => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 
 /** Identifiants des filtres exigibles par une stratégie (voir filtresDisponibles). */
-const CLES_FILTRES = ['volatilite', 'session', 'range', 'structure'];
+// 'rsi' devient exigible : une fiche peut dire « pas d'entrée en surachat/
+// survente ». La doctrine reste « absent ≠ satisfait » — un RSI non calculable
+// (historique trop court) vaut filtre non rempli, jamais silencieusement OK.
+const CLES_FILTRES = ['volatilite', 'session', 'range', 'structure', 'rsi'];
 
 /** Unités de temps connues (les sources les acceptent toutes). */
 const TF_VALIDES = TIMEFRAMES;

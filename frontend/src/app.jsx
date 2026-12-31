@@ -2299,6 +2299,11 @@ function PriceChart({ candles, levels, signal, height, symbol, tf, provider, rep
       // Conversion temps → pixel, prix → pixel. null si hors de la vue.
       const X = t => { try { const v = chart.timeScale().timeToCoordinate(t); return Number.isFinite(v) ? v : null; } catch (e) { return null; } };
       const Y = p => { try { const v = series.priceToCoordinate(p); return Number.isFinite(v) ? v : null; } catch (e) { return null; } };
+      // Alias utilisés par les sections zones IA, zones moteur et tracés
+      // manuels plus bas : sans lui, tout tracé manuel (Ligne H, Tendance,
+      // Zone, Fib, Mesure, Long/Short) lève « yDe is not defined » et fait
+      // tomber l'écran derrière la frontière d'erreur.
+      const xDe = X, yDe = Y;
       const tFin = api.current.lastTime;
       if (!Number.isFinite(tFin)) {ctx.restore();return;}
 

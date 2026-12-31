@@ -1026,7 +1026,10 @@ function decider(candles, meta, options = {}) {
     tp1,
     tp2,
     tp3,
-    minRR: options.rrMin > 0 ? options.rrMin : 1,
+    // Aligné sur le défaut de validateLevels (signal-lifecycle) et sur la
+    // politique de publication (alerts) : 1,5. L'ancien défaut « 1 » laissait
+    // naître des BUY à R:R 1,0-1,4 que la publication refusait ensuite.
+    minRR: options.rrMin > 0 ? options.rrMin : 1.5,
     barTimestamp: lastBarTs,
     timestamp:lastBarTs??Date.now(),
     confirmedConditions,

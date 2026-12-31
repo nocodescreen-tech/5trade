@@ -4600,6 +4600,12 @@ function PriceChart({
           return null;
         }
       };
+      // Alias utilisés par les sections zones IA, zones moteur et tracés
+      // manuels plus bas : sans lui, tout tracé manuel (Ligne H, Tendance,
+      // Zone, Fib, Mesure, Long/Short) lève « yDe is not defined » et fait
+      // tomber l'écran derrière la frontière d'erreur.
+      const xDe = X,
+        yDe = Y;
       const tFin = api.current.lastTime;
       if (!Number.isFinite(tFin)) {
         ctx.restore();
