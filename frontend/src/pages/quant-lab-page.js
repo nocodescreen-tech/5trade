@@ -187,7 +187,7 @@
         tiles([['Trades clôturés',reportNum(t.n,0),Number.isFinite(minimum)?'Minimum : '+minimum:'Minimum non documenté'],['Résultat net',measured?reportNum(t.rTotal)+' R':'Non mesuré','Après frais'],['Espérance',measured?reportNum(t.expectancyR)+' R':'Non mesuré','Positive requise'],['Profit Factor',measured&&t.sansPerte?'Sans perte observée':measured?reportNum(t.profitFactor):'Non mesuré','Gains / pertes'],['Drawdown',measured?reportNum(t.maxDrawdownR)+' R':'Non mesuré','Baisse maximale']]),
         ...reasons.map((x,i)=>e('p',{key:i},x)),d&&e('div',null,e('h5',null,'Parcours des configurations'),...diagnostics));
     };
-    const cycleCards=folds.map((f,i)=>e('details',{key:i,style:{borderTop:'1px solid var(--border)',padding:'12px 0'}},
+    const cycleCards=folds.map((f,i)=>e('details',{key:i,open:(!n&&i===0)||undefined,style:{borderTop:'1px solid var(--border)',padding:'12px 0'}},
       e('summary',{style:{cursor:'pointer',fontWeight:650}},'Cycle '+(i+1)+' · '+(f.selected?'Candidat retenu':'Aucun candidat retenu')),
       paragraph('Entraînement : '+reportDate(f.trainFrom)+' → '+reportDate(f.trainTo)),
       paragraph('Validation : '+reportDate(f.testFrom)+' → '+reportDate(f.testTo)+' · '+(f.selected?'lancée':'non lancée')),
