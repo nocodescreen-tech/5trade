@@ -5299,22 +5299,6 @@ function LiveMarket({ onToJournal, target = null, onTargetConsumed = null }) {
       : null;
     return () => { active = false; if (unsub) unsub(); };
   }, [symbol, tf,provider,weeklyView]);
-  const liveNarrative = useMemo(() => {
-    if (weeklyView || observedChartScope !== chartScope) return [];
-    const htfAuto = splitHtf && htfData.candles?.length ? window.FiveTradeAutoDraw?.analyze(htfData.candles, htf, { symbol, provider }) : null;
-    return window.FiveTradeAutoDraw?.narrateLiveStructure?.({
-      symbol, tf, candles, report, marketIntel, playbooks, htfTrend: htfAuto?.trend ? `${htf.toUpperCase()} ${htfAuto.trend}` : null
-    }) || [];
-  }, [weeklyView, observedChartScope, chartScope, symbol, tf, provider, candles, report, marketIntel, playbooks, splitHtf, htfData.candles, htf]);
-  const mergedLiveEvents = useMemo(() => {
-    const seen = new Set();
-    return [...liveEvents, ...liveNarrative].filter(ev => {
-      const key = `${ev.type}|${ev.label}`;
-      if (seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    }).slice(0, 8);
-  }, [liveEvents, liveNarrative]);
   const [profondeur, setProfondeur] = useState(300);
   const [syncTime, setSyncTime] = useState(null);
   const lastHistoryBumpRef = useRef(0);
@@ -5497,6 +5481,22 @@ function LiveMarket({ onToJournal, target = null, onTargetConsumed = null }) {
   // Bougies + structure (playbooks, vocabulaire) — rafraîchi régulièrement.
   const marketRequest=useRef(null);
   const chartScope=JSON.stringify([symbol,tf,provider]);
+  const liveNarrative = useMemo(() => {
+    if (weeklyView || observedChartScope !== chartScope) return [];
+    const htfAuto = splitHtf && htfData.candles?.length ? window.FiveTradeAutoDraw?.analyze(htfData.candles, htf, { symbol, provider }) : null;
+    return window.FiveTradeAutoDraw?.narrateLiveStructure?.({
+      symbol, tf, candles, report, marketIntel, playbooks, htfTrend: htfAuto?.trend ? `${htf.toUpperCase()} ${htfAuto.trend}` : null
+    }) || [];
+  }, [weeklyView, observedChartScope, chartScope, symbol, tf, provider, candles, report, marketIntel, playbooks, splitHtf, htfData.candles, htf]);
+  const mergedLiveEvents = useMemo(() => {
+    const seen = new Set();
+    return [...liveEvents, ...liveNarrative].filter(ev => {
+      const key = `${ev.type}|${ev.label}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    }).slice(0, 8);
+  }, [liveEvents, liveNarrative]);
   const chartTpo=useMemo(()=>{
     if (!calqueTpo || observedChartScope!==chartScope || offline) return null;
     return window.FiveTradeChartSeries?.chartTpo(tpoPacket,candles,{symbol,provider,timeframe:tf})??null;
