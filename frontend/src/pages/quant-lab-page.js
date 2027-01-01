@@ -578,7 +578,12 @@
           })
         });
         const d = await r.json().catch(() => ({}));
-        if (!r.ok || d.success === false) throw new Error(d.error || `Walk-forward refusé (HTTP ${r.status})`);
+        if (!r.ok || d.success === false) {
+          const timeoutMsg = (r.status === 524 || r.status === 504)
+            ? `Délai Cloudflare dépassé (HTTP ${r.status}, > 100 s) : le rejeu de ${mtfLength} bougies a pris trop de temps. Essaie 5 000 bougies.`
+            : null;
+          throw new Error(d.error || timeoutMsg || `Walk-forward refusé (HTTP ${r.status})`);
+        }
         assertResearchSnapshot(selected,d);
         setWfResult(d);
         if(d.persistence?.persisted)setProofRefresh(n=>n+1);
