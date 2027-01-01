@@ -6315,7 +6315,7 @@ function LiveMarket({ onToJournal, target = null, onTargetConsumed = null }) {
             {/* Rendu Graphique (Canvas local avec calques ou TradingView) */}
             <div style={{ padding: 10 }}>
               {vue === 'app' ? (
-                <div className={chartLayout==='3' ? 'mtf-3-grid' : undefined} style={chartLayout==='2' ? { display:'grid', gridTemplateColumns:'repeat(auto-fit, minmax(340px, 1fr))', gap:10 } : undefined}>
+                <div className={splitHtf ? 'mtf-cascade-grid' : undefined}>
                   {splitHtf && (
                     <div>
                       <div style={{ fontSize:11, fontWeight:600, color:'#93c5fd', marginBottom:4 }}>{symbol} · HTF {htf.toUpperCase()}</div>

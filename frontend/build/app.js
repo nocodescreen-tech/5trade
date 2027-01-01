@@ -11762,12 +11762,7 @@ function LiveMarket({
       padding: 10
     }
   }, vue === 'app' ? /*#__PURE__*/React.createElement("div", {
-    className: chartLayout === '3' ? 'mtf-3-grid' : undefined,
-    style: chartLayout === '2' ? {
-      display: 'grid',
-      gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))',
-      gap: 10
-    } : undefined
+    className: splitHtf ? 'mtf-cascade-grid' : undefined
   }, splitHtf && /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("div", {
     style: {
       fontSize: 11,
