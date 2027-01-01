@@ -385,7 +385,7 @@ async function confluencesLive({profils,market,signals,quality,symbol,tf,provide
 }
 // Replay calls the same staged evaluator, but cannot acquire a live cache or
 // inspect a candle whose interval had not finished at the decision timestamp.
-function confluencesHistoriques(profils,{tf,at,provider,base,series,qualite,detecter,symbol,signals}) {
+function confluencesHistoriques(profils,{tf,at,provider,base,series,qualite,detecter,symbol,signals,etapeCache}) {
   const result=Object.create(null), missing=[],qualityBlocks=[];
   const deps={tf,at,provider,qualite,detecter,symbol,signals};
   for(const p of profils||[]) {
@@ -406,7 +406,10 @@ function confluencesHistoriques(profils,{tf,at,provider,base,series,qualite,dete
       let verdict=null,erreur=null;
       try{
         const bars=collecterBougies(feed,unit,deps);
-        verdict=lireEtape(deps,bars,unit,p,u.role,precedence(parTF));
+        const prec=precedence(parTF);
+        const cKey=etapeCache&&unit!==tf&&bars.length?JSON.stringify([p.id,unit,u.role,bars[0].t,bars.at(-1).t,bars.length,prec]):null;
+        if(cKey&&etapeCache.has(cKey))verdict=etapeCache.get(cKey);
+        else{verdict=lireEtape(deps,bars,unit,p,u.role,prec);if(cKey)etapeCache.set(cKey,verdict);}
       }catch(e){erreur=String(e.message).slice(0,160);if(!isOptionalRole(u.role)){if(e.code==='RESEARCH_VOLATILITY_GUARD')qualityBlocks.push({id:key,unit,role:u.role,reason:erreur});else missing.push(key+':'+unit);}}
       parTF.push({...u,verdict,erreur});
     }

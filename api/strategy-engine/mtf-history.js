@@ -91,26 +91,31 @@ function createConfluence({tf,provider,symbol,series,baseReceipts,quality,signal
     if(!Number.isFinite(step)||step<=0||!Array.isArray(bars)||bars.some((c,i)=>!c||c.closed!==true||!Number.isFinite(c.t)||(i>0&&c.t<=bars[i-1].t)))throw error('Historique MTF non chronologique : '+unit);
     return {unit,feed,step,bars};
   });
+  const qualityCache=new Map();
+  const etapeCache=new Map();
+  const stepOf=Object.fromEntries(entries.map(e=>[e.unit,e.step]));
   return (base,at,ps)=>O.confluencesHistoriques(ps,{
     tf,at,provider,base,series:Object.fromEntries(entries.map(({unit,feed,step,bars})=>[unit,{...feed,candles:closedWindow(bars,step,at)}])),
     ...(rolePipeline?{symbol,signals}:{}),
+    etapeCache,
     qualite:(bars,unit,time)=>{
+      const unitStep=stepOf[unit];
+      const cacheKey=unit!==tf&&unitStep&&bars.length?`${unit}|${bars[0].t}|${bars.at(-1).t}|${bars.length}|${Math.floor((time-bars.at(-1).t)/unitStep)}`:null;
+      if(cacheKey&&qualityCache.has(cacheKey))return qualityCache.get(cacheKey);
       const q=quality.analyserClotures(bars,{timeframe:unit,maintenant:time});
       const receipts=unit===tf?baseReceipts:series?.[unit]?.sessionClosureReceipts;
       const strict=unit===tf?Array.isArray(baseReceipts):series?.[unit]?.strictSessionCoverage===true;
       const ok=strict?Array.isArray(receipts)&&receipts.every(r=>r.symbol===symbol)&&Sessions.permit(bars,O.minutes(unit)*60000,q,receipts,{strict:true,symbol}):
         q.ok||(provider==='deriv'&&Array.isArray(receipts)&&receipts.every(r=>r.symbol===symbol)&&Sessions.permit(bars,O.minutes(unit)*60000,q,receipts));
-      // A statistical range filter on an already integrity-verified research
-      // series is a mandatory NO_TRADE, not a missing candle or engine fault.
-      // Preserve the original quality denial; only label its cause. No live or
-      // formal qualification guard is relaxed. Other faults always remain errors.
       const critical=q.problemes.filter(p=>p.gravite==='critique');
       const nonVolatility=q.problemes.filter(p=>p.type!=='amplitude');
       const withoutRange={...q,problemes:nonVolatility,ok:!nonVolatility.some(p=>p.gravite==='critique')};
       const volatilityBlocked=strict&&!ok&&critical.some(p=>p.type==='amplitude')&&
         critical.every(p=>['amplitude','trous'].includes(p.type))&&Array.isArray(receipts)&&receipts.every(r=>r.symbol===symbol)&&
         Sessions.permit(bars,O.minutes(unit)*60000,withoutRange,receipts,{strict:true,symbol});
-      return {ok,volatilityBlocked,reason:ok?null:(describe(q)||q.problemes.filter(p=>p.type==='trous').map(p=>p.detail).join(' ; ')||'Couverture de fermeture non attestée')};
+      const res={ok,volatilityBlocked,reason:ok?null:(describe(q)||q.problemes.filter(p=>p.type==='trous').map(p=>p.detail).join(' ; ')||'Couverture de fermeture non attestée')};
+      if(cacheKey)qualityCache.set(cacheKey,res);
+      return res;
     },
     detecter:(bars,unit,profil)=>signals.detect(bars,{symbol,timeframe:unit},{...profil,strict:true})
   });

@@ -4520,7 +4520,7 @@ app.post('/api/backtest/walk-forward',requireAuth,async(req,res)=>{
     res.once?.('close',cancel);
     let result;
     try{
-      result=await require('./engine/walk-forward-worker').runIsolated({candles,profiles,train,test,maxFolds,pas,symbol,tf,provider,fees,risk,series,baseReceipts},{signal:abort.signal,timeoutMs:candles.length>5000?240000:120000});
+      result=await require('./engine/walk-forward-worker').runIsolated({candles,profiles,train,test,maxFolds,pas,symbol,tf,provider,fees,risk,series,baseReceipts},{signal:abort.signal,timeoutMs:candles.length>=5000?240000:120000});
     }finally{res.removeListener?.('close',cancel);}
     const report={success:result.ok,...result,mode:'fiche_exacte_recherche',publicationAutorisee:false,instrument:{symbol,provider,timeframe:tf},replayCoverage:{requested:count,actual:candles.length,pas,train,test,maxFolds,completeRequested:candles.length>=count,allEligibleClosesRequested:pas===1},data:{...dataBase,requested:count,source:archived?'archive':'provider'},fees,configurationRisque:{...risk},dataMtf,limite:'Rejeu MTF chronologique avec 60 bougies de chauffe dans chaque fenêtre d’exécution et historique supérieur antérieur à chaque décision. Coûts actuels déclarés ; fermetures attestées sur les séries contrôlées, parité complète avec le direct non validée. Aucun ordre ni changement live.'};
     if(result.ok&&ids.length===1){
@@ -4598,7 +4598,7 @@ app.post('/api/backtest/walk-forward/universal',requireAuth,async(req,res)=>{
     res.once?.('close',cancel);
     if(res.destroyed)cancel();
     let result;
-    try{result=await require('./engine/walk-forward-worker').runIsolated({kind:'universal',doc,candles,seriesByTf,symbol,provider,tf,fees,train,test,maxFolds,pas},{signal:abort.signal,timeoutMs:candles.length>5000?240000:120000});}
+    try{result=await require('./engine/walk-forward-worker').runIsolated({kind:'universal',doc,candles,seriesByTf,symbol,provider,tf,fees,train,test,maxFolds,pas},{signal:abort.signal,timeoutMs:candles.length>=5000?240000:120000});}
     finally{res.removeListener?.('close',cancel);}
     if(res.destroyed)return;
     const report={success:result.ok,...result,instrument:{symbol,provider,timeframe:tf},
