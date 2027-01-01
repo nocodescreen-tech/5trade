@@ -280,7 +280,7 @@
     const rawId=d?.requestId||response?.headers?.get?.('X-Request-ID');
     const id=typeof rawId==='string'&&/^[a-zA-Z0-9-]{1,80}$/.test(rawId)?rawId:null;
     const timeoutMsg=(response.status===524||response.status===504)
-      ?`Délai serveur/Cloudflare dépassé (HTTP ${response.status}) : la synchronisation de ${ctx.requested||''} bougies a dépassé 100 s. Essaie avec 1 200 bougies ou réessaie.`
+      ?`Délai serveur/Cloudflare dépassé (HTTP ${response.status}) : la synchronisation de ${scope?.requested||''} bougies a dépassé 100 s. Essaie avec 1 200 bougies ou réessaie.`
       :null;
     const reason=typeof d?.error==='string'&&d.error.trim()?d.error:(timeoutMsg||`Synchronisation refusée (HTTP ${response.status}) : le serveur n’a pas fourni de diagnostic exploitable.`);
     const details=[...(Array.isArray(h?.trousNonVerifies)?h.trousNonVerifies:[]),...(Array.isArray(h?.trousReels)?h.trousReels:[])].slice(0,3).map(g=>{
